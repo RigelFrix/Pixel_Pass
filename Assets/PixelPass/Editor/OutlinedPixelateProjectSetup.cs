@@ -9,7 +9,6 @@ namespace PixelPass.Editor
 {
     public static class OutlinedPixelateProjectSetup
     {
-        private const string AutoSetupSessionKey = "PixelPass.AutoOutlinedPixelateSetup.v2";
         private const string RootFolder = "Assets/PixelPass";
         private const string ResourcesFolder = "Assets/PixelPass/Resources";
         private const string PixelResourcesFolder = "Assets/PixelPass/Resources/PixelPass";
@@ -21,9 +20,9 @@ namespace PixelPass.Editor
         private const string StylizedToonShaderPath = "Assets/PixelPass/Shaders/StylizedToonLit.shader";
         private const string EffectMaterialPath = "Assets/PixelPass/Resources/PixelPass/OutlinedPixelate.mat";
         private const string CheckerTexturePath = "Assets/PixelPass/Textures/Checker.asset";
-        private const string BoxMaterialPath = "Assets/PixelPass/Materials/Demo_Box.mat";
-        private const string GroundMaterialPath = "Assets/PixelPass/Materials/Demo_Ground.mat";
-        private const string CrystalMaterialPath = "Assets/PixelPass/Materials/Demo_Crystal.mat";
+        private const string BoxMaterialPath = "Assets/PixelPass/Materials/PixelPass_Box.mat";
+        private const string GroundMaterialPath = "Assets/PixelPass/Materials/PixelPass_Ground.mat";
+        private const string CrystalMaterialPath = "Assets/PixelPass/Materials/PixelPass_Crystal.mat";
         private const string OctahedronMeshPath = "Assets/PixelPass/Meshes/Octahedron.asset";
 
         private const string PcRendererPath = "Assets/Settings/PC_Renderer.asset";
@@ -31,16 +30,7 @@ namespace PixelPass.Editor
         private const string SceneProfilePath = "Assets/Settings/SampleSceneProfile.asset";
         private const string ScenePath = "Assets/Scenes/SampleScene.unity";
 
-        [InitializeOnLoadMethod]
-        private static void ScheduleAutoSetup()
-        {
-            if (Application.isBatchMode)
-                return;
-
-            EditorApplication.delayCall += AutoSetupOnce;
-        }
-
-        [MenuItem("Tools/Pixel Pass/Apply Outlined Pixel Setup")]
+        [MenuItem("Tools/Pixel Pass/Apply Package Setup")]
         public static void ApplyToProject()
         {
             EnsureFolders();
@@ -54,36 +44,20 @@ namespace PixelPass.Editor
             EnsureRendererFeature(PcRendererPath, effectMaterial);
             EnsureRendererFeature(MobileRendererPath, effectMaterial);
             EnsureVolumeOverride(SceneProfilePath);
-            EnsureSampleScene();
 
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
 
-            Debug.Log("PixelPass: outlined pixel setup applied successfully.");
+            Debug.Log("PixelPass: package setup applied successfully.");
         }
 
-        private static void AutoSetupOnce()
+        [MenuItem("Tools/Pixel Pass/Rebuild Sample Scene")]
+        public static void RebuildSampleScene()
         {
-            if (SessionState.GetBool(AutoSetupSessionKey, false))
-                return;
-
-            if (EditorApplication.isCompiling || EditorApplication.isUpdating)
-            {
-                EditorApplication.delayCall += AutoSetupOnce;
-                return;
-            }
-
-            SessionState.SetBool(AutoSetupSessionKey, true);
-
-            try
-            {
-                ApplyToProject();
-            }
-            catch (System.Exception exception)
-            {
-                SessionState.SetBool(AutoSetupSessionKey, false);
-                Debug.LogError($"PixelPass: outlined pixel setup failed.\n{exception}");
-            }
+            EnsureSampleScene();
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh();
+            Debug.Log("PixelPass: sample scene rebuilt successfully.");
         }
 
         private static void EnsureFolders()
@@ -204,7 +178,7 @@ namespace PixelPass.Editor
             ConfigureDirectionalLight();
             ConfigureRenderSettings();
             ConfigureGlobalVolume();
-            ConfigureDemoObjects();
+            ConfigurePackageObjects();
             ConfigureSpotLight();
 
             EditorSceneManager.MarkSceneDirty(scene);
@@ -272,7 +246,7 @@ namespace PixelPass.Editor
             volume.weight = 1f;
         }
 
-        private static void ConfigureDemoObjects()
+        private static void ConfigurePackageObjects()
         {
             Shader stylizedShader = AssetDatabase.LoadAssetAtPath<Shader>(StylizedToonShaderPath);
             if (stylizedShader == null)
@@ -314,7 +288,7 @@ namespace PixelPass.Editor
                 0f,
                 new Color32(0x14, 0x35, 0x42, 0xFF));
 
-            GameObject root = FindOrCreateRoot("PixelPass Demo");
+            GameObject root = FindOrCreateRoot("PixelPass Objects");
 
             GameObject ground = FindOrCreatePrimitive(root.transform, "Ground", PrimitiveType.Plane);
             ground.transform.localPosition = Vector3.zero;
@@ -356,7 +330,7 @@ namespace PixelPass.Editor
 
         private static void ConfigureSpotLight()
         {
-            GameObject root = FindOrCreateRoot("PixelPass Demo");
+            GameObject root = FindOrCreateRoot("PixelPass Objects");
             GameObject lightObject = FindOrCreateObject(root.transform, "Warm Spotlight");
 
             lightObject.transform.localPosition = new Vector3(2f, 2f, 0f);

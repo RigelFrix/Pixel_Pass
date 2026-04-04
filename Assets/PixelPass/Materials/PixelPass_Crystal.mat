@@ -20,7 +20,7 @@ Material:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_Name: Demo_Crystal
+  m_Name: PixelPass_Crystal
   m_Shader: {fileID: 4800000, guid: acd0df4f527e44544a4c0e8d0648ad11, type: 3}
   m_Parent: {fileID: 0}
   m_ModifiedSerializedProperties: 0
