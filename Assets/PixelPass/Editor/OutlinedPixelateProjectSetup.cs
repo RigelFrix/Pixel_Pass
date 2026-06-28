@@ -18,6 +18,8 @@ namespace PixelPass.Editor
 
         private const string EffectShaderPath = "Assets/PixelPass/Shaders/OutlinedPixelate.shader";
         private const string StylizedToonShaderPath = "Assets/PixelPass/Shaders/StylizedToonLit.shader";
+        private const string CelCharacterShaderPath = "Assets/PixelPass/Shaders/CelCharacterLit.shader";
+        private const string CharacterMaterialPath = "Assets/PixelPass/Materials/PixelPass_Character.mat";
         private const string EffectMaterialPath = "Assets/PixelPass/Resources/PixelPass/OutlinedPixelate.mat";
         private const string CheckerTexturePath = "Assets/PixelPass/Textures/Checker.asset";
         private const string BoxMaterialPath = "Assets/PixelPass/Materials/PixelPass_Box.mat";
@@ -45,10 +47,63 @@ namespace PixelPass.Editor
             EnsureRendererFeature(MobileRendererPath, effectMaterial);
             EnsureVolumeOverride(SceneProfilePath);
 
+            Shader celShader = AssetDatabase.LoadAssetAtPath<Shader>(CelCharacterShaderPath);
+            if (celShader != null)
+                EnsureCharacterMaterial(celShader);
+
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
 
             Debug.Log("PixelPass: package setup applied successfully.");
+        }
+
+        [MenuItem("Tools/Pixel Pass/Create Character Cel Material")]
+        public static void CreateCharacterCelMaterial()
+        {
+            EnsureFolders();
+
+            Shader celShader = AssetDatabase.LoadAssetAtPath<Shader>(CelCharacterShaderPath);
+            if (celShader == null)
+                celShader = Shader.Find("PixelPass/Cel Character Lit");
+
+            if (celShader == null)
+                throw new MissingReferenceException($"Could not find cel character shader at {CelCharacterShaderPath}.");
+
+            Material characterMaterial = EnsureCharacterMaterial(celShader);
+
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh();
+
+            Selection.activeObject = characterMaterial;
+            EditorGUIUtility.PingObject(characterMaterial);
+
+            Debug.Log($"PixelPass: character cel material ready at {CharacterMaterialPath}.");
+        }
+
+        [MenuItem("Tools/Pixel Pass/Use Cel Visual Mode (Outlines Only)")]
+        public static void ApplyCelVisualMode()
+        {
+            VolumeProfile profile = AssetDatabase.LoadAssetAtPath<VolumeProfile>(SceneProfilePath);
+            if (profile == null)
+                throw new FileNotFoundException($"Could not find volume profile at {SceneProfilePath}.");
+
+            if (!profile.TryGet(out OutlinedPixelateVolume volume))
+                throw new MissingReferenceException("Volume profile is missing OutlinedPixelateVolume.");
+
+            volume.pixelSize.overrideState = true;
+            volume.pixelSize.value = 1;
+
+            volume.depthEdgeStrength.overrideState = true;
+            volume.depthEdgeStrength.value = 1.12f;
+
+            volume.normalEdgeStrength.overrideState = true;
+            volume.normalEdgeStrength.value = 1.32f;
+
+            EditorUtility.SetDirty(volume);
+            EditorUtility.SetDirty(profile);
+
+            AssetDatabase.SaveAssets();
+            Debug.Log("PixelPass: cel visual mode enabled (screen outlines on, pixelation off).");
         }
 
         [MenuItem("Tools/Pixel Pass/Rebuild Sample Scene")]
@@ -159,11 +214,11 @@ namespace PixelPass.Editor
             volume.referenceVerticalResolution.overrideState = true;
             volume.referenceVerticalResolution.value = 1080;
 
-            volume.limitToLayers.overrideState = true;
-            volume.limitToLayers.value = false;
-
             volume.affectedLayers.overrideState = true;
             volume.affectedLayers.value = ~0;
+
+            volume.outlineOnlyLayers.overrideState = true;
+            volume.outlineOnlyLayers.value = 0;
 
             EditorUtility.SetDirty(volume);
             EditorUtility.SetDirty(profile);
@@ -433,6 +488,39 @@ namespace PixelPass.Editor
             EditorUtility.SetDirty(mesh);
 
             return mesh;
+        }
+
+        private static Material EnsureCharacterMaterial(Shader shader)
+        {
+            Material material = AssetDatabase.LoadAssetAtPath<Material>(CharacterMaterialPath);
+            if (material == null)
+            {
+                material = new Material(shader)
+                {
+                    name = "PixelPass_Character"
+                };
+
+                AssetDatabase.CreateAsset(material, CharacterMaterialPath);
+            }
+
+            material.shader = shader;
+            material.SetColor("_BaseColor", new Color(0.82f, 0.78f, 0.72f, 1f));
+            material.SetColor("_HighlightColor", new Color(1f, 0.98f, 0.94f, 1f));
+            material.SetColor("_ShadowColor", new Color(0.42f, 0.48f, 0.62f, 1f));
+            material.SetColor("_RimColor", new Color(0.75f, 0.85f, 1f, 1f));
+            material.SetColor("_SpecularColor", Color.white);
+            material.SetFloat("_ShadeSteps", 3f);
+            material.SetFloat("_AmbientStrength", 0.4f);
+            material.SetFloat("_BandSoftness", 0.12f);
+            material.SetFloat("_Smoothness", 0.35f);
+            material.SetFloat("_SpecularThreshold", 0.82f);
+            material.SetFloat("_SpecularStrength", 0.22f);
+            material.SetFloat("_RimPower", 3.5f);
+            material.SetFloat("_RimStrength", 0.35f);
+
+            EditorUtility.SetDirty(material);
+
+            return material;
         }
 
         private static Material EnsureStylizedMaterial(

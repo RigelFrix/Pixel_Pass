@@ -1,0 +1,22 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a1b2c3d4e5f6789012345678abcdef03, type: 3}
+  m_Name: HitImpact_Library
+  m_EditorClassIdentifier: Assembly-CSharp::PixelPass.HitImpactLibrary
+  defaultPreset: {fileID: 11400000, guid: d4b8164031aa6fb468829b1959f8b5ab, type: 2}
+  lightHit: {fileID: 11400000, guid: d4b8164031aa6fb468829b1959f8b5ab, type: 2}
+  mediumHit: {fileID: 11400000, guid: d4b8164031aa6fb468829b1959f8b5ab, type: 2}
+  heavyHit: {fileID: 11400000, guid: ab20c1c2c3b983a489698f4caaeaab9c, type: 2}
+  critHit: {fileID: 11400000, guid: ab20c1c2c3b983a489698f4caaeaab9c, type: 2}
+  finisherHit: {fileID: 11400000, guid: ab20c1c2c3b983a489698f4caaeaab9c, type: 2}
+  mediumDamageThreshold: 25
+  heavyDamageThreshold: 55

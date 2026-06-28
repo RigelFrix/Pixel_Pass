@@ -26,6 +26,7 @@ MonoBehaviour:
     probeVolumeBlendStatesCS: {fileID: 0}
   m_RendererFeatures:
   - {fileID: 1292498359980590327}
+  - {fileID: 1586825843664171524}
   m_RendererFeatureMap: 
   m_UseNativeRenderPass: 1
   xrSystemData: {fileID: 0}
@@ -69,3 +70,17 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::PixelPass.OutlinedPixelateRendererFeature
   m_Active: 1
   m_Material: {fileID: 2100000, guid: 041dbfb0e55ecc34c92d3dcf36f65fd0, type: 2}
+--- !u!114 &1586825843664171524
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 8c28b3592be14ed4dbe03482c0e8378f, type: 3}
+  m_Name: Impact Frame
+  m_EditorClassIdentifier: Assembly-CSharp::PixelPass.ImpactFrameRendererFeature
+  m_Active: 1
+  m_Material: {fileID: 2100000, guid: 01ccdc81cead56345a54bff775d61201, type: 2}

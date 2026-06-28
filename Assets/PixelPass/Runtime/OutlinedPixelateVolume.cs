@@ -27,11 +27,11 @@ namespace PixelPass
         public ClampedIntParameter referenceVerticalResolution = new ClampedIntParameter(1080, 16, 4320);
 
         [Header("Target Filtering")]
-        [Tooltip("When enabled, the effect only applies to objects on the selected layers.")]
-        public BoolParameter limitToLayers = new BoolParameter(false);
-
-        [Tooltip("Objects on these layers receive the effect when layer filtering is enabled.")]
+        [Tooltip("Only objects on these layers receive pixelation and outlines. Everything applies the effect to the full frame; Nothing applies it to no objects.")]
         public LayerMaskParameter affectedLayers = new LayerMaskParameter(~0);
+
+        [Tooltip("Objects on these layers keep their original color but receive the same outline treatment. This is useful for a highlighted target.")]
+        public LayerMaskParameter outlineOnlyLayers = new LayerMaskParameter(0);
 
         public bool IsActive()
         {
