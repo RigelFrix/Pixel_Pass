@@ -302,14 +302,16 @@ MonoBehaviour:
   depthEdgeStrength:
     m_OverrideState: 1
     m_Value: 0.4
-  limitToLayers:
-    m_OverrideState: 0
-    m_Value: 0
   affectedLayers:
     m_OverrideState: 0
     m_Value:
       serializedVersion: 2
       m_Bits: 4294967295
+  outlineOnlyLayers:
+    m_OverrideState: 0
+    m_Value:
+      serializedVersion: 2
+      m_Bits: 0
 --- !u!114 &-4463884970436517307
 MonoBehaviour:
   m_ObjectHideFlags: 3

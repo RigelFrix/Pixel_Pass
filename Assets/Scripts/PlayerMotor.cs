@@ -1,0 +1,282 @@
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+[DisallowMultipleComponent]
+public class PlayerMotor : MonoBehaviour
+{
+    [Header("Movement")]
+    [SerializeField] private float walkSpeed = 4.5f;
+    [SerializeField] private float sprintSpeed = 7f;
+    [SerializeField] private float acceleration = 12f;
+    [SerializeField] private float rotationSpeed = 720f;
+
+    [Header("Jump")]
+    [SerializeField] private float jumpHeight = 1.2f;
+    [SerializeField] private float gravity = -20f;
+    [SerializeField] private float terminalVelocity = -30f;
+
+    [Header("References")]
+    [Tooltip("Optional. Leave empty to use the active Main Camera automatically.")]
+    [SerializeField] private Transform movementCamera;
+
+    private InputSystem_Actions inputActions;
+    private CameraTargeting targeting;
+    private CharacterController characterController;
+
+    private AnimationManager animationManager;
+
+    private Vector2 moveInput;
+    private float currentSpeed;
+    private float verticalVelocity;
+    private bool jumpRequested;
+    private bool isGrounded;
+
+    #region Unity Lifecycle
+
+    private void Awake()
+    {
+        inputActions = new InputSystem_Actions();
+        targeting = GetComponent<CameraTargeting>();
+        animationManager = GetComponent<AnimationManager>();
+        SetupCharacterController();
+        RefreshMovementCamera();
+    }
+
+    private void OnEnable()
+    {
+        inputActions?.Player.Enable();
+    }
+
+    private void OnDisable()
+    {
+        inputActions?.Player.Disable();
+    }
+
+    private void Update()
+    {
+        RefreshMovementCamera();
+        ReadInput();
+        HandleMovement();
+        HandleAnimation();
+    }
+
+    #endregion
+
+    #region Setup
+
+    private void SetupCharacterController()
+    {
+        characterController = GetComponent<CharacterController>();
+        if (characterController == null)
+        {
+            characterController = gameObject.AddComponent<CharacterController>();
+        }
+
+        CapsuleCollider capsuleCollider = GetComponent<CapsuleCollider>();
+        if (capsuleCollider == null)
+        {
+            return;
+        }
+
+        characterController.center = capsuleCollider.center;
+        characterController.radius = capsuleCollider.radius;
+        characterController.height = Mathf.Max(capsuleCollider.height, capsuleCollider.radius * 2f);
+        capsuleCollider.enabled = false;
+    }
+
+    private void RefreshMovementCamera()
+    {
+        if (movementCamera == null && Camera.main != null)
+        {
+            movementCamera = Camera.main.transform;
+        }
+    }
+
+    #endregion
+
+    #region Input
+
+    private void ReadInput()
+    {
+        moveInput = inputActions.Player.Move.ReadValue<Vector2>();
+        jumpRequested |= inputActions.Player.Jump.WasPressedThisFrame();
+    }
+
+    #endregion
+
+    #region Movement
+
+    private void HandleMovement()
+    {
+        isGrounded = characterController.isGrounded;
+        UpdateVerticalVelocity();
+        ApplyMovement();
+        isGrounded = characterController.isGrounded;
+    }
+
+    private void UpdateVerticalVelocity()
+    {
+        if (isGrounded && verticalVelocity < 0f)
+        {
+            verticalVelocity = -2f;
+        }
+
+        if (jumpRequested && isGrounded)
+        {
+            verticalVelocity = Mathf.Sqrt(jumpHeight * -2f * gravity);
+            isGrounded = false;
+        }
+
+        jumpRequested = false;
+        verticalVelocity = Mathf.Max(verticalVelocity + gravity * Time.deltaTime, terminalVelocity);
+    }
+
+    private void ApplyMovement()
+    {
+        Vector3 moveDirection = GetMoveDirection(moveInput);
+        bool hasMoveInput = moveDirection.sqrMagnitude > 0.001f;
+        float targetSpeed = hasMoveInput
+            ? inputActions.Player.Sprint.IsPressed() ? sprintSpeed : walkSpeed
+            : 0f;
+
+        currentSpeed = Mathf.MoveTowards(currentSpeed, targetSpeed, acceleration * Time.deltaTime);
+
+        Vector3 velocity = moveDirection * currentSpeed;
+        velocity.y = verticalVelocity;
+        characterController.Move(velocity * Time.deltaTime);
+
+        ApplyRotation(moveDirection, hasMoveInput);
+    }
+
+    private void ApplyRotation(Vector3 moveDirection, bool hasMoveInput)
+    {
+        if (TryGetLockOnRotation(out Quaternion lockOnRotation))
+        {
+            transform.rotation = Quaternion.RotateTowards(
+                transform.rotation,
+                lockOnRotation,
+                rotationSpeed * Time.deltaTime);
+            return;
+        }
+
+        if (!hasMoveInput)
+        {
+            return;
+        }
+
+        Quaternion targetRotation = Quaternion.LookRotation(moveDirection);
+        transform.rotation = Quaternion.RotateTowards(
+            transform.rotation,
+            targetRotation,
+            rotationSpeed * Time.deltaTime);
+    }
+
+    private Vector3 GetMoveDirection(Vector2 input)
+    {
+        if (movementCamera == null)
+        {
+            Vector3 localDirection = transform.forward * input.y + transform.right * input.x;
+            return localDirection.sqrMagnitude > 1f ? localDirection.normalized : localDirection;
+        }
+
+        Vector3 forward = Vector3.ProjectOnPlane(movementCamera.forward, Vector3.up).normalized;
+        Vector3 right = Vector3.ProjectOnPlane(movementCamera.right, Vector3.up).normalized;
+
+        if (forward.sqrMagnitude < 0.001f || right.sqrMagnitude < 0.001f)
+        {
+            forward = transform.forward;
+            right = transform.right;
+        }
+
+        Vector3 moveDirection = forward * input.y + right * input.x;
+        return moveDirection.sqrMagnitude > 1f ? moveDirection.normalized : moveDirection;
+    }
+
+    private bool TryGetLockOnRotation(out Quaternion lockOnRotation)
+    {
+        lockOnRotation = transform.rotation;
+
+        if (targeting == null || !targeting.HasTarget)
+        {
+            return false;
+        }
+
+        Transform targetTransform = targeting.CurrentTarget;
+        if (targetTransform == null)
+        {
+            return false;
+        }
+
+        CameraTargetable targetable = targetTransform.GetComponent<CameraTargetable>() ??
+                                      targetTransform.GetComponentInParent<CameraTargetable>();
+        Vector3 focusPoint = targetable != null ? targetable.FocusPoint : targetTransform.position;
+        Vector3 facingDirection = Vector3.ProjectOnPlane(focusPoint - transform.position, Vector3.up);
+        if (facingDirection.sqrMagnitude < 0.0001f)
+        {
+            return false;
+        }
+
+        lockOnRotation = Quaternion.LookRotation(facingDirection.normalized, Vector3.up);
+        return true;
+    }
+
+    #endregion
+
+    #region Animation
+
+    private void HandleAnimation()
+    {
+        if (animationManager == null)
+        {
+            return;
+        }
+
+        bool isLockedOn = targeting != null && targeting.HasTarget;
+        animationManager.SetLocomotionMode(isLockedOn);
+
+        if (isLockedOn)
+        {
+            UpdateLockOnAnimation();
+            return;
+        }
+
+        UpdateFreeRoamAnimation();
+    }
+
+    private void UpdateFreeRoamAnimation()
+    {
+        bool hasMoveInput = moveInput.sqrMagnitude > 0.001f;
+        float locomotionBlend = 0f;
+
+        if (hasMoveInput)
+        {
+            locomotionBlend = inputActions.Player.Sprint.IsPressed() ? 1f : 0.5f;
+        }
+
+        animationManager.UpdateFreeRoamAnimatorValues(locomotionBlend);
+    }
+
+    private void UpdateLockOnAnimation()
+    {
+        bool hasMoveInput = moveInput.sqrMagnitude > 0.001f;
+        if (!hasMoveInput)
+        {
+            animationManager.UpdateLockOnAnimatorValues(0f, 0f, 0f);
+            return;
+        }
+
+        Vector3 worldDirection = GetMoveDirection(moveInput);
+        Vector3 localDirection = transform.InverseTransformDirection(worldDirection);
+        Vector2 localInput = new Vector2(localDirection.x, localDirection.z);
+
+        if (localInput.sqrMagnitude > 0.001f)
+        {
+            localInput.Normalize();
+        }
+
+        float speed = inputActions.Player.Sprint.IsPressed() ? 1f : 0.5f;
+        animationManager.UpdateLockOnAnimatorValues(localInput.x, localInput.y, speed);
+    }
+
+    #endregion
+}

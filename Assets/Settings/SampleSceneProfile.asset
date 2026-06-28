@@ -65,23 +65,25 @@ MonoBehaviour:
   active: 1
   pixelSize:
     m_OverrideState: 1
-    m_Value: 6
+    m_Value: 4
   normalEdgeStrength:
     m_OverrideState: 1
-    m_Value: 0.3
+    m_Value: 0.86
   depthEdgeStrength:
     m_OverrideState: 1
-    m_Value: 0.4
+    m_Value: 1.12
   fixedPixelGrid:
     m_OverrideState: 1
     m_Value: 1
   referenceVerticalResolution:
     m_OverrideState: 1
-    m_Value: 1080
-  limitToLayers:
-    m_OverrideState: 1
-    m_Value: 0
+    m_Value: 1911
   affectedLayers:
+    m_OverrideState: 1
+    m_Value:
+      serializedVersion: 2
+      m_Bits: 4294967295
+  outlineOnlyLayers:
     m_OverrideState: 1
     m_Value:
       serializedVersion: 2

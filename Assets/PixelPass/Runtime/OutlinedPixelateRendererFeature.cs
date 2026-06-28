@@ -1,9 +1,9 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Experimental.Rendering;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.RenderGraphModule;
 using UnityEngine.Rendering.Universal;
-using System.Collections.Generic;
 
 namespace PixelPass
 {
@@ -35,12 +35,19 @@ namespace PixelPass
 
             if (m_LayerMaskMaterial == null)
             {
-                Shader maskShader = Shader.Find("Universal Render Pipeline/Unlit");
+                Shader maskShader = Shader.Find("Hidden/PixelPass/OutlinedPixelateMask");
+#if UNITY_EDITOR
+                if (maskShader == null)
+                    maskShader = UnityEditor.AssetDatabase.LoadAssetAtPath<Shader>(
+                        "Assets/PixelPass/Shaders/OutlinedPixelateMask.shader");
+#endif
+                if (maskShader == null)
+                    maskShader = Shader.Find("Universal Render Pipeline/Unlit");
+
                 if (maskShader != null)
                 {
                     m_LayerMaskMaterial = CoreUtils.CreateEngineMaterial(maskShader);
                     m_LayerMaskMaterial.name = "OutlinedPixelate_LayerMask";
-                    m_LayerMaskMaterial.SetColor("_BaseColor", Color.white);
                 }
             }
 
@@ -73,7 +80,6 @@ namespace PixelPass
 
         protected override void Dispose(bool disposing)
         {
-            m_Pass?.Dispose();
             m_Pass = null;
             CoreUtils.Destroy(m_LayerMaskMaterial);
             m_LayerMaskMaterial = null;
@@ -81,16 +87,21 @@ namespace PixelPass
 
         private sealed class OutlinedPixelatePass : ScriptableRenderPass
         {
-            private static readonly int BlitTextureId = Shader.PropertyToID("_BlitTexture");
-            private static readonly int LayerMaskTextureId = Shader.PropertyToID("_LayerMaskTexture");
+            private static readonly int SourceTextureId = Shader.PropertyToID("_SourceTexture");
+            private static readonly int LowColorTextureId = Shader.PropertyToID("_LowColorTexture");
+            private static readonly int LowDepthTextureId = Shader.PropertyToID("_LowDepthTexture");
+            private static readonly int LowNormalTextureId = Shader.PropertyToID("_LowNormalTexture");
+            private static readonly int LowMaskTextureId = Shader.PropertyToID("_LowMaskTexture");
+            private static readonly int LowOutlineMaskTextureId = Shader.PropertyToID("_LowOutlineMaskTexture");
+            private static readonly int LowEdgeTextureId = Shader.PropertyToID("_LowEdgeTexture");
+            private static readonly int CompositeTextureId = Shader.PropertyToID("_CompositeTexture");
             private static readonly int BlitScaleBiasId = Shader.PropertyToID("_BlitScaleBias");
-            private static readonly int PixelSizeId = Shader.PropertyToID("_PixelSize");
+            private static readonly int LowResolutionId = Shader.PropertyToID("_LowResolution");
             private static readonly int NormalEdgeStrengthId = Shader.PropertyToID("_NormalEdgeStrength");
             private static readonly int DepthEdgeStrengthId = Shader.PropertyToID("_DepthEdgeStrength");
-            private static readonly int RenderResolutionId = Shader.PropertyToID("_RenderResolution");
             private static readonly int UseLayerMaskId = Shader.PropertyToID("_UseLayerMask");
+            private static readonly int UseOutlineMaskId = Shader.PropertyToID("_UseOutlineMask");
             private static readonly List<ShaderTagId> SharedShaderTagIds = new List<ShaderTagId>(4);
-
             private static readonly MaterialPropertyBlock SharedPropertyBlock = new MaterialPropertyBlock();
 
             private readonly Material m_Material;
@@ -101,12 +112,20 @@ namespace PixelPass
             private float m_DepthEdgeStrength = 0.4f;
             private bool m_FixedPixelGrid = true;
             private int m_ReferenceVerticalResolution = 1080;
-            private bool m_LimitToLayers;
+            private bool m_UseLayerMask;
+            private bool m_UseOutlineOnlyMask;
             private LayerMask m_AffectedLayers = ~0;
+            private LayerMask m_OutlineOnlyLayers = 0;
 
-#if URP_COMPATIBILITY_MODE
-            private RTHandle m_CopiedColor;
-#endif
+            private enum ShaderPassIndex
+            {
+                CopySource = 0,
+                CopyDepth = 1,
+                CopyNormals = 2,
+                EdgeFactor = 3,
+                Composite = 4,
+                Upscale = 5
+            }
 
             public OutlinedPixelatePass(string passName, Material material, Material layerMaskMaterial)
             {
@@ -123,11 +142,28 @@ namespace PixelPass
                 m_DepthEdgeStrength = Mathf.Max(0f, volume.depthEdgeStrength.value);
                 m_FixedPixelGrid = volume.fixedPixelGrid.value;
                 m_ReferenceVerticalResolution = Mathf.Max(16, volume.referenceVerticalResolution.value);
-                m_LimitToLayers = volume.limitToLayers.value && volume.affectedLayers.value != 0;
                 m_AffectedLayers = volume.affectedLayers.value;
+                m_OutlineOnlyLayers = volume.outlineOnlyLayers.value;
+                m_UseLayerMask = ShouldUseLayerMask(m_AffectedLayers);
+                m_UseOutlineOnlyMask = ShouldUseOutlineOnlyMask(m_OutlineOnlyLayers);
             }
 
-            private static Vector4 GetRenderResolution(int width, int height, int pixelSize, bool fixedPixelGrid, int referenceVerticalResolution)
+            private static bool ShouldUseLayerMask(int layerMask)
+            {
+                return !IsAllLayersMask(layerMask);
+            }
+
+            private static bool IsAllLayersMask(int layerMask)
+            {
+                return layerMask == -1;
+            }
+
+            private static bool ShouldUseOutlineOnlyMask(int layerMask)
+            {
+                return layerMask != 0;
+            }
+
+            private static Vector4 GetLowResolution(int width, int height, int pixelSize, bool fixedPixelGrid, int referenceVerticalResolution)
             {
                 int effectiveHeight = height;
                 int effectiveWidth = width;
@@ -139,44 +175,178 @@ namespace PixelPass
                     effectiveWidth = Mathf.Max(1, Mathf.RoundToInt(effectiveHeight * aspect));
                 }
 
-                int renderWidth = Mathf.Max(1, Mathf.FloorToInt(effectiveWidth / (float)pixelSize));
-                int renderHeight = Mathf.Max(1, Mathf.FloorToInt(effectiveHeight / (float)pixelSize));
+                int lowWidth = Mathf.Max(1, Mathf.FloorToInt(effectiveWidth / (float)pixelSize));
+                int lowHeight = Mathf.Max(1, Mathf.FloorToInt(effectiveHeight / (float)pixelSize));
 
-                return new Vector4(
-                    renderWidth,
-                    renderHeight,
-                    1f / renderWidth,
-                    1f / renderHeight
-                );
+                return new Vector4(lowWidth, lowHeight, 1f / lowWidth, 1f / lowHeight);
             }
 
-            private static void ExecuteMainPass(
+            private static TextureDesc CreateLowResolutionDesc(RenderGraph renderGraph, TextureHandle referenceTexture, int width, int height, string name)
+            {
+                TextureDesc desc = renderGraph.GetTextureDesc(referenceTexture);
+                desc.width = width;
+                desc.height = height;
+                desc.name = name;
+                desc.msaaSamples = MSAASamples.None;
+                desc.clearBuffer = false;
+                desc.filterMode = FilterMode.Point;
+                desc.wrapMode = TextureWrapMode.Clamp;
+                desc.useMipMap = false;
+                desc.autoGenerateMips = false;
+                desc.depthBufferBits = DepthBits.None;
+                return desc;
+            }
+
+            private static void ExecuteCopyPass(RasterCommandBuffer cmd, Material material, int passIndex, RTHandle sourceTexture)
+            {
+                SharedPropertyBlock.Clear();
+                SharedPropertyBlock.SetVector(BlitScaleBiasId, new Vector4(1f, 1f, 0f, 0f));
+
+                if (sourceTexture != null)
+                    SharedPropertyBlock.SetTexture(SourceTextureId, sourceTexture);
+
+                cmd.DrawProcedural(Matrix4x4.identity, material, passIndex, MeshTopology.Triangles, 3, 1, SharedPropertyBlock);
+            }
+
+            private static void ExecuteCompositePass(
                 RasterCommandBuffer cmd,
-                RTHandle sourceTexture,
-                RTHandle layerMaskTexture,
                 Material material,
-                int pixelSize,
-                float normalEdgeStrength,
-                float depthEdgeStrength,
-                Vector4 renderResolution,
+                RTHandle lowColorTexture,
+                RTHandle lowEdgeTexture,
+                RTHandle lowMaskTexture,
                 bool useLayerMask)
             {
                 SharedPropertyBlock.Clear();
-
-                if (sourceTexture != null)
-                    SharedPropertyBlock.SetTexture(BlitTextureId, sourceTexture);
-
-                if (layerMaskTexture != null)
-                    SharedPropertyBlock.SetTexture(LayerMaskTextureId, layerMaskTexture);
-
                 SharedPropertyBlock.SetVector(BlitScaleBiasId, new Vector4(1f, 1f, 0f, 0f));
-                SharedPropertyBlock.SetFloat(PixelSizeId, pixelSize);
-                SharedPropertyBlock.SetFloat(NormalEdgeStrengthId, normalEdgeStrength);
-                SharedPropertyBlock.SetFloat(DepthEdgeStrengthId, depthEdgeStrength);
-                SharedPropertyBlock.SetVector(RenderResolutionId, renderResolution);
+                SharedPropertyBlock.SetTexture(LowColorTextureId, lowColorTexture);
+                SharedPropertyBlock.SetTexture(LowEdgeTextureId, lowEdgeTexture);
+
+                if (lowMaskTexture != null)
+                    SharedPropertyBlock.SetTexture(LowMaskTextureId, lowMaskTexture);
+
                 SharedPropertyBlock.SetFloat(UseLayerMaskId, useLayerMask ? 1f : 0f);
 
-                cmd.DrawProcedural(Matrix4x4.identity, material, 0, MeshTopology.Triangles, 3, 1, SharedPropertyBlock);
+                cmd.DrawProcedural(Matrix4x4.identity, material, (int)ShaderPassIndex.Composite, MeshTopology.Triangles, 3, 1, SharedPropertyBlock);
+            }
+
+            private static void ExecuteEdgePass(
+                RasterCommandBuffer cmd,
+                Material material,
+                RTHandle lowDepthTexture,
+                RTHandle lowNormalTexture,
+                Vector4 lowResolution,
+                float normalEdgeStrength,
+                float depthEdgeStrength)
+            {
+                SharedPropertyBlock.Clear();
+                SharedPropertyBlock.SetVector(BlitScaleBiasId, new Vector4(1f, 1f, 0f, 0f));
+                SharedPropertyBlock.SetTexture(LowDepthTextureId, lowDepthTexture);
+                SharedPropertyBlock.SetTexture(LowNormalTextureId, lowNormalTexture);
+                SharedPropertyBlock.SetVector(LowResolutionId, lowResolution);
+                SharedPropertyBlock.SetFloat(NormalEdgeStrengthId, normalEdgeStrength);
+                SharedPropertyBlock.SetFloat(DepthEdgeStrengthId, depthEdgeStrength);
+
+                cmd.DrawProcedural(Matrix4x4.identity, material, (int)ShaderPassIndex.EdgeFactor, MeshTopology.Triangles, 3, 1, SharedPropertyBlock);
+            }
+
+            private static void ExecuteUpscalePass(
+                RasterCommandBuffer cmd,
+                Material material,
+                RTHandle sourceTexture,
+                RTHandle compositeTexture,
+                RTHandle lowEdgeTexture,
+                RTHandle lowMaskTexture,
+                RTHandle lowOutlineMaskTexture,
+                bool useLayerMask,
+                bool useOutlineMask)
+            {
+                SharedPropertyBlock.Clear();
+                SharedPropertyBlock.SetVector(BlitScaleBiasId, new Vector4(1f, 1f, 0f, 0f));
+                SharedPropertyBlock.SetTexture(SourceTextureId, sourceTexture);
+                SharedPropertyBlock.SetTexture(CompositeTextureId, compositeTexture);
+                SharedPropertyBlock.SetTexture(LowEdgeTextureId, lowEdgeTexture);
+
+                if (lowMaskTexture != null)
+                    SharedPropertyBlock.SetTexture(LowMaskTextureId, lowMaskTexture);
+
+                if (lowOutlineMaskTexture != null)
+                    SharedPropertyBlock.SetTexture(LowOutlineMaskTextureId, lowOutlineMaskTexture);
+
+                SharedPropertyBlock.SetFloat(UseLayerMaskId, useLayerMask ? 1f : 0f);
+                SharedPropertyBlock.SetFloat(UseOutlineMaskId, useOutlineMask ? 1f : 0f);
+
+                cmd.DrawProcedural(Matrix4x4.identity, material, (int)ShaderPassIndex.Upscale, MeshTopology.Triangles, 3, 1, SharedPropertyBlock);
+            }
+
+            private TextureHandle CreateFullResolutionLayerMask(
+                RenderGraph renderGraph,
+                ContextContainer frameData,
+                UniversalResourceData resourcesData,
+                LayerMask layerMask,
+                string textureName,
+                string renderPassName)
+            {
+                using (var builder = renderGraph.AddRasterRenderPass<LayerMaskPassData>(renderPassName, out LayerMaskPassData passData, profilingSampler))
+                {
+                    TextureDesc maskDesc = renderGraph.GetTextureDesc(resourcesData.activeColorTexture);
+                    maskDesc.name = textureName;
+                    maskDesc.clearBuffer = true;
+                    maskDesc.clearColor = Color.black;
+                    maskDesc.msaaSamples = MSAASamples.None;
+                    maskDesc.format = GraphicsFormat.R8_UNorm;
+                    maskDesc.filterMode = FilterMode.Point;
+                    maskDesc.wrapMode = TextureWrapMode.Clamp;
+                    maskDesc.depthBufferBits = DepthBits.None;
+
+                    TextureHandle maskTexture = renderGraph.CreateTexture(maskDesc);
+                    passData.rendererListHandle = CreateLayerMaskRendererList(frameData, renderGraph, layerMask, m_LayerMaskMaterial);
+
+                    builder.UseRendererList(passData.rendererListHandle);
+                    builder.SetRenderAttachment(maskTexture, 0, AccessFlags.Write);
+                    builder.SetRenderAttachmentDepth(resourcesData.activeDepthTexture, AccessFlags.Read);
+
+                    builder.SetRenderFunc(static (LayerMaskPassData data, RasterGraphContext context) =>
+                    {
+                        context.cmd.ClearRenderTarget(RTClearFlags.Color, Color.black, 1f, 0);
+                        context.cmd.DrawRendererList(data.rendererListHandle);
+                    });
+
+                    return maskTexture;
+                }
+            }
+
+            private TextureHandle CreateLowResolutionMask(
+                RenderGraph renderGraph,
+                UniversalResourceData resourcesData,
+                TextureHandle fullMaskTexture,
+                int lowWidth,
+                int lowHeight,
+                string textureName,
+                string renderPassName)
+            {
+                if (!fullMaskTexture.IsValid())
+                    return TextureHandle.nullHandle;
+
+                TextureDesc lowMaskDesc = CreateLowResolutionDesc(renderGraph, resourcesData.activeColorTexture, lowWidth, lowHeight, textureName);
+                lowMaskDesc.format = GraphicsFormat.R8_UNorm;
+                TextureHandle lowMaskTexture = renderGraph.CreateTexture(lowMaskDesc);
+
+                using (var builder = renderGraph.AddRasterRenderPass<CopyPassData>(renderPassName, out CopyPassData passData, profilingSampler))
+                {
+                    passData.material = m_Material;
+                    passData.passIndex = (int)ShaderPassIndex.CopySource;
+                    passData.sourceTexture = fullMaskTexture;
+
+                    builder.UseTexture(passData.sourceTexture, AccessFlags.Read);
+                    builder.SetRenderAttachment(lowMaskTexture, 0, AccessFlags.Write);
+
+                    builder.SetRenderFunc(static (CopyPassData data, RasterGraphContext context) =>
+                    {
+                        ExecuteCopyPass(context.cmd, data.material, data.passIndex, data.sourceTexture);
+                    });
+                }
+
+                return lowMaskTexture;
             }
 
             private static RendererListHandle CreateLayerMaskRendererList(
@@ -213,172 +383,277 @@ namespace PixelPass
 
             private static void AddSupportedShaderTags(List<ShaderTagId> shaderTagIds)
             {
+                shaderTagIds.Add(new ShaderTagId("UniversalGBuffer"));
                 shaderTagIds.Add(new ShaderTagId("UniversalForwardOnly"));
                 shaderTagIds.Add(new ShaderTagId("UniversalForward"));
                 shaderTagIds.Add(new ShaderTagId("SRPDefaultUnlit"));
                 shaderTagIds.Add(new ShaderTagId("LightweightForward"));
             }
 
-#if URP_COMPATIBILITY_MODE
-            [System.Obsolete("This rendering path works in Compatibility Mode only, which is deprecated. Use the render graph API instead.")]
-            public override void OnCameraSetup(CommandBuffer cmd, ref RenderingData renderingData)
-            {
-                ResetTarget();
-
-                RenderTextureDescriptor descriptor = renderingData.cameraData.cameraTargetDescriptor;
-                descriptor.msaaSamples = 1;
-                descriptor.depthBufferBits = (int)DepthBits.None;
-
-                RenderingUtils.ReAllocateHandleIfNeeded(ref m_CopiedColor, descriptor, name: "_OutlinedPixelateColorCopy");
-            }
-
-            [System.Obsolete("This rendering path works in Compatibility Mode only, which is deprecated. Use the render graph API instead.")]
-            public override void Execute(ScriptableRenderContext context, ref RenderingData renderingData)
-            {
-                CommandBuffer cmd = CommandBufferPool.Get();
-
-                using (new ProfilingScope(cmd, profilingSampler))
-                {
-                    RasterCommandBuffer rasterCmd = CommandBufferHelpers.GetRasterCommandBuffer(cmd);
-
-                    CoreUtils.SetRenderTarget(cmd, m_CopiedColor);
-                    Blitter.BlitTexture(rasterCmd, renderingData.cameraData.renderer.cameraColorTargetHandle, new Vector4(1f, 1f, 0f, 0f), 0f, false);
-
-                    CoreUtils.SetRenderTarget(cmd, renderingData.cameraData.renderer.cameraColorTargetHandle);
-
-                    Vector4 renderResolution = GetRenderResolution(
-                        renderingData.cameraData.cameraTargetDescriptor.width,
-                        renderingData.cameraData.cameraTargetDescriptor.height,
-                        m_PixelSize,
-                        m_FixedPixelGrid,
-                        m_ReferenceVerticalResolution);
-
-                    ExecuteMainPass(
-                        rasterCmd,
-                        m_CopiedColor,
-                        null,
-                        m_Material,
-                        m_PixelSize,
-                        m_NormalEdgeStrength,
-                        m_DepthEdgeStrength,
-                        renderResolution,
-                        false);
-                }
-
-                context.ExecuteCommandBuffer(cmd);
-                cmd.Clear();
-                CommandBufferPool.Release(cmd);
-            }
-#endif
-
             public override void RecordRenderGraph(RenderGraph renderGraph, ContextContainer frameData)
             {
                 UniversalResourceData resourcesData = frameData.Get<UniversalResourceData>();
                 UniversalCameraData cameraData = frameData.Get<UniversalCameraData>();
-                TextureHandle layerMaskTexture = TextureHandle.nullHandle;
 
-                if (m_LimitToLayers)
+                if (!resourcesData.activeColorTexture.IsValid() ||
+                    !resourcesData.cameraDepthTexture.IsValid() ||
+                    !resourcesData.cameraNormalsTexture.IsValid() ||
+                    ((m_UseLayerMask || m_UseOutlineOnlyMask) && !resourcesData.activeDepthTexture.IsValid()))
                 {
-                    using (var builder = renderGraph.AddRasterRenderPass<LayerMaskPassData>($"{passName} Layer Mask", out LayerMaskPassData maskPassData, profilingSampler))
-                    {
-                        TextureDesc maskDesc = renderGraph.GetTextureDesc(resourcesData.activeColorTexture);
-                        maskDesc.name = "_OutlinedPixelateLayerMask";
-                        maskDesc.clearBuffer = true;
-                        maskDesc.clearColor = Color.black;
-                        maskDesc.msaaSamples = MSAASamples.None;
-                        maskDesc.format = GraphicsFormat.R8_UNorm;
-
-                        layerMaskTexture = renderGraph.CreateTexture(maskDesc);
-                        maskPassData.rendererListHandle = CreateLayerMaskRendererList(frameData, renderGraph, m_AffectedLayers, m_LayerMaskMaterial);
-
-                        if (!maskPassData.rendererListHandle.IsValid())
-                            return;
-
-                        builder.UseRendererList(maskPassData.rendererListHandle);
-                        builder.SetRenderAttachment(layerMaskTexture, 0, AccessFlags.Write);
-
-                        if (resourcesData.activeDepthTexture.IsValid())
-                            builder.SetRenderAttachmentDepth(resourcesData.activeDepthTexture, AccessFlags.Write);
-
-                        builder.SetRenderFunc(static (LayerMaskPassData data, RasterGraphContext context) =>
-                        {
-                            context.cmd.ClearRenderTarget(RTClearFlags.Color, Color.black, 1f, 0);
-                            context.cmd.DrawRendererList(data.rendererListHandle);
-                        });
-                    }
+                    return;
                 }
 
-                using (var builder = renderGraph.AddRasterRenderPass<PassData>(passName, out PassData passData, profilingSampler))
+                Vector4 lowResolution = GetLowResolution(
+                    cameraData.cameraTargetDescriptor.width,
+                    cameraData.cameraTargetDescriptor.height,
+                    m_PixelSize,
+                    m_FixedPixelGrid,
+                    m_ReferenceVerticalResolution);
+
+                int lowWidth = Mathf.Max(1, Mathf.RoundToInt(lowResolution.x));
+                int lowHeight = Mathf.Max(1, Mathf.RoundToInt(lowResolution.y));
+
+                TextureHandle fullLayerMaskTexture = TextureHandle.nullHandle;
+                if (m_UseLayerMask)
+                {
+                    fullLayerMaskTexture = CreateFullResolutionLayerMask(
+                        renderGraph,
+                        frameData,
+                        resourcesData,
+                        m_AffectedLayers,
+                        "_OutlinedPixelateLayerMask",
+                        $"{passName} Layer Mask");
+                }
+
+                TextureHandle fullOutlineMaskTexture = TextureHandle.nullHandle;
+                if (m_UseOutlineOnlyMask)
+                {
+                    fullOutlineMaskTexture = CreateFullResolutionLayerMask(
+                        renderGraph,
+                        frameData,
+                        resourcesData,
+                        m_OutlineOnlyLayers,
+                        "_OutlinedPixelateOutlineMask",
+                        $"{passName} Outline Mask");
+                }
+
+                TextureDesc lowColorDesc = CreateLowResolutionDesc(renderGraph, resourcesData.activeColorTexture, lowWidth, lowHeight, "_OutlinedPixelateLowColor");
+                TextureHandle lowColorTexture = renderGraph.CreateTexture(lowColorDesc);
+
+                using (var builder = renderGraph.AddRasterRenderPass<CopyPassData>($"{passName} Low Color", out CopyPassData passData, profilingSampler))
                 {
                     passData.material = m_Material;
-                    passData.pixelSize = m_PixelSize;
+                    passData.passIndex = (int)ShaderPassIndex.CopySource;
+                    passData.sourceTexture = resourcesData.activeColorTexture;
+
+                    builder.UseTexture(passData.sourceTexture, AccessFlags.Read);
+                    builder.SetRenderAttachment(lowColorTexture, 0, AccessFlags.Write);
+
+                    builder.SetRenderFunc(static (CopyPassData data, RasterGraphContext context) =>
+                    {
+                        ExecuteCopyPass(context.cmd, data.material, data.passIndex, data.sourceTexture);
+                    });
+                }
+
+                TextureDesc lowDepthDesc = CreateLowResolutionDesc(renderGraph, resourcesData.activeColorTexture, lowWidth, lowHeight, "_OutlinedPixelateLowDepth");
+                lowDepthDesc.format = GraphicsFormat.R32_SFloat;
+                TextureHandle lowDepthTexture = renderGraph.CreateTexture(lowDepthDesc);
+
+                using (var builder = renderGraph.AddRasterRenderPass<CopyPassData>($"{passName} Low Depth", out CopyPassData passData, profilingSampler))
+                {
+                    passData.material = m_Material;
+                    passData.passIndex = (int)ShaderPassIndex.CopyDepth;
+
+                    builder.UseTexture(resourcesData.cameraDepthTexture, AccessFlags.Read);
+                    builder.SetRenderAttachment(lowDepthTexture, 0, AccessFlags.Write);
+
+                    builder.SetRenderFunc(static (CopyPassData data, RasterGraphContext context) =>
+                    {
+                        ExecuteCopyPass(context.cmd, data.material, data.passIndex, null);
+                    });
+                }
+
+                TextureDesc lowNormalDesc = CreateLowResolutionDesc(renderGraph, resourcesData.activeColorTexture, lowWidth, lowHeight, "_OutlinedPixelateLowNormals");
+                lowNormalDesc.format = GraphicsFormat.R16G16B16A16_SFloat;
+                TextureHandle lowNormalTexture = renderGraph.CreateTexture(lowNormalDesc);
+
+                using (var builder = renderGraph.AddRasterRenderPass<CopyPassData>($"{passName} Low Normals", out CopyPassData passData, profilingSampler))
+                {
+                    passData.material = m_Material;
+                    passData.passIndex = (int)ShaderPassIndex.CopyNormals;
+
+                    builder.UseTexture(resourcesData.cameraNormalsTexture, AccessFlags.Read);
+                    builder.SetRenderAttachment(lowNormalTexture, 0, AccessFlags.Write);
+
+                    builder.SetRenderFunc(static (CopyPassData data, RasterGraphContext context) =>
+                    {
+                        ExecuteCopyPass(context.cmd, data.material, data.passIndex, null);
+                    });
+                }
+
+                TextureHandle lowMaskTexture = CreateLowResolutionMask(
+                    renderGraph,
+                    resourcesData,
+                    fullLayerMaskTexture,
+                    lowWidth,
+                    lowHeight,
+                    "_OutlinedPixelateLowMask",
+                    $"{passName} Low Mask");
+
+                TextureHandle lowOutlineMaskTexture = CreateLowResolutionMask(
+                    renderGraph,
+                    resourcesData,
+                    fullOutlineMaskTexture,
+                    lowWidth,
+                    lowHeight,
+                    "_OutlinedPixelateLowOutlineMask",
+                    $"{passName} Low Outline Mask");
+
+                TextureDesc lowEdgeDesc = CreateLowResolutionDesc(renderGraph, resourcesData.activeColorTexture, lowWidth, lowHeight, "_OutlinedPixelateLowEdge");
+                lowEdgeDesc.format = GraphicsFormat.R16_SFloat;
+                TextureHandle lowEdgeTexture = renderGraph.CreateTexture(lowEdgeDesc);
+
+                using (var builder = renderGraph.AddRasterRenderPass<EdgePassData>($"{passName} Edge Factor", out EdgePassData passData, profilingSampler))
+                {
+                    passData.material = m_Material;
+                    passData.lowDepthTexture = lowDepthTexture;
+                    passData.lowNormalTexture = lowNormalTexture;
+                    passData.lowResolution = lowResolution;
                     passData.normalEdgeStrength = m_NormalEdgeStrength;
                     passData.depthEdgeStrength = m_DepthEdgeStrength;
-                    passData.renderResolution = GetRenderResolution(
-                        cameraData.cameraTargetDescriptor.width,
-                        cameraData.cameraTargetDescriptor.height,
-                        m_PixelSize,
-                        m_FixedPixelGrid,
-                        m_ReferenceVerticalResolution);
-                    passData.inputTexture = resourcesData.activeColorTexture;
-                    passData.layerMaskTexture = layerMaskTexture;
-                    passData.useLayerMask = layerMaskTexture.IsValid();
 
-                    if (passData.inputTexture.IsValid())
-                        builder.UseTexture(passData.inputTexture, AccessFlags.Read);
+                    builder.UseTexture(passData.lowDepthTexture, AccessFlags.Read);
+                    builder.UseTexture(passData.lowNormalTexture, AccessFlags.Read);
+                    builder.SetRenderAttachment(lowEdgeTexture, 0, AccessFlags.Write);
 
-                    if (passData.layerMaskTexture.IsValid())
-                        builder.UseTexture(passData.layerMaskTexture, AccessFlags.Read);
-
-                    if (resourcesData.cameraDepthTexture.IsValid())
-                        builder.UseTexture(resourcesData.cameraDepthTexture, AccessFlags.Read);
-
-                    if (resourcesData.cameraNormalsTexture.IsValid())
-                        builder.UseTexture(resourcesData.cameraNormalsTexture, AccessFlags.Read);
-
-                    TextureDesc destinationDesc = renderGraph.GetTextureDesc(resourcesData.activeColorTexture);
-                    destinationDesc.name = "_OutlinedPixelateColor";
-                    destinationDesc.clearBuffer = false;
-                    destinationDesc.msaaSamples = MSAASamples.None;
-
-                    TextureHandle destination = renderGraph.CreateTexture(destinationDesc);
-                    builder.SetRenderAttachment(destination, 0, AccessFlags.Write);
-
-                    builder.SetRenderFunc(static (PassData data, RasterGraphContext context) =>
+                    builder.SetRenderFunc(static (EdgePassData data, RasterGraphContext context) =>
                     {
-                        ExecuteMainPass(
+                        ExecuteEdgePass(
                             context.cmd,
-                            data.inputTexture.IsValid() ? data.inputTexture : null,
-                            data.layerMaskTexture.IsValid() ? data.layerMaskTexture : null,
                             data.material,
-                            data.pixelSize,
+                            data.lowDepthTexture,
+                            data.lowNormalTexture,
+                            data.lowResolution,
                             data.normalEdgeStrength,
-                            data.depthEdgeStrength,
-                            data.renderResolution,
+                            data.depthEdgeStrength);
+                    });
+                }
+
+                TextureDesc lowCompositeDesc = CreateLowResolutionDesc(renderGraph, resourcesData.activeColorTexture, lowWidth, lowHeight, "_OutlinedPixelateLowComposite");
+                TextureHandle lowCompositeTexture = renderGraph.CreateTexture(lowCompositeDesc);
+
+                using (var builder = renderGraph.AddRasterRenderPass<CompositePassData>($"{passName} Composite", out CompositePassData passData, profilingSampler))
+                {
+                    passData.material = m_Material;
+                    passData.lowColorTexture = lowColorTexture;
+                    passData.lowEdgeTexture = lowEdgeTexture;
+                    passData.lowMaskTexture = lowMaskTexture;
+                    passData.useLayerMask = lowMaskTexture.IsValid();
+
+                    builder.UseTexture(passData.lowColorTexture, AccessFlags.Read);
+                    builder.UseTexture(passData.lowEdgeTexture, AccessFlags.Read);
+
+                    if (passData.lowMaskTexture.IsValid())
+                        builder.UseTexture(passData.lowMaskTexture, AccessFlags.Read);
+
+                    builder.SetRenderAttachment(lowCompositeTexture, 0, AccessFlags.Write);
+
+                    builder.SetRenderFunc(static (CompositePassData data, RasterGraphContext context) =>
+                    {
+                        ExecuteCompositePass(
+                            context.cmd,
+                            data.material,
+                            data.lowColorTexture,
+                            data.lowEdgeTexture,
+                            data.lowMaskTexture.IsValid() ? data.lowMaskTexture : null,
                             data.useLayerMask);
                     });
-
-                    resourcesData.cameraColor = destination;
                 }
+
+                TextureDesc destinationDesc = renderGraph.GetTextureDesc(resourcesData.activeColorTexture);
+                destinationDesc.name = "_OutlinedPixelateColor";
+                destinationDesc.clearBuffer = false;
+                destinationDesc.msaaSamples = MSAASamples.None;
+
+                TextureHandle destination = renderGraph.CreateTexture(destinationDesc);
+
+                using (var builder = renderGraph.AddRasterRenderPass<UpscalePassData>($"{passName} Upscale", out UpscalePassData passData, profilingSampler))
+                {
+                    passData.material = m_Material;
+                    passData.sourceTexture = resourcesData.activeColorTexture;
+                    passData.compositeTexture = lowCompositeTexture;
+                    passData.lowEdgeTexture = lowEdgeTexture;
+                    passData.lowMaskTexture = lowMaskTexture;
+                    passData.lowOutlineMaskTexture = lowOutlineMaskTexture;
+                    passData.useLayerMask = lowMaskTexture.IsValid();
+                    passData.useOutlineMask = lowOutlineMaskTexture.IsValid();
+
+                    builder.UseTexture(passData.sourceTexture, AccessFlags.Read);
+                    builder.UseTexture(passData.compositeTexture, AccessFlags.Read);
+                    builder.UseTexture(passData.lowEdgeTexture, AccessFlags.Read);
+
+                    if (passData.lowMaskTexture.IsValid())
+                        builder.UseTexture(passData.lowMaskTexture, AccessFlags.Read);
+
+                    if (passData.lowOutlineMaskTexture.IsValid())
+                        builder.UseTexture(passData.lowOutlineMaskTexture, AccessFlags.Read);
+
+                    builder.SetRenderAttachment(destination, 0, AccessFlags.Write);
+
+                    builder.SetRenderFunc(static (UpscalePassData data, RasterGraphContext context) =>
+                    {
+                        ExecuteUpscalePass(
+                            context.cmd,
+                            data.material,
+                            data.sourceTexture,
+                            data.compositeTexture,
+                            data.lowEdgeTexture,
+                            data.lowMaskTexture.IsValid() ? data.lowMaskTexture : null,
+                            data.lowOutlineMaskTexture.IsValid() ? data.lowOutlineMaskTexture : null,
+                            data.useLayerMask,
+                            data.useOutlineMask);
+                    });
+                }
+
+                resourcesData.cameraColor = destination;
             }
 
-            public void Dispose()
-            {
-#if URP_COMPATIBILITY_MODE
-                m_CopiedColor?.Release();
-#endif
-            }
-
-            private sealed class PassData
+            private sealed class CopyPassData
             {
                 public Material material;
-                public TextureHandle inputTexture;
-                public TextureHandle layerMaskTexture;
-                public int pixelSize;
+                public TextureHandle sourceTexture;
+                public int passIndex;
+            }
+
+            private sealed class EdgePassData
+            {
+                public Material material;
+                public TextureHandle lowDepthTexture;
+                public TextureHandle lowNormalTexture;
+                public Vector4 lowResolution;
                 public float normalEdgeStrength;
                 public float depthEdgeStrength;
-                public Vector4 renderResolution;
+            }
+
+            private sealed class CompositePassData
+            {
+                public Material material;
+                public TextureHandle lowColorTexture;
+                public TextureHandle lowEdgeTexture;
+                public TextureHandle lowMaskTexture;
                 public bool useLayerMask;
+            }
+
+            private sealed class UpscalePassData
+            {
+                public Material material;
+                public TextureHandle sourceTexture;
+                public TextureHandle compositeTexture;
+                public TextureHandle lowEdgeTexture;
+                public TextureHandle lowMaskTexture;
+                public TextureHandle lowOutlineMaskTexture;
+                public bool useLayerMask;
+                public bool useOutlineMask;
             }
 
             private sealed class LayerMaskPassData

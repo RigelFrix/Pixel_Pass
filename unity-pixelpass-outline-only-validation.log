@@ -1,0 +1,20 @@
+[Licensing::Module] Trying to connect to existing licensing client channel...
+Built from '6000.3/staging' branch; Version is '6000.3.10f1 (e35f0c77bd8e) revision 14901004'; Using compiler version '194234433'; Build Type 'Release'
+[Licensing::IpcConnector] Successfully connected to: "LicenseClient-Rigel" at "2026-06-13T09:49:46.5609384Z"
+OS: 'Windows 10  (10.0.19045) 64bit Core' Language: 'en' Physical Memory: 16345 MB
+BatchMode: 1, IsHumanControllingUs: 0, StartBugReporterOnCrash: 0, Is64bit: 1
+System  architecture: x64
+Process architecture: x64
+Date: 2026-06-13T09:49:46Z
+
+COMMAND LINE ARGUMENTS:
+C:\Program Files\Unity\Hub\Editor\6000.3.10f1\Editor\Unity.exe
+-batchmode
+-quit
+-projectPath
+C:\Users\Rigel\Documents\PersonalGitHub\Pixel_Pass
+-logFile
+C:\Users\Rigel\Documents\PersonalGitHub\Pixel_Pass\unity-pixelpass-outline-only-validation.log
+Successfully changed project path to: C:\Users\Rigel\Documents\PersonalGitHub\Pixel_Pass
+C:/Users/Rigel/Documents/PersonalGitHub/Pixel_Pass
+Exiting without the bug reporter. Application will terminate with return code 1
