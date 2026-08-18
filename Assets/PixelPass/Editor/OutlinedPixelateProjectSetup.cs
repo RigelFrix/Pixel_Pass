@@ -90,8 +90,8 @@ namespace PixelPass.Editor
             if (!profile.TryGet(out OutlinedPixelateVolume volume))
                 throw new MissingReferenceException("Volume profile is missing OutlinedPixelateVolume.");
 
-            volume.pixelSize.overrideState = true;
-            volume.pixelSize.value = 1;
+            volume.pixelation.overrideState = true;
+            volume.pixelation.value = false;
 
             volume.depthEdgeStrength.overrideState = true;
             volume.depthEdgeStrength.value = 1.12f;
@@ -199,20 +199,17 @@ namespace PixelPass.Editor
 
             volume.active = true;
 
-            volume.pixelSize.overrideState = true;
-            volume.pixelSize.value = 6;
+            volume.pixelation.overrideState = true;
+            volume.pixelation.value = true;
+
+            volume.pixelSizeMultiplier.overrideState = true;
+            volume.pixelSizeMultiplier.value = 1;
 
             volume.normalEdgeStrength.overrideState = true;
             volume.normalEdgeStrength.value = 0.3f;
 
             volume.depthEdgeStrength.overrideState = true;
             volume.depthEdgeStrength.value = 0.4f;
-
-            volume.fixedPixelGrid.overrideState = true;
-            volume.fixedPixelGrid.value = true;
-
-            volume.referenceVerticalResolution.overrideState = true;
-            volume.referenceVerticalResolution.value = 1080;
 
             volume.affectedLayers.overrideState = true;
             volume.affectedLayers.value = ~0;
@@ -244,7 +241,7 @@ namespace PixelPass.Editor
         {
             Camera camera = Camera.main;
             if (camera == null)
-                camera = Object.FindFirstObjectByType<Camera>();
+                camera = Object.FindAnyObjectByType<Camera>();
 
             if (camera == null)
                 throw new MissingReferenceException("SampleScene is missing a camera.");
@@ -264,7 +261,7 @@ namespace PixelPass.Editor
         private static void ConfigureDirectionalLight()
         {
             GameObject lightObject = GameObject.Find("Directional Light");
-            Light light = lightObject != null ? lightObject.GetComponent<Light>() : Object.FindFirstObjectByType<Light>();
+            Light light = lightObject != null ? lightObject.GetComponent<Light>() : Object.FindAnyObjectByType<Light>();
             if (light == null)
                 throw new MissingReferenceException("SampleScene is missing a directional light.");
 
@@ -290,7 +287,7 @@ namespace PixelPass.Editor
 
         private static void ConfigureGlobalVolume()
         {
-            Volume volume = Object.FindFirstObjectByType<Volume>();
+            Volume volume = Object.FindAnyObjectByType<Volume>();
             if (volume == null)
                 throw new MissingReferenceException("SampleScene is missing the global volume.");
 

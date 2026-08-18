@@ -15,6 +15,12 @@ namespace PixelPass
         [HideInInspector]
         private Material m_Material;
 
+        [SerializeField]
+        [Min(16)]
+        [Tooltip("Grid height used for cameras that have no Pixel Perfect Grid of their own, such as the Scene view. " +
+                 "Ignored whenever a Pixel Perfect Grid exists, since its settings are used instead so previews match the game.")]
+        private int m_FallbackReferencePixelHeight = 360;
+
         private Material m_LayerMaskMaterial;
         private OutlinedPixelatePass m_Pass;
 
@@ -71,11 +77,31 @@ namespace PixelPass
             if (volume == null || !volume.IsActive())
                 return;
 
+            PixelPerfectGrid activeGrid = PixelPerfectGrid.Active;
+            int referenceHeight = activeGrid != null ? activeGrid.ReferencePixelHeight : m_FallbackReferencePixelHeight;
+            int maxUpscale = activeGrid != null ? activeGrid.MaxUpscaleFactor : 16;
+
             m_Pass.renderPassEvent = RenderPassEvent.AfterRenderingPostProcessing;
             m_Pass.ConfigureInput(ScriptableRenderPassInput.Depth | ScriptableRenderPassInput.Normal);
-            m_Pass.Setup(volume);
+            m_Pass.Setup(volume, ResolveGrid(renderingData.cameraData.camera), referenceHeight, maxUpscale);
 
             renderer.EnqueuePass(m_Pass);
+        }
+
+        /// <summary>
+        /// Only the grid's own camera gets the pixel perfect treatment. Scene view and any
+        /// secondary camera fall back to the volume's reference grid so the editor still
+        /// previews the effect without inheriting the game camera's snap state.
+        /// </summary>
+        private static PixelPerfectGrid ResolveGrid(Camera camera)
+        {
+            PixelPerfectGrid grid = PixelPerfectGrid.Active;
+            if (grid == null || !grid.isActiveAndEnabled || grid.TargetCamera != camera)
+            {
+                return null;
+            }
+
+            return grid;
         }
 
         protected override void Dispose(bool disposing)
@@ -99,23 +125,34 @@ namespace PixelPass
             private static readonly int LowResolutionId = Shader.PropertyToID("_LowResolution");
             private static readonly int NormalEdgeStrengthId = Shader.PropertyToID("_NormalEdgeStrength");
             private static readonly int DepthEdgeStrengthId = Shader.PropertyToID("_DepthEdgeStrength");
+            private static readonly int DepthEdgeThresholdId = Shader.PropertyToID("_DepthEdgeThreshold");
+            private static readonly int DepthEdgeSoftnessId = Shader.PropertyToID("_DepthEdgeSoftness");
+            private static readonly int NormalEdgeThresholdId = Shader.PropertyToID("_NormalEdgeThreshold");
+            private static readonly int NormalEdgeDepthToleranceId = Shader.PropertyToID("_NormalEdgeDepthTolerance");
+            private static readonly int NormalEdgeBiasId = Shader.PropertyToID("_NormalEdgeBias");
             private static readonly int UseLayerMaskId = Shader.PropertyToID("_UseLayerMask");
             private static readonly int UseOutlineMaskId = Shader.PropertyToID("_UseOutlineMask");
+            private static readonly int SubPixelOffsetId = Shader.PropertyToID("_SubPixelOffset");
             private static readonly List<ShaderTagId> SharedShaderTagIds = new List<ShaderTagId>(4);
             private static readonly MaterialPropertyBlock SharedPropertyBlock = new MaterialPropertyBlock();
 
             private readonly Material m_Material;
             private readonly Material m_LayerMaskMaterial;
 
-            private int m_PixelSize = 6;
             private float m_NormalEdgeStrength = 0.3f;
             private float m_DepthEdgeStrength = 0.4f;
-            private bool m_FixedPixelGrid = true;
-            private int m_ReferenceVerticalResolution = 1080;
+            private EdgeTuning m_EdgeTuning = EdgeTuning.Default;
+            private bool m_PixelationEnabled = true;
+            private int m_PixelMultiplier = 1;
+            private int m_ReferencePixelHeight = 360;
+            private int m_MaxUpscaleFactor = 16;
             private bool m_UseLayerMask;
             private bool m_UseOutlineOnlyMask;
             private LayerMask m_AffectedLayers = ~0;
             private LayerMask m_OutlineOnlyLayers = 0;
+            private int m_GridWidth;
+            private int m_GridHeight;
+            private Vector2 m_SubPixelOffset;
 
             private enum ShaderPassIndex
             {
@@ -135,17 +172,32 @@ namespace PixelPass
                 requiresIntermediateTexture = true;
             }
 
-            public void Setup(OutlinedPixelateVolume volume)
+            public void Setup(OutlinedPixelateVolume volume, PixelPerfectGrid grid, int referencePixelHeight, int maxUpscaleFactor)
             {
-                m_PixelSize = Mathf.Max(1, volume.pixelSize.value);
                 m_NormalEdgeStrength = Mathf.Max(0f, volume.normalEdgeStrength.value);
                 m_DepthEdgeStrength = Mathf.Max(0f, volume.depthEdgeStrength.value);
-                m_FixedPixelGrid = volume.fixedPixelGrid.value;
-                m_ReferenceVerticalResolution = Mathf.Max(16, volume.referenceVerticalResolution.value);
+                m_EdgeTuning = EdgeTuning.FromVolume(volume);
+                m_PixelationEnabled = volume.pixelation.value;
+                m_PixelMultiplier = Mathf.Max(1, volume.pixelSizeMultiplier.value);
+                m_ReferencePixelHeight = referencePixelHeight;
+                m_MaxUpscaleFactor = maxUpscaleFactor;
                 m_AffectedLayers = volume.affectedLayers.value;
                 m_OutlineOnlyLayers = volume.outlineOnlyLayers.value;
                 m_UseLayerMask = ShouldUseLayerMask(m_AffectedLayers);
                 m_UseOutlineOnlyMask = ShouldUseOutlineOnlyMask(m_OutlineOnlyLayers);
+
+                if (grid != null)
+                {
+                    m_GridWidth = grid.GridWidth;
+                    m_GridHeight = grid.GridHeight;
+                    m_SubPixelOffset = grid.SubPixelOffset;
+                }
+                else
+                {
+                    m_GridWidth = 0;
+                    m_GridHeight = 0;
+                    m_SubPixelOffset = Vector2.zero;
+                }
             }
 
             private static bool ShouldUseLayerMask(int layerMask)
@@ -163,22 +215,20 @@ namespace PixelPass
                 return layerMask != 0;
             }
 
-            private static Vector4 GetLowResolution(int width, int height, int pixelSize, bool fixedPixelGrid, int referenceVerticalResolution)
+            /// <summary>
+            /// Grid for a camera that has no <see cref="PixelPerfectGrid"/> of its own. Uses the same
+            /// whole number rule so the Scene view previews the same chunkiness as the game.
+            /// </summary>
+            private Vector2Int GetFallbackGridSize(int width, int height)
             {
-                int effectiveHeight = height;
-                int effectiveWidth = width;
-
-                if (fixedPixelGrid)
+                if (!m_PixelationEnabled)
                 {
-                    effectiveHeight = Mathf.Max(1, referenceVerticalResolution);
-                    float aspect = height > 0 ? width / (float)height : 1f;
-                    effectiveWidth = Mathf.Max(1, Mathf.RoundToInt(effectiveHeight * aspect));
+                    return new Vector2Int(width, height);
                 }
 
-                int lowWidth = Mathf.Max(1, Mathf.FloorToInt(effectiveWidth / (float)pixelSize));
-                int lowHeight = Mathf.Max(1, Mathf.FloorToInt(effectiveHeight / (float)pixelSize));
-
-                return new Vector4(lowWidth, lowHeight, 1f / lowWidth, 1f / lowHeight);
+                int scale = PixelPerfectGrid.ComputeUpscaleFactor(height, m_ReferencePixelHeight, m_MaxUpscaleFactor)
+                            * m_PixelMultiplier;
+                return PixelPerfectGrid.ComputeGridSize(width, height, scale);
             }
 
             private static TextureDesc CreateLowResolutionDesc(RenderGraph renderGraph, TextureHandle referenceTexture, int width, int height, string name)
@@ -236,7 +286,8 @@ namespace PixelPass
                 RTHandle lowNormalTexture,
                 Vector4 lowResolution,
                 float normalEdgeStrength,
-                float depthEdgeStrength)
+                float depthEdgeStrength,
+                EdgeTuning tuning)
             {
                 SharedPropertyBlock.Clear();
                 SharedPropertyBlock.SetVector(BlitScaleBiasId, new Vector4(1f, 1f, 0f, 0f));
@@ -245,6 +296,11 @@ namespace PixelPass
                 SharedPropertyBlock.SetVector(LowResolutionId, lowResolution);
                 SharedPropertyBlock.SetFloat(NormalEdgeStrengthId, normalEdgeStrength);
                 SharedPropertyBlock.SetFloat(DepthEdgeStrengthId, depthEdgeStrength);
+                SharedPropertyBlock.SetFloat(DepthEdgeThresholdId, tuning.DepthEdgeThreshold);
+                SharedPropertyBlock.SetFloat(DepthEdgeSoftnessId, tuning.DepthEdgeSoftness);
+                SharedPropertyBlock.SetFloat(NormalEdgeThresholdId, tuning.NormalEdgeThreshold);
+                SharedPropertyBlock.SetFloat(NormalEdgeDepthToleranceId, tuning.NormalEdgeDepthTolerance);
+                SharedPropertyBlock.SetVector(NormalEdgeBiasId, tuning.NormalEdgeBias);
 
                 cmd.DrawProcedural(Matrix4x4.identity, material, (int)ShaderPassIndex.EdgeFactor, MeshTopology.Triangles, 3, 1, SharedPropertyBlock);
             }
@@ -258,10 +314,12 @@ namespace PixelPass
                 RTHandle lowMaskTexture,
                 RTHandle lowOutlineMaskTexture,
                 bool useLayerMask,
-                bool useOutlineMask)
+                bool useOutlineMask,
+                Vector4 subPixelOffset)
             {
                 SharedPropertyBlock.Clear();
                 SharedPropertyBlock.SetVector(BlitScaleBiasId, new Vector4(1f, 1f, 0f, 0f));
+                SharedPropertyBlock.SetVector(SubPixelOffsetId, subPixelOffset);
                 SharedPropertyBlock.SetTexture(SourceTextureId, sourceTexture);
                 SharedPropertyBlock.SetTexture(CompositeTextureId, compositeTexture);
                 SharedPropertyBlock.SetTexture(LowEdgeTextureId, lowEdgeTexture);
@@ -403,15 +461,28 @@ namespace PixelPass
                     return;
                 }
 
-                Vector4 lowResolution = GetLowResolution(
-                    cameraData.cameraTargetDescriptor.width,
-                    cameraData.cameraTargetDescriptor.height,
-                    m_PixelSize,
-                    m_FixedPixelGrid,
-                    m_ReferenceVerticalResolution);
+                int targetWidth = Mathf.Max(1, cameraData.cameraTargetDescriptor.width);
+                int targetHeight = Mathf.Max(1, cameraData.cameraTargetDescriptor.height);
 
-                int lowWidth = Mathf.Max(1, Mathf.RoundToInt(lowResolution.x));
-                int lowHeight = Mathf.Max(1, Mathf.RoundToInt(lowResolution.y));
+                // The camera's own grid already accounts for the snap it applied this frame, so it
+                // wins. Anything else, such as the Scene view, derives an equivalent grid instead.
+                Vector2Int grid = m_GridWidth > 0 && m_GridHeight > 0
+                    ? new Vector2Int(m_GridWidth, m_GridHeight)
+                    : GetFallbackGridSize(targetWidth, targetHeight);
+
+                // A render scale other than 1 breaks the whole number upscale the grid assumes,
+                // so clamp rather than allocate a buffer larger than the target it feeds.
+                int lowWidth = Mathf.Clamp(grid.x, 1, targetWidth);
+                int lowHeight = Mathf.Clamp(grid.y, 1, targetHeight);
+                Vector4 lowResolution = new Vector4(lowWidth, lowHeight, 1f / lowWidth, 1f / lowHeight);
+
+                // The snap discarded a fraction of a grid pixel. Shifting the upscaled image
+                // back by it restores smooth motion without moving the grid itself.
+                Vector4 subPixelOffset = new Vector4(
+                    m_SubPixelOffset.x / lowWidth,
+                    m_SubPixelOffset.y / lowHeight,
+                    0f,
+                    0f);
 
                 TextureHandle fullLayerMaskTexture = TextureHandle.nullHandle;
                 if (m_UseLayerMask)
@@ -521,6 +592,7 @@ namespace PixelPass
                     passData.lowResolution = lowResolution;
                     passData.normalEdgeStrength = m_NormalEdgeStrength;
                     passData.depthEdgeStrength = m_DepthEdgeStrength;
+                    passData.tuning = m_EdgeTuning;
 
                     builder.UseTexture(passData.lowDepthTexture, AccessFlags.Read);
                     builder.UseTexture(passData.lowNormalTexture, AccessFlags.Read);
@@ -535,7 +607,8 @@ namespace PixelPass
                             data.lowNormalTexture,
                             data.lowResolution,
                             data.normalEdgeStrength,
-                            data.depthEdgeStrength);
+                            data.depthEdgeStrength,
+                            data.tuning);
                     });
                 }
 
@@ -587,6 +660,7 @@ namespace PixelPass
                     passData.lowOutlineMaskTexture = lowOutlineMaskTexture;
                     passData.useLayerMask = lowMaskTexture.IsValid();
                     passData.useOutlineMask = lowOutlineMaskTexture.IsValid();
+                    passData.subPixelOffset = subPixelOffset;
 
                     builder.UseTexture(passData.sourceTexture, AccessFlags.Read);
                     builder.UseTexture(passData.compositeTexture, AccessFlags.Read);
@@ -611,11 +685,53 @@ namespace PixelPass
                             data.lowMaskTexture.IsValid() ? data.lowMaskTexture : null,
                             data.lowOutlineMaskTexture.IsValid() ? data.lowOutlineMaskTexture : null,
                             data.useLayerMask,
-                            data.useOutlineMask);
+                            data.useOutlineMask,
+                            data.subPixelOffset);
                     });
                 }
 
                 resourcesData.cameraColor = destination;
+            }
+
+            /// <summary>
+            /// Shape of the outline response, separate from how strongly it is applied. Grouped so
+            /// the edge pass keeps one parameter for tuning rather than a growing argument list.
+            /// </summary>
+            private readonly struct EdgeTuning
+            {
+                public readonly float DepthEdgeThreshold;
+                public readonly float DepthEdgeSoftness;
+                public readonly float NormalEdgeThreshold;
+                public readonly float NormalEdgeDepthTolerance;
+                public readonly Vector4 NormalEdgeBias;
+
+                private EdgeTuning(
+                    float depthEdgeThreshold,
+                    float depthEdgeSoftness,
+                    float normalEdgeThreshold,
+                    float normalEdgeDepthTolerance,
+                    Vector4 normalEdgeBias)
+                {
+                    DepthEdgeThreshold = depthEdgeThreshold;
+                    DepthEdgeSoftness = depthEdgeSoftness;
+                    NormalEdgeThreshold = normalEdgeThreshold;
+                    NormalEdgeDepthTolerance = normalEdgeDepthTolerance;
+                    NormalEdgeBias = normalEdgeBias;
+                }
+
+                public static EdgeTuning Default => new EdgeTuning(0.01f, 0.01f, 0.1f, 0.0025f, Vector4.one);
+
+                public static EdgeTuning FromVolume(OutlinedPixelateVolume volume)
+                {
+                    Vector3 bias = volume.normalEdgeBias.value;
+
+                    return new EdgeTuning(
+                        Mathf.Max(0.0001f, volume.depthEdgeThreshold.value),
+                        Mathf.Max(0.0001f, volume.depthEdgeSoftness.value),
+                        Mathf.Max(0.0001f, volume.normalEdgeThreshold.value),
+                        Mathf.Max(0f, volume.normalEdgeDepthTolerance.value),
+                        new Vector4(bias.x, bias.y, bias.z, 0f));
+                }
             }
 
             private sealed class CopyPassData
@@ -633,6 +749,7 @@ namespace PixelPass
                 public Vector4 lowResolution;
                 public float normalEdgeStrength;
                 public float depthEdgeStrength;
+                public EdgeTuning tuning;
             }
 
             private sealed class CompositePassData
@@ -654,6 +771,7 @@ namespace PixelPass
                 public TextureHandle lowOutlineMaskTexture;
                 public bool useLayerMask;
                 public bool useOutlineMask;
+                public Vector4 subPixelOffset;
             }
 
             private sealed class LayerMaskPassData

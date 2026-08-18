@@ -28,7 +28,6 @@ MonoBehaviour:
   - {fileID: 1292498359980590327}
   - {fileID: 1586825843664171524}
   m_RendererFeatureMap: 
-  m_UseNativeRenderPass: 1
   xrSystemData: {fileID: 0}
   postProcessData: {fileID: 11400000, guid: 41439944d30ece34e96484bdb6645b55, type: 2}
   m_AssetVersion: 3
@@ -56,9 +55,10 @@ MonoBehaviour:
   m_DepthTextureFormat: 0
   m_AccurateGbufferNormals: 0
   m_IntermediateTextureMode: 0
+  m_TileOnlyMode: 0
 --- !u!114 &1292498359980590327
 MonoBehaviour:
-  m_ObjectHideFlags: 0
+  m_ObjectHideFlags: 1
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
@@ -70,9 +70,10 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::PixelPass.OutlinedPixelateRendererFeature
   m_Active: 1
   m_Material: {fileID: 2100000, guid: 041dbfb0e55ecc34c92d3dcf36f65fd0, type: 2}
+  m_FallbackReferencePixelHeight: 360
 --- !u!114 &1586825843664171524
 MonoBehaviour:
-  m_ObjectHideFlags: 0
+  m_ObjectHideFlags: 1
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}

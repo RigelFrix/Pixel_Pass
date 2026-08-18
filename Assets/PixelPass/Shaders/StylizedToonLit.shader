@@ -64,6 +64,13 @@ Shader "PixelPass/Stylized Toon Lit"
         [HideInInspector][NoScaleOffset] unity_Lightmaps("unity_Lightmaps", 2DArray) = "" {}
         [HideInInspector][NoScaleOffset] unity_LightmapsInd("unity_LightmapsInd", 2DArray) = "" {}
         [HideInInspector][NoScaleOffset] unity_ShadowMasks("unity_ShadowMasks", 2DArray) = "" {}
+
+        // Driven per renderer by PixelPassSmearEffect. Strength 0 leaves the vertex stage untouched.
+        [HideInInspector] _SmearCurrentPositionWS("Smear Current Position", Vector) = (0, 0, 0, 0)
+        [HideInInspector] _SmearPreviousPositionWS("Smear Previous Position", Vector) = (0, 0, 0, 0)
+        [HideInInspector] _SmearStrength("Smear Strength", Float) = 0.0
+        [HideInInspector] _SmearMaxDistance("Smear Max Distance", Float) = 1.0
+        [HideInInspector] _SmearNoiseScale("Smear Noise Scale", Float) = 0.0
     }
 
     SubShader
@@ -113,81 +120,19 @@ Shader "PixelPass/Stylized Toon Lit"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/SurfaceInput.hlsl"
 
-            #define PIXELPASS_MAX_CUSTOM_LIGHTS 8
+            #include "StylizedToonLitInput.hlsl"
+            #include "../ShaderLibrary/PixelPassCustomLights.hlsl"
+            #include "../ShaderLibrary/PixelPassLighting.hlsl"
+            #include "../ShaderLibrary/PixelPassForwardInput.hlsl"
+            #include "../ShaderLibrary/PixelPassSurfaceVertex.hlsl"
 
-            CBUFFER_START(UnityPerMaterial)
-            float4 _BaseMap_ST;
-            half4 _BaseColor;
-            half4 _SpecColor;
-            half4 _EmissionColor;
-            half4 _ShadowTint;
-            half _Cutoff;
-            half _Smoothness;
-            half _ShadeSteps;
-            half _AmbientStrength;
-            half _BandSoftness;
-            half _SpecularThreshold;
-            half _SpecularStrength;
-            CBUFFER_END
-
-            int _PixelPassCustomLightCount;
-            float4 _PixelPassCustomLightPositionType[PIXELPASS_MAX_CUSTOM_LIGHTS];
-            float4 _PixelPassCustomLightColorIntensity[PIXELPASS_MAX_CUSTOM_LIGHTS];
-            float4 _PixelPassCustomLightDirectionRange[PIXELPASS_MAX_CUSTOM_LIGHTS];
-            float4 _PixelPassCustomLightSpotAndStepData[PIXELPASS_MAX_CUSTOM_LIGHTS];
-
-            struct Attributes
-            {
-                float4 positionOS : POSITION;
-                float3 normalOS : NORMAL;
-                float2 uv : TEXCOORD0;
-                UNITY_VERTEX_INPUT_INSTANCE_ID
-            };
-
-            struct Varyings
-            {
-                float2 uv : TEXCOORD0;
-                float3 positionWS : TEXCOORD1;
-                half3 normalWS : TEXCOORD2;
-            #if defined(REQUIRES_VERTEX_SHADOW_COORD_INTERPOLATOR)
-                float4 shadowCoord : TEXCOORD3;
-            #endif
-                float4 positionCS : SV_POSITION;
-                UNITY_VERTEX_INPUT_INSTANCE_ID
-                UNITY_VERTEX_OUTPUT_STEREO
-            };
-
-            half QuantizeLightWithSettings(half lightValue, half stepCount, half softness);
-
-            half QuantizeLight(half lightValue)
-            {
-                return QuantizeLightWithSettings(lightValue, _ShadeSteps, _BandSoftness);
-            }
-
-            half QuantizeLightWithSettings(half lightValue, half stepCount, half softness)
-            {
-                half clampedValue = saturate(lightValue);
-                half levels = max(stepCount - 1.0h, 1.0h);
-                half scaledValue = clampedValue * levels;
-
-                if (softness <= 0.0001h)
-                    return floor(scaledValue + 0.0001h) / levels;
-
-                half bandFloor = floor(scaledValue);
-                half bandFraction = frac(scaledValue);
-                half bandWidth = max(fwidth(scaledValue) * softness * 2.0h, 0.0001h);
-                half bandBlend = smoothstep(0.5h - bandWidth, 0.5h + bandWidth, bandFraction);
-
-                return saturate((bandFloor + bandBlend) / levels);
-            }
+            // The toon look keeps highlights broader than the cel look does.
+            #define TOON_SPECULAR_MIN_EXPONENT 4.0h
+            #define TOON_SPECULAR_MAX_EXPONENT 64.0h
 
             half EvaluateLightBand(Light light, half3 normalWS)
             {
-                half diffuse = saturate(dot(normalWS, light.direction));
-                diffuse *= light.distanceAttenuation;
-                diffuse *= light.shadowAttenuation;
-
-                return QuantizeLight(diffuse);
+                return PixelPassEvaluateLightBand(light, normalWS, _ShadeSteps, _BandSoftness);
             }
 
             half EvaluateToonSpecular(Light light, half3 normalWS, half3 viewDirectionWS)
@@ -195,65 +140,18 @@ Shader "PixelPass/Stylized Toon Lit"
             #ifdef _SPECULARHIGHLIGHTS_OFF
                 return 0.0h;
             #else
-                half3 halfVector = SafeNormalize(light.direction + viewDirectionWS);
-                half specular = pow(saturate(dot(normalWS, halfVector)), lerp(4.0h, 64.0h, _Smoothness));
-                half steppedSpecular = step(_SpecularThreshold, specular);
+                half steppedSpecular = PixelPassStepSpecular(
+                    light.direction,
+                    normalWS,
+                    viewDirectionWS,
+                    _Smoothness,
+                    TOON_SPECULAR_MIN_EXPONENT,
+                    TOON_SPECULAR_MAX_EXPONENT,
+                    _SpecularThreshold);
+
                 steppedSpecular *= light.distanceAttenuation * light.shadowAttenuation;
                 return steppedSpecular * _SpecularStrength;
             #endif
-            }
-
-            float EvaluateCustomDistanceAttenuation(float distanceSqr, float range)
-            {
-                float safeRange = max(range, 0.01);
-                float normalizedDistance = saturate(1.0 - distanceSqr / (safeRange * safeRange));
-                return normalizedDistance * normalizedDistance;
-            }
-
-            float3 GetCustomLightDirectionAndAttenuation(int lightIndex, float3 positionWS, out float attenuation)
-            {
-                float4 positionType = _PixelPassCustomLightPositionType[lightIndex];
-                float4 directionRange = _PixelPassCustomLightDirectionRange[lightIndex];
-                float4 spotAndStepData = _PixelPassCustomLightSpotAndStepData[lightIndex];
-
-                int lightType = (int)(positionType.w + 0.5);
-                float3 forwardDirection = normalize(directionRange.xyz);
-
-                if (lightType == 0)
-                {
-                    attenuation = 1.0;
-                    return -forwardDirection;
-                }
-
-                float3 toLight = positionType.xyz - positionWS;
-                float distanceSqr = max(dot(toLight, toLight), 0.0001);
-                float3 lightDirection = toLight * rsqrt(distanceSqr);
-                attenuation = EvaluateCustomDistanceAttenuation(distanceSqr, directionRange.w);
-
-                if (lightType == 2)
-                {
-                    float3 lightToSurfaceDirection = -lightDirection;
-                    float coneDot = dot(forwardDirection, lightToSurfaceDirection);
-                    attenuation *= smoothstep(spotAndStepData.y, spotAndStepData.x, coneDot);
-                }
-
-                return lightDirection;
-            }
-
-            half EvaluateCustomLightBand(int lightIndex, float3 positionWS, half3 normalWS, out half3 lightColor, out half3 lightDirectionWS)
-            {
-                float4 colorIntensity = _PixelPassCustomLightColorIntensity[lightIndex];
-                float4 spotAndStepData = _PixelPassCustomLightSpotAndStepData[lightIndex];
-
-                float attenuation;
-                float3 lightDirection = GetCustomLightDirectionAndAttenuation(lightIndex, positionWS, attenuation);
-                half diffuse = saturate(dot(normalWS, lightDirection));
-                diffuse *= attenuation;
-
-                lightColor = colorIntensity.rgb * colorIntensity.a;
-                lightDirectionWS = lightDirection;
-
-                return QuantizeLightWithSettings(diffuse, spotAndStepData.z, spotAndStepData.w);
             }
 
             half EvaluateCustomLightSpecular(half3 lightDirectionWS, half3 normalWS, half3 viewDirectionWS, half lightBand)
@@ -261,34 +159,17 @@ Shader "PixelPass/Stylized Toon Lit"
             #ifdef _SPECULARHIGHLIGHTS_OFF
                 return 0.0h;
             #else
-                half3 halfVector = SafeNormalize(lightDirectionWS + viewDirectionWS);
-                half specular = pow(saturate(dot(normalWS, halfVector)), lerp(4.0h, 64.0h, _Smoothness));
-                half steppedSpecular = step(_SpecularThreshold, specular);
+                half steppedSpecular = PixelPassStepSpecular(
+                    lightDirectionWS,
+                    normalWS,
+                    viewDirectionWS,
+                    _Smoothness,
+                    TOON_SPECULAR_MIN_EXPONENT,
+                    TOON_SPECULAR_MAX_EXPONENT,
+                    _SpecularThreshold);
+
                 return steppedSpecular * _SpecularStrength * lightBand;
             #endif
-            }
-
-            Varyings Vert(Attributes input)
-            {
-                Varyings output = (Varyings)0;
-
-                UNITY_SETUP_INSTANCE_ID(input);
-                UNITY_TRANSFER_INSTANCE_ID(input, output);
-                UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
-
-                VertexPositionInputs positionInputs = GetVertexPositionInputs(input.positionOS.xyz);
-                VertexNormalInputs normalInputs = GetVertexNormalInputs(input.normalOS);
-
-                output.positionWS = positionInputs.positionWS;
-                output.normalWS = NormalizeNormalPerVertex(normalInputs.normalWS);
-                output.uv = TRANSFORM_TEX(input.uv, _BaseMap);
-                output.positionCS = positionInputs.positionCS;
-
-            #if defined(REQUIRES_VERTEX_SHADOW_COORD_INTERPOLATOR)
-                output.shadowCoord = GetShadowCoord(positionInputs);
-            #endif
-
-                return output;
             }
 
             half4 Frag(Varyings input) : SV_Target
@@ -305,9 +186,8 @@ Shader "PixelPass/Stylized Toon Lit"
                 half3 viewDirectionWS = SafeNormalize(GetWorldSpaceViewDir(input.positionWS));
                 half4 shadowMask = half4(1.0h, 1.0h, 1.0h, 1.0h);
                 uint meshRenderingLayers = GetMeshRenderingLayer();
-                InputData inputData = (InputData)0;
-                inputData.positionWS = input.positionWS;
-                inputData.normalizedScreenSpaceUV = GetNormalizedScreenSpaceUV(input.positionCS);
+                InputData inputData;
+                PixelPassInitForwardInputData(input.positionWS, input.positionCS, inputData);
 
             #if defined(REQUIRES_VERTEX_SHADOW_COORD_INTERPOLATOR)
                 float4 shadowCoord = input.shadowCoord;
@@ -385,7 +265,7 @@ Shader "PixelPass/Stylized Toon Lit"
                 {
                     half3 customLightColor;
                     half3 customLightDirection;
-                    half customLightBand = EvaluateCustomLightBand(customLightIndex, input.positionWS, normalWS, customLightColor, customLightDirection);
+                    half customLightBand = PixelPassEvaluateCustomLightBand(customLightIndex, input.positionWS, normalWS, customLightColor, customLightDirection);
 
                     if (customLightBand <= 0.0h)
                         continue;
@@ -403,9 +283,88 @@ Shader "PixelPass/Stylized Toon Lit"
             ENDHLSL
         }
 
-        UsePass "Universal Render Pipeline/Lit/ShadowCaster"
-        UsePass "Universal Render Pipeline/Lit/DepthOnly"
-        UsePass "Universal Render Pipeline/Lit/DepthNormals"
+        Pass
+        {
+            Name "ShadowCaster"
+            Tags
+            {
+                "LightMode" = "ShadowCaster"
+            }
+
+            ZWrite On
+            ZTest LEqual
+            ColorMask 0
+            Cull[_Cull]
+
+            HLSLPROGRAM
+            #pragma target 3.0
+            #pragma vertex ShadowCasterVert
+            #pragma fragment ShadowCasterFrag
+
+            #pragma shader_feature_local_fragment _ALPHATEST_ON
+            #pragma multi_compile_vertex _ _CASTING_PUNCTUAL_LIGHT_SHADOW
+            #pragma multi_compile_instancing
+
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "StylizedToonLitInput.hlsl"
+            #include "../ShaderLibrary/Passes/PixelPassShadowCasterPass.hlsl"
+            ENDHLSL
+        }
+
+        Pass
+        {
+            Name "DepthOnly"
+            Tags
+            {
+                "LightMode" = "DepthOnly"
+            }
+
+            ZWrite On
+            ColorMask R
+            Cull[_Cull]
+
+            HLSLPROGRAM
+            #pragma target 3.0
+            #pragma vertex DepthOnlyVert
+            #pragma fragment DepthOnlyFrag
+
+            #pragma shader_feature_local_fragment _ALPHATEST_ON
+            #pragma multi_compile_instancing
+
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "StylizedToonLitInput.hlsl"
+            #include "../ShaderLibrary/Passes/PixelPassDepthOnlyPass.hlsl"
+            ENDHLSL
+        }
+
+        Pass
+        {
+            Name "DepthNormals"
+            Tags
+            {
+                "LightMode" = "DepthNormals"
+            }
+
+            ZWrite On
+            Cull[_Cull]
+
+            HLSLPROGRAM
+            #pragma target 3.0
+            #pragma vertex DepthNormalsVert
+            #pragma fragment DepthNormalsFrag
+
+            #pragma shader_feature_local_fragment _ALPHATEST_ON
+            #pragma multi_compile_fragment _ _GBUFFER_NORMALS_OCT
+            #pragma multi_compile_instancing
+
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "StylizedToonLitInput.hlsl"
+            #include "../ShaderLibrary/Passes/PixelPassDepthNormalsPass.hlsl"
+            ENDHLSL
+        }
+
         UsePass "Universal Render Pipeline/Lit/Meta"
     }
+
+    FallBack "Hidden/Universal Render Pipeline/FallbackError"
 }

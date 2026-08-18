@@ -7,7 +7,7 @@ namespace PixelPass.Editor
     {
         public static HitImpactContext CreatePreviewContext()
         {
-            HitImpactPlayer player = Object.FindFirstObjectByType<HitImpactPlayer>();
+            HitImpactPlayer player = Object.FindAnyObjectByType<HitImpactPlayer>();
             Camera camera = player != null ? player.ResolveCamera() : Camera.main;
             Transform target = player != null ? player.TargetObject : null;
             if (target == null)

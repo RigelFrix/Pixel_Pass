@@ -293,9 +293,12 @@ MonoBehaviour:
   m_Name: OutlinedPixelateVolume
   m_EditorClassIdentifier: Assembly-CSharp::PixelPass.OutlinedPixelateVolume
   active: 1
-  pixelSize:
+  pixelation:
     m_OverrideState: 1
-    m_Value: 6
+    m_Value: 1
+  pixelSizeMultiplier:
+    m_OverrideState: 1
+    m_Value: 1
   normalEdgeStrength:
     m_OverrideState: 1
     m_Value: 0.3

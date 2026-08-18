@@ -1,0 +1,29 @@
+---
+description: Protect PixelPass core visual design. Vertex VFX must use the hook; do not edit look, grid, outlines, or Frag lighting unless the task is the look itself.
+alwaysApply: true
+---
+
+# PixelPass core visual lock
+
+This project’s look is a **stable 3D pixel silhouette**: integer pixel grid, camera snap + sub-pixel remainder, cel/toon lighting, and depth/normal outlines. Treat that as frozen unless the user asked to change the art direction.
+
+## Do not touch unless the task is the look
+
+- `PixelPerfectGrid`, `CinemachineThirdPersonTarget` snap/damp path
+- `OutlinedPixelateRendererFeature`, `OutlinedPixelate.shader`, `PixelPassEdge.hlsl`, `OutlinedPixelateVolume`
+- Cel/Toon **Frag** lighting, shade bands, rim, custom lights
+- URP renderer / camera / volume pixelation settings
+
+## Vertex VFX (smear, squash, wind, hit flash)
+
+Edit only:
+
+1. New `Assets/PixelPass/ShaderLibrary/PixelPassYourEffect.hlsl`
+2. Constants appended to `PIXELPASS_VERTEX_EFFECT_PROPERTIES`
+3. One call inside `PixelPassApplyVertexEffects`
+4. Matching `[HideInInspector]` Properties on **both** lit shaders
+5. A driver script that writes a **MaterialPropertyBlock created in Awake**
+
+Do not add vertex math to `Frag`, do not `UsePass` URP Lit for ShadowCaster/Depth/DepthNormals, do not clone meshes on CPU.
+
+Details: `.cursor/rules/pixelpass-vertex-vfx.mdc`

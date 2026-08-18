@@ -63,21 +63,33 @@ MonoBehaviour:
   m_Name: OutlinedPixelateVolume
   m_EditorClassIdentifier: Assembly-CSharp::PixelPass.OutlinedPixelateVolume
   active: 1
-  pixelSize:
+  pixelation:
     m_OverrideState: 1
-    m_Value: 4
+    m_Value: 1
+  pixelSizeMultiplier:
+    m_OverrideState: 1
+    m_Value: 1
   normalEdgeStrength:
     m_OverrideState: 1
     m_Value: 0.86
   depthEdgeStrength:
     m_OverrideState: 1
     m_Value: 1.12
-  fixedPixelGrid:
-    m_OverrideState: 1
-    m_Value: 1
-  referenceVerticalResolution:
-    m_OverrideState: 1
-    m_Value: 1911
+  depthEdgeThreshold:
+    m_OverrideState: 0
+    m_Value: 0.01
+  depthEdgeSoftness:
+    m_OverrideState: 0
+    m_Value: 0.01
+  normalEdgeThreshold:
+    m_OverrideState: 0
+    m_Value: 0.1
+  normalEdgeDepthTolerance:
+    m_OverrideState: 0
+    m_Value: 0.0025
+  normalEdgeBias:
+    m_OverrideState: 0
+    m_Value: {x: 1, y: 1, z: 1}
   affectedLayers:
     m_OverrideState: 1
     m_Value:
@@ -87,7 +99,7 @@ MonoBehaviour:
     m_OverrideState: 1
     m_Value:
       serializedVersion: 2
-      m_Bits: 4294967295
+      m_Bits: 0
 --- !u!114 &-3357603926938260329
 MonoBehaviour:
   m_ObjectHideFlags: 3

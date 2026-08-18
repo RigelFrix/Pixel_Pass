@@ -28,7 +28,7 @@ public class CameraTargeting : MonoBehaviour
             return;
         }
 
-        TryToggleTargetFromScreenPoint(Mouse.current.position.ReadValue(), targetingCamera);
+        TryToggleTargetFromScreenPoint(GetLockOnScreenPoint(), targetingCamera);
     }
 
     public bool TrySetTarget(CameraTargetable target)
@@ -124,17 +124,29 @@ public class CameraTargeting : MonoBehaviour
 
     private bool ShouldProcessScreenClick()
     {
-        if (Mouse.current == null || !Mouse.current.middleButton.wasPressedThisFrame)
+        bool middleMousePressed = Mouse.current != null && Mouse.current.middleButton.wasPressedThisFrame;
+        bool gPressed = Keyboard.current != null && Keyboard.current.gKey.wasPressedThisFrame;
+        if (!middleMousePressed && !gPressed)
         {
             return false;
         }
 
-        if (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject())
+        if (middleMousePressed && EventSystem.current != null && EventSystem.current.IsPointerOverGameObject())
         {
             return false;
         }
 
         return ResolveTargetingCamera() != null;
+    }
+
+    private static Vector2 GetLockOnScreenPoint()
+    {
+        if (Mouse.current != null)
+        {
+            return Mouse.current.position.ReadValue();
+        }
+
+        return new Vector2(Screen.width * 0.5f, Screen.height * 0.5f);
     }
 
     private Camera ResolveTargetingCamera(Camera overrideCamera = null)
