@@ -22,18 +22,17 @@ Shader "Hidden/PixelPass/OutlinedPixelate"
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareNormalsTexture.hlsl"
 
+        // Owns the low resolution depth and normal buffers plus every outline tuning constant.
+        #include "../ShaderLibrary/PixelPassEdge.hlsl"
+
         TEXTURE2D_X(_SourceTexture);
         TEXTURE2D_X(_LowColorTexture);
-        TEXTURE2D_X_FLOAT(_LowDepthTexture);
-        TEXTURE2D_X(_LowNormalTexture);
         TEXTURE2D_X(_LowMaskTexture);
         TEXTURE2D_X(_LowOutlineMaskTexture);
         TEXTURE2D_X_FLOAT(_LowEdgeTexture);
         TEXTURE2D_X(_CompositeTexture);
 
-        float4 _LowResolution;
-        float _NormalEdgeStrength;
-        float _DepthEdgeStrength;
+        float4 _SubPixelOffset;
         float _UseLayerMask;
         float _UseOutlineMask;
 
@@ -73,79 +72,6 @@ Shader "Hidden/PixelPass/OutlinedPixelate"
         float SampleStoredEdge(float2 uv)
         {
             return SAMPLE_TEXTURE2D_X(_LowEdgeTexture, sampler_PointClamp, uv).r;
-        }
-
-        float SampleStoredDepth(float2 uv)
-        {
-            return SAMPLE_TEXTURE2D_X(_LowDepthTexture, sampler_PointClamp, uv).r;
-        }
-
-        float SampleDepthOffset(float2 uv, int offsetX, int offsetY)
-        {
-            float2 sampleUv = uv + float2(offsetX, offsetY) * _LowResolution.zw;
-            return SampleStoredDepth(sampleUv);
-        }
-
-        float3 SampleStoredNormal(float2 uv)
-        {
-            float3 normal = SAMPLE_TEXTURE2D_X(_LowNormalTexture, sampler_PointClamp, uv).xyz;
-            return normalize(normal);
-        }
-
-        float3 SampleNormalOffset(float2 uv, int offsetX, int offsetY)
-        {
-            float2 sampleUv = uv + float2(offsetX, offsetY) * _LowResolution.zw;
-            return SampleStoredNormal(sampleUv);
-        }
-
-        float DepthEdgeIndicator(float2 uv, float depth)
-        {
-            float diff = 0.0;
-            diff += saturate(SampleDepthOffset(uv, 1, 0) - depth);
-            diff += saturate(SampleDepthOffset(uv, -1, 0) - depth);
-            diff += saturate(SampleDepthOffset(uv, 0, 1) - depth);
-            diff += saturate(SampleDepthOffset(uv, 0, -1) - depth);
-
-            return floor(smoothstep(0.01, 0.02, diff) * 2.0) * 0.5;
-        }
-
-        float NeighborNormalEdgeIndicator(float2 uv, int offsetX, int offsetY, float depth, float3 normal)
-        {
-            float neighborDepth = SampleDepthOffset(uv, offsetX, offsetY);
-            float depthDiff = neighborDepth - depth;
-
-            float3 neighborNormal = SampleNormalOffset(uv, offsetX, offsetY);
-            float3 normalEdgeBias = float3(1.0, 1.0, 1.0);
-
-            float normalDiff = dot(normal - neighborNormal, normalEdgeBias);
-            float normalIndicator = saturate(smoothstep(-0.01, 0.01, normalDiff));
-            float depthIndicator = saturate(sign(depthDiff * 0.25 + 0.0025));
-
-            return (1.0 - dot(normal, neighborNormal)) * depthIndicator * normalIndicator;
-        }
-
-        float NormalEdgeIndicator(float2 uv, float depth, float3 normal)
-        {
-            float indicator = 0.0;
-            indicator += NeighborNormalEdgeIndicator(uv, 0, -1, depth, normal);
-            indicator += NeighborNormalEdgeIndicator(uv, 0, 1, depth, normal);
-            indicator += NeighborNormalEdgeIndicator(uv, -1, 0, depth, normal);
-            indicator += NeighborNormalEdgeIndicator(uv, 1, 0, depth, normal);
-
-            return step(0.1, indicator);
-        }
-
-        float EdgeStrength(float2 uv)
-        {
-            float depth = SampleStoredDepth(uv);
-            float3 normal = SampleStoredNormal(uv);
-
-            float depthEdge = _DepthEdgeStrength > 0.0 ? DepthEdgeIndicator(uv, depth) : 0.0;
-            float normalEdge = _NormalEdgeStrength > 0.0 ? NormalEdgeIndicator(uv, depth, normal) : 0.0;
-
-            return depthEdge > 0.0
-                ? (1.0 - _DepthEdgeStrength * depthEdge)
-                : (1.0 + _NormalEdgeStrength * normalEdge);
         }
         ENDHLSL
 
@@ -204,7 +130,7 @@ Shader "Hidden/PixelPass/OutlinedPixelate"
             float FragEdgeFactor(Varyings input) : SV_Target
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
-                return EdgeStrength(input.texcoord);
+                return PixelPassEdgeStrength(input.texcoord);
             }
             ENDHLSL
         }
@@ -242,13 +168,20 @@ Shader "Hidden/PixelPass/OutlinedPixelate"
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
 
                 float2 uv = input.texcoord;
+
+                // The camera was quantized onto the pixel grid before this frame rendered.
+                // Sampling the low resolution buffers at a fractional grid offset slides the
+                // block boundaries across the screen at full screen precision, which restores
+                // smooth motion while everything inside a block stays locked to the grid.
+                float2 lowUv = uv + _SubPixelOffset.xy;
+
                 float4 originalColor = SAMPLE_TEXTURE2D_X(_SourceTexture, sampler_PointClamp, uv);
 
-                if (SampleStoredMask(uv) >= 0.5)
-                    return SAMPLE_TEXTURE2D_X(_CompositeTexture, sampler_PointClamp, uv);
+                if (SampleStoredMask(lowUv) >= 0.5)
+                    return SAMPLE_TEXTURE2D_X(_CompositeTexture, sampler_PointClamp, lowUv);
 
-                if (SampleStoredOutlineMask(uv) >= 0.5)
-                    return originalColor * SampleStoredEdge(uv);
+                if (SampleStoredOutlineMask(lowUv) >= 0.5)
+                    return originalColor * SampleStoredEdge(lowUv);
 
                 return originalColor;
             }

@@ -178,7 +178,7 @@ namespace PixelPass.Editor
 
         private static void EnsureSceneObjects()
         {
-            HitImpactDriver driver = Object.FindFirstObjectByType<HitImpactDriver>();
+            HitImpactDriver driver = Object.FindAnyObjectByType<HitImpactDriver>();
             if (driver == null)
             {
                 GameObject driverObject = new GameObject("HitImpactDriver");
@@ -186,7 +186,7 @@ namespace PixelPass.Editor
                 EditorSceneManager.MarkSceneDirty(driverObject.scene);
             }
 
-            HitImpactPlayer player = Object.FindFirstObjectByType<HitImpactPlayer>();
+            HitImpactPlayer player = Object.FindAnyObjectByType<HitImpactPlayer>();
             if (player != null)
             {
                 HitImpactLibrary library = AssetDatabase.LoadAssetAtPath<HitImpactLibrary>(LibraryPath);

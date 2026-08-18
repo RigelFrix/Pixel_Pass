@@ -1,3 +1,4 @@
+using PixelPass;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.Serialization;
@@ -75,6 +76,8 @@ public class CinemachineThirdPersonTarget : MonoBehaviour
     private Vector3 smoothedBaseAnchor;
     private Vector3 smoothedScreenOffset;
     private Vector3 lastPlayerPosition;
+    private Vector3 unsnappedPosition;
+    private bool hasUnsnappedPosition;
     private float targetYaw;
     private float currentYaw;
     private float invalidLookTargetTimer;
@@ -654,10 +657,36 @@ public class CinemachineThirdPersonTarget : MonoBehaviour
         float lookResponsiveness,
         float deltaTime)
     {
-        Vector3 smoothedPosition = Damp(drivenCameraTransform.position, desiredPosition, followResponsiveness, deltaTime);
+        // Smoothing runs off its own unsnapped state. Damping against the transform would
+        // feed the pixel snap back into the next frame's input and make the camera stick.
+        Vector3 previousPosition = hasUnsnappedPosition ? unsnappedPosition : drivenCameraTransform.position;
+        Vector3 smoothedPosition = Damp(previousPosition, desiredPosition, followResponsiveness, deltaTime);
         Quaternion smoothedRotation = Damp(drivenCameraTransform.rotation, desiredRotation, lookResponsiveness, deltaTime);
         smoothedPosition = ResolveCameraCollision(collisionAnchor, groundReferenceHeight, smoothedPosition, smoothedRotation);
-        drivenCameraTransform.SetPositionAndRotation(smoothedPosition, smoothedRotation);
+
+        unsnappedPosition = smoothedPosition;
+        hasUnsnappedPosition = true;
+
+        drivenCameraTransform.SetPositionAndRotation(
+            SnapToPixelGrid(smoothedPosition, smoothedRotation),
+            smoothedRotation);
+    }
+
+    private PixelPerfectGrid GetPixelGrid()
+    {
+        PixelPerfectGrid grid = PixelPerfectGrid.Active;
+        if (grid == null || !grid.isActiveAndEnabled || grid.TargetCamera != drivenCamera)
+        {
+            return null;
+        }
+
+        return grid;
+    }
+
+    private Vector3 SnapToPixelGrid(Vector3 position, Quaternion rotation)
+    {
+        PixelPerfectGrid grid = GetPixelGrid();
+        return grid != null ? grid.Snap(position, rotation) : position;
     }
 
     private void ApplyHelperPose(Vector3 orbitAnchor)
@@ -900,7 +929,7 @@ public class CinemachineThirdPersonTarget : MonoBehaviour
             return;
         }
 
-        PlayerMotor playerMotor = FindFirstObjectByType<PlayerMotor>();
+        PlayerMotor playerMotor = FindAnyObjectByType<PlayerMotor>();
         if (playerMotor != null)
         {
             playerRoot = playerMotor.transform;
@@ -947,7 +976,7 @@ public class CinemachineThirdPersonTarget : MonoBehaviour
             return;
         }
 
-        Camera anyCamera = FindFirstObjectByType<Camera>();
+        Camera anyCamera = FindAnyObjectByType<Camera>();
         if (anyCamera != null)
         {
             drivenCamera = anyCamera;
@@ -971,6 +1000,7 @@ public class CinemachineThirdPersonTarget : MonoBehaviour
         smoothedScreenOffset = Vector3.zero;
         lastPlayerPosition = playerRoot.position;
         invalidLookTargetTimer = 0f;
+        hasUnsnappedPosition = false;
         isInitialized = true;
 
         ApplyHelperPose(smoothedBaseAnchor);
@@ -990,6 +1020,12 @@ public class CinemachineThirdPersonTarget : MonoBehaviour
 
         drivenCamera.nearClipPlane = Mathf.Max(0.001f, nearClipPlane);
         drivenCamera.farClipPlane = Mathf.Max(drivenCamera.nearClipPlane + 0.1f, farClipPlane);
+
+        PixelPerfectGrid grid = GetPixelGrid();
+        if (grid != null && grid.DrivesOrthographicSize)
+        {
+            return;
+        }
 
         if (drivenCamera.orthographic)
         {
