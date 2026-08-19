@@ -71,7 +71,7 @@ MonoBehaviour:
     m_Value: 1
   normalEdgeStrength:
     m_OverrideState: 1
-    m_Value: 0.86
+    m_Value: 1.25
   depthEdgeStrength:
     m_OverrideState: 1
     m_Value: 1.12
