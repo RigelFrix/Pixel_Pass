@@ -41,7 +41,7 @@ public class CinemachineThirdPersonTarget : MonoBehaviour
     [Tooltip("Extra local euler offset applied after the camera looks at the framing point.")]
     [SerializeField] private Vector3 cameraRotationOffsetEuler;
     [Min(0.1f)]
-    [Tooltip("Orthographic zoom size for the driven camera.")]
+    [Tooltip("Fallback orthographic size used only when PixelPerfectGrid is not driving the camera size.")]
     [SerializeField] private float orthographicSize = 5f;
     [Min(0.001f)]
     [Tooltip("Near clip plane applied to the driven camera.")]
@@ -681,6 +681,19 @@ public class CinemachineThirdPersonTarget : MonoBehaviour
         }
 
         return grid;
+    }
+
+    public float GetCurrentOrthographicSize()
+    {
+        PixelPerfectGrid grid = GetPixelGrid();
+        if (grid != null && grid.DrivesOrthographicSize)
+        {
+            return grid.EffectiveOrthographicSize;
+        }
+
+        return drivenCamera != null && drivenCamera.orthographic
+            ? drivenCamera.orthographicSize
+            : Mathf.Max(0.1f, orthographicSize);
     }
 
     private Vector3 SnapToPixelGrid(Vector3 position, Quaternion rotation)

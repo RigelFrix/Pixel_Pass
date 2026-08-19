@@ -14,6 +14,18 @@ namespace PixelPass
     [AddComponentMenu("Pixel Pass/Smear Effect")]
     public sealed class PixelPassSmearEffect : MonoBehaviour
     {
+        private struct SmearSample
+        {
+            public Vector3 position;
+            public float time;
+
+            public SmearSample(Vector3 position, float time)
+            {
+                this.position = position;
+                this.time = time;
+            }
+        }
+
         private static readonly int SmearCurrentPositionId = Shader.PropertyToID("_SmearCurrentPositionWS");
         private static readonly int SmearPreviousPositionId = Shader.PropertyToID("_SmearPreviousPositionWS");
         private static readonly int SmearStrengthId = Shader.PropertyToID("_SmearStrength");
@@ -28,8 +40,12 @@ namespace PixelPass
         private bool m_IncludeChildren = true;
 
         [SerializeField]
+        [Tooltip("Optional renderer root. Assign the visible model root here (for example Y Bot or PlayerVisualRoot) when this component lives on a separate mover object.")]
+        private Transform m_TargetRoot;
+
+        [SerializeField]
         [Min(0)]
-        [Tooltip("How many frames behind the trailing edge lags. Higher values give a longer streak.")]
+        [Tooltip("How many recorded samples behind the trailing edge reads from. This shapes the streak direction but no longer adds a slow-motion feel by itself.")]
         private int m_FrameLag = 4;
 
         [SerializeField]
@@ -56,17 +72,33 @@ namespace PixelPass
 
         [SerializeField]
         [Min(0.0f)]
+        [Tooltip("Minimum travel speed before any smear appears.")]
+        private float m_MinSpeedForSmear = 1.0f;
+
+        [SerializeField]
+        [Min(0.01f)]
+        [Tooltip("Travel speed that produces the full configured smear distance.")]
+        private float m_SpeedForMaxSmear = 12.0f;
+
+        [SerializeField]
+        [Min(0.01f)]
+        [Tooltip("Travel speed that forces the smear to catch up instantly instead of easing in. Useful for fast dash/teleport style movement.")]
+        private float m_InstantResponseSpeed = 20.0f;
+
+        [SerializeField]
+        [Min(0.0f)]
         private float m_StationaryThreshold = 0.0001f;
 
         [SerializeField]
         [Tooltip("Track the transform pivot. Turn off to track the combined centre of the target renderers instead.")]
         private bool m_UsePivotPosition = true;
 
-        private readonly Queue<Vector3> m_RecentPositions = new();
+        private readonly Queue<SmearSample> m_RecentPositions = new();
         private readonly List<Renderer> m_TargetRenderers = new();
 
         private MaterialPropertyBlock m_PropertyBlock;
         private Vector3 m_CurrentSmearOffset;
+        private float m_CurrentSpeedFactor;
         private bool m_SetupIsInvalid;
 
         private void Awake()
@@ -118,6 +150,34 @@ namespace PixelPass
             set => m_ReleaseSharpness = Mathf.Max(0.01f, value);
         }
 
+        public float MinSpeedForSmear
+        {
+            get => m_MinSpeedForSmear;
+            set => m_MinSpeedForSmear = Mathf.Max(0.0f, value);
+        }
+
+        public float SpeedForMaxSmear
+        {
+            get => m_SpeedForMaxSmear;
+            set => m_SpeedForMaxSmear = Mathf.Max(0.01f, value);
+        }
+
+        public float InstantResponseSpeed
+        {
+            get => m_InstantResponseSpeed;
+            set => m_InstantResponseSpeed = Mathf.Max(0.01f, value);
+        }
+
+        public Transform TargetRoot
+        {
+            get => m_TargetRoot;
+            set
+            {
+                m_TargetRoot = value;
+                RefreshTargets();
+            }
+        }
+
         /// <summary>
         /// Call after swapping materials or spawning new child renderers at runtime.
         /// </summary>
@@ -132,12 +192,14 @@ namespace PixelPass
             RefreshTargets();
             ResetHistory(GetTrackedPosition());
             m_CurrentSmearOffset = Vector3.zero;
+            m_CurrentSpeedFactor = 0f;
             PublishSmear(Vector3.zero);
         }
 
         private void OnDisable()
         {
             m_CurrentSmearOffset = Vector3.zero;
+            m_CurrentSpeedFactor = 0f;
             PublishSmear(Vector3.zero);
             m_RecentPositions.Clear();
         }
@@ -150,6 +212,9 @@ namespace PixelPass
             m_NoiseScale = Mathf.Max(0.0f, m_NoiseScale);
             m_FollowSharpness = Mathf.Max(0.01f, m_FollowSharpness);
             m_ReleaseSharpness = Mathf.Max(0.01f, m_ReleaseSharpness);
+            m_MinSpeedForSmear = Mathf.Max(0.0f, m_MinSpeedForSmear);
+            m_SpeedForMaxSmear = Mathf.Max(0.01f, m_SpeedForMaxSmear);
+            m_InstantResponseSpeed = Mathf.Max(0.01f, m_InstantResponseSpeed);
             m_StationaryThreshold = Mathf.Max(0.0f, m_StationaryThreshold);
         }
 
@@ -168,30 +233,50 @@ namespace PixelPass
             if (m_RecentPositions.Count == 0)
                 ResetHistory(currentPosition);
 
-            m_RecentPositions.Enqueue(currentPosition);
+            float sampleTime = Application.isPlaying ? Time.time : Time.unscaledTime;
+            m_RecentPositions.Enqueue(new SmearSample(currentPosition, sampleTime));
             while (m_RecentPositions.Count > m_FrameLag + 1)
                 m_RecentPositions.Dequeue();
 
-            Vector3 targetOffset = Vector3.ClampMagnitude(currentPosition - m_RecentPositions.Peek(), m_MaxSmearDistance);
+            SmearSample oldestSample = m_RecentPositions.Peek();
+            Vector3 rawTravel = currentPosition - oldestSample.position;
+            float sampleDuration = Mathf.Max(sampleTime - oldestSample.time, 0.0001f);
+            float travelSpeed = rawTravel.magnitude / sampleDuration;
+            float speedFactor = Mathf.InverseLerp(m_MinSpeedForSmear, Mathf.Max(m_MinSpeedForSmear + 0.0001f, m_SpeedForMaxSmear), travelSpeed);
+            Vector3 targetOffset = Vector3.ClampMagnitude(rawTravel * speedFactor, m_MaxSmearDistance);
 
             if (!m_EffectEnabled || m_SmearStrength <= 0.0f)
             {
                 targetOffset = Vector3.zero;
+                speedFactor = 0f;
                 ResetHistory(currentPosition);
             }
 
-            // Growing into a smear is snappier than releasing out of one, which reads better than
-            // a symmetric blend when the character stops abruptly.
-            float sharpness = targetOffset.sqrMagnitude > m_CurrentSmearOffset.sqrMagnitude
-                ? m_FollowSharpness
-                : m_ReleaseSharpness;
+            bool shouldSnapToTarget = travelSpeed >= m_InstantResponseSpeed;
+            if (shouldSnapToTarget)
+            {
+                m_CurrentSmearOffset = targetOffset;
+            }
+            else
+            {
+                // Growing into a smear is snappier than releasing out of one, which reads better than
+                // a symmetric blend when the character stops abruptly.
+                float sharpness = targetOffset.sqrMagnitude > m_CurrentSmearOffset.sqrMagnitude
+                    ? m_FollowSharpness
+                    : m_ReleaseSharpness;
 
-            float blend = 1.0f - Mathf.Exp(-sharpness * Mathf.Max(deltaTime, 0.0001f));
-            m_CurrentSmearOffset = Vector3.Lerp(m_CurrentSmearOffset, targetOffset, blend);
+                float blend = 1.0f - Mathf.Exp(-sharpness * Mathf.Max(deltaTime, 0.0001f));
+                m_CurrentSmearOffset = Vector3.Lerp(m_CurrentSmearOffset, targetOffset, blend);
+            }
 
             float threshold = m_StationaryThreshold * m_StationaryThreshold;
             if (targetOffset.sqrMagnitude <= threshold && m_CurrentSmearOffset.sqrMagnitude <= threshold)
+            {
                 m_CurrentSmearOffset = Vector3.zero;
+                speedFactor = 0f;
+            }
+
+            m_CurrentSpeedFactor = speedFactor;
 
             PublishSmear(m_CurrentSmearOffset);
         }
@@ -203,7 +288,7 @@ namespace PixelPass
 
             Vector3 currentPosition = GetTrackedPosition();
             Vector3 previousPosition = currentPosition - smearOffset;
-            float strength = m_EffectEnabled ? m_SmearStrength : 0.0f;
+            float strength = m_EffectEnabled ? m_SmearStrength * m_CurrentSpeedFactor : 0.0f;
 
             if (m_PropertyBlock == null)
                 m_PropertyBlock = new MaterialPropertyBlock();
@@ -231,14 +316,36 @@ namespace PixelPass
         {
             m_TargetRenderers.Clear();
 
+            Transform searchRoot = m_TargetRoot != null ? m_TargetRoot : transform;
+
             Renderer[] candidates = m_IncludeChildren
-                ? GetComponentsInChildren<Renderer>(true)
-                : GetComponents<Renderer>();
+                ? searchRoot.GetComponentsInChildren<Renderer>(true)
+                : searchRoot.GetComponents<Renderer>();
+
+            int disabledRendererCount = 0;
+            int unsupportedMaterialCount = 0;
 
             foreach (Renderer candidate in candidates)
             {
-                if (candidate != null && HasSmearProperties(candidate))
+                if (candidate == null)
+                    continue;
+
+                // Ignore non-rendering entries so a disabled debug mesh on the mover root
+                // does not silently become the only smear target.
+                if (!candidate.enabled || !candidate.gameObject.activeInHierarchy)
+                {
+                    disabledRendererCount++;
+                    continue;
+                }
+
+                if (HasSmearProperties(candidate))
+                {
                     m_TargetRenderers.Add(candidate);
+                }
+                else
+                {
+                    unsupportedMaterialCount++;
+                }
             }
 
             if (m_TargetRenderers.Count == 0)
@@ -246,7 +353,9 @@ namespace PixelPass
                 m_SetupIsInvalid = true;
                 Debug.LogWarning(
                     "PixelPassSmearEffect found no renderer using a PixelPass lit shader. Put this on the object that moves, " +
-                    "turn on Include Children, and give the visible mesh a material using PixelPass/Cel Character Lit or PixelPass/Stylized Toon Lit.",
+                    "assign Target Root to the visible model if needed, turn on Include Children, and give the visible mesh a material using " +
+                    "PixelPass/Cel Character Lit or PixelPass/Stylized Toon Lit. " +
+                    $"Scanned: {candidates.Length}, disabled: {disabledRendererCount}, unsupported material: {unsupportedMaterialCount}.",
                     this);
             }
         }
@@ -267,14 +376,17 @@ namespace PixelPass
         private void ResetHistory(Vector3 position)
         {
             m_RecentPositions.Clear();
+            float sampleTime = Application.isPlaying ? Time.time : Time.unscaledTime;
             for (int index = 0; index <= m_FrameLag; ++index)
-                m_RecentPositions.Enqueue(position);
+                m_RecentPositions.Enqueue(new SmearSample(position, sampleTime));
         }
 
         private Vector3 GetTrackedPosition()
         {
+            Transform trackedTransform = m_TargetRoot != null ? m_TargetRoot : transform;
+
             if (m_UsePivotPosition || m_TargetRenderers.Count == 0)
-                return transform.position;
+                return trackedTransform.position;
 
             Bounds bounds = m_TargetRenderers[0].bounds;
             for (int index = 1; index < m_TargetRenderers.Count; ++index)

@@ -49,7 +49,19 @@ namespace PixelPass
                  "Turn off only if another system owns the zoom.")]
         [SerializeField] private bool driveOrthographicSize = true;
 
+        [Header("Zoom")]
+        [Range(0.25f, 3f)]
+        [Tooltip("Minimum allowed zoom multiplier for both authored and runtime requests.")]
+        [SerializeField] private float minZoomMultiplier = 0.5f;
+        [Range(0.25f, 3f)]
+        [Tooltip("Maximum allowed zoom multiplier for both authored and runtime requests.")]
+        [SerializeField] private float maxZoomMultiplier = 2f;
+        [Range(0.25f, 3f)]
+        [Tooltip("Default camera coverage multiplier. 1 keeps the authored art scale, values above 1 zoom out, and values below 1 zoom in.")]
+        [SerializeField] private float zoomMultiplier = 1f;
+
         private Camera targetCamera;
+        private float runtimeZoomMultiplier = 1f;
 
         /// <summary>Most recently enabled grid. The render feature reads the active grid through this.</summary>
         public static PixelPerfectGrid Active { get; private set; }
@@ -86,6 +98,25 @@ namespace PixelPass
         /// <summary>True while this component owns the camera's orthographic size.</summary>
         public bool DrivesOrthographicSize => driveOrthographicSize;
 
+        /// <summary>Orthographic half-height before any runtime zoom requests are applied.</summary>
+        public float BaseOrthographicSize { get; private set; }
+
+        /// <summary>Final orthographic half-height after authored and runtime zoom are applied.</summary>
+        public float EffectiveOrthographicSize { get; private set; }
+
+        /// <summary>Serialized default zoom multiplier used as the baseline for runtime requests.</summary>
+        public float DefaultZoomMultiplier => ClampZoomMultiplier(zoomMultiplier);
+
+        /// <summary>Transient gameplay multiplier layered on top of the default zoom.</summary>
+        public float RuntimeZoomMultiplier => ClampZoomMultiplier(runtimeZoomMultiplier);
+
+        /// <summary>Combined multiplier currently applied to framing.</summary>
+        public float EffectiveZoomMultiplier => DefaultZoomMultiplier * RuntimeZoomMultiplier;
+
+        public float MinZoomMultiplier => Mathf.Max(0.25f, minZoomMultiplier);
+
+        public float MaxZoomMultiplier => Mathf.Max(MinZoomMultiplier, maxZoomMultiplier);
+
         private void OnEnable()
         {
             targetCamera = GetComponent<Camera>();
@@ -100,12 +131,17 @@ namespace PixelPass
                 Active = null;
             }
 
+            runtimeZoomMultiplier = 1f;
             SubPixelOffset = Vector2.zero;
         }
 
         private void OnValidate()
         {
             targetCamera = GetComponent<Camera>();
+            minZoomMultiplier = Mathf.Clamp(minZoomMultiplier, 0.25f, 3f);
+            maxZoomMultiplier = Mathf.Clamp(maxZoomMultiplier, minZoomMultiplier, 3f);
+            zoomMultiplier = ClampZoomMultiplier(zoomMultiplier);
+            runtimeZoomMultiplier = ClampZoomMultiplier(runtimeZoomMultiplier);
         }
 
         private void LateUpdate()
@@ -157,24 +193,46 @@ namespace PixelPass
             // pixels changes only how coarse the image is, never how much world is on screen.
             int baseScale = ComputeUpscaleFactor(screenHeight, ReferencePixelHeight, MaxUpscaleFactor);
             int baseGridHeight = ComputeGridSize(screenWidth, screenHeight, baseScale).y;
-            float halfHeight = baseGridHeight / (2f * Mathf.Max(0.0001f, pixelsPerUnit));
+            float baseHalfHeight = baseGridHeight / (2f * Mathf.Max(0.0001f, pixelsPerUnit));
+            BaseOrthographicSize = baseHalfHeight;
 
             UpscaleFactor = ResolveVolumeUpscaleFactor(baseScale);
 
             Vector2Int grid = ComputeGridSize(screenWidth, screenHeight, UpscaleFactor);
             GridWidth = grid.x;
             GridHeight = grid.y;
-            WorldUnitsPerPixel = 2f * halfHeight / GridHeight;
+            EffectiveOrthographicSize = baseHalfHeight * EffectiveZoomMultiplier;
+            WorldUnitsPerPixel = 2f * EffectiveOrthographicSize / GridHeight;
 
             if (driveOrthographicSize && targetCamera.orthographic)
             {
-                targetCamera.orthographicSize = halfHeight;
+                targetCamera.orthographicSize = EffectiveOrthographicSize;
             }
 
             if (!snapCameraToGrid || !smoothSubPixelMotion)
             {
                 SubPixelOffset = Vector2.zero;
             }
+        }
+
+        /// <summary>
+        /// Sets a transient runtime zoom multiplier layered on top of the serialized default.
+        /// Use values above 1 to zoom out and below 1 to zoom in.
+        /// </summary>
+        public void SetRuntimeZoomMultiplier(float multiplier)
+        {
+            runtimeZoomMultiplier = ClampZoomMultiplier(multiplier);
+        }
+
+        /// <summary>Clears any transient runtime zoom and returns to the serialized default.</summary>
+        public void ResetRuntimeZoomMultiplier()
+        {
+            runtimeZoomMultiplier = 1f;
+        }
+
+        private float ClampZoomMultiplier(float value)
+        {
+            return Mathf.Clamp(value, MinZoomMultiplier, MaxZoomMultiplier);
         }
 
         private static int ResolveVolumeUpscaleFactor(int baseUpscaleFactor)
