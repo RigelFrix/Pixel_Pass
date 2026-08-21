@@ -135,15 +135,6 @@ namespace PixelPass
             SubPixelOffset = Vector2.zero;
         }
 
-        private void OnValidate()
-        {
-            targetCamera = GetComponent<Camera>();
-            minZoomMultiplier = Mathf.Clamp(minZoomMultiplier, 0.25f, 3f);
-            maxZoomMultiplier = Mathf.Clamp(maxZoomMultiplier, minZoomMultiplier, 3f);
-            zoomMultiplier = ClampZoomMultiplier(zoomMultiplier);
-            runtimeZoomMultiplier = ClampZoomMultiplier(runtimeZoomMultiplier);
-        }
-
         private void LateUpdate()
         {
             Refresh();
@@ -218,16 +209,35 @@ namespace PixelPass
         /// <summary>
         /// Sets a transient runtime zoom multiplier layered on top of the serialized default.
         /// Use values above 1 to zoom out and below 1 to zoom in.
+        /// Does not apply framing by itself — call <see cref="Refresh"/> (or let LateUpdate do it)
+        /// after changing this from outside the normal grid update order.
         /// </summary>
         public void SetRuntimeZoomMultiplier(float multiplier)
         {
-            runtimeZoomMultiplier = ClampZoomMultiplier(multiplier);
+            float clamped = ClampZoomMultiplier(multiplier);
+            if (Mathf.Abs(runtimeZoomMultiplier - clamped) <= 0.0001f)
+                return;
+
+            runtimeZoomMultiplier = clamped;
         }
 
         /// <summary>Clears any transient runtime zoom and returns to the serialized default.</summary>
         public void ResetRuntimeZoomMultiplier()
         {
             runtimeZoomMultiplier = 1f;
+        }
+
+        private void OnValidate()
+        {
+            targetCamera = GetComponent<Camera>();
+            minZoomMultiplier = Mathf.Clamp(minZoomMultiplier, 0.25f, 3f);
+            maxZoomMultiplier = Mathf.Clamp(maxZoomMultiplier, minZoomMultiplier, 3f);
+            zoomMultiplier = ClampZoomMultiplier(zoomMultiplier);
+            runtimeZoomMultiplier = ClampZoomMultiplier(runtimeZoomMultiplier);
+
+            // Keep edit-mode / inspector zoomMultiplier changes visible immediately.
+            if (isActiveAndEnabled)
+                Refresh();
         }
 
         private float ClampZoomMultiplier(float value)

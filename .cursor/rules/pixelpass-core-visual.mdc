@@ -7,12 +7,24 @@ alwaysApply: true
 
 This project’s look is a **stable 3D pixel silhouette**: integer pixel grid, camera snap + sub-pixel remainder, cel/toon lighting, and depth/normal outlines. Treat that as frozen unless the user asked to change the art direction.
 
+## Art scale + zoom (do not bypass)
+
+Zoom changes framing, but snap / pixelation must stay coherent with it. `PixelPerfectGrid` owns orthographic size and recomputes `WorldUnitsPerPixel` from the effective zoom so camera snap and sub-pixel remainder stay locked to the grid.
+
+- Gameplay zoom: `CameraZoomController` → `PixelPerfectGrid.SetRuntimeZoomMultiplier` (or push/clear requests on the controller). Do not write `Camera.orthographicSize` for zoom while the grid drives size.
+- Volume pixel chunkiness only changes how coarse the image is, never how much world is on screen. Zoom is the opposite lever: framing changes, grid contract updates with it.
+- If zoom wrote ortho size alone, pixelation would look “stuck” (wrong snap step vs framing) — that regression is why zoom goes through the grid.
+
 ## Do not touch unless the task is the look
 
-- `PixelPerfectGrid`, `CinemachineThirdPersonTarget` snap/damp path
+- `PixelPerfectGrid`, `CameraZoomController`, `CinemachineThirdPersonTarget` snap/damp path
 - `OutlinedPixelateRendererFeature`, `OutlinedPixelate.shader`, `PixelPassEdge.hlsl`, `OutlinedPixelateVolume`
 - Cel/Toon **Frag** lighting, shade bands, rim, custom lights
 - URP renderer / camera / volume pixelation settings
+
+## Screen impact filters (separate path)
+
+Screen Impact is a **sibling** path (`ScreenImpactDirector` + `ScreenImpactRendererFeature`), not part of PixelPass. It runs at `AfterRenderingPostProcessing + 1` (right after pixelation). Optional solid fullscreen tint and/or Vefects radial distort + fullscreen grade (`ScreenImpactFrame.hlsl`: Boost → Contrast → Invert → Desaturate). No per-object layer masks. Do not fold impact into `OutlinedPixelate` / `PixelPerfectGrid` / lit Frag. Screen shake is a different future channel (unsnapped camera pose).
 
 ## Vertex VFX (smear, squash, wind, hit flash)
 
