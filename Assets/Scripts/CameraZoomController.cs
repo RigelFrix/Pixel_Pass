@@ -3,7 +3,13 @@ using System.Collections.Generic;
 using PixelPass;
 using UnityEngine;
 
+/// <summary>
+/// Gameplay zoom owner for PixelPass. Writes <see cref="PixelPerfectGrid.SetRuntimeZoomMultiplier"/>
+/// so framing and art-grid snap stay locked together. Can live on the player or the camera.
+/// Do not write Camera.orthographicSize for zoom while the grid drives size.
+/// </summary>
 [DisallowMultipleComponent]
+[DefaultExecutionOrder(-510)]
 [AddComponentMenu("Camera/PixelPass Camera Zoom Controller")]
 public sealed class CameraZoomController : MonoBehaviour
 {
@@ -16,23 +22,25 @@ public sealed class CameraZoomController : MonoBehaviour
     }
 
     [Header("References")]
-    [Tooltip("Optional. Leave empty to use the PixelPerfectGrid on the same camera.")]
+    [Tooltip("PixelPerfectGrid on the gameplay camera. Leave empty to auto-find Active / Main Camera.")]
     [SerializeField] private PixelPerfectGrid pixelPerfectGrid;
     [Tooltip("Optional. Leave empty to use the first CameraTargeting found in the scene.")]
     [SerializeField] private CameraTargeting targetSource;
 
     [Header("Defaults")]
     [Range(0.25f, 3f)]
-    [Tooltip("Baseline runtime zoom multiplier before mechanic requests are applied.")]
+    [Tooltip("Free-roam runtime zoom (no lock-on). Above 1 zooms out, below 1 zooms in. " +
+             "Ignored while a higher-priority request (like lock-on) is active.")]
     [SerializeField] private float defaultRuntimeZoom = 1f;
     [Min(0.01f)]
-    [Tooltip("How quickly the runtime zoom blends toward the active request.")]
+    [Tooltip("How quickly zoom blends when switching between default and lock-on.")]
     [SerializeField] private float zoomResponsiveness = 8f;
 
     [Header("Built-In Mechanic Zoom")]
-    [Tooltip("Applies a wider camera when lock-on is active.")]
+    [Tooltip("While lock-on has a target, replaces Default Runtime Zoom with Lock On Zoom Multiplier.")]
     [SerializeField] private bool zoomOutOnLockOn = true;
     [Range(0.25f, 3f)]
+    [Tooltip("Absolute runtime zoom while lock-on is active (not multiplied by Default Runtime Zoom).")]
     [SerializeField] private float lockOnZoomMultiplier = 1.2f;
     [SerializeField] private int lockOnPriority = 10;
 
@@ -40,61 +48,86 @@ public sealed class CameraZoomController : MonoBehaviour
 
     private readonly Dictionary<string, ZoomRequest> requests = new Dictionary<string, ZoomRequest>();
     private float currentRuntimeZoom = 1f;
+    private float lastAppliedRuntimeZoom = float.NaN;
+
+    public static CameraZoomController Active { get; private set; }
 
     public float CurrentRuntimeZoom => currentRuntimeZoom;
 
     private void Awake()
     {
-        ResolveReferences();
+        ResolveReferences(force: true);
         currentRuntimeZoom = ClampToGridZoomRange(defaultRuntimeZoom);
     }
 
     private void OnEnable()
     {
-        ResolveReferences();
+        if (Active != null && Active != this && Active.isActiveAndEnabled)
+        {
+            Debug.LogWarning(
+                $"Multiple CameraZoomControllers are active ('{Active.name}' and '{name}'). " +
+                "Only one should drive PixelPerfectGrid zoom — disabling this instance.",
+                this);
+            enabled = false;
+            return;
+        }
+
+        Active = this;
+        ResolveReferences(force: true);
         ApplyZoomInstant();
     }
 
     private void OnDisable()
     {
+        if (Active == this)
+            Active = null;
+
         if (pixelPerfectGrid != null)
         {
             pixelPerfectGrid.ResetRuntimeZoomMultiplier();
+            pixelPerfectGrid.Refresh();
+            lastAppliedRuntimeZoom = float.NaN;
         }
     }
 
     private void OnValidate()
     {
-        ResolveReferences();
         defaultRuntimeZoom = Mathf.Max(0.01f, defaultRuntimeZoom);
         zoomResponsiveness = Mathf.Max(0.01f, zoomResponsiveness);
+
+        if (!isActiveAndEnabled)
+            return;
+
+        ResolveReferences(force: true);
         defaultRuntimeZoom = ClampToGridZoomRange(defaultRuntimeZoom);
         lockOnZoomMultiplier = ClampToGridZoomRange(lockOnZoomMultiplier);
+        ApplyZoomInstant();
     }
 
-    private void Update()
+    private void LateUpdate()
     {
-        ResolveReferences();
+        // -510: write runtime zoom before PixelPerfectGrid (-500) refreshes framing/snap.
+        ResolveReferences(force: false);
         SyncBuiltInMechanics();
 
         float targetZoom = ResolveTargetRuntimeZoom();
-        float deltaTime = Application.isPlaying ? Time.deltaTime : 0f;
-        currentRuntimeZoom = Application.isPlaying
-            ? Damp(currentRuntimeZoom, targetZoom, zoomResponsiveness, Mathf.Max(0.0001f, deltaTime))
-            : targetZoom;
-
-        if (pixelPerfectGrid != null)
+        if (Application.isPlaying)
         {
-            pixelPerfectGrid.SetRuntimeZoomMultiplier(currentRuntimeZoom);
+            float deltaTime = Mathf.Max(0.0001f, Time.deltaTime);
+            currentRuntimeZoom = Damp(currentRuntimeZoom, targetZoom, zoomResponsiveness, deltaTime);
         }
+        else
+        {
+            currentRuntimeZoom = targetZoom;
+        }
+
+        ApplyCurrentZoomToGrid(forceRefresh: false);
     }
 
     public void PushZoom(string key, float multiplier, int priority = 0)
     {
         if (string.IsNullOrWhiteSpace(key))
-        {
             return;
-        }
 
         requests[key] = new ZoomRequest
         {
@@ -107,9 +140,7 @@ public sealed class CameraZoomController : MonoBehaviour
     public void PushZoom(UnityEngine.Object source, float multiplier, int priority = 0)
     {
         if (source == null)
-        {
             return;
-        }
 
         PushZoom(GetObjectKey(source), multiplier, priority);
     }
@@ -117,9 +148,7 @@ public sealed class CameraZoomController : MonoBehaviour
     public void ClearZoom(string key)
     {
         if (string.IsNullOrWhiteSpace(key))
-        {
             return;
-        }
 
         requests.Remove(key);
     }
@@ -127,9 +156,7 @@ public sealed class CameraZoomController : MonoBehaviour
     public void ClearZoom(UnityEngine.Object source)
     {
         if (source == null)
-        {
             return;
-        }
 
         requests.Remove(GetObjectKey(source));
     }
@@ -139,21 +166,25 @@ public sealed class CameraZoomController : MonoBehaviour
         requests.Clear();
     }
 
-    private void ResolveReferences()
+    private void ResolveReferences(bool force)
     {
-        if (pixelPerfectGrid == null)
+        // Prefer the live grid that owns framing (works when this component lives on the player).
+        PixelPerfectGrid activeGrid = PixelPerfectGrid.Active;
+        if (activeGrid != null && activeGrid.isActiveAndEnabled)
+        {
+            pixelPerfectGrid = activeGrid;
+        }
+        else if (force || pixelPerfectGrid == null)
         {
             pixelPerfectGrid = GetComponent<PixelPerfectGrid>();
             if (pixelPerfectGrid == null && Camera.main != null)
-            {
                 pixelPerfectGrid = Camera.main.GetComponent<PixelPerfectGrid>();
-            }
+            if (pixelPerfectGrid == null)
+                pixelPerfectGrid = FindAnyObjectByType<PixelPerfectGrid>();
         }
 
-        if (targetSource == null)
-        {
+        if (force || targetSource == null)
             targetSource = FindAnyObjectByType<CameraTargeting>();
-        }
     }
 
     private void SyncBuiltInMechanics()
@@ -166,6 +197,7 @@ public sealed class CameraZoomController : MonoBehaviour
 
         if (targetSource != null && targetSource.HasTarget)
         {
+            // Absolute override — not scaled by Default Runtime Zoom.
             PushZoom(LockOnRequestKey, lockOnZoomMultiplier, lockOnPriority);
         }
         else
@@ -189,9 +221,7 @@ public sealed class CameraZoomController : MonoBehaviour
             }
 
             if (request.priority == bestPriority)
-            {
                 winner = Mathf.Max(winner, request.multiplier);
-            }
         }
 
         return ClampToGridZoomRange(winner);
@@ -200,9 +230,22 @@ public sealed class CameraZoomController : MonoBehaviour
     private void ApplyZoomInstant()
     {
         currentRuntimeZoom = ResolveTargetRuntimeZoom();
-        if (pixelPerfectGrid != null)
+        ApplyCurrentZoomToGrid(forceRefresh: true);
+    }
+
+    private void ApplyCurrentZoomToGrid(bool forceRefresh)
+    {
+        if (pixelPerfectGrid == null)
+            return;
+
+        pixelPerfectGrid.SetRuntimeZoomMultiplier(currentRuntimeZoom);
+
+        bool changed = float.IsNaN(lastAppliedRuntimeZoom)
+                       || Mathf.Abs(lastAppliedRuntimeZoom - currentRuntimeZoom) > 0.0001f;
+        if (forceRefresh || changed)
         {
-            pixelPerfectGrid.SetRuntimeZoomMultiplier(currentRuntimeZoom);
+            pixelPerfectGrid.Refresh();
+            lastAppliedRuntimeZoom = currentRuntimeZoom;
         }
     }
 
@@ -221,9 +264,7 @@ public sealed class CameraZoomController : MonoBehaviour
     {
         float clamped = Mathf.Clamp(value, 0.25f, 3f);
         if (pixelPerfectGrid == null)
-        {
             return clamped;
-        }
 
         return Mathf.Clamp(clamped, pixelPerfectGrid.MinZoomMultiplier, pixelPerfectGrid.MaxZoomMultiplier);
     }
