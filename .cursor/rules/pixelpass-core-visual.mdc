@@ -24,7 +24,7 @@ Zoom changes framing, but snap / pixelation must stay coherent with it. `PixelPe
 
 ## Screen impact filters (separate path)
 
-Screen Impact is a **sibling** path (`ScreenImpactDirector` + `ScreenImpactRendererFeature`), not part of PixelPass. It runs at `AfterRenderingPostProcessing + 1` (right after pixelation). Optional solid fullscreen tint and/or Vefects radial distort + fullscreen grade (`ScreenImpactFrame.hlsl`: Boost → Contrast → Invert → Desaturate). No per-object layer masks. Do not fold impact into `OutlinedPixelate` / `PixelPerfectGrid` / lit Frag. Screen shake is a different future channel (unsnapped camera pose).
+Screen Impact is a **sibling** path (`ScreenImpactDirector` + `ScreenImpactRendererFeature`), not part of PixelPass. It runs at `AfterRenderingPostProcessing + 1` (right after pixelation). Optional solid fullscreen tint and/or Vefects radial distort + fullscreen grade (`ScreenImpactFrame.hlsl`: Boost → Contrast → Desaturate) with Screen Color ink/paper polarity. No per-object layer masks. Full conversation handoff: `Assets/Scripts/ScreenImpact/SCREEN_IMPACT_HANDOFF.md`. Do not fold impact into `OutlinedPixelate` / `PixelPerfectGrid` / lit Frag. Screen shake is a different future channel (unsnapped camera pose).
 
 ## Vertex VFX (smear, squash, wind, hit flash)
 
