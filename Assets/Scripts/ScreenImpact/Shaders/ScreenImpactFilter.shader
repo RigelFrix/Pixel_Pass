@@ -36,20 +36,22 @@ Shader "Hidden/ScreenImpact/Filter"
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
 
                 float2 uv = input.texcoord;
-                float2 sampleUV = ScreenImpactDistortUV(uv);
-                float4 source = SAMPLE_TEXTURE2D_X(_SourceTexture, sampler_LinearClamp, saturate(sampleUV));
+                float2 sampleUV = ScreenImpactMirrorUV(ScreenImpactDistortUV(uv));
+                float4 source = SAMPLE_TEXTURE2D_X(_SourceTexture, sampler_LinearClamp, sampleUV);
 
-                // Grade then solid Screen Color ink/paper (texture midtones crushed).
+                // Grade → optional Screen Color plate → LUT Core on top (Vefects OverParticle).
                 float3 color = ScreenImpactGradeColor(source.rgb);
 
                 float amount = saturate(_FlashAmount);
                 if (amount > 0.001)
                 {
-                    if (_ImpactDistortParams.x > 0.5)
+                    if (_ImpactDistortGradeBase.z > 0.5)
                         color = ScreenImpactSmartRecolor(color, _ImpactTint.rgb, amount);
                     else
                         color = lerp(color, _ImpactTint.rgb, amount);
                 }
+
+                color = ScreenImpactApplyLutCore(color, uv, _ImpactTint.rgb);
 
                 return float4(color, source.a);
             }

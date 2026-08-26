@@ -26,6 +26,7 @@ MonoBehaviour:
     probeVolumeBlendStatesCS: {fileID: 0}
   m_RendererFeatures:
   - {fileID: 1292498359980590327}
+  - {fileID: 63878065594864843}
   - {fileID: 4829173640182736452}
   m_RendererFeatureMap: 
   m_UseNativeRenderPass: 0
@@ -56,6 +57,20 @@ MonoBehaviour:
   m_DepthTextureFormat: 0
   m_AccurateGbufferNormals: 0
   m_IntermediateTextureMode: 0
+--- !u!114 &63878065594864843
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d6fe26871a2d2cf4fbec189ab57fa735, type: 3}
+  m_Name: VefectsImpactFramePort
+  m_EditorClassIdentifier: Assembly-CSharp::VefectsImpactFramePortFeature
+  m_Active: 1
+  m_Material: {fileID: 2100000, guid: d5f9a2b31c4e5f6a0b1c2d3e4f5a6b7c, type: 2}
 --- !u!114 &1292498359980590327
 MonoBehaviour:
   m_ObjectHideFlags: 1

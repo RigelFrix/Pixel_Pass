@@ -1,0 +1,11 @@
+# Dev Log (agent + human)
+
+When the user mentions bugs, Play Mode issues, “check the log”, or pastes nothing useful:
+
+1. Read `Logs/dev-session.log` at the project root (gitignored; exists locally when Dev Log is on).
+2. Prefer that file over asking them to paste the Unity Console.
+3. Lines are tagged `EVENT` / `ACTION` / `INFO` / `WARN` / `UNITY` / `BLOCK` with frame + time.
+
+Enable in Unity: **Tools → Dev Log → Enabled**. Optional: **Mirror Unity Console**.
+
+Code: `DevLog.Event/Action/Info/Warn/Section/Block` — no-ops when disabled (cheap).

@@ -2,7 +2,7 @@ using PixelPass;
 using UnityEngine;
 
 /// <summary>
-/// Plays sequential impact steps from a preset (tint and/or Vefects fullscreen grade + distort).
+/// Plays sequential impact steps from a preset (tint and/or Vefects grade + distort + LUT Core).
 /// </summary>
 [DisallowMultipleComponent]
 [DefaultExecutionOrder(200)]
@@ -18,6 +18,10 @@ public sealed class ScreenImpactDirector : MonoBehaviour
     private float elapsed;
     private bool playing;
     private int activePriority = int.MinValue;
+    private Vector2 frozenCenterUV;
+    private bool hasFrozenCenter;
+
+    public bool IsPlaying => playing;
 
     private void OnEnable()
     {
@@ -32,6 +36,7 @@ public sealed class ScreenImpactDirector : MonoBehaviour
             Active = null;
 
         playing = false;
+        hasFrozenCenter = false;
         ScreenImpactFrameState.Clear();
     }
 
@@ -49,6 +54,7 @@ public sealed class ScreenImpactDirector : MonoBehaviour
         {
             playing = false;
             activePriority = int.MinValue;
+            hasFrozenCenter = false;
             ScreenImpactFrameState.Clear();
             return;
         }
@@ -59,26 +65,43 @@ public sealed class ScreenImpactDirector : MonoBehaviour
             return;
         }
 
-        bool distort = flash.screenDistort && envelope > 0.001f;
-        float intensity = flash.distortIntensity > 0f ? flash.distortIntensity : 4f;
-        float size = flash.distortSize > 0f ? flash.distortSize : 0.15f;
+        bool grade = flash.screenDistort && envelope > 0.001f;
+        float intensity = Mathf.Max(0f, flash.distortIntensity);
+        float size = Mathf.Max(0f, flash.distortSize);
         float radius = flash.distortRadius > 0f ? flash.distortRadius : 4f;
-        float amount = flash.distortAmount > 0f ? flash.distortAmount : 0.01f;
+        float amount = Mathf.Max(0f, flash.distortAmount);
         float boost = flash.distortBoost > 0f ? flash.distortBoost : 2f;
         float contrast = flash.distortContrast > 0f ? flash.distortContrast : 10f;
+        bool warp = grade && intensity > 0.001f && amount > 0.001f;
+
+        bool lutCore = flash.lutCore && envelope > 0.001f;
+        float lutAmount = Mathf.Clamp01(flash.lutCoreAmount);
+        float lutAmplitude = flash.lutCoreAmplitude > 0f ? flash.lutCoreAmplitude : 5f;
+        float lutDistort = Mathf.Max(0f, flash.lutCoreDistortAmount);
+
+        Vector2 center = hasFrozenCenter ? frozenCenterUV : ResolveImpactCenterUV();
 
         ScreenImpactFrameState.Publish(
             flash.tint,
             flash.EvaluateTintStrength(normalizedTime),
-            ResolveImpactCenterUV(),
-            distort,
+            center,
+            elapsed,
+            grade,
+            warp,
             intensity * envelope,
             size,
             radius,
             amount * envelope,
             boost * envelope,
             contrast * envelope,
-            flash.distortDesaturate * envelope);
+            flash.distortDesaturate * envelope,
+            lutCore,
+            flash.lutCoreMode,
+            lutAmount * envelope,
+            lutAmplitude,
+            lutDistort,
+            flash.EvaluateLutCorePan(normalizedTime),
+            flash.EvaluateLutCoreSize(normalizedTime));
     }
 
     public void Play(ScreenImpactPreset preset, Transform impactCenter = null)
@@ -109,12 +132,22 @@ public sealed class ScreenImpactDirector : MonoBehaviour
         activePriority = activeRequest.Priority;
         elapsed = 0f;
         playing = true;
+        frozenCenterUV = ResolveImpactCenterUV();
+        hasFrozenCenter = true;
+        DevLog.Event(
+            "ScreenImpact",
+            "Director.Play",
+            $"flashes={request.Flashes?.Length ?? 0} priority={activePriority} " +
+            $"uv=({frozenCenterUV.x:F3},{frozenCenterUV.y:F3})");
     }
 
     public void Stop()
     {
+        if (playing)
+            DevLog.Event("ScreenImpact", "Director.Stop");
         playing = false;
         activePriority = int.MinValue;
+        hasFrozenCenter = false;
         ScreenImpactFrameState.Clear();
     }
 

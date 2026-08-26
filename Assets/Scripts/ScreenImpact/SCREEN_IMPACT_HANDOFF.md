@@ -1,207 +1,159 @@
 # Screen Impact — conversation handoff / transcript
 
-**Purpose:** Context dump for the next AI (or human) continuing Screen Impact work in Pixel_Pass.  
-**Last updated:** 2026-08-24  
-**Prior chat transcript (raw):** `C:\Users\Rigel\.cursor\projects\c-Users-Rigel-Documents-PersonalGitHub-Pixel-Pass\agent-transcripts\5663a71e-94f0-46d1-96ad-029d8fa0ee5b\5663a71e-94f0-46d1-96ad-029d8fa0ee5b.jsonl`
+**Purpose:** Context dump for the next AI (or human) continuing Screen Impact work in Pixel_Pass — especially when switching machines.  
+**Last updated:** 2026-08-27 (~01:15 UTC+8)  
+**Branch:** `pixelpass-integrate` → `origin/pixelpass-integrate` (`https://github.com/RigelFrix/Pixel_Pass.git`)  
+**Raw Cursor transcript (this machine):** [`Screen Impact / Vefects Port`](205b2ddb-87b9-4786-8edd-ac6b49744468)  
+**Dev Log:** `Logs/dev-session.log` (gitignored; enable **Tools → Dev Log → Enabled**)
+
+> At handoff time: large Screen Impact / Port / Dev Log / FlatColor change set was **staged** but **not yet committed or pushed**. User asked to save this transcript before finishing the push.
+
+---
+
+## 0. What to do next (priority)
+
+1. **Open bug — white cube vanishes on black flash**  
+   User has two Flat Color cubes (black + white). Flash “reads” the black cube, but when the screen flash is in its **black** phase, the **white cube disappears**.  
+   Root cause: Port peak `Invert≈1` does `color = 1 - color`, so white→black and blends into a black field. Same class of issue for Screen Impact Smart Recolor when remapped ink matches the local flash field.  
+   User intent (do **not** reinvent fold-to-same-ink):
+   - Revert “both poles → ink” fold experiments (already reverted).
+   - Flash should **smart-read screen colors** and **invert black↔white**, because the flash palette has **both** tones.
+   - Still broken on black flash regions for white sources — next AI must fix that without losing invert polarity between black and white objects.
+   Suggested direction discussed but **not implemented**: map objects from **pre-invert source luma** (white→black, black→white), keep a **dual-tone field** (noise / mid / paper-ink), do not let full-screen invert turn the whole field the same color as the remapped white cube.
+
+2. Finish **commit + push** to `origin/pixelpass-integrate` if still pending (user interrupted push to save this handoff first).
+
+3. Continue A/B: **F** = Screen Impact (default), **G** = Vefects Port.
 
 ---
 
 ## 1. Project constraints (do not violate)
 
 - Art direction is a **frozen 3D pixel look**. Do not touch PixelPass core (grid, outline, cel Frag) unless the user asks to change the look.
-- Rules: `.cursor/rules/pixelpass-core-visual.mdc`, `AGENTS.md`, and `.cursor/rules/pixelpass-vertex-vfx.mdc` when editing `Assets/PixelPass`.
-- **Screen Impact is a sibling of PixelPass**, not inside it.
-  - Runs at `AfterRenderingPostProcessing + 1` (right after pixelation).
-  - **Never** use `AfterRendering` — that raced URP Z-binning jobs.
-  - Do **not** fold impact into `OutlinedPixelate`, `PixelPerfectGrid`, or lit Frag.
-- Camera zoom must go through `CameraZoomController` / `PixelPerfectGrid.SetRuntimeZoomMultiplier`, never raw `orthographicSize` while the grid drives size.
-- Reference package: `Assets/Vefects/Easy Impact Frames/` (especially Advanced Impact Frame shader + `VFX_Impact_Frame_01`).
+- Rules: `.cursor/rules/pixelpass-core-visual.mdc`, `AGENTS.md`, `.cursor/rules/pixelpass-vertex-vfx.mdc`, `.cursor/rules/dev-log.mdc`.
+- **Screen Impact / Vefects Port are siblings of PixelPass**, not inside it.
+  - Both run at `AfterRenderingPostProcessing + 1`.
+  - **Never** use `AfterRendering` — raced URP Z-binning jobs.
+  - Do **not** fold impact into `OutlinedPixelate` / `PixelPerfectGrid` / lit Frag beyond the existing **skip gate**.
+- **PixelPass mute during flash (current):** `OutlinedPixelateRendererFeature` returns early when `ScreenImpactFrameState.IsActive` **or** `VefectsImpactFramePortState.IsActive`. Grid/snap stay on; only the pixelate/outline blit is skipped so the flash grades the unpixelated frame.
+- Camera zoom via `CameraZoomController` / `PixelPerfectGrid.SetRuntimeZoomMultiplier` only.
+- Reference: `Assets/Vefects/Easy Impact Frames/` (Advanced Impact Frame + `VFX_Impact_Frame_01`).
 
 ---
 
-## 2. What Screen Impact is (current product intent)
+## 2. Two paths (A/B)
 
-Fullscreen hit-flash filter after the pixelated frame:
+| Key | System | Notes |
+|-----|--------|--------|
+| **F** | Screen Impact (`ScreenImpactDirector` + `ScreenImpactRendererFeature`) | Grade Boost→Contrast→Desat; Smart Recolor (Screen Color ink/paper); optional **LUT Core**. Invert grade param removed — polarity via Screen Color. |
+| **G** | Vefects Port (`VefectsImpactFramePort*`) | Ground-up URP port. Boost→Contrast→**Invert**→Desat; solid BW while Invert up; **polar** warp; **no LUT Core**. G mutes Screen Impact while Port plays. |
 
-1. Optional **radial UV warp** (Vefects-style polar noise).
-2. Optional **grade**: Boost → Contrast → Desaturate (Invert was removed).
-3. **Smart recolor** via **Screen Color** (ink/paper remap). Screen Color is the **paper** (bright end); ink = `1 - paper`.
-   - White paper → dark objects read black on white.
-   - Black paper → flipped plate (white objects on black).
-4. Without Screen Distort: Screen Color + Strength = **solid fullscreen fill** (bookend flashes).
+Setup Port: **Tools → Screen Impact → Vefects Port → Apply Setup**.
 
-**Explicitly removed / rejected directions:**
-
-| Removed | Why |
-|--------|-----|
-| Per-object / layer-mask “Invert Target Tint” | Vefects does **fullscreen** grab + grade, not object filtering. User asked to drop layer targeting. |
-| `noTint` toggle | Blocked Screen Color on distort steps; replaced by always-available Screen Color. |
-| Opaque `lerp(graded, tint, strength)` on top of distort | Strength 1 killed warp; 0.5 made creamy white. |
-| `tint * luma` colorize | Black Screen Color zeroed the whole screen. |
-| **Invert** grade parameter | Redundant with Screen Color polarity; removed entirely. |
+SampleScene Player should already have both Director/Trigger (F) and Port Driver/Trigger (G), center on `PlayerModel`.
 
 ---
 
-## 3. Conversation arc (what we did, in order)
+## 3. Screen Impact (F) — product intent
 
-### A. Epicenter offset upward
-- Problem: distort center sat too high on the character.
-- Causes discussed: combined tint-layer AABB, root vs body, wrong camera vs PixelPerfect grid cam.
-- Fix direction: prefer **Impact Center transform + local offset**; project with **PixelPerfectGrid.TargetCamera** first; sub-pixel remainder matches PixelPass (`uv -= SubPixelOffset / gridSize`).
-- Test trigger fields: `impactCenter`, `impactCenterLocalOffset` (raise Y from feet to chest if needed).
+1. Optional **polar UV warp** (Vefects-style; aspect-corrected; mirror UV sample — no `saturate` cutoff).
+2. Grade: Boost → Contrast → Desaturate.
+3. **Smart recolor**: Screen Color = paper; ink = `1 - paper`. Current remap: `lerp(paper, ink, crushedLuma)` = **invert** into palette (dark→paper, light→ink).
+4. Optional **LUT Core** from End LUT mask (`ImpactLutCoreMask.tga`). Modes: VefectsRadius (ring) vs RadialLines (experimental spokes — not preferred).
+5. Epicenter UV **frozen** at Play; EffectTime = **elapsed** (not `_Time.y`) for consistent retriggers while moving.
 
-### B. Fade in / fade out
-- Per step: `fadeIn` / `fadeOut` toggles + separate `AnimationCurve`s.
-- Envelope multiplies tint strength and distort/grade params over normalized step time `0→1`.
-
-### C. Vefects = smart screen coloring, not layers
-- User asked if Vefects uses smart BW coloring vs layer masks.
-- Answer: **fullscreen** Boost → Contrast → Invert → Desaturate on grab.
-- We removed Invert Target Tint / Tint Layers / target mask pass entirely.
-
-### D. Screen Color as choosable flash / paper color
-- Goal: not stuck with black; need white (and other colors).
-- Evolved through several wrong compositing models into:
-  - **No distort:** solid fill toward Screen Color.
-  - **With distort:** ink/paper remap from luma (`lerp(ink, paper, luma)`), Screen Color = paper.
-
-### E. Distort vs color dominance
-- User: distort params should own the look; color shouldn’t bury warp.
-- Intermediate attempt ignored color while distort on — **rejected** (killed color flexibility).
-- Current: distort warps + grades first; Screen Color remaps graded luma to ink/paper (doesn’t opaque-over the warp).
-
-### F. Distortion only in screen center
-- Soft radial gate `saturate(1 - rad)` limited warp to epicenter (player).
-- Added **`distortRadius`** (default ~4 = whole screen). Gate: `saturate(1 - rad / radius)`.
-
-### G. Size too strong vs Vefects reference
-- Size used to only affect noise UV frequency; warp still driven by Amount × Intensity.
-- Fix: Size also scales **warp amplitude** (`warp *= sizeMul`) and both noise axes.
-- Softer defaults discussed (~0.15). User may have retuned the preset in-editor since.
-
-### H. Invert removed + texture bleed on PixelPass meshes
-- Invert parameter removed from flash API / grade / editor / preset.
-- Problem: flat default cube looked clean; textured PixelPass player/cube still showed albedo midtones in the flash (“blending”).
-- Fix in `ScreenImpactSmartRecolor`: crush luma with Contrast, then `smoothstep` soft-binarize to ink vs paper so textured meshes closer to flat cubes.
+**Rejected:** per-object layer masks; opaque tint lerp killing warp; inventing Effect 4 spokes without End LUT.
 
 ---
 
-## 4. Current pipeline (shader)
+## 4. Vefects Port (G) — current design
 
-File: `Assets/Scripts/ScreenImpact/Shaders/ScreenImpactFilter.shader` + `ScreenImpactFrame.hlsl`
+- Event: `AfterRenderingPostProcessing + 1` (same slot as SI; PixelPass skipped while active).
+- Earlier experiment put Port at `BeforeRenderingPostProcessing` so BW hit faces before outlines — **superseded** by PixelPass mute.
+- Warp: **polar** noise restored (screen-space-only warp was rejected as “wrong”).
+- Curves match VFX Impact Frame Custom Data (~1s); Size curve still dips (can look peaky).
+- Solid silhouette only while **Invert** high (Desat=1 from t=0 must not binary-crush the whole flash alone).
+- Telemetry: `VefectsImpactFramePortFeature` enqueue/record counts; **H** / auto dumps via `ScreenImpactDiagnostics` → Console + Dev Log.
+
+---
+
+## 5. Pipeline snippets
+
+**Screen Impact**
 
 ```
-UV → ScreenImpactDistortUV (if distort)
-  → sample camera color
-  → ScreenImpactGradeColor: Boost → Contrast → Desaturate
-  → if FlashAmount > 0:
-       if distort: ScreenImpactSmartRecolor(graded, ScreenColor, amount)
-       else: lerp(color, ScreenColor, amount)
+UV → DistortUV → MirrorUV → sample
+  → Grade (Boost→Contrast→Desat)
+  → SmartRecolor(ScreenColor) if flash+grade
+  → LutCore optional
 ```
 
-**Warp packing (approx):**
+**Port**
 
-- `_ImpactDistortParams`: enable, Amount, Size.x base, Size.y base  
-- `_ImpactDistortMotion`: Speed.xy, Intensity, Size (Custom2)  
-- `_ImpactDistortGrade`: Boost, Contrast, Desaturate, (w unused)  
-- `_ImpactDistortGradeBase`: material Boost (10), **Radius**
-
-**Smart recolor (current):**
-
-```hlsl
-luma = luminance(graded);
-crush = max(4, Contrast);
-luma = saturate((luma - 0.5) * crush + 0.5);
-luma = smoothstep(0.45, 0.55, luma);
-remapped = lerp(1 - paper, paper, luma);
-return lerp(graded, remapped, amount);
+```
+UV → polar DistortOffset → MirrorUV → sample
+  → Boost→Contrast→Invert→Desat
+  → SolidSilhouette while Invert
 ```
 
 ---
 
-## 5. Key files
+## 6. Key files
 
 | Path | Role |
 |------|------|
-| `Assets/Scripts/ScreenImpact/ScreenImpactDirector.cs` | Plays preset; LateUpdate publishes frame state; epicenter UV |
-| `Assets/Scripts/ScreenImpact/ScreenImpactFrameState.cs` | Per-frame values for renderer feature |
-| `Assets/Scripts/ScreenImpact/ScreenImpactTintFlash.cs` | One step (Screen Color, fades, distort params) — **no Invert** |
-| `Assets/Scripts/ScreenImpact/ScreenImpactPreset.cs` | ScriptableObject list of steps |
-| `Assets/Scripts/ScreenImpact/ScreenImpactRequest.cs` | Runtime request (center + local offset) |
-| `Assets/Scripts/ScreenImpact/ScreenImpactTestTrigger.cs` | Play Mode fire (key F); Impact Center + local offset |
-| `Assets/Scripts/ScreenImpact/ScreenImpactRendererFeature.cs` | URP feature after pixelate |
-| `Assets/Scripts/ScreenImpact/Shaders/ScreenImpactFrame.hlsl` | Distort + grade + smart recolor |
-| `Assets/Scripts/ScreenImpact/Shaders/ScreenImpactFilter.shader` | Fullscreen blit Frag |
-| `Assets/Scripts/ScreenImpact/Editor/ScreenImpactPresetEditor.cs` | Foldout step cards |
-| `Assets/Scripts/ScreenImpact/Editor/ScreenImpactProjectSetup.cs` | Tools menu: wire feature + preset + test rig |
-| `Assets/Scripts/ScreenImpact/Presets/HitImpact_BWFlash.asset` | User-authored preset (may differ from code defaults) |
-
-**Reference:** `Assets/Vefects/Easy Impact Frames/VFX/Impact Frames/`
+| `Assets/Scripts/ScreenImpact/ScreenImpactDirector.cs` | F — play preset, freeze center, publish state |
+| `Assets/Scripts/ScreenImpact/ScreenImpactRendererFeature.cs` | F — blit after PP+1 |
+| `Assets/Scripts/ScreenImpact/Shaders/ScreenImpactFrame.hlsl` | Distort, grade, smart recolor, LUT Core |
+| `Assets/Scripts/ScreenImpact/VefectsPort/*` | G — driver, feature, state, trigger, hlsl/shader |
+| `Assets/PixelPass/Runtime/OutlinedPixelateRendererFeature.cs` | Skip enqueue while F or G active |
+| `Assets/Scripts/ScreenImpact/ScreenImpactDiagnostics.cs` | Fire/peak/mid dumps |
+| `Assets/Scripts/DevLog/*` | Session log API + Tools menu |
+| `Assets/PixelPass/Shaders/FlatColor.shader` + `Materials/FlatColor.mat` | Unlit adjustable color (cube tests) |
+| `Assets/Scenes/flat.mat`, `flat 1.mat` | Scene cube colors |
+| `SCREEN_IMPACT_HANDOFF.md` | This file |
 
 ---
 
-## 6. Current preset note (`HitImpact_BWFlash`)
+## 7. Dev Log (for other-machine debugging)
 
-As of this handoff the asset on disk is **not** the original 3-step black–peak–black bookend. It appears user-edited to roughly:
-
-- Single (or primary) step: Screen Color **white**, Strength 1, **Screen Distort on**
-- Duration ~1s (likely for tuning in Play Mode)
-- Intensity ~4.29, Size ~0.42, Radius 4, Amount 0.01, Boost 2, Contrast 10, Desaturate 1
-
-Code defaults / ProjectSetup still describe a classic short bookend sequence; **trust the asset + Inspector** for what the user is actually testing.
-
-Test rig (typical):
-
-- `ScreenImpactDirector` on Player (or dedicated host)
-- `ScreenImpactTestTrigger`: Preset = HitImpact_BWFlash, Director, Impact Center = Player, Fire Key = F
+- Enable: **Tools → Dev Log → Enabled** → writes `Logs/dev-session.log`.
+- Agents should **read the log** instead of asking for Console pastebacks (`.cursor/rules/dev-log.mdc`).
+- API: `DevLog.Event/Action/Info/Warn/Section/Block` (no-op when off).
 
 ---
 
-## 7. Open issues / good next work
+## 8. Conversation arc (this session, condensed)
 
-1. **Smart recolor vs textured PixelPass meshes** — crush/smoothstep was the last fix; user may still want harder `step()`, art-grid quantized luma, or different crush. Re-compare default cube vs PixelPass textured cube/player after any change.
-2. **Distort strength vs Vefects** — Size now affects amplitude; may need further retune so Size ~0.3 matches reference without feeling too strong.
-3. **AGENTS.md / core-visual rule** — may still mention Invert in grade wording; keep docs aligned with “Boost → Contrast → Desaturate + Screen Color polarity”.
-4. **Preset restore** — if bookends are desired again, re-author HitImpact as black fill → white+distort peak → black fill (short durations), without Invert Target / Invert param.
-5. **Shake** — explicitly out of scope (future unsnapped camera channel).
-6. **Impact center** — if still high/low, use Local Offset or a chest bone; ensure grid camera is used for UV projection.
-
----
-
-## 8. User preferences distilled
-
-- Match **Vefects** fullscreen smart coloring, not object masks.
-- **Screen Color must be flexible** (especially white), and drive polarity of the flash.
-- **Distort must stay visible**; don’t bury it under opaque white/black lerp.
-- Warp should be able to cover the **whole screen** (Radius).
-- Size should be able to **soften** distortion toward the reference.
-- Textured / detailed meshes should not leave **albedo blending** in the flash — aim for solid ink/paper silhouette like an untextured cube.
-- Invert slider is unwanted; Screen Color does that job.
+1. Stabilized Screen Impact / Port across Play restarts; freeze epicenter; EffectTime = elapsed.
+2. Fixed disc/cutoff (`saturate` → mirror UV); aspect-correct warp.
+3. Removed LUT Core radial wave from Port; tried Port-before-PixelPass for full-face BW.
+4. User: flash/distortion wrong → restored **polar** warp; **mute PixelPass** during F/G so default flash works on unpixelated frame.
+5. Added **Flat Color** shader/material; user tested black + white cubes.
+6. Smart recolor / solid: tried luma-fold (both poles→ink) — user rejected; wanted **invert** black↔white because flash has both colors.
+7. Invert still fails: on **black flash**, white cube not read — **open**, see §0.
+8. User asked to push to remote, then paused to **save this handoff** first.
 
 ---
 
-## 9. How to continue (checklist for next AI)
+## 9. Git status at handoff
 
-1. Read this file + `.cursor/rules/pixelpass-core-visual.mdc`.
-2. Skim `ScreenImpactFrame.hlsl` and `ScreenImpactTintFlash.cs` (source of truth).
-3. Open `HitImpact_BWFlash` in Unity Inspector — don’t assume old 3-step defaults.
-4. Ask / verify with user: is texture crush good enough, or still bleeding?
-5. Only touch PixelPass core if they ask to change the locked look.
-6. Prefer editing Screen Impact sibling path under `Assets/Scripts/ScreenImpact/`.
+- Branch: `pixelpass-integrate` (tracking `origin/pixelpass-integrate`).
+- Many Screen Impact / Port / Dev Log / FlatColor / renderer / SampleScene files **staged**.
+- Left unstaged (likely unrelated / local): `PixelPass_Box.mat`, `CelCharacterLit.shader`, `StylizedToonLit.shader`, `.vsconfig`.
+- Commit was attempted then aborted (shell HEREDOC on Windows); push **not** done.
+- When resuming push: commit staged set with a message covering Port A/B, Dev Log, PixelPass mute, polar warp, FlatColor; then `git push -u origin HEAD`.
 
 ---
 
-## 10. Quick API reminder
+## 10. Quick API
 
 ```csharp
-// Test / gameplay
+// F
 director.Play(preset, impactCenter, impactCenterLocalOffset);
 
-// Step fields (ScreenImpactTintFlash)
-// tint, duration, strength, fadeIn/Out + curves
-// screenDistort, distortIntensity, distortSize, distortRadius, distortAmount
-// distortBoost, distortContrast, distortDesaturate
-// (no distortInvert)
+// G
+portDriver.Play(centerTransform, localOffset);
 ```
 
-Fire in Play Mode: **F** on object with `ScreenImpactTestTrigger`.
+Test: Play Mode, **F** / **G**, optional **H** for diag. Read `Logs/dev-session.log`.

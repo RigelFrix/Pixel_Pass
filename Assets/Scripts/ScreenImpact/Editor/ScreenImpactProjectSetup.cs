@@ -187,6 +187,16 @@ public static class ScreenImpactProjectSetup
         element.FindPropertyRelative("distortBoost").floatValue = 2f;
         element.FindPropertyRelative("distortContrast").floatValue = 10f;
         element.FindPropertyRelative("distortDesaturate").floatValue = 1f;
+        element.FindPropertyRelative("lutCore").boolValue = false;
+        element.FindPropertyRelative("lutCoreMode").enumValueIndex = (int)ScreenImpactLutCoreMode.VefectsRadius;
+        element.FindPropertyRelative("lutCoreAmount").floatValue = 1f;
+        element.FindPropertyRelative("lutCoreAmplitude").floatValue = 5f;
+        element.FindPropertyRelative("lutCoreDistortAmount").floatValue = 0.05f;
+        element.FindPropertyRelative("lutCoreSize").floatValue = 1f;
+        element.FindPropertyRelative("lutCorePanCurve").animationCurveValue =
+            ScreenImpactTintFlash.DefaultLutCorePanCurve;
+        element.FindPropertyRelative("lutCoreSizeCurve").animationCurveValue =
+            ScreenImpactTintFlash.DefaultLutCoreSizeCurve;
     }
 
     private static void EnsureRendererFeature(string rendererPath, Material material)

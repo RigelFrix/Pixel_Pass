@@ -2,30 +2,41 @@
 #define SCREEN_IMPACT_FRAME_INCLUDED
 
 // -----------------------------------------------------------------------------
-// Vefects Easy Impact Frames — Radial distort + color grade (Custom Data).
+// Vefects Easy Impact Frames — Radial distort + color grade + LUT Core.
 // Sibling to PixelPass: warps/grades the already-composited frame.
 //
 // Custom1: Intensity, Desaturate, Contrast (Invert removed — Screen Color owns polarity)
-// Custom2: Boost, Size, (LUT Core Pan unused here)
-// Material: RadialDistortionAmount, Size.xy, Speed.xy, Boost base
+// Custom2: Boost, Size, LUT Core Pan
+// Material: RadialDistortionAmount, Size.xy, Speed.xy, Boost base, LUT Core*
 //
-// _ImpactCenter:        xy epicenter UV, z aspect
+// _ImpactCenter:        xy epicenter UV, z aspect, w effectTime (elapsed, not Time.y)
 // _ImpactDistortParams: x enabled, y RadialDistortionAmount, z Size.x, w Size.y
 // _ImpactDistortMotion: xy Speed, z Intensity, w Size (Custom2)
 // _ImpactDistortGrade:  x Boost (particle), y Contrast, z Desaturate, w unused
 // _ImpactDistortGradeBase: x material Boost (10), y Distort Radius (warp coverage)
+// _ImpactLutCoreParams: x enabled, y Amount, z Amplitude, w DistortAmount
+// _ImpactLutCoreMotion: x Pan (0→1), y Size28 (Custom2 Size), zw unused
 // -----------------------------------------------------------------------------
 
 TEXTURE2D(_ImpactNoiseTexture);
+TEXTURE2D(_ImpactLutCoreMask);
+// Use Core's sampler_PointRepeat / sampler_LinearClamp — do not redeclare them
+// (redefinition breaks this blit and clears the frame for the flash duration).
+SAMPLER(sampler_ImpactLutCoreMask);
 
 float4 _ImpactCenter;
 float4 _ImpactDistortParams;
 float4 _ImpactDistortMotion;
 float4 _ImpactDistortGrade;
 float4 _ImpactDistortGradeBase;
+float4 _ImpactLutCoreParams;
+float4 _ImpactLutCoreMotion;
 float _UseImpactNoise;
+float _UseImpactLutCoreMask;
 
 static const float SI_TAU = 6.2831853;
+static const float2 SI_LUT_CORE_NOISE_SIZE = float2(1.0, 0.01);
+static const float2 SI_LUT_CORE_NOISE_SPEED = float2(3.333, 10.0);
 
 float SiHash21(float2 p)
 {
@@ -46,12 +57,35 @@ float SiValueNoise(float2 p)
     return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
 }
 
+// Vefects samples blue noise; frac keeps polar noise tiling for our warp path.
 float2 SiSampleNoiseXY(float2 uv)
 {
+    // Always init — DXC flags early-return SAMPLE paths as "potentially uninitialized".
+    float2 procedural = float2(SiValueNoise(uv * 8.0), SiValueNoise(uv * 8.0 + 19.7));
     if (_UseImpactNoise > 0.5)
         return SAMPLE_TEXTURE2D(_ImpactNoiseTexture, sampler_LinearClamp, frac(uv)).rg;
+    return procedural;
+}
 
-    return float2(SiValueNoise(uv * 8.0), SiValueNoise(uv * 8.0 + 19.7));
+float SiSampleNoiseRLut(float2 uv)
+{
+    float procedural = SiValueNoise(uv * 8.0);
+    if (_UseImpactNoise > 0.5)
+        return SAMPLE_TEXTURE2D(_ImpactNoiseTexture, sampler_LinearClamp, uv).r;
+    return procedural;
+}
+
+float SiMirror1(float v)
+{
+    float a = abs(v);
+    float f = frac(a);
+    return (fmod(floor(a), 2.0) >= 1.0) ? (1.0 - f) : f;
+}
+
+// Edge-safe sample UV — saturate() hard-cuts warp at screen borders.
+float2 ScreenImpactMirrorUV(float2 uv)
+{
+    return float2(SiMirror1(uv.x), SiMirror1(uv.y));
 }
 
 // ASE-style CalculateContrast.
@@ -61,14 +95,38 @@ float3 SiContrast(float3 color, float contrast)
     return saturate(color * contrast + t);
 }
 
-// Soft radial gate. Radius scales how far the warp reaches (1 ≈ center blob, 4+ ≈ full screen).
+// Soft radial gate for warp only (Effect 1). Radius scales reach; Intensity 0 disables warp.
 float ScreenImpactDistortGate(float rad, float radius)
 {
     return saturate(1.0 - rad / max(0.01, radius));
 }
 
+// Warp polar: aspect-corrected so our distortion stays circular on screen.
+void ScreenImpactPolar(float2 uv, out float2 polar, out float rad, out float sphereGate)
+{
+    float aspect = max(0.01, _ImpactCenter.z);
+    float2 epicenter = _ImpactCenter.xy;
+    float2 delta = (uv - epicenter) * float2(aspect, 1.0) * 2.0;
+    rad = length(delta);
+    float ang01 = frac(atan2(delta.x, delta.y) / SI_TAU);
+    polar = float2(ang01, rad);
+    sphereGate = saturate(1.0 - rad);
+}
+
+// Vefects Impact Frame polar: UV*2-1, NO aspect (billboard UV space).
+void ScreenImpactPolarVefects(float2 uv, out float2 polar, out float rad, out float sphereGate)
+{
+    float2 epicenter = _ImpactCenter.xy;
+    float2 delta = (uv - epicenter) * 2.0;
+    rad = length(delta);
+    float ang01 = frac(atan2(delta.x, delta.y) / SI_TAU);
+    polar = float2(ang01, rad);
+    sphereGate = saturate(1.0 - rad);
+}
+
 float2 ScreenImpactDistortUV(float2 uv)
 {
+    // DistortParams.x = warp enable (separate from grade).
     if (_ImpactDistortParams.x <= 0.5)
         return uv;
 
@@ -81,33 +139,29 @@ float2 ScreenImpactDistortUV(float2 uv)
     float sizeMul = max(0.0, _ImpactDistortMotion.w);
     float radius = max(0.01, _ImpactDistortGradeBase.y);
 
-    float aspect = max(0.01, _ImpactCenter.z);
-    float2 epicenter = _ImpactCenter.xy;
+    float2 polar;
+    float rad;
+    float sphereGate;
+    ScreenImpactPolar(uv, polar, rad, sphereGate);
 
-    float2 delta = (uv - epicenter) * float2(aspect, 1.0) * 2.0;
-    float rad = length(delta);
-    float ang01 = frac(atan2(delta.x, delta.y) / SI_TAU);
-
-    float2 polar = float2(ang01, rad);
-    // Size scales both noise axes (Vefects Custom2 Size) and warp amplitude so lowering
-    // Size actually softens the distortion instead of only changing noise frequency.
     float2 size = float2(
         max(0.001, sizeBase.x * sizeMul),
         max(0.0001, sizeBase.y * sizeMul));
-    float2 noiseUV = polar * size + speed * _Time.y;
+    float2 noiseUV = polar * size + speed * _ImpactCenter.w;
     float2 noiseSigned = (SiSampleNoiseXY(noiseUV) - 0.5) * 2.0;
 
     float gate = ScreenImpactDistortGate(rad, radius);
     float warp = amount * intensity * gate * sizeMul;
     float2 distort = noiseSigned * warp;
-    // Match Vefects grab offset scale (no extra boost).
+    float aspect = max(0.01, _ImpactCenter.z);
     return uv + float2(distort.x / aspect, distort.y);
 }
 
-// Vefects post-grab grade: Boost → Contrast → Desaturate (no Invert — Screen Color sets polarity).
+// Vefects post-grab grade: Boost → Contrast → Desaturate.
+// GradeBase.z = grade enable (independent of warp / Effect 1).
 float3 ScreenImpactGradeColor(float3 color)
 {
-    if (_ImpactDistortParams.x <= 0.5)
+    if (_ImpactDistortGradeBase.z <= 0.5)
         return color;
 
     float boostParticle = max(0.0, _ImpactDistortGrade.x);
@@ -123,8 +177,9 @@ float3 ScreenImpactGradeColor(float3 color)
     return graded;
 }
 
-// Solid ink/paper plate from Screen Color. Crushes texture midtones so detailed /
-// PixelPass-lit meshes read like flat cubes instead of blending albedo into the flash.
+// Solid ink/paper plate from Screen Color. Crushes midtones, then INVERTS luma into
+// the flash palette: dark → paper, light → ink (black↔white). The flash uses both
+// tones, so white meshes become ink and black meshes become paper — both stay readable.
 float3 ScreenImpactSmartRecolor(float3 graded, float3 paper, float amount)
 {
     amount = saturate(amount);
@@ -133,14 +188,68 @@ float3 ScreenImpactSmartRecolor(float3 graded, float3 paper, float amount)
 
     float luma = dot(graded, float3(0.299, 0.587, 0.114));
 
-    // Crush shading/texture variation, then soft-binarize to ink vs paper.
     float crush = max(4.0, _ImpactDistortGrade.y);
     luma = saturate((luma - 0.5) * crush + 0.5);
     luma = smoothstep(0.45, 0.55, luma);
 
     float3 ink = 1.0 - paper;
-    float3 remapped = lerp(ink, paper, luma);
+    float3 remapped = lerp(paper, ink, luma);
     return lerp(graded, remapped, amount);
+}
+
+// LUT Core — two modes (not a pass-stack artifact; one blit, optional overlay):
+//   Motion.z = 0 VefectsRadius: maskU = (1 - rad*Amp) + Pan + warp  → expanding ring/wave
+//   Motion.z = 1 RadialLines:   fixed angle spokes (no Pan rotation) → straight lines
+float3 ScreenImpactApplyLutCore(float3 color, float2 uv, float3 paper)
+{
+    if (_ImpactLutCoreParams.x <= 0.5 || _UseImpactLutCoreMask < 0.5)
+        return color;
+
+    float amount = saturate(_ImpactLutCoreParams.y);
+    if (amount <= 0.001)
+        return color;
+
+    float amplitude = max(0.01, _ImpactLutCoreParams.z);
+    float distortAmount = max(0.0, _ImpactLutCoreParams.w);
+    float pan = _ImpactLutCoreMotion.x;
+    float size28 = max(0.05, _ImpactLutCoreMotion.y);
+    float mode = _ImpactLutCoreMotion.z;
+
+    float2 polar;
+    float rad;
+    float sphereGate;
+    ScreenImpactPolarVefects(uv, polar, rad, sphereGate);
+
+    float2 noiseSize = float2(
+        max(0.001, SI_LUT_CORE_NOISE_SIZE.x * size28),
+        max(0.0001, SI_LUT_CORE_NOISE_SIZE.y));
+    float2 noiseUV = polar * noiseSize + SI_LUT_CORE_NOISE_SPEED * _ImpactCenter.w;
+    float noiseR = saturate(SiSampleNoiseRLut(noiseUV));
+    float warp = saturate(saturate(noiseR * sphereGate) * distortAmount);
+
+    float maskU;
+    float maskFalloff = 1.0;
+    if (mode > 0.5)
+    {
+        // RadialLines: End LUT white band on *angle* only — fixed spokes (Amplitude ≈ count).
+        // Pan opens reach (not rotation). Avoids counterclockwise spin from Pan-in-U.
+        maskU = frac(polar.x * amplitude) + warp;
+        float reach = max(0.05, lerp(0.15, 1.35, saturate(pan)));
+        maskFalloff = saturate(1.0 - rad / reach);
+    }
+    else
+    {
+        // Vefects Advanced exact — expanding ring as Pan runs.
+        maskU = (1.0 - rad * amplitude) + pan + warp;
+    }
+
+    float mask = SAMPLE_TEXTURE2D(_ImpactLutCoreMask, sampler_ImpactLutCoreMask, maskU.xx).r;
+    mask *= maskFalloff;
+
+    float3 coreColor = 1.0 - paper;
+    float m = saturate(mask) * amount;
+    float3 once = lerp(color, coreColor, m);
+    return lerp(once, coreColor, m);
 }
 
 #endif

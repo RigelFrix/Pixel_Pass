@@ -19,6 +19,9 @@ public sealed class ScreenImpactTestTrigger : MonoBehaviour
 
     [SerializeField] private Key fireKey = Key.F;
 
+    [Tooltip("If on, stops Vefects Port when firing Screen Impact so A/B stays clean.")]
+    [SerializeField] private bool muteVefectsPort = true;
+
     private void Awake()
     {
         if (impactCenter == null)
@@ -58,7 +61,15 @@ public sealed class ScreenImpactTestTrigger : MonoBehaviour
             return;
         }
 
+        if (muteVefectsPort)
+        {
+            VefectsImpactFramePortDriver port = VefectsImpactFramePortDriver.Active;
+            if (port != null)
+                port.Stop();
+        }
+
         Transform center = impactCenter != null ? impactCenter : transform;
+        DevLog.Action("ScreenImpact", "Fire", $"preset={(preset != null ? preset.name : "null")} center={center.name}");
         director.Play(preset, center, impactCenterLocalOffset);
     }
 }

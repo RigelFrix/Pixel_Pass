@@ -24,7 +24,7 @@ public sealed class ScreenImpactPresetEditor : Editor
         ScreenImpactPreset preset = (ScreenImpactPreset)target;
         EditorGUILayout.HelpBox(
             $"Total: {preset.TotalDuration:0.###}s  ·  {flashes.arraySize} step(s)\n" +
-            "With Distort: Screen Color is solid ink/paper (no original chroma mix). Size lowers warp strength.",
+            "Warp = your distortion. LUT Core off by default. Mode VefectsRadius = Advanced ring; RadialLines = experimental star (wrong vs ref).",
             MessageType.Info);
 
         EditorGUILayout.Space(4f);
@@ -58,7 +58,12 @@ public sealed class ScreenImpactPresetEditor : Editor
         if (!stepFoldouts.ContainsKey(index))
             stepFoldouts[index] = flashes.arraySize == 1 || index == 0;
 
-        string title = BuildStepLabel(index, strength.floatValue > 0.001f, screenDistort.boolValue);
+        SerializedProperty lutCoreForLabel = element.FindPropertyRelative("lutCore");
+        string title = BuildStepLabel(
+            index,
+            strength.floatValue > 0.001f,
+            screenDistort.boolValue,
+            lutCoreForLabel != null && lutCoreForLabel.boolValue);
 
         using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
         {
@@ -132,20 +137,24 @@ public sealed class ScreenImpactPresetEditor : Editor
 
             EditorGUILayout.PropertyField(
                 screenDistort,
-                new GUIContent("Screen Distort", "Vefects warp + Boost/Contrast/Desaturate; Screen Color sets ink/paper."));
+                new GUIContent(
+                    "Screen Grade",
+                    "Vefects Boost/Contrast/Desaturate + Screen Color polarity. Warp is only when Intensity > 0."));
 
             if (screenDistort.boolValue)
             {
                 EditorGUILayout.Space(2f);
-                EditorGUILayout.LabelField("Vefects Custom Data", EditorStyles.miniBoldLabel);
-                EditorGUILayout.PropertyField(element.FindPropertyRelative("distortIntensity"), new GUIContent("Intensity"));
+                EditorGUILayout.LabelField("Grade + optional warp", EditorStyles.miniBoldLabel);
+                EditorGUILayout.PropertyField(
+                    element.FindPropertyRelative("distortIntensity"),
+                    new GUIContent("Intensity (warp)", "Your radial noise distortion strength. Independent of LUT Core lines."));
                 EditorGUILayout.PropertyField(
                     element.FindPropertyRelative("distortSize"),
-                    new GUIContent("Size", "Noise scale + warp strength. Lower softens distortion (try 0.1–0.3)."));
+                    new GUIContent("Warp Size", "Warp noise only."));
                 EditorGUILayout.PropertyField(
                     element.FindPropertyRelative("distortRadius"),
-                    new GUIContent("Radius", "Warp reach from epicenter. ~1 = center; ~4+ = whole screen."));
-                EditorGUILayout.PropertyField(element.FindPropertyRelative("distortAmount"), new GUIContent("Amount"));
+                    new GUIContent("Warp Radius", "Warp reach. ~1 = center; ~4+ = whole screen."));
+                EditorGUILayout.PropertyField(element.FindPropertyRelative("distortAmount"), new GUIContent("Warp Amount"));
                 EditorGUILayout.PropertyField(element.FindPropertyRelative("distortBoost"), new GUIContent("Boost"));
                 EditorGUILayout.PropertyField(
                     element.FindPropertyRelative("distortContrast"),
@@ -153,8 +162,69 @@ public sealed class ScreenImpactPresetEditor : Editor
                 EditorGUILayout.PropertyField(element.FindPropertyRelative("distortDesaturate"), new GUIContent("Desaturate"));
             }
 
+            EditorGUILayout.Space(2f);
+            SerializedProperty lutCore = element.FindPropertyRelative("lutCore");
+            EditorGUILayout.PropertyField(
+                lutCore,
+                new GUIContent("LUT Core", "Optional overlay in the same blit as warp/grade — not a separate pass."));
+
+            if (lutCore.boolValue)
+            {
+                EditorGUILayout.Space(2f);
+                EditorGUILayout.LabelField("LUT Core", EditorStyles.miniBoldLabel);
+                EditorGUILayout.PropertyField(
+                    element.FindPropertyRelative("lutCoreMode"),
+                    new GUIContent(
+                        "Mode",
+                        "VefectsRadius = Advanced exact (expanding ring). RadialLines = frac(angle×Amp) star — NOT the reference (Amp 5 → 5 spokes)."));
+                EditorGUILayout.PropertyField(
+                    element.FindPropertyRelative("lutCoreAmount"),
+                    new GUIContent("Amount", "Composite strength."));
+                EditorGUILayout.PropertyField(
+                    element.FindPropertyRelative("lutCoreAmplitude"),
+                    new GUIContent("Amplitude", "Radius: U scale (5). Lines: spoke count wraps."));
+                EditorGUILayout.PropertyField(
+                    element.FindPropertyRelative("lutCoreDistortAmount"),
+                    new GUIContent("Distort Amount", "Noise wobble (0.05)."));
+                EditorGUILayout.PropertyField(
+                    element.FindPropertyRelative("lutCoreSize"),
+                    new GUIContent("Size", "LUT Core noise X (peak = 1)."));
+                EnsureLutCorePanCurve(element.FindPropertyRelative("lutCorePanCurve"));
+                EditorGUILayout.PropertyField(
+                    element.FindPropertyRelative("lutCorePanCurve"),
+                    new GUIContent("Pan Curve", "Radius: expands ring. Lines: opens spoke reach."));
+                EnsureLutCoreSizeCurve(element.FindPropertyRelative("lutCoreSizeCurve"));
+                EditorGUILayout.PropertyField(
+                    element.FindPropertyRelative("lutCoreSizeCurve"),
+                    new GUIContent("Size Curve", "Vefects Custom2 Size 1→0.3→1."));
+            }
+
             EditorGUI.indentLevel--;
         }
+    }
+
+    private static void EnsureLutCorePanCurve(SerializedProperty curveProperty)
+    {
+        if (curveProperty == null)
+            return;
+
+        AnimationCurve curve = curveProperty.animationCurveValue;
+        if (curve != null && curve.length > 0)
+            return;
+
+        curveProperty.animationCurveValue = ScreenImpactTintFlash.DefaultLutCorePanCurve;
+    }
+
+    private static void EnsureLutCoreSizeCurve(SerializedProperty curveProperty)
+    {
+        if (curveProperty == null)
+            return;
+
+        AnimationCurve curve = curveProperty.animationCurveValue;
+        if (curve != null && curve.length > 0)
+            return;
+
+        curveProperty.animationCurveValue = ScreenImpactTintFlash.DefaultLutCoreSizeCurve;
     }
 
     private static void EnsureFadeCurve(SerializedProperty curveProperty, bool fadeIn)
@@ -179,13 +249,15 @@ public sealed class ScreenImpactPresetEditor : Editor
         stepFoldouts[b] = fa;
     }
 
-    private static string BuildStepLabel(int index, bool hasScreenColor, bool distort)
+    private static string BuildStepLabel(int index, bool hasScreenColor, bool distort, bool lutCore)
     {
-        var parts = new List<string>(2);
+        var parts = new List<string>(3);
         if (hasScreenColor)
             parts.Add("Color");
         if (distort)
             parts.Add("Distort");
+        if (lutCore)
+            parts.Add("LUT Core");
         if (parts.Count == 0)
             return $"Step {index + 1}";
         return $"Step {index + 1} — {string.Join(" + ", parts)}";
@@ -213,6 +285,16 @@ public sealed class ScreenImpactPresetEditor : Editor
         element.FindPropertyRelative("distortBoost").floatValue = flash.distortBoost;
         element.FindPropertyRelative("distortContrast").floatValue = flash.distortContrast;
         element.FindPropertyRelative("distortDesaturate").floatValue = flash.distortDesaturate;
+        element.FindPropertyRelative("lutCore").boolValue = flash.lutCore;
+        element.FindPropertyRelative("lutCoreMode").enumValueIndex = (int)flash.lutCoreMode;
+        element.FindPropertyRelative("lutCoreAmount").floatValue = flash.lutCoreAmount;
+        element.FindPropertyRelative("lutCoreAmplitude").floatValue = flash.lutCoreAmplitude;
+        element.FindPropertyRelative("lutCoreDistortAmount").floatValue = flash.lutCoreDistortAmount;
+        element.FindPropertyRelative("lutCoreSize").floatValue = flash.lutCoreSize;
+        element.FindPropertyRelative("lutCorePanCurve").animationCurveValue =
+            flash.lutCorePanCurve ?? ScreenImpactTintFlash.DefaultLutCorePanCurve;
+        element.FindPropertyRelative("lutCoreSizeCurve").animationCurveValue =
+            flash.lutCoreSizeCurve ?? ScreenImpactTintFlash.DefaultLutCoreSizeCurve;
         stepFoldouts[index] = true;
     }
 }
