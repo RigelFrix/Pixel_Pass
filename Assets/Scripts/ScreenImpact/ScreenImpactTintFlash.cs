@@ -73,6 +73,37 @@ public struct ScreenImpactTintFlash
     [Tooltip("Custom1 Desaturate (Vefects peak = 1).")]
     public float distortDesaturate;
 
+    [Tooltip("Normalized step time 0→1 → multiplier on Intensity. Vefects Custom Data shape.")]
+    public AnimationCurve distortIntensityCurve;
+
+    [Tooltip("Normalized step time 0→1 → multiplier on Contrast. Vefects Custom Data shape.")]
+    public AnimationCurve distortContrastCurve;
+
+    [Tooltip("Normalized step time 0→1 → multiplier on Boost. Vefects Custom Data shape.")]
+    public AnimationCurve distortBoostCurve;
+
+    [Tooltip("Normalized step time 0→1 → multiplier on Desaturate. Vefects Custom Data shape.")]
+    public AnimationCurve distortDesaturateCurve;
+
+    [Tooltip("Normalized step time 0→1 → multiplier on Warp Size. Vefects Custom Data shape.")]
+    public AnimationCurve distortSizeCurve;
+
+    [Tooltip("Vefects Invert, as polarity: ≥ 0.5 swaps ink and paper for that slice of the step. " +
+             "Flips hard rather than blending, because a half-flip would collapse both poles to grey.")]
+    public AnimationCurve polarityCurve;
+
+    [Tooltip("Floor every object to one flat tone (per-object albedo) instead of per-pixel luma. " +
+             "Stops textures and detailed meshes from blending during the flash.")]
+    public bool silhouetteFloor;
+
+    [Range(0.01f, 0.99f)]
+    [Tooltip("Object albedo luma below this floors to ink, above it floors to paper (Screen Color).")]
+    public float silhouetteThreshold;
+
+    [Range(0f, 8f)]
+    [Tooltip("Ink rim on object boundaries, in pixels. Keeps a white object readable on a white field. 0 = off.")]
+    public float silhouetteEdge;
+
     [Tooltip("LUT Core overlay. Off = only your grade/warp.")]
     public bool lutCore;
 
@@ -106,6 +137,46 @@ public struct ScreenImpactTintFlash
     public static AnimationCurve DefaultFadeInCurve => AnimationCurve.Linear(0f, 0f, 1f, 1f);
 
     public static AnimationCurve DefaultFadeOutCurve => AnimationCurve.Linear(0f, 1f, 1f, 0f);
+
+    // Vefects VFX_Impact_Frame_01 Custom Data over a 1s lifetime. Ported verbatim from the
+    // Port driver so a Screen Impact step can reproduce the reference frame exactly.
+    // Flat tangents on purpose — the reference does not smooth these.
+    public static AnimationCurve DefaultDistortIntensityCurve => new AnimationCurve(
+        new Keyframe(0f, 0.25f),
+        new Keyframe(0.2f, 1f),
+        new Keyframe(0.6f, 0.5f),
+        new Keyframe(1f, 0.5f));
+
+    public static AnimationCurve DefaultDistortContrastCurve => new AnimationCurve(
+        new Keyframe(0f, 0.5f),
+        new Keyframe(0.2f, 1f),
+        new Keyframe(0.6f, 0.5f),
+        new Keyframe(1f, 0.5f));
+
+    public static AnimationCurve DefaultDistortBoostCurve => new AnimationCurve(
+        new Keyframe(0f, 0.5f),
+        new Keyframe(0.2f, 1f),
+        new Keyframe(0.6f, 0.5f),
+        new Keyframe(1f, 0.5f));
+
+    public static AnimationCurve DefaultDistortDesaturateCurve => new AnimationCurve(
+        new Keyframe(0f, 1f),
+        new Keyframe(0.7f, 1f),
+        new Keyframe(1f, 0f));
+
+    public static AnimationCurve DefaultDistortSizeCurve => new AnimationCurve(
+        new Keyframe(0f, 1f),
+        new Keyframe(0.2f, 0.3f),
+        new Keyframe(0.6f, 1f),
+        new Keyframe(1f, 1f));
+
+    public static AnimationCurve DefaultPolarityCurve => new AnimationCurve(
+        new Keyframe(0f, 0f),
+        new Keyframe(0.2f, 1f),
+        new Keyframe(0.6f, 0f),
+        new Keyframe(1f, 0f));
+
+    public static AnimationCurve DefaultFlatCurve => AnimationCurve.Constant(0f, 1f, 1f);
 
     public static AnimationCurve DefaultLutCorePanCurve
     {
@@ -160,6 +231,41 @@ public struct ScreenImpactTintFlash
     public float EvaluateTintStrength(float normalizedTime) =>
         EffectiveTintStrength * EvaluateEnvelope(normalizedTime);
 
+    // Curves scale the authored value, exactly like the Vefects particle multiplies its
+    // material constant by Custom Data. A missing curve means "hold at full", which keeps
+    // steps authored before the curves existed behaving as flat values.
+    private static float Scale(AnimationCurve curve, float normalizedTime)
+    {
+        if (curve == null || curve.length == 0)
+            return 1f;
+
+        return curve.Evaluate(Mathf.Clamp01(normalizedTime));
+    }
+
+    public float EvaluateDistortIntensity(float normalizedTime) =>
+        Mathf.Max(0f, distortIntensity * Scale(distortIntensityCurve, normalizedTime));
+
+    public float EvaluateDistortContrast(float normalizedTime) =>
+        Mathf.Max(0f, distortContrast * Scale(distortContrastCurve, normalizedTime));
+
+    public float EvaluateDistortBoost(float normalizedTime) =>
+        Mathf.Max(0f, distortBoost * Scale(distortBoostCurve, normalizedTime));
+
+    public float EvaluateDistortDesaturate(float normalizedTime) =>
+        Mathf.Clamp01(distortDesaturate * Scale(distortDesaturateCurve, normalizedTime));
+
+    public float EvaluateDistortSize(float normalizedTime) =>
+        Mathf.Max(0f, distortSize * Scale(distortSizeCurve, normalizedTime));
+
+    /// <summary>Vefects Invert as a hard ink/paper swap. No curve = never flipped.</summary>
+    public bool EvaluatePolarityFlip(float normalizedTime)
+    {
+        if (polarityCurve == null || polarityCurve.length == 0)
+            return false;
+
+        return polarityCurve.Evaluate(Mathf.Clamp01(normalizedTime)) >= 0.5f;
+    }
+
     public float EvaluateLutCorePan(float normalizedTime)
     {
         AnimationCurve curve = lutCorePanCurve ?? DefaultLutCorePanCurve;
@@ -198,6 +304,16 @@ public struct ScreenImpactTintFlash
             distortBoost = 2f,
             distortContrast = 10f,
             distortDesaturate = 1f,
+            distortIntensityCurve = grade ? DefaultDistortIntensityCurve : DefaultFlatCurve,
+            distortContrastCurve = grade ? DefaultDistortContrastCurve : DefaultFlatCurve,
+            distortBoostCurve = grade ? DefaultDistortBoostCurve : DefaultFlatCurve,
+            distortDesaturateCurve = grade ? DefaultDistortDesaturateCurve : DefaultFlatCurve,
+            distortSizeCurve = grade ? DefaultDistortSizeCurve : DefaultFlatCurve,
+            // No curve = never flipped. A flat 1 here would pin the step to inverted.
+            polarityCurve = grade ? DefaultPolarityCurve : new AnimationCurve(),
+            silhouetteFloor = grade,
+            silhouetteThreshold = 0.5f,
+            silhouetteEdge = 2f,
             lutCore = lutCore,
             lutCoreMode = ScreenImpactLutCoreMode.VefectsRadius,
             lutCoreAmount = 1f,

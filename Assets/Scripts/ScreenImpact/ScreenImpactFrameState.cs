@@ -23,6 +23,10 @@ public static class ScreenImpactFrameState
     public static float DistortContrast { get; private set; } = 10f;
     public static float DistortDesaturate { get; private set; } = 1f;
 
+    public static bool SilhouetteFloor { get; private set; }
+    public static float SilhouetteThreshold { get; private set; } = 0.5f;
+    public static float SilhouetteEdge { get; private set; } = 2f;
+
     public static bool LutCore { get; private set; }
     public static ScreenImpactLutCoreMode LutCoreMode { get; private set; } = ScreenImpactLutCoreMode.VefectsRadius;
     public static float LutCoreAmount { get; private set; } = 1f;
@@ -51,6 +55,9 @@ public static class ScreenImpactFrameState
         float distortBoost,
         float distortContrast,
         float distortDesaturate,
+        bool silhouetteFloor,
+        float silhouetteThreshold,
+        float silhouetteEdge,
         bool lutCore,
         ScreenImpactLutCoreMode lutCoreMode,
         float lutCoreAmount,
@@ -75,6 +82,10 @@ public static class ScreenImpactFrameState
         DistortBoost = Mathf.Clamp(distortBoost, 0f, 4f);
         DistortContrast = Mathf.Clamp(distortContrast, 0f, 20f);
         DistortDesaturate = Mathf.Clamp01(distortDesaturate);
+
+        SilhouetteFloor = silhouetteFloor;
+        SilhouetteThreshold = Mathf.Clamp(silhouetteThreshold, 0.01f, 0.99f);
+        SilhouetteEdge = Mathf.Clamp(silhouetteEdge, 0f, 8f);
 
         LutCore = lutCore;
         LutCoreMode = lutCoreMode;
@@ -103,6 +114,9 @@ public static class ScreenImpactFrameState
         DistortBoost = 2f;
         DistortContrast = 10f;
         DistortDesaturate = 1f;
+        SilhouetteFloor = false;
+        SilhouetteThreshold = 0.5f;
+        SilhouetteEdge = 2f;
         LutCore = false;
         LutCoreMode = ScreenImpactLutCoreMode.VefectsRadius;
         LutCoreAmount = 1f;

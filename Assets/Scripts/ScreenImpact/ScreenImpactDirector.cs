@@ -66,13 +66,28 @@ public sealed class ScreenImpactDirector : MonoBehaviour
         }
 
         bool grade = flash.screenDistort && envelope > 0.001f;
-        float intensity = Mathf.Max(0f, flash.distortIntensity);
-        float size = Mathf.Max(0f, flash.distortSize);
+
+        // Vefects drives every grade channel from its own Custom Data curve. The fade
+        // envelope stays on Screen Color strength only — folding it into the grade as well
+        // was what flattened the reference shape into a linear ramp.
+        float intensity = flash.EvaluateDistortIntensity(normalizedTime);
+        float size = flash.EvaluateDistortSize(normalizedTime);
         float radius = flash.distortRadius > 0f ? flash.distortRadius : 4f;
         float amount = Mathf.Max(0f, flash.distortAmount);
-        float boost = flash.distortBoost > 0f ? flash.distortBoost : 2f;
-        float contrast = flash.distortContrast > 0f ? flash.distortContrast : 10f;
+        float boost = flash.EvaluateDistortBoost(normalizedTime);
+        float contrast = flash.EvaluateDistortContrast(normalizedTime);
+        float desaturate = flash.EvaluateDistortDesaturate(normalizedTime);
         bool warp = grade && intensity > 0.001f && amount > 0.001f;
+
+        // Vefects Invert, expressed the way this system already models polarity: swap which
+        // end of the palette is paper. Doing it here keeps the shader free of an Invert path.
+        Color tint = flash.EvaluatePolarityFlip(normalizedTime)
+            ? new Color(1f - flash.tint.r, 1f - flash.tint.g, 1f - flash.tint.b, flash.tint.a)
+            : flash.tint;
+
+        // Presets authored before the silhouette floor existed deserialize these to 0.
+        float silhouetteThreshold = flash.silhouetteThreshold > 0f ? flash.silhouetteThreshold : 0.5f;
+        float silhouetteEdge = flash.silhouetteEdge > 0f ? flash.silhouetteEdge : 2f;
 
         bool lutCore = flash.lutCore && envelope > 0.001f;
         float lutAmount = Mathf.Clamp01(flash.lutCoreAmount);
@@ -82,19 +97,22 @@ public sealed class ScreenImpactDirector : MonoBehaviour
         Vector2 center = hasFrozenCenter ? frozenCenterUV : ResolveImpactCenterUV();
 
         ScreenImpactFrameState.Publish(
-            flash.tint,
+            tint,
             flash.EvaluateTintStrength(normalizedTime),
             center,
             elapsed,
             grade,
             warp,
-            intensity * envelope,
+            intensity,
             size,
             radius,
-            amount * envelope,
-            boost * envelope,
-            contrast * envelope,
-            flash.distortDesaturate * envelope,
+            amount,
+            boost,
+            contrast,
+            desaturate,
+            grade && flash.silhouetteFloor,
+            silhouetteThreshold,
+            silhouetteEdge,
             lutCore,
             flash.lutCoreMode,
             lutAmount * envelope,

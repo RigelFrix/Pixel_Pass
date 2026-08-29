@@ -7,8 +7,8 @@ using UnityEditor;
 #endif
 
 /// <summary>
-/// Pasteable console dump for Screen Impact / Vefects Port A/B debugging.
-/// Triggered automatically on G-fire, or press H anytime in Play Mode.
+/// Pasteable console dump for Screen Impact debugging. Press H in Play Mode, or fire
+/// with auto-diagnostics on. Also mirrored into the Dev Log so another machine can read it.
 /// </summary>
 public static class ScreenImpactDiagnostics
 {
@@ -18,7 +18,7 @@ public static class ScreenImpactDiagnostics
     private static int s_FireCount;
     private static float s_LastFireTime = -999f;
 
-    public static string BuildReport(string reason, VefectsImpactFramePortDriver portDriver = null)
+    public static string BuildReport(string reason)
     {
         var sb = new StringBuilder(2048);
         sb.AppendLine(BeginMarker);
@@ -29,8 +29,6 @@ public static class ScreenImpactDiagnostics
         sb.AppendLine($"fireCount: {s_FireCount}  sinceLastFire: {(Time.time - s_LastFireTime):F3}s");
         sb.AppendLine();
 
-        AppendPortState(sb, portDriver);
-        sb.AppendLine();
         AppendScreenImpactState(sb);
         sb.AppendLine();
         AppendSceneInventory(sb);
@@ -42,9 +40,9 @@ public static class ScreenImpactDiagnostics
         return sb.ToString();
     }
 
-    public static void LogReport(string reason, VefectsImpactFramePortDriver portDriver = null, bool copyToClipboard = true)
+    public static void LogReport(string reason, bool copyToClipboard = true)
     {
-        string report = BuildReport(reason, portDriver);
+        string report = BuildReport(reason);
         Debug.Log(report);
         DevLog.Block("ScreenImpact", $"Diag {reason}", report);
         if (copyToClipboard)
@@ -61,46 +59,31 @@ public static class ScreenImpactDiagnostics
         s_LastFireTime = Time.time;
     }
 
-    private static void AppendPortState(StringBuilder sb, VefectsImpactFramePortDriver portDriver)
-    {
-        sb.AppendLine("--- Vefects Port ---");
-        sb.AppendLine(
-            $"state.active={VefectsImpactFramePortState.IsActive}  " +
-            $"centerUV={VefectsImpactFramePortState.CenterUV}  " +
-            $"effectT={VefectsImpactFramePortState.EffectTime:F3}  " +
-            $"I={VefectsImpactFramePortState.Intensity:F3}  " +
-            $"Desat={VefectsImpactFramePortState.Desaturate:F3}  " +
-            $"Contrast={VefectsImpactFramePortState.Contrast:F3}  " +
-            $"Invert={VefectsImpactFramePortState.Invert:F3}  " +
-            $"Boost={VefectsImpactFramePortState.Boost:F3}  " +
-            $"Size={VefectsImpactFramePortState.Size:F3}  " +
-            $"Pan={VefectsImpactFramePortState.LutCorePan:F3}");
-
-        VefectsImpactFramePortDriver active = VefectsImpactFramePortDriver.Active;
-        sb.AppendLine($"Driver.Active={(active != null ? active.name : "null")}");
-        if (portDriver != null)
-            sb.AppendLine($"driverArg={DescribeDriver(portDriver)}");
-        if (active != null && active != portDriver)
-            sb.AppendLine($"activeDriver={DescribeDriver(active)}");
-    }
-
-    private static string DescribeDriver(VefectsImpactFramePortDriver d)
-    {
-        return $"{d.name} enabled={d.isActiveAndEnabled} playing={d.IsPlaying} " +
-               $"elapsed={d.Elapsed:F3}/{d.Duration:F3} gen={d.PlayGeneration}";
-    }
-
     private static void AppendScreenImpactState(StringBuilder sb)
     {
         sb.AppendLine("--- Screen Impact ---");
         sb.AppendLine(
             $"state.active={ScreenImpactFrameState.IsActive}  " +
             $"flash={ScreenImpactFrameState.FlashAmount:F3}  " +
+            $"tint={ScreenImpactFrameState.Tint}  " +
             $"grade={ScreenImpactFrameState.ScreenGrade}  " +
             $"warp={ScreenImpactFrameState.ScreenWarp}  " +
             $"lut={ScreenImpactFrameState.LutCore}  " +
-            $"distortI={ScreenImpactFrameState.DistortIntensity:F3}  " +
-            $"centerUV={ScreenImpactFrameState.ImpactCenterUV}");
+            $"centerUV={ScreenImpactFrameState.ImpactCenterUV}  " +
+            $"effectT={ScreenImpactFrameState.EffectTime:F3}");
+
+        // Curve-driven channels: these should move over the step, not sit flat.
+        sb.AppendLine(
+            $"grade I={ScreenImpactFrameState.DistortIntensity:F3}  " +
+            $"Size={ScreenImpactFrameState.DistortSize:F3}  " +
+            $"Boost={ScreenImpactFrameState.DistortBoost:F3}  " +
+            $"Contrast={ScreenImpactFrameState.DistortContrast:F3}  " +
+            $"Desat={ScreenImpactFrameState.DistortDesaturate:F3}");
+
+        sb.AppendLine(
+            $"floor={ScreenImpactFrameState.SilhouetteFloor}  " +
+            $"threshold={ScreenImpactFrameState.SilhouetteThreshold:F3}  " +
+            $"rimPx={ScreenImpactFrameState.SilhouetteEdge:F2}");
 
         ScreenImpactDirector dir = ScreenImpactDirector.Active;
         sb.AppendLine($"Director.Active={(dir != null ? dir.name : "null")} playing={(dir != null && dir.IsPlaying)}");
@@ -109,14 +92,11 @@ public static class ScreenImpactDiagnostics
     private static void AppendSceneInventory(StringBuilder sb)
     {
         sb.AppendLine("--- Scene inventory ---");
-        var drivers = Object.FindObjectsByType<VefectsImpactFramePortDriver>(FindObjectsSortMode.None);
-        var triggers = Object.FindObjectsByType<VefectsImpactFramePortTrigger>(FindObjectsSortMode.None);
         var directors = Object.FindObjectsByType<ScreenImpactDirector>(FindObjectsSortMode.None);
-        var siTriggers = Object.FindObjectsByType<ScreenImpactTestTrigger>(FindObjectsSortMode.None);
-        sb.AppendLine($"PortDrivers={drivers.Length} PortTriggers={triggers.Length} " +
-                      $"SIDirectors={directors.Length} SITriggers={siTriggers.Length}");
-        for (int i = 0; i < drivers.Length; i++)
-            sb.AppendLine($"  driver[{i}] {DescribeDriver(drivers[i])} path={GetPath(drivers[i].transform)}");
+        var triggers = Object.FindObjectsByType<ScreenImpactTestTrigger>(FindObjectsSortMode.None);
+        sb.AppendLine($"Directors={directors.Length} Triggers={triggers.Length}");
+        for (int i = 0; i < directors.Length; i++)
+            sb.AppendLine($"  director[{i}] {directors[i].name} path={GetPath(directors[i].transform)}");
         for (int i = 0; i < triggers.Length; i++)
             sb.AppendLine($"  trigger[{i}] {triggers[i].name} path={GetPath(triggers[i].transform)}");
 
@@ -130,19 +110,14 @@ public static class ScreenImpactDiagnostics
     private static void AppendResources(StringBuilder sb)
     {
         sb.AppendLine("--- Resources ---");
-        Material portMat = Resources.Load<Material>("ScreenImpact/VefectsImpactFramePort");
         Material siMat = Resources.Load<Material>("ScreenImpact/ScreenImpactFilter");
+        Material silMat = Resources.Load<Material>("ScreenImpact/ScreenImpactSilhouette");
         Texture2D noise = Resources.Load<Texture2D>("ScreenImpact/ImpactNoise");
         Texture2D lut = Resources.Load<Texture2D>("ScreenImpact/ImpactLutCoreMask");
-        sb.AppendLine($"portMat={(portMat != null ? portMat.name : "NULL")} shader={(portMat != null && portMat.shader != null ? portMat.shader.name : "NULL")}");
         sb.AppendLine($"siMat={(siMat != null ? siMat.name : "NULL")} shader={(siMat != null && siMat.shader != null ? siMat.shader.name : "NULL")}");
+        sb.AppendLine($"silhouetteMat={(silMat != null ? silMat.name : "NULL")} shader={(silMat != null && silMat.shader != null ? silMat.shader.name : "NULL")}");
         sb.AppendLine($"noise={(noise != null ? $"{noise.name} {noise.width}x{noise.height}" : "NULL")}");
         sb.AppendLine($"lutMask={(lut != null ? $"{lut.name} {lut.width}x{lut.height} wrap={lut.wrapMode} wrapU={lut.wrapModeU} filter={lut.filterMode}" : "NULL")}");
-        sb.AppendLine(
-            $"portGPU enqueue={VefectsImpactFramePortFeature.EnqueueCount} record={VefectsImpactFramePortFeature.RecordCount} " +
-            $"lastEnqueueF={VefectsImpactFramePortFeature.LastEnqueueFrame} lastRecordF={VefectsImpactFramePortFeature.LastRecordFrame} " +
-            $"lastI={VefectsImpactFramePortFeature.LastRecordedIntensity:F3} " +
-            $"noise={VefectsImpactFramePortFeature.LastHadNoise} lut={VefectsImpactFramePortFeature.LastHadLut}");
     }
 
     private static void AppendRendererFeatures(StringBuilder sb)
@@ -168,8 +143,6 @@ public static class ScreenImpactDiagnostics
                     continue;
                 sb.AppendLine($"renderer[{r}] {data.name}");
                 var features = data.rendererFeatures;
-                int portIndex = -1;
-                int siIndex = -1;
                 for (int i = 0; i < features.Count; i++)
                 {
                     var f = features[i];
@@ -180,17 +153,6 @@ public static class ScreenImpactDiagnostics
                     }
 
                     sb.AppendLine($"  [{i}] {f.GetType().Name} name={f.name} active={f.isActive}");
-                    if (f is VefectsImpactFramePortFeature)
-                        portIndex = i;
-                    if (f is ScreenImpactRendererFeature)
-                        siIndex = i;
-                }
-
-                if (portIndex >= 0 && siIndex >= 0)
-                {
-                    sb.AppendLine(
-                        $"note: Port idx={portIndex} SI idx={siIndex}. " +
-                        "PixelPass skips while Port/SI active; both at AfterRenderingPostProcessing+1.");
                 }
             }
 

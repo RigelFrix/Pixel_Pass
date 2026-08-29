@@ -160,6 +160,50 @@ public sealed class ScreenImpactPresetEditor : Editor
                     element.FindPropertyRelative("distortContrast"),
                     new GUIContent("Contrast", "Grade contrast + crushes texture midtones for solid smart recolor."));
                 EditorGUILayout.PropertyField(element.FindPropertyRelative("distortDesaturate"), new GUIContent("Desaturate"));
+
+                EditorGUILayout.Space(2f);
+                EditorGUILayout.LabelField("Custom Data curves (Vefects)", EditorStyles.miniBoldLabel);
+                EditorGUILayout.HelpBox(
+                    "X = normalized step time, Y = multiplier on the value above. Empty = hold at full.",
+                    MessageType.None);
+                EditorGUILayout.PropertyField(
+                    element.FindPropertyRelative("distortIntensityCurve"), new GUIContent("Intensity Curve"));
+                EditorGUILayout.PropertyField(
+                    element.FindPropertyRelative("distortContrastCurve"), new GUIContent("Contrast Curve"));
+                EditorGUILayout.PropertyField(
+                    element.FindPropertyRelative("distortBoostCurve"), new GUIContent("Boost Curve"));
+                EditorGUILayout.PropertyField(
+                    element.FindPropertyRelative("distortDesaturateCurve"), new GUIContent("Desaturate Curve"));
+                EditorGUILayout.PropertyField(
+                    element.FindPropertyRelative("distortSizeCurve"), new GUIContent("Warp Size Curve"));
+                EditorGUILayout.PropertyField(
+                    element.FindPropertyRelative("polarityCurve"),
+                    new GUIContent(
+                        "Polarity Curve",
+                        "Vefects Invert. Y ≥ 0.5 swaps ink and paper for that slice. Empty = never flip."));
+
+                EditorGUILayout.Space(2f);
+                EditorGUILayout.LabelField("Object floor", EditorStyles.miniBoldLabel);
+                SerializedProperty silhouetteFloor = element.FindPropertyRelative("silhouetteFloor");
+                EditorGUILayout.PropertyField(
+                    silhouetteFloor,
+                    new GUIContent(
+                        "Floor Objects",
+                        "Each object reads as one flat tone from its albedo, so textures and detailed meshes " +
+                        "stop blending. Off = classify every pixel from the graded frame."));
+
+                if (silhouetteFloor.boolValue)
+                {
+                    SerializedProperty threshold = element.FindPropertyRelative("silhouetteThreshold");
+                    if (threshold.floatValue <= 0f)
+                        threshold.floatValue = 0.5f;
+                    EditorGUILayout.PropertyField(
+                        threshold,
+                        new GUIContent("Tone Threshold", "Below = ink, above = paper (Screen Color)."));
+                    EditorGUILayout.PropertyField(
+                        element.FindPropertyRelative("silhouetteEdge"),
+                        new GUIContent("Ink Rim (px)", "Outlines object boundaries so a white object still reads on a white field."));
+                }
             }
 
             EditorGUILayout.Space(2f);
@@ -285,6 +329,15 @@ public sealed class ScreenImpactPresetEditor : Editor
         element.FindPropertyRelative("distortBoost").floatValue = flash.distortBoost;
         element.FindPropertyRelative("distortContrast").floatValue = flash.distortContrast;
         element.FindPropertyRelative("distortDesaturate").floatValue = flash.distortDesaturate;
+        element.FindPropertyRelative("distortIntensityCurve").animationCurveValue = flash.distortIntensityCurve;
+        element.FindPropertyRelative("distortContrastCurve").animationCurveValue = flash.distortContrastCurve;
+        element.FindPropertyRelative("distortBoostCurve").animationCurveValue = flash.distortBoostCurve;
+        element.FindPropertyRelative("distortDesaturateCurve").animationCurveValue = flash.distortDesaturateCurve;
+        element.FindPropertyRelative("distortSizeCurve").animationCurveValue = flash.distortSizeCurve;
+        element.FindPropertyRelative("polarityCurve").animationCurveValue = flash.polarityCurve;
+        element.FindPropertyRelative("silhouetteFloor").boolValue = flash.silhouetteFloor;
+        element.FindPropertyRelative("silhouetteThreshold").floatValue = flash.silhouetteThreshold;
+        element.FindPropertyRelative("silhouetteEdge").floatValue = flash.silhouetteEdge;
         element.FindPropertyRelative("lutCore").boolValue = flash.lutCore;
         element.FindPropertyRelative("lutCoreMode").enumValueIndex = (int)flash.lutCoreMode;
         element.FindPropertyRelative("lutCoreAmount").floatValue = flash.lutCoreAmount;

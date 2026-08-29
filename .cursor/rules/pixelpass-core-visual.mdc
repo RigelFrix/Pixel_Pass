@@ -24,9 +24,11 @@ Zoom changes framing, but snap / pixelation must stay coherent with it. `PixelPe
 
 ## Screen impact filters (separate path)
 
-Screen Impact is a **sibling** path (`ScreenImpactDirector` + `ScreenImpactRendererFeature`), not part of PixelPass. It runs at `AfterRenderingPostProcessing + 1`. While Screen Impact or Vefects Port is active, `OutlinedPixelate` **skips enqueue** so the flash sees the unpixelated frame — do not change grid/snap/cel Frag for that. Optional solid fullscreen tint and/or Vefects radial distort + fullscreen grade (`ScreenImpactFrame.hlsl`: Boost → Contrast → Desaturate) with Screen Color ink/paper polarity, plus optional LUT Core spikes (Effect 4). No per-object layer masks. Full conversation handoff: `Assets/Scripts/ScreenImpact/SCREEN_IMPACT_HANDOFF.md`. Do not fold impact into `OutlinedPixelate` / `PixelPerfectGrid` / lit Frag. Screen shake is a different future channel (unsnapped camera pose).
+Screen Impact is a **sibling** path (`ScreenImpactDirector` + `ScreenImpactRendererFeature`), not part of PixelPass. It runs at `AfterRenderingPostProcessing + 1`. While Screen Impact is active, `OutlinedPixelate` **skips enqueue** so the flash sees the unpixelated frame — do not change grid/snap/cel Frag for that. Optional solid fullscreen tint and/or Vefects radial distort + fullscreen grade (`ScreenImpactFrame.hlsl`: Boost → Contrast → Desaturate) with Screen Color ink/paper polarity, plus optional LUT Core spikes (Effect 4). No per-object layer masks. Full conversation handoff: `Assets/Scripts/ScreenImpact/SCREEN_IMPACT_HANDOFF.md`. Do not fold impact into `OutlinedPixelate` / `PixelPerfectGrid` / lit Frag. Screen shake is a different future channel (unsnapped camera pose).
 
-**Vefects Port** (A/B, key **G**) runs at `BeforeRenderingPostProcessing` so BW silhouettes grade full faces before PixelPass outlines. No LUT Core wave.
+**Object floor:** `ScreenImpactSilhouette.shader` draws all opaque renderers as an override shader into a tone/coverage/objectId mask, so each object floors to one flat tone instead of speckling per pixel. It is part of Screen Impact, not PixelPass.
+
+**One flash path.** The Vefects Port A/B (key **G**) was deleted 2026-08-30; its behaviour lives in the Director as per-channel Custom Data curves. Add new impact effects as `ScreenImpactTintFlash` step fields, not as a second renderer feature.
 
 ## Vertex VFX (smear, squash, wind, hit flash)
 

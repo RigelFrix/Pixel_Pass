@@ -51,6 +51,8 @@ public sealed class ScreenImpactPreset : ScriptableObject
     }
 
 #if UNITY_EDITOR
+    private static bool IsEmpty(AnimationCurve curve) => curve == null || curve.length == 0;
+
     private void OnValidate()
     {
         if (flashes == null)
@@ -74,6 +76,30 @@ public sealed class ScreenImpactPreset : ScriptableObject
             flash.distortBoost = Mathf.Clamp(flash.distortBoost, 0f, 4f);
             flash.distortContrast = Mathf.Clamp(flash.distortContrast, 0f, 20f);
             flash.distortDesaturate = Mathf.Clamp01(flash.distortDesaturate);
+
+            // Steps authored before the Vefects curves existed come back with empty curves.
+            // Fill graded steps with the reference shape so they animate like the Port.
+            if (flash.screenDistort)
+            {
+                if (IsEmpty(flash.distortIntensityCurve))
+                    flash.distortIntensityCurve = ScreenImpactTintFlash.DefaultDistortIntensityCurve;
+                if (IsEmpty(flash.distortContrastCurve))
+                    flash.distortContrastCurve = ScreenImpactTintFlash.DefaultDistortContrastCurve;
+                if (IsEmpty(flash.distortBoostCurve))
+                    flash.distortBoostCurve = ScreenImpactTintFlash.DefaultDistortBoostCurve;
+                if (IsEmpty(flash.distortDesaturateCurve))
+                    flash.distortDesaturateCurve = ScreenImpactTintFlash.DefaultDistortDesaturateCurve;
+                if (IsEmpty(flash.distortSizeCurve))
+                    flash.distortSizeCurve = ScreenImpactTintFlash.DefaultDistortSizeCurve;
+
+                // polarityCurve is left alone on purpose: empty = never flip, which is the
+                // no-Invert behaviour. Opt in per step, or use the Vefects Frame preset.
+            }
+
+            if (flash.silhouetteThreshold <= 0f)
+                flash.silhouetteThreshold = 0.5f;
+            flash.silhouetteThreshold = Mathf.Clamp(flash.silhouetteThreshold, 0.01f, 0.99f);
+            flash.silhouetteEdge = Mathf.Clamp(flash.silhouetteEdge, 0f, 8f);
             flashes[i] = flash;
         }
     }

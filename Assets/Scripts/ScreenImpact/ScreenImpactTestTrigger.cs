@@ -19,8 +19,8 @@ public sealed class ScreenImpactTestTrigger : MonoBehaviour
 
     [SerializeField] private Key fireKey = Key.F;
 
-    [Tooltip("If on, stops Vefects Port when firing Screen Impact so A/B stays clean.")]
-    [SerializeField] private bool muteVefectsPort = true;
+    [Tooltip("Dumps a pasteable state report to Console + Dev Log. None to disable.")]
+    [SerializeField] private Key diagnosticsKey = Key.H;
 
     private void Awake()
     {
@@ -33,10 +33,14 @@ public sealed class ScreenImpactTestTrigger : MonoBehaviour
 
     private void Update()
     {
-        if (Keyboard.current == null || !Keyboard.current[fireKey].wasPressedThisFrame)
+        if (Keyboard.current == null)
             return;
 
-        Fire();
+        if (diagnosticsKey != Key.None && Keyboard.current[diagnosticsKey].wasPressedThisFrame)
+            ScreenImpactDiagnostics.LogReport("manual");
+
+        if (Keyboard.current[fireKey].wasPressedThisFrame)
+            Fire();
     }
 
     [ContextMenu("Fire Hit Impact")]
@@ -61,14 +65,8 @@ public sealed class ScreenImpactTestTrigger : MonoBehaviour
             return;
         }
 
-        if (muteVefectsPort)
-        {
-            VefectsImpactFramePortDriver port = VefectsImpactFramePortDriver.Active;
-            if (port != null)
-                port.Stop();
-        }
-
         Transform center = impactCenter != null ? impactCenter : transform;
+        ScreenImpactDiagnostics.NoteFire();
         DevLog.Action("ScreenImpact", "Fire", $"preset={(preset != null ? preset.name : "null")} center={center.name}");
         director.Play(preset, center, impactCenterLocalOffset);
     }

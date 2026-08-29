@@ -74,8 +74,8 @@ namespace PixelPass
             }
 
             // Hit flash needs the unpixelated frame: skip PixelPass while Screen Impact
-            // or Vefects Port is active. Camera snap / grid math stay untouched.
-            if (ScreenImpactFrameState.IsActive || VefectsImpactFramePortState.IsActive)
+            // is active. Camera snap / grid math stay untouched.
+            if (ScreenImpactFrameState.IsActive)
                 return;
 
             OutlinedPixelateVolume volume = VolumeManager.instance.stack?.GetComponent<OutlinedPixelateVolume>();

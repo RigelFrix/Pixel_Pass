@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.Experimental.Rendering;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.RenderGraphModule;
 using UnityEngine.Rendering.Universal;
@@ -10,6 +11,7 @@ using UnityEngine.Rendering.Universal;
 public sealed class ScreenImpactRendererFeature : ScriptableRendererFeature
 {
     private const string MaterialResourcePath = "ScreenImpact/ScreenImpactFilter";
+    private const string SilhouetteMaterialResourcePath = "ScreenImpact/ScreenImpactSilhouette";
     private const string NoiseResourcePath = "ScreenImpact/ImpactNoise";
     private const string LutCoreMaskResourcePath = "ScreenImpact/ImpactLutCoreMask";
     private const string VefectsNoisePath =
@@ -21,6 +23,12 @@ public sealed class ScreenImpactRendererFeature : ScriptableRendererFeature
     [HideInInspector]
     private Material m_Material;
 
+    // Only ever used for its shader — a Resources material is how a Hidden shader survives
+    // into a build (Shader.Find alone would strip it).
+    [SerializeField]
+    [HideInInspector]
+    private Material m_SilhouetteMaterial;
+
     private Texture2D m_NoiseTexture;
     private Texture2D m_LutCoreMask;
     private ScreenImpactPass m_Pass;
@@ -28,6 +36,11 @@ public sealed class ScreenImpactRendererFeature : ScriptableRendererFeature
     public void SetMaterial(Material material)
     {
         m_Material = material;
+    }
+
+    public void SetSilhouetteMaterial(Material material)
+    {
+        m_SilhouetteMaterial = material;
     }
 
     public override void Create()
@@ -40,6 +53,16 @@ public sealed class ScreenImpactRendererFeature : ScriptableRendererFeature
             if (m_Material == null)
                 m_Material = UnityEditor.AssetDatabase.LoadAssetAtPath<Material>(
                     "Assets/Scripts/ScreenImpact/Resources/ScreenImpact/ScreenImpactFilter.mat");
+#endif
+        }
+
+        if (m_SilhouetteMaterial == null || m_SilhouetteMaterial.shader == null)
+        {
+            m_SilhouetteMaterial = Resources.Load<Material>(SilhouetteMaterialResourcePath);
+#if UNITY_EDITOR
+            if (m_SilhouetteMaterial == null)
+                m_SilhouetteMaterial = UnityEditor.AssetDatabase.LoadAssetAtPath<Material>(
+                    "Assets/Scripts/ScreenImpact/Resources/ScreenImpact/ScreenImpactSilhouette.mat");
 #endif
         }
 
@@ -56,7 +79,7 @@ public sealed class ScreenImpactRendererFeature : ScriptableRendererFeature
 #endif
 
         m_Pass = m_Material != null && m_Material.shader != null
-            ? new ScreenImpactPass(name, m_Material, m_NoiseTexture, m_LutCoreMask)
+            ? new ScreenImpactPass(name, m_Material, m_SilhouetteMaterial, m_NoiseTexture, m_LutCoreMask)
             : null;
     }
 
@@ -86,6 +109,17 @@ public sealed class ScreenImpactRendererFeature : ScriptableRendererFeature
 #endif
         }
 
+        if (m_SilhouetteMaterial == null || m_SilhouetteMaterial.shader == null)
+        {
+            m_SilhouetteMaterial = Resources.Load<Material>(SilhouetteMaterialResourcePath) ?? m_SilhouetteMaterial;
+#if UNITY_EDITOR
+            if (m_SilhouetteMaterial == null)
+                m_SilhouetteMaterial = UnityEditor.AssetDatabase.LoadAssetAtPath<Material>(
+                    "Assets/Scripts/ScreenImpact/Resources/ScreenImpact/ScreenImpactSilhouette.mat");
+#endif
+        }
+
+        m_Pass.SetSilhouetteShader(m_SilhouetteMaterial != null ? m_SilhouetteMaterial.shader : null);
         m_Pass.SetTextures(m_NoiseTexture, m_LutCoreMask);
         m_Pass.ConfigureInput(ScriptableRenderPassInput.None);
         m_Pass.renderPassEvent = (RenderPassEvent)((int)RenderPassEvent.AfterRenderingPostProcessing + 1);
@@ -114,13 +148,19 @@ public sealed class ScreenImpactRendererFeature : ScriptableRendererFeature
         private static readonly int ImpactDistortGradeBaseId = Shader.PropertyToID("_ImpactDistortGradeBase");
         private static readonly int ImpactLutCoreParamsId = Shader.PropertyToID("_ImpactLutCoreParams");
         private static readonly int ImpactLutCoreMotionId = Shader.PropertyToID("_ImpactLutCoreMotion");
+        private static readonly int ImpactSilhouetteId = Shader.PropertyToID("_ImpactSilhouette");
+        private static readonly int ImpactSilhouetteParamsId = Shader.PropertyToID("_ImpactSilhouetteParams");
+        private static readonly int ImpactSilhouetteTexelId = Shader.PropertyToID("_ImpactSilhouetteTexel");
         private static readonly MaterialPropertyBlock SharedPropertyBlock = new MaterialPropertyBlock();
+        private static readonly ShaderTagId ForwardShaderTag = new ShaderTagId("UniversalForward");
 
         private static readonly Vector2 BaseSize = new Vector2(1f, 0.01f);
         private static readonly Vector2 BaseSpeed = new Vector2(0.1f, -0.1f);
         private const float MaterialBoost = 10f;
 
         private readonly Material m_Material;
+        private readonly ProfilingSampler m_SilhouetteSampler = new ProfilingSampler("Screen Impact Silhouette");
+        private Shader m_SilhouetteShader;
         private Texture2D m_NoiseTexture;
         private Texture2D m_LutCoreMask;
 
@@ -128,6 +168,8 @@ public sealed class ScreenImpactRendererFeature : ScriptableRendererFeature
         {
             public Material Material;
             public TextureHandle SourceTexture;
+            public TextureHandle Silhouette;
+            public bool HasSilhouette;
             public Texture2D NoiseTexture;
             public Texture2D LutCoreMask;
             public Color Tint;
@@ -139,19 +181,34 @@ public sealed class ScreenImpactRendererFeature : ScriptableRendererFeature
             public Vector4 DistortGradeBase;
             public Vector4 LutCoreParams;
             public Vector4 LutCoreMotion;
+            public Vector4 SilhouetteParams;
+            public Vector4 SilhouetteTexel;
+        }
+
+        private sealed class SilhouettePassData
+        {
+            public RendererListHandle RendererList;
         }
 
         public ScreenImpactPass(
             string passName,
             Material material,
+            Material silhouetteMaterial,
             Texture2D noiseTexture,
             Texture2D lutCoreMask)
         {
             profilingSampler = new ProfilingSampler(passName);
             m_Material = material;
+            m_SilhouetteShader = silhouetteMaterial != null ? silhouetteMaterial.shader : null;
             m_NoiseTexture = noiseTexture;
             m_LutCoreMask = lutCoreMask;
             requiresIntermediateTexture = true;
+        }
+
+        public void SetSilhouetteShader(Shader shader)
+        {
+            if (shader != null)
+                m_SilhouetteShader = shader;
         }
 
         public void SetTextures(Texture2D noiseTexture, Texture2D lutCoreMask)
@@ -185,10 +242,21 @@ public sealed class ScreenImpactRendererFeature : ScriptableRendererFeature
             bool warp = ScreenImpactFrameState.ScreenWarp;
             bool lutCore = ScreenImpactFrameState.LutCore;
 
+            bool floorSilhouettes = grade
+                && ScreenImpactFrameState.SilhouetteFloor
+                && ScreenImpactFrameState.FlashAmount > 0.001f;
+
+            TextureHandle silhouette = floorSilhouettes
+                ? RecordSilhouetteMask(renderGraph, frameData, resourcesData, cameraData)
+                : TextureHandle.nullHandle;
+            floorSilhouettes = silhouette.IsValid();
+
             using (var builder = renderGraph.AddRasterRenderPass<BlitPassData>("Screen Impact Filter", out BlitPassData passData, profilingSampler))
             {
                 passData.Material = m_Material;
                 passData.SourceTexture = source;
+                passData.Silhouette = silhouette;
+                passData.HasSilhouette = floorSilhouettes;
                 passData.NoiseTexture = m_NoiseTexture;
                 passData.LutCoreMask = m_LutCoreMask;
                 passData.Tint = ScreenImpactFrameState.Tint;
@@ -228,8 +296,16 @@ public sealed class ScreenImpactRendererFeature : ScriptableRendererFeature
                     ScreenImpactFrameState.LutCoreSize,
                     (float)ScreenImpactFrameState.LutCoreMode,
                     0f);
+                passData.SilhouetteParams = new Vector4(
+                    floorSilhouettes ? 1f : 0f,
+                    ScreenImpactFrameState.SilhouetteThreshold,
+                    ScreenImpactFrameState.SilhouetteEdge,
+                    0f);
+                passData.SilhouetteTexel = new Vector4(1f / width, 1f / height, width, height);
 
                 builder.UseTexture(passData.SourceTexture, AccessFlags.Read);
+                if (floorSilhouettes)
+                    builder.UseTexture(passData.Silhouette, AccessFlags.Read);
                 builder.SetRenderAttachment(destination, 0, AccessFlags.Write);
 
                 builder.SetRenderFunc(static (BlitPassData data, RasterGraphContext context) =>
@@ -246,6 +322,11 @@ public sealed class ScreenImpactRendererFeature : ScriptableRendererFeature
                     SharedPropertyBlock.SetVector(ImpactDistortGradeBaseId, data.DistortGradeBase);
                     SharedPropertyBlock.SetVector(ImpactLutCoreParamsId, data.LutCoreParams);
                     SharedPropertyBlock.SetVector(ImpactLutCoreMotionId, data.LutCoreMotion);
+                    SharedPropertyBlock.SetVector(ImpactSilhouetteParamsId, data.SilhouetteParams);
+                    SharedPropertyBlock.SetVector(ImpactSilhouetteTexelId, data.SilhouetteTexel);
+                    SharedPropertyBlock.SetTexture(
+                        ImpactSilhouetteId,
+                        data.HasSilhouette ? (Texture)data.Silhouette : Texture2D.blackTexture);
 
                     bool useNoise = data.NoiseTexture != null;
                     SharedPropertyBlock.SetFloat(UseImpactNoiseId, useNoise ? 1f : 0f);
@@ -269,6 +350,86 @@ public sealed class ScreenImpactRendererFeature : ScriptableRendererFeature
             }
 
             resourcesData.cameraColor = destination;
+        }
+
+        /// <summary>
+        /// Draws every opaque renderer with the silhouette override shader, so the filter can
+        /// floor each object to one tone instead of classifying shaded pixels one by one.
+        /// Override shaders keep per-material values (_BaseColor / _BaseMap) but skip the SRP
+        /// Batcher — acceptable because this only runs on flash frames.
+        /// </summary>
+        private TextureHandle RecordSilhouetteMask(
+            RenderGraph renderGraph,
+            ContextContainer frameData,
+            UniversalResourceData resourcesData,
+            UniversalCameraData cameraData)
+        {
+            if (m_SilhouetteShader == null || cameraData.camera == null)
+                return TextureHandle.nullHandle;
+
+            if (!resourcesData.activeDepthTexture.IsValid())
+                return TextureHandle.nullHandle;
+
+            UniversalRenderingData renderingData = frameData.Get<UniversalRenderingData>();
+
+            TextureDesc colorDesc = renderGraph.GetTextureDesc(resourcesData.activeColorTexture);
+            colorDesc.name = "_ScreenImpactSilhouette";
+            colorDesc.format = GraphicsFormat.R8G8B8A8_UNorm;
+            colorDesc.msaaSamples = MSAASamples.None;
+            colorDesc.bindTextureMS = false;
+            colorDesc.filterMode = FilterMode.Point;
+            colorDesc.wrapMode = TextureWrapMode.Clamp;
+            colorDesc.clearBuffer = true;
+            colorDesc.clearColor = Color.clear;
+
+            // Own depth buffer: this runs after post processing, so URP's depth is long gone
+            // as a writable attachment and its sample count would not match ours anyway.
+            TextureDesc depthDesc = renderGraph.GetTextureDesc(resourcesData.activeDepthTexture);
+            depthDesc.name = "_ScreenImpactSilhouetteDepth";
+            depthDesc.msaaSamples = MSAASamples.None;
+            depthDesc.bindTextureMS = false;
+            depthDesc.clearBuffer = true;
+
+            TextureHandle color = renderGraph.CreateTexture(colorDesc);
+            TextureHandle depth = renderGraph.CreateTexture(depthDesc);
+
+            var sortingSettings = new SortingSettings(cameraData.camera)
+            {
+                criteria = cameraData.defaultOpaqueSortFlags
+            };
+
+            var drawingSettings = new DrawingSettings(ForwardShaderTag, sortingSettings)
+            {
+                overrideShader = m_SilhouetteShader,
+                overrideShaderPassIndex = 0,
+                enableInstancing = true,
+                perObjectData = PerObjectData.None
+            };
+
+            var filteringSettings = new FilteringSettings(RenderQueueRange.opaque);
+            var listParams = new RendererListParams(
+                renderingData.cullResults,
+                drawingSettings,
+                filteringSettings);
+
+            using (var builder = renderGraph.AddRasterRenderPass<SilhouettePassData>(
+                       "Screen Impact Silhouette",
+                       out SilhouettePassData passData,
+                       m_SilhouetteSampler))
+            {
+                passData.RendererList = renderGraph.CreateRendererList(listParams);
+                builder.UseRendererList(passData.RendererList);
+                builder.SetRenderAttachment(color, 0, AccessFlags.Write);
+                builder.SetRenderAttachmentDepth(depth, AccessFlags.Write);
+                builder.AllowPassCulling(false);
+
+                builder.SetRenderFunc(static (SilhouettePassData data, RasterGraphContext context) =>
+                {
+                    context.cmd.DrawRendererList(data.RendererList);
+                });
+            }
+
+            return color;
         }
     }
 }

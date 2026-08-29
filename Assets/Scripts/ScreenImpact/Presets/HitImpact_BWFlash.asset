@@ -75,6 +75,9 @@ MonoBehaviour:
     distortBoost: 2
     distortContrast: 10
     distortDesaturate: 1
+    silhouetteFloor: 1
+    silhouetteThreshold: 0.5
+    silhouetteEdge: 2
     lutCore: 1
     lutCoreMode: 1
     lutCoreAmount: 1

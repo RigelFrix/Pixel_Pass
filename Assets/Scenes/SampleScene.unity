@@ -348,7 +348,7 @@ Camera:
   far clip plane: 44.52
   field of view: 60
   orthographic: 1
-  orthographic size: 6.4375
+  orthographic size: 5.0625
   m_Depth: -1
   m_CullingMask:
     serializedVersion: 2
@@ -480,7 +480,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!108 &410087040
 Light:
   m_ObjectHideFlags: 0
@@ -1838,8 +1838,6 @@ GameObject:
   - component: {fileID: 1927298822}
   - component: {fileID: 1927298821}
   - component: {fileID: 330585549}
-  - component: {fileID: 1927298824}
-  - component: {fileID: 1927298823}
   m_Layer: 0
   m_Name: Player
   m_TagString: Untagged
@@ -2059,7 +2057,7 @@ MonoBehaviour:
   impactCenter: {fileID: 826943299}
   impactCenterLocalOffset: {x: 0, y: 0, z: 0}
   fireKey: 20
-  muteVefectsPort: 1
+  diagnosticsKey: 22
 --- !u!114 &1927298822
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -2073,40 +2071,6 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::ScreenImpactDirector
   impactCamera: {fileID: 330585545}
---- !u!114 &1927298823
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1927298811}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: c9acf4fc6ea1feb4daf7768afc8e17b5, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::VefectsImpactFramePortTrigger
-  driver: {fileID: 1927298824}
-  impactCenter: {fileID: 826943299}
-  impactCenterLocalOffset: {x: 0, y: 0, z: 0}
-  fireKey: 21
-  diagnosticsKey: 22
-  muteScreenImpact: 1
-  autoDiagnosticsOnFire: 1
-  autoDiagnosticsMidPlay: 1
---- !u!114 &1927298824
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1927298811}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 349f727df79da5246bae525d2ec1a7dd, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::VefectsImpactFramePortDriver
-  impactCamera: {fileID: 330585545}
-  duration: 1
 --- !u!1 &1970891923
 GameObject:
   m_ObjectHideFlags: 0

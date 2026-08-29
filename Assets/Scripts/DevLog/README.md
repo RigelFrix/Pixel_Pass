@@ -17,7 +17,7 @@ Agents should **read that file** when you say the effect broke — no Console pa
 ## Line format
 
 ```
-2026-08-26 16:15:01.234 | F3799 | T43.043 | EVENT | VefectsPort | Play | gen=6
+2026-08-26 16:15:01.234 | F3799 | T43.043 | EVENT | ScreenImpact | Play | gen=6
 ```
 
 Kinds: `EVENT` `ACTION` `INFO` `WARN` `UNITY` `BLOCK` + `===== SECTION =====`

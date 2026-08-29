@@ -36,17 +36,20 @@ Shader "Hidden/ScreenImpact/Filter"
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
 
                 float2 uv = input.texcoord;
+                float4 identity = SAMPLE_TEXTURE2D_X(_SourceTexture, sampler_LinearClamp, uv);
                 float2 sampleUV = ScreenImpactMirrorUV(ScreenImpactDistortUV(uv));
                 float4 source = SAMPLE_TEXTURE2D_X(_SourceTexture, sampler_LinearClamp, sampleUV);
 
-                // Grade → optional Screen Color plate → LUT Core on top (Vefects OverParticle).
+                // Grade the warped sample. The silhouette mask is read at the warped UV too,
+                // so floored objects still ride the radial distortion; the per-pixel fallback
+                // classifies from the unwarped identity to keep object tone stable.
                 float3 color = ScreenImpactGradeColor(source.rgb);
 
                 float amount = saturate(_FlashAmount);
                 if (amount > 0.001)
                 {
                     if (_ImpactDistortGradeBase.z > 0.5)
-                        color = ScreenImpactSmartRecolor(color, _ImpactTint.rgb, amount);
+                        color = ScreenImpactSmartRecolor(color, identity.rgb, sampleUV, _ImpactTint.rgb, amount);
                     else
                         color = lerp(color, _ImpactTint.rgb, amount);
                 }

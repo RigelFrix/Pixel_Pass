@@ -16,10 +16,13 @@
 // _ImpactDistortGradeBase: x material Boost (10), y Distort Radius (warp coverage)
 // _ImpactLutCoreParams: x enabled, y Amount, z Amplitude, w DistortAmount
 // _ImpactLutCoreMotion: x Pan (0→1), y Size28 (Custom2 Size), zw unused
+// _ImpactSilhouetteParams: x floor enabled, y tone threshold, z rim width (px), w unused
+// _ImpactSilhouetteTexel:  xy 1/screen size, zw screen size
 // -----------------------------------------------------------------------------
 
 TEXTURE2D(_ImpactNoiseTexture);
 TEXTURE2D(_ImpactLutCoreMask);
+TEXTURE2D_X(_ImpactSilhouette);
 // Use Core's sampler_PointRepeat / sampler_LinearClamp — do not redeclare them
 // (redefinition breaks this blit and clears the frame for the flash duration).
 SAMPLER(sampler_ImpactLutCoreMask);
@@ -31,6 +34,8 @@ float4 _ImpactDistortGrade;
 float4 _ImpactDistortGradeBase;
 float4 _ImpactLutCoreParams;
 float4 _ImpactLutCoreMotion;
+float4 _ImpactSilhouetteParams;
+float4 _ImpactSilhouetteTexel;
 float _UseImpactNoise;
 float _UseImpactLutCoreMask;
 
@@ -177,24 +182,76 @@ float3 ScreenImpactGradeColor(float3 color)
     return graded;
 }
 
-// Solid ink/paper plate from Screen Color. Crushes midtones, then INVERTS luma into
-// the flash palette: dark → paper, light → ink (black↔white). The flash uses both
-// tones, so white meshes become ink and black meshes become paper — both stay readable.
-float3 ScreenImpactSmartRecolor(float3 graded, float3 paper, float amount)
+// _ImpactSilhouette: R per-object tone, G coverage, BA 16-bit object id.
+float4 SiSampleSilhouette(float2 uv)
+{
+    return SAMPLE_TEXTURE2D_X(_ImpactSilhouette, sampler_PointClamp, saturate(uv));
+}
+
+// Floor the frame to two tones using the per-object mask instead of per-pixel luma.
+// paper = Screen Color (the field), ink = 1 - paper.
+//   dark object  → ink       light object → paper       background → paper
+// Screen Color owns polarity: a black Screen Color swaps which pole is which.
+//
+// A light object sitting on a light field would be shapeless, so object boundaries get an
+// ink rim. Boundaries come from the object id, not from depth — a white cube on a white
+// floor has no coverage break between them, only a different transform.
+float3 ScreenImpactFloorRecolor(float3 graded, float2 uv, float3 paper, float amount)
+{
+    float3 ink = 1.0 - paper;
+    float threshold = saturate(_ImpactSilhouetteParams.y);
+    float rimPixels = max(0.0, _ImpactSilhouetteParams.z);
+
+    float4 center = SiSampleSilhouette(uv);
+    float covered = center.g;
+    float bit = step(threshold, center.r);
+    float3 solid = lerp(paper, lerp(ink, paper, bit), covered);
+
+    if (rimPixels > 0.01 && covered > 0.5)
+    {
+        float2 texelStep = _ImpactSilhouetteTexel.xy * rimPixels;
+        float2 offsets[4] =
+        {
+            float2(texelStep.x, 0.0),
+            float2(-texelStep.x, 0.0),
+            float2(0.0, texelStep.y),
+            float2(0.0, -texelStep.y)
+        };
+
+        float rim = 0.0;
+        UNITY_UNROLL
+        for (int i = 0; i < 4; i++)
+        {
+            float4 neighbour = SiSampleSilhouette(uv + offsets[i]);
+            float idDelta = abs(neighbour.b - center.b) + abs(neighbour.a - center.a);
+            float otherObject = step(0.002, idDelta) * neighbour.g;
+            float openSky = 1.0 - neighbour.g;
+            rim = max(rim, max(otherObject, openSky));
+        }
+
+        solid = lerp(solid, ink, rim);
+    }
+
+    return lerp(graded, solid, amount);
+}
+
+// Fallback when the silhouette mask is off: classify each pixel from the unwarped identity
+// luma. Cheap, but textures and shade bands split a single object across both poles.
+float3 ScreenImpactSmartRecolor(float3 graded, float3 identityRgb, float2 maskUV, float3 paper, float amount)
 {
     amount = saturate(amount);
     if (amount <= 0.001)
         return graded;
 
-    float luma = dot(graded, float3(0.299, 0.587, 0.114));
-
-    float crush = max(4.0, _ImpactDistortGrade.y);
-    luma = saturate((luma - 0.5) * crush + 0.5);
-    luma = smoothstep(0.45, 0.55, luma);
+    if (_ImpactSilhouetteParams.x > 0.5)
+        return ScreenImpactFloorRecolor(graded, maskUV, paper, amount);
 
     float3 ink = 1.0 - paper;
-    float3 remapped = lerp(paper, ink, luma);
-    return lerp(graded, remapped, amount);
+    float threshold = saturate(_ImpactSilhouetteParams.y);
+    float srcLuma = saturate(dot(identityRgb, float3(0.299, 0.587, 0.114)));
+    float bit = step(threshold, srcLuma);
+
+    return lerp(graded, lerp(ink, paper, bit), amount);
 }
 
 // LUT Core — two modes (not a pass-stack artifact; one blit, optional overlay):
@@ -246,10 +303,12 @@ float3 ScreenImpactApplyLutCore(float3 color, float2 uv, float3 paper)
     float mask = SAMPLE_TEXTURE2D(_ImpactLutCoreMask, sampler_ImpactLutCoreMask, maskU.xx).r;
     mask *= maskFalloff;
 
-    float3 coreColor = 1.0 - paper;
+    // Local invert under the mask (keeps dual-tone). Solid ink paint swallowed remapped
+    // white cubes when the flash field went black.
     float m = saturate(mask) * amount;
-    float3 once = lerp(color, coreColor, m);
-    return lerp(once, coreColor, m);
+    float3 inverted = 1.0 - color;
+    float3 once = lerp(color, inverted, m);
+    return lerp(once, inverted, m * 0.35);
 }
 
 #endif
