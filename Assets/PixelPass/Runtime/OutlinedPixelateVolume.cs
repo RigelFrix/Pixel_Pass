@@ -35,6 +35,30 @@ namespace PixelPass
         [Tooltip("How strongly depth discontinuities darken edge pixels. Picks out silhouettes and depth steps.")]
         public ClampedFloatParameter depthEdgeStrength = new ClampedFloatParameter(0.4f, 0f, 4f);
 
+        [Header("Outline Recolor")]
+        [Tooltip("Lets a silhouette lift toward white instead of darkening when it has nothing bright to " +
+                 "darken against. Without this the outline is only a multiplier on the pixel's own colour, so " +
+                 "it fades out on dark objects and disappears entirely in an unlit scene. Dark surfaces always " +
+                 "lift; bright surfaces darken; mid-tones pick per edge from the backdrop behind the silhouette.")]
+        public BoolParameter outlineAdaptive = new BoolParameter(true);
+
+        [Tooltip("Brightness gate in the same scale the colour picker uses. Surfaces below this always lift; " +
+                 "surfaces above always darken; mid-tones contrast with the backdrop sampled behind each edge.")]
+        public ClampedFloatParameter outlineAdaptiveThreshold = new ClampedFloatParameter(0.25f, 0f, 1f);
+
+        [Tooltip("How many grid pixels to walk into the object and outward into the backdrop when judging " +
+                 "brightness. Cel shading puts hard bands across a surface, and reading a single pixel makes the " +
+                 "outline flip polarity on every band boundary. The same span is used for both walks.")]
+        public ClampedFloatParameter outlineAdaptiveSmoothing = new ClampedFloatParameter(4f, 0f, 16f);
+
+        [Tooltip("Width of the crossover between always-lift and always-darken on the object's own surface. " +
+                 "Mid-tones inside this band follow the backdrop instead.")]
+        public ClampedFloatParameter outlineAdaptiveSoftness = new ClampedFloatParameter(0.08f, 0.001f, 0.5f);
+
+        [Tooltip("How far a lifted outline travels toward white. 1 reaches pure white at full Depth Edge " +
+                 "Strength, which is usually too hot; lower it for a grey rim that still reads.")]
+        public ClampedFloatParameter outlineAdaptiveLift = new ClampedFloatParameter(0.6f, 0f, 3f);
+
         [Header("Outline Tuning")]
         [Tooltip("Depth step at which a silhouette starts to register. Raise it to stop gentle slopes from outlining, lower it to catch shallower steps.")]
         public ClampedFloatParameter depthEdgeThreshold = new ClampedFloatParameter(0.01f, 0.0001f, 0.2f);
@@ -58,6 +82,10 @@ namespace PixelPass
         [Tooltip("Objects on these layers keep their original color but receive the same outline treatment. This is useful for a highlighted target. " +
                  "This only has an effect when Affected Layers is not set to Everything.")]
         public LayerMaskParameter outlineOnlyLayers = new LayerMaskParameter(0);
+
+        [Tooltip("Dense alpha-tested foliage (e.g. PixelPass Grass). Pixelated like affected layers, but depth/normal outlines are skipped " +
+                 "so thousands of blade edges do not shimmer when the camera moves.")]
+        public LayerMaskParameter outlineExcludedLayers = new LayerMaskParameter(0);
 
         public bool IsActive()
         {

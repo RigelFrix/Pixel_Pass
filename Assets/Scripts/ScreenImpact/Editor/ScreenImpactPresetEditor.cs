@@ -194,15 +194,30 @@ public sealed class ScreenImpactPresetEditor : Editor
 
                 if (silhouetteFloor.boolValue)
                 {
-                    SerializedProperty threshold = element.FindPropertyRelative("silhouetteThreshold");
-                    if (threshold.floatValue <= 0f)
-                        threshold.floatValue = 0.5f;
+                    SerializedProperty mode = element.FindPropertyRelative("silhouetteMode");
                     EditorGUILayout.PropertyField(
-                        threshold,
-                        new GUIContent("Tone Threshold", "Below = ink, above = paper (Screen Color)."));
+                        mode,
+                        new GUIContent(
+                            "Mode",
+                            "Silhouette: every object floods with ink against a paper background. " +
+                            "Tone: each object picks its pole from its own albedo."));
+
+                    if (mode.enumValueIndex == (int)ScreenImpactFloorMode.Tone)
+                    {
+                        SerializedProperty threshold = element.FindPropertyRelative("silhouetteThreshold");
+                        if (threshold.floatValue <= 0f)
+                            threshold.floatValue = 0.5f;
+                        EditorGUILayout.PropertyField(
+                            threshold,
+                            new GUIContent("Tone Threshold", "Below = ink, above = paper (Screen Color)."));
+                    }
+
                     EditorGUILayout.PropertyField(
                         element.FindPropertyRelative("silhouetteEdge"),
-                        new GUIContent("Ink Rim (px)", "Outlines object boundaries so a white object still reads on a white field."));
+                        new GUIContent(
+                            "Rim (px)",
+                            "Cuts object boundaries in the opposite pole, so touching forms that floored " +
+                            "to the same tone stay separate."));
                 }
             }
 
@@ -336,6 +351,7 @@ public sealed class ScreenImpactPresetEditor : Editor
         element.FindPropertyRelative("distortSizeCurve").animationCurveValue = flash.distortSizeCurve;
         element.FindPropertyRelative("polarityCurve").animationCurveValue = flash.polarityCurve;
         element.FindPropertyRelative("silhouetteFloor").boolValue = flash.silhouetteFloor;
+        element.FindPropertyRelative("silhouetteMode").enumValueIndex = (int)flash.silhouetteMode;
         element.FindPropertyRelative("silhouetteThreshold").floatValue = flash.silhouetteThreshold;
         element.FindPropertyRelative("silhouetteEdge").floatValue = flash.silhouetteEdge;
         element.FindPropertyRelative("lutCore").boolValue = flash.lutCore;

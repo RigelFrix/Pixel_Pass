@@ -1,7 +1,7 @@
 # Screen Impact — conversation handoff / transcript
 
 **Purpose:** Context dump for the next AI (or human) continuing Screen Impact work in Pixel_Pass — especially when switching machines.  
-**Last updated:** 2026-08-30 (~03:10 UTC+8)  
+**Last updated:** 2026-08-30 (~15:45 UTC+8)  
 **Branch:** `pixelpass-integrate` → `origin/pixelpass-integrate` (`https://github.com/RigelFrix/Pixel_Pass.git`)  
 **Raw Cursor transcript (this machine):** [`Screen Impact / Vefects Port`](205b2ddb-87b9-4786-8edd-ac6b49744468)  
 **Dev Log:** `Logs/dev-session.log` (gitignored; enable **Tools → Dev Log → Enabled**)
@@ -17,7 +17,11 @@
 > reference to `VefectsImpactFramePort*`, it is dead — delete it.
 
 1. **Object floor / silhouette mask** — implemented, confirmed working by the user (2026-08-30).  
-   Per step in the preset: **Floor Objects / Tone Threshold / Ink Rim (px)**.  
+   Per step in the preset: **Floor Objects / Mode / Tone Threshold / Rim (px)**.  
+   **Mode** defaults to **Silhouette**: coverage alone decides, so every object floods with ink and only the
+   background stays paper. **Tone** is the older behaviour where each object's albedo picks its pole — it keeps
+   the scene's light/dark structure but makes light objects vanish into a light field, which reads as "the flash
+   only affected the outlines" (§3a).  
    A material with no `_BaseColor`/`_BaseMap` reads as a solid black blob — give it `_ImpactSilhouetteTone` (§3a).
 
 2. **Vefects Custom Data curves on the Director** — implemented, confirmed working (§3b).  
@@ -87,10 +91,25 @@ So Screen Impact classifies **per object**, not per pixel:
   coarse mip**. The taps ignore the fragment UV, so every pixel of the object resolves to the same number —
   textures and detailed meshes cannot speckle. Compared in sRGB so the threshold matches the colour picker.
 - Buffer layout: `R` tone, `G` coverage, `BA` 16-bit hash of the object transform.
-- The filter floors from that mask at the **warped** UV (so the radial distortion still shows) and draws an
-  **ink rim** wherever the object id or coverage changes. Boundaries come from the id, not depth: a white cube
-  on a white floor has no coverage break, only a different transform.
+- The filter floors from that mask at the **warped** UV, so the radial distortion still shows.
+- **Mode** picks what a covered pixel resolves to, and this is the difference between a flash that
+  reads and one that looks like it only touched the outlines:
+  - **Silhouette** (default) — coverage alone decides. Every object floods with ink, only the
+    background stays paper. This is the solid impact frame: the whole visible scene becomes one
+    shape against the sky.
+  - **Tone** — the object's own albedo luma picks its pole against **Tone Threshold**, so the
+    scene keeps its light/dark structure. The trap: a light object floors to `paper`, the same
+    pole as the background, so its interior vanishes and only the rim survives. A mostly-light
+    scene in Tone mode therefore looks like the flash only affected outlines.
+- **Rim (px)** cuts object boundaries in the **opposite pole to the surface it lands on**
+  (`1 - solid`), which is what keeps touching forms apart once they floor to the same tone — in
+  Silhouette mode that means paper lines separating ink shapes. It only fires where **both sides
+  floored the same way**: a shape already sitting against the other pole (an ink object against the
+  paper sky) needs no help, and rimming it would only erode the silhouette. Boundaries come from the
+  object id, not depth: a white cube on a white floor has no coverage break, only a different
+  transform.
 - Escape hatch: add a `_ImpactSilhouetteTone` float to a material (0 = auto, >0 = forced tone).
+  Only matters in Tone mode.
 - Cost: one extra geometry pass with no SRP Batcher, only on flash frames. Falls back to the old per-pixel
   luma path when **Floor Objects** is off.
 
@@ -145,7 +164,10 @@ Silhouette pass (only while flash+grade+Floor Objects)
 
 UV → DistortUV → MirrorUV → sample
   → Grade (Boost→Contrast→Desat)
-  → Floor to ink/paper from the mask at the warped UV (+ ink rim on id/coverage breaks)
+  → Floor to ink/paper from the mask at the warped UV
+       Silhouette mode: covered → ink, background → paper
+       Tone mode:       covered → albedo luma vs threshold, background → paper
+       + rim in the opposite pole on id/coverage breaks
      …or per-pixel identity luma when Floor Objects is off
   → LutCore optional
 ```
@@ -205,6 +227,13 @@ UV → DistortUV → MirrorUV → sample
     diagnostics. Moved the **H** diagnostics key onto `ScreenImpactTestTrigger` since it used to live on the
     Port trigger. `Assets/Vefects/` (the source package) is untouched — it is still the reference for the
     effects the user wants to import next.
+14. Detour into PixelPass: adaptive **outline** polarity so outlines stay readable on dark objects in unlit
+    scenes — see `.cursor/rules/pixelpass-core-visual.mdc`, not this file.
+15. User: "make the flash affect the object at full Silhouette color and not just its outline." The floor was
+    still tone-driven, so in a light scene objects and background both floored to `paper` and the only surviving
+    structure was the ink rim. Added **Floor Mode** (`ScreenImpactFloorMode`) with **Silhouette** as the default
+    — coverage alone decides, so objects flood solid — and made the rim draw in the opposite pole to whatever
+    it lands on so touching forms still separate (§3a).
 
 ---
 

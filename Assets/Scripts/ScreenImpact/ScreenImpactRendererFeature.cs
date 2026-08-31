@@ -300,7 +300,7 @@ public sealed class ScreenImpactRendererFeature : ScriptableRendererFeature
                     floorSilhouettes ? 1f : 0f,
                     ScreenImpactFrameState.SilhouetteThreshold,
                     ScreenImpactFrameState.SilhouetteEdge,
-                    0f);
+                    ScreenImpactFrameState.SilhouetteMode == ScreenImpactFloorMode.Tone ? 1f : 0f);
                 passData.SilhouetteTexel = new Vector4(1f / width, 1f / height, width, height);
 
                 builder.UseTexture(passData.SourceTexture, AccessFlags.Read);

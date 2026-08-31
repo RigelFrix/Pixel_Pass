@@ -16,7 +16,8 @@
 // _ImpactDistortGradeBase: x material Boost (10), y Distort Radius (warp coverage)
 // _ImpactLutCoreParams: x enabled, y Amount, z Amplitude, w DistortAmount
 // _ImpactLutCoreMotion: x Pan (0→1), y Size28 (Custom2 Size), zw unused
-// _ImpactSilhouetteParams: x floor enabled, y tone threshold, z rim width (px), w unused
+// _ImpactSilhouetteParams: x floor enabled, y tone threshold, z rim width (px), w floor mode
+//                          (0 Silhouette = objects always ink, 1 Tone = albedo picks the pole)
 // _ImpactSilhouetteTexel:  xy 1/screen size, zw screen size
 // -----------------------------------------------------------------------------
 
@@ -189,23 +190,36 @@ float4 SiSampleSilhouette(float2 uv)
 }
 
 // Floor the frame to two tones using the per-object mask instead of per-pixel luma.
-// paper = Screen Color (the field), ink = 1 - paper.
-//   dark object  → ink       light object → paper       background → paper
-// Screen Color owns polarity: a black Screen Color swaps which pole is which.
+// paper = Screen Color (the field), ink = 1 - paper. Screen Color owns polarity: a black
+// Screen Color swaps which pole is which.
 //
-// A light object sitting on a light field would be shapeless, so object boundaries get an
-// ink rim. Boundaries come from the object id, not from depth — a white cube on a white
-// floor has no coverage break between them, only a different transform.
+// Params.w picks how a covered pixel resolves:
+//   0 Silhouette — every object floods with ink, only the background stays paper. Anything
+//     the camera can see reads as one solid shape, which is the impact-frame look.
+//   1 Tone — the object's own albedo luma picks its pole, so the scene keeps its light/dark
+//     structure. The cost is that a light object on a light field has no shape of its own.
+//
+// Either way, touching forms can land on the same pole and lose their shape, so those
+// boundaries get a rim in the opposite pole to the surface it cuts into. The rim is limited to
+// boundaries where both sides floored the same way — a shape already sitting against the other
+// pole needs no help, and rimming it would only eat into the silhouette.
+//
+// Boundaries come from the object id, not from depth: a white cube on a white floor has no
+// coverage break between them, only a different transform.
 float3 ScreenImpactFloorRecolor(float3 graded, float2 uv, float3 paper, float amount)
 {
     float3 ink = 1.0 - paper;
     float threshold = saturate(_ImpactSilhouetteParams.y);
     float rimPixels = max(0.0, _ImpactSilhouetteParams.z);
+    float toneDriven = saturate(_ImpactSilhouetteParams.w);
 
     float4 center = SiSampleSilhouette(uv);
     float covered = center.g;
-    float bit = step(threshold, center.r);
+    float bit = step(threshold, center.r) * toneDriven;
     float3 solid = lerp(paper, lerp(ink, paper, bit), covered);
+
+    // 0 = this pixel floored to ink, 1 = to paper. Uncovered pixels are always paper.
+    float centerPole = lerp(1.0, bit, covered);
 
     if (rimPixels > 0.01 && covered > 0.5)
     {
@@ -226,10 +240,17 @@ float3 ScreenImpactFloorRecolor(float3 graded, float2 uv, float3 paper, float am
             float idDelta = abs(neighbour.b - center.b) + abs(neighbour.a - center.a);
             float otherObject = step(0.002, idDelta) * neighbour.g;
             float openSky = 1.0 - neighbour.g;
-            rim = max(rim, max(otherObject, openSky));
+            float boundary = max(otherObject, openSky);
+
+            float neighbourBit = step(threshold, neighbour.r) * toneDriven;
+            float neighbourPole = lerp(1.0, neighbourBit, neighbour.g);
+            // Poles are 0 or 1, so this is 1 only when both sides floored to the same tone.
+            float samePole = 1.0 - abs(neighbourPole - centerPole);
+
+            rim = max(rim, boundary * samePole);
         }
 
-        solid = lerp(solid, ink, rim);
+        solid = lerp(solid, 1.0 - solid, rim);
     }
 
     return lerp(graded, solid, amount);

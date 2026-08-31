@@ -35,3 +35,7 @@ crashlytics-build.properties
 # OS files
 .DS_Store
 Thumbs.db
+
+# Large reference archives (keep local only; GitHub 100MB limit)
+Dylearn-3D-Pixel-Art-Grass-Demo-main.zip
+3DPixelArt_Tutorial_Vegetation.7z

@@ -135,6 +135,11 @@ Shader "PixelPass/Stylized Toon Lit"
                 return PixelPassEvaluateLightBand(light, normalWS, _ShadeSteps, _BandSoftness);
             }
 
+            half EvaluateMainLightBand(Light light, half3 normalWS, float3 positionWS)
+            {
+                return PixelPassEvaluateMainLightBand(light, normalWS, positionWS, _ShadeSteps, _BandSoftness);
+            }
+
             half EvaluateToonSpecular(Light light, half3 normalWS, half3 viewDirectionWS)
             {
             #ifdef _SPECULARHIGHLIGHTS_OFF
@@ -203,13 +208,13 @@ Shader "PixelPass/Stylized Toon Lit"
             #endif
 
                 half3 color = albedo * _ShadowTint.rgb;
-                color += albedo * SampleSH(normalWS) * _AmbientStrength;
+                color += albedo * SampleSH(normalWS) * _AmbientStrength * (half)PixelPassSampleCloudShade(input.positionWS);
 
             #if defined(_LIGHT_LAYERS)
                 if (IsMatchingLightLayer(mainLight.layerMask, meshRenderingLayers))
             #endif
                 {
-                    half mainBand = EvaluateLightBand(mainLight, normalWS);
+                    half mainBand = EvaluateMainLightBand(mainLight, normalWS, input.positionWS);
                     half mainSpecular = EvaluateToonSpecular(mainLight, normalWS, viewDirectionWS);
 
                     color += albedo * mainLight.color * mainBand;

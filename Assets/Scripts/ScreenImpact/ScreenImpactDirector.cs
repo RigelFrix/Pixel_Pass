@@ -111,6 +111,7 @@ public sealed class ScreenImpactDirector : MonoBehaviour
             contrast,
             desaturate,
             grade && flash.silhouetteFloor,
+            flash.silhouetteMode,
             silhouetteThreshold,
             silhouetteEdge,
             lutCore,

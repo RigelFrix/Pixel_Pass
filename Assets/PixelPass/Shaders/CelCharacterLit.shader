@@ -116,6 +116,11 @@ Shader "PixelPass/Cel Character Lit"
                 return PixelPassEvaluateLightBand(light, normalWS, _ShadeSteps, _BandSoftness);
             }
 
+            half EvaluateMainLightBand(Light light, half3 normalWS, float3 positionWS)
+            {
+                return PixelPassEvaluateMainLightBand(light, normalWS, positionWS, _ShadeSteps, _BandSoftness);
+            }
+
             half EvaluateCelSpecular(Light light, half3 normalWS, half3 viewDirectionWS)
             {
                 half steppedSpecular = PixelPassStepSpecular(
@@ -196,13 +201,14 @@ Shader "PixelPass/Cel Character Lit"
             #endif
 
                 half3 color = ShadeAlbedo(albedo, 0.0h);
-                color += albedo * SampleSH(normalWS) * _AmbientStrength;
+                half cloudFill = (half)PixelPassSampleCloudShade(input.positionWS);
+                color += albedo * SampleSH(normalWS) * _AmbientStrength * cloudFill;
 
             #if defined(_LIGHT_LAYERS)
                 if (IsMatchingLightLayer(mainLight.layerMask, meshRenderingLayers))
             #endif
                 {
-                    half mainBand = EvaluateLightBand(mainLight, normalWS);
+                    half mainBand = EvaluateMainLightBand(mainLight, normalWS, input.positionWS);
                     half mainSpecular = EvaluateCelSpecular(mainLight, normalWS, viewDirectionWS);
                     AccumulateLight(albedo, normalWS, viewDirectionWS, mainLight.color, mainBand, mainSpecular, color);
                 }
@@ -261,7 +267,7 @@ Shader "PixelPass/Cel Character Lit"
                     AccumulateLight(albedo, normalWS, viewDirectionWS, customLightColor, customLightBand, customLightSpecular, color);
                 }
 
-                color += _RimColor.rgb * EvaluateRim(normalWS, viewDirectionWS);
+                color += _RimColor.rgb * EvaluateRim(normalWS, viewDirectionWS) * cloudFill;
                 color += emission;
 
                 return half4(color, alpha);

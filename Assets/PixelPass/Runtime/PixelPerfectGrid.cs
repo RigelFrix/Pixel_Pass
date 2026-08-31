@@ -51,13 +51,13 @@ namespace PixelPass
 
         [Header("Zoom")]
         [Range(0.25f, 3f)]
-        [Tooltip("Minimum allowed zoom multiplier for both authored and runtime requests.")]
+        [Tooltip("Minimum gameplay zoom. Below 1 zooms in (less world on screen). Pixel chunk size on screen stays fixed.")]
         [SerializeField] private float minZoomMultiplier = 0.5f;
         [Range(0.25f, 3f)]
-        [Tooltip("Maximum allowed zoom multiplier for both authored and runtime requests.")]
+        [Tooltip("Maximum gameplay zoom. Above 1 zooms out (more world on screen). Pixel chunk size on screen stays fixed.")]
         [SerializeField] private float maxZoomMultiplier = 2f;
         [Range(0.25f, 3f)]
-        [Tooltip("Default camera coverage multiplier. 1 keeps the authored art scale, values above 1 zoom out, and values below 1 zoom in.")]
+        [Tooltip("Default camera coverage multiplier. 1 = authored framing; use CameraZoomController for gameplay zoom.")]
         [SerializeField] private float zoomMultiplier = 1f;
 
         private Camera targetCamera;
@@ -79,7 +79,8 @@ namespace PixelPass
 
         /// <summary>
         /// Size of one grid pixel in world units, and therefore the camera's snap increment.
-        /// Grows when the volume asks for chunkier pixels so framing stays put.
+        /// Stays tied to art scale and volume chunkiness, not gameplay zoom — zoom only changes
+        /// how much world fits in the view, not how many pixels a prop occupies on screen.
         /// </summary>
         public float WorldUnitsPerPixel { get; private set; } = 1f / 32f;
 
@@ -192,8 +193,11 @@ namespace PixelPass
             Vector2Int grid = ComputeGridSize(screenWidth, screenHeight, UpscaleFactor);
             GridWidth = grid.x;
             GridHeight = grid.y;
+
+            // Zoom changes framing (ortho size) only. Grid step stays on the unzoomed art scale so
+            // props keep the same on-screen pixel footprint while the mechanic shows more/less world.
+            WorldUnitsPerPixel = 2f * baseHalfHeight / Mathf.Max(1, GridHeight);
             EffectiveOrthographicSize = baseHalfHeight * EffectiveZoomMultiplier;
-            WorldUnitsPerPixel = 2f * EffectiveOrthographicSize / GridHeight;
 
             if (driveOrthographicSize && targetCamera.orthographic)
             {

@@ -24,6 +24,7 @@ public static class ScreenImpactFrameState
     public static float DistortDesaturate { get; private set; } = 1f;
 
     public static bool SilhouetteFloor { get; private set; }
+    public static ScreenImpactFloorMode SilhouetteMode { get; private set; } = ScreenImpactFloorMode.Silhouette;
     public static float SilhouetteThreshold { get; private set; } = 0.5f;
     public static float SilhouetteEdge { get; private set; } = 2f;
 
@@ -56,6 +57,7 @@ public static class ScreenImpactFrameState
         float distortContrast,
         float distortDesaturate,
         bool silhouetteFloor,
+        ScreenImpactFloorMode silhouetteMode,
         float silhouetteThreshold,
         float silhouetteEdge,
         bool lutCore,
@@ -84,6 +86,7 @@ public static class ScreenImpactFrameState
         DistortDesaturate = Mathf.Clamp01(distortDesaturate);
 
         SilhouetteFloor = silhouetteFloor;
+        SilhouetteMode = silhouetteMode;
         SilhouetteThreshold = Mathf.Clamp(silhouetteThreshold, 0.01f, 0.99f);
         SilhouetteEdge = Mathf.Clamp(silhouetteEdge, 0f, 8f);
 
@@ -115,6 +118,7 @@ public static class ScreenImpactFrameState
         DistortContrast = 10f;
         DistortDesaturate = 1f;
         SilhouetteFloor = false;
+        SilhouetteMode = ScreenImpactFloorMode.Silhouette;
         SilhouetteThreshold = 0.5f;
         SilhouetteEdge = 2f;
         LutCore = false;

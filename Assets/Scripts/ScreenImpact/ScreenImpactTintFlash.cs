@@ -13,6 +13,18 @@ public enum ScreenImpactLutCoreMode
 }
 
 /// <summary>
+/// How the floor decides an object's pole.
+/// Silhouette = every object takes ink, background takes paper — the classic solid impact frame.
+/// Tone = each object picks a pole from its own albedo, which keeps the scene's light/dark
+/// structure but leaves a light object indistinguishable from a light field.
+/// </summary>
+public enum ScreenImpactFloorMode
+{
+    Silhouette = 0,
+    Tone = 1
+}
+
+/// <summary>
 /// One sequential impact step. Screen Color paints the full frame; optional Vefects
 /// grade (+ optional warp) + LUT Core run with that blend.
 /// </summary>
@@ -96,12 +108,18 @@ public struct ScreenImpactTintFlash
              "Stops textures and detailed meshes from blending during the flash.")]
     public bool silhouetteFloor;
 
+    [Tooltip("Silhouette: every object floods with ink and only the background stays paper — the solid " +
+             "impact frame. Tone: each object picks its pole from its own albedo, which preserves the " +
+             "scene's light/dark read but makes a light object vanish into a light field.")]
+    public ScreenImpactFloorMode silhouetteMode;
+
     [Range(0.01f, 0.99f)]
-    [Tooltip("Object albedo luma below this floors to ink, above it floors to paper (Screen Color).")]
+    [Tooltip("Tone mode only. Object albedo luma below this floors to ink, above it floors to paper.")]
     public float silhouetteThreshold;
 
     [Range(0f, 8f)]
-    [Tooltip("Ink rim on object boundaries, in pixels. Keeps a white object readable on a white field. 0 = off.")]
+    [Tooltip("Rim on object boundaries, in pixels, drawn in the opposite pole to the surface it cuts into. " +
+             "Separates touching objects that floored to the same pole. 0 = off.")]
     public float silhouetteEdge;
 
     [Tooltip("LUT Core overlay. Off = only your grade/warp.")]
@@ -312,6 +330,7 @@ public struct ScreenImpactTintFlash
             // No curve = never flipped. A flat 1 here would pin the step to inverted.
             polarityCurve = grade ? DefaultPolarityCurve : new AnimationCurve(),
             silhouetteFloor = grade,
+            silhouetteMode = ScreenImpactFloorMode.Silhouette,
             silhouetteThreshold = 0.5f,
             silhouetteEdge = 2f,
             lutCore = lutCore,

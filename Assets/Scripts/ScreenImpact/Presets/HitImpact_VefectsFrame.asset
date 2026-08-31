@@ -319,6 +319,7 @@ MonoBehaviour:
       m_PostInfinity: 2
       m_RotationOrder: 4
     silhouetteFloor: 1
+    silhouetteMode: 0
     silhouetteThreshold: 0.5
     silhouetteEdge: 2
     lutCore: 0

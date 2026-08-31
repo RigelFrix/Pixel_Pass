@@ -305,13 +305,48 @@ MonoBehaviour:
   depthEdgeStrength:
     m_OverrideState: 1
     m_Value: 0.4
+  outlineAdaptive:
+    m_OverrideState: 1
+    m_Value: 1
+  outlineAdaptiveThreshold:
+    m_OverrideState: 1
+    m_Value: 0.25
+  outlineAdaptiveSmoothing:
+    m_OverrideState: 1
+    m_Value: 4
+  outlineAdaptiveSoftness:
+    m_OverrideState: 1
+    m_Value: 0.08
+  outlineAdaptiveLift:
+    m_OverrideState: 1
+    m_Value: 0.6
+  depthEdgeThreshold:
+    m_OverrideState: 1
+    m_Value: 0.01
+  depthEdgeSoftness:
+    m_OverrideState: 1
+    m_Value: 0.01
+  normalEdgeThreshold:
+    m_OverrideState: 1
+    m_Value: 0.1
+  normalEdgeDepthTolerance:
+    m_OverrideState: 1
+    m_Value: 0.0025
+  normalEdgeBias:
+    m_OverrideState: 1
+    m_Value: {x: 1, y: 1, z: 1}
   affectedLayers:
-    m_OverrideState: 0
+    m_OverrideState: 1
     m_Value:
       serializedVersion: 2
       m_Bits: 4294967295
   outlineOnlyLayers:
-    m_OverrideState: 0
+    m_OverrideState: 1
+    m_Value:
+      serializedVersion: 2
+      m_Bits: 0
+  outlineExcludedLayers:
+    m_OverrideState: 1
     m_Value:
       serializedVersion: 2
       m_Bits: 0

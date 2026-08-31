@@ -124,6 +124,7 @@ namespace PixelPass
             private static readonly int LowNormalTextureId = Shader.PropertyToID("_LowNormalTexture");
             private static readonly int LowMaskTextureId = Shader.PropertyToID("_LowMaskTexture");
             private static readonly int LowOutlineMaskTextureId = Shader.PropertyToID("_LowOutlineMaskTexture");
+            private static readonly int LowOutlineExcludeMaskTextureId = Shader.PropertyToID("_LowOutlineExcludeMaskTexture");
             private static readonly int LowEdgeTextureId = Shader.PropertyToID("_LowEdgeTexture");
             private static readonly int CompositeTextureId = Shader.PropertyToID("_CompositeTexture");
             private static readonly int BlitScaleBiasId = Shader.PropertyToID("_BlitScaleBias");
@@ -135,8 +136,14 @@ namespace PixelPass
             private static readonly int NormalEdgeThresholdId = Shader.PropertyToID("_NormalEdgeThreshold");
             private static readonly int NormalEdgeDepthToleranceId = Shader.PropertyToID("_NormalEdgeDepthTolerance");
             private static readonly int NormalEdgeBiasId = Shader.PropertyToID("_NormalEdgeBias");
+            private static readonly int OutlineAdaptiveId = Shader.PropertyToID("_OutlineAdaptive");
+            private static readonly int OutlineAdaptiveThresholdId = Shader.PropertyToID("_OutlineAdaptiveThreshold");
+            private static readonly int OutlineAdaptiveSoftnessId = Shader.PropertyToID("_OutlineAdaptiveSoftness");
+            private static readonly int OutlineAdaptiveLiftId = Shader.PropertyToID("_OutlineAdaptiveLift");
+            private static readonly int OutlineAdaptiveSmoothingId = Shader.PropertyToID("_OutlineAdaptiveSmoothing");
             private static readonly int UseLayerMaskId = Shader.PropertyToID("_UseLayerMask");
             private static readonly int UseOutlineMaskId = Shader.PropertyToID("_UseOutlineMask");
+            private static readonly int UseOutlineExcludeMaskId = Shader.PropertyToID("_UseOutlineExcludeMask");
             private static readonly int SubPixelOffsetId = Shader.PropertyToID("_SubPixelOffset");
             private static readonly List<ShaderTagId> SharedShaderTagIds = new List<ShaderTagId>(4);
             private static readonly MaterialPropertyBlock SharedPropertyBlock = new MaterialPropertyBlock();
@@ -147,14 +154,17 @@ namespace PixelPass
             private float m_NormalEdgeStrength = 0.3f;
             private float m_DepthEdgeStrength = 0.4f;
             private EdgeTuning m_EdgeTuning = EdgeTuning.Default;
+            private OutlineRecolor m_OutlineRecolor = OutlineRecolor.Default;
             private bool m_PixelationEnabled = true;
             private int m_PixelMultiplier = 1;
             private int m_ReferencePixelHeight = 360;
             private int m_MaxUpscaleFactor = 16;
             private bool m_UseLayerMask;
             private bool m_UseOutlineOnlyMask;
+            private bool m_UseOutlineExcludedMask;
             private LayerMask m_AffectedLayers = ~0;
             private LayerMask m_OutlineOnlyLayers = 0;
+            private LayerMask m_OutlineExcludedLayers = 0;
             private int m_GridWidth;
             private int m_GridHeight;
             private Vector2 m_SubPixelOffset;
@@ -182,14 +192,17 @@ namespace PixelPass
                 m_NormalEdgeStrength = Mathf.Max(0f, volume.normalEdgeStrength.value);
                 m_DepthEdgeStrength = Mathf.Max(0f, volume.depthEdgeStrength.value);
                 m_EdgeTuning = EdgeTuning.FromVolume(volume);
+                m_OutlineRecolor = OutlineRecolor.FromVolume(volume);
                 m_PixelationEnabled = volume.pixelation.value;
                 m_PixelMultiplier = Mathf.Max(1, volume.pixelSizeMultiplier.value);
                 m_ReferencePixelHeight = referencePixelHeight;
                 m_MaxUpscaleFactor = maxUpscaleFactor;
                 m_AffectedLayers = volume.affectedLayers.value;
                 m_OutlineOnlyLayers = volume.outlineOnlyLayers.value;
+                m_OutlineExcludedLayers = volume.outlineExcludedLayers.value;
                 m_UseLayerMask = ShouldUseLayerMask(m_AffectedLayers);
                 m_UseOutlineOnlyMask = ShouldUseOutlineOnlyMask(m_OutlineOnlyLayers);
+                m_UseOutlineExcludedMask = ShouldUseOutlineOnlyMask(m_OutlineExcludedLayers);
 
                 if (grid != null)
                 {
@@ -267,19 +280,34 @@ namespace PixelPass
                 RasterCommandBuffer cmd,
                 Material material,
                 RTHandle lowColorTexture,
+                RTHandle lowDepthTexture,
                 RTHandle lowEdgeTexture,
                 RTHandle lowMaskTexture,
-                bool useLayerMask)
+                RTHandle lowOutlineExcludeMaskTexture,
+                bool useLayerMask,
+                bool useOutlineExcludeMask,
+                Vector4 lowResolution,
+                OutlineRecolor recolor)
             {
                 SharedPropertyBlock.Clear();
                 SharedPropertyBlock.SetVector(BlitScaleBiasId, new Vector4(1f, 1f, 0f, 0f));
                 SharedPropertyBlock.SetTexture(LowColorTextureId, lowColorTexture);
+                SharedPropertyBlock.SetTexture(LowDepthTextureId, lowDepthTexture);
                 SharedPropertyBlock.SetTexture(LowEdgeTextureId, lowEdgeTexture);
 
                 if (lowMaskTexture != null)
                     SharedPropertyBlock.SetTexture(LowMaskTextureId, lowMaskTexture);
 
+                if (lowOutlineExcludeMaskTexture != null)
+                    SharedPropertyBlock.SetTexture(LowOutlineExcludeMaskTextureId, lowOutlineExcludeMaskTexture);
+
                 SharedPropertyBlock.SetFloat(UseLayerMaskId, useLayerMask ? 1f : 0f);
+                SharedPropertyBlock.SetFloat(UseOutlineExcludeMaskId, useOutlineExcludeMask ? 1f : 0f);
+
+                // The outline reads its neighbours from the grid buffers, so it needs the same
+                // texel step the edge pass used.
+                SharedPropertyBlock.SetVector(LowResolutionId, lowResolution);
+                recolor.Apply(SharedPropertyBlock);
 
                 cmd.DrawProcedural(Matrix4x4.identity, material, (int)ShaderPassIndex.Composite, MeshTopology.Triangles, 3, 1, SharedPropertyBlock);
             }
@@ -315,18 +343,24 @@ namespace PixelPass
                 Material material,
                 RTHandle sourceTexture,
                 RTHandle compositeTexture,
+                RTHandle lowColorTexture,
+                RTHandle lowDepthTexture,
                 RTHandle lowEdgeTexture,
                 RTHandle lowMaskTexture,
                 RTHandle lowOutlineMaskTexture,
                 bool useLayerMask,
                 bool useOutlineMask,
-                Vector4 subPixelOffset)
+                Vector4 subPixelOffset,
+                Vector4 lowResolution,
+                OutlineRecolor recolor)
             {
                 SharedPropertyBlock.Clear();
                 SharedPropertyBlock.SetVector(BlitScaleBiasId, new Vector4(1f, 1f, 0f, 0f));
                 SharedPropertyBlock.SetVector(SubPixelOffsetId, subPixelOffset);
                 SharedPropertyBlock.SetTexture(SourceTextureId, sourceTexture);
                 SharedPropertyBlock.SetTexture(CompositeTextureId, compositeTexture);
+                SharedPropertyBlock.SetTexture(LowColorTextureId, lowColorTexture);
+                SharedPropertyBlock.SetTexture(LowDepthTextureId, lowDepthTexture);
                 SharedPropertyBlock.SetTexture(LowEdgeTextureId, lowEdgeTexture);
 
                 if (lowMaskTexture != null)
@@ -337,6 +371,11 @@ namespace PixelPass
 
                 SharedPropertyBlock.SetFloat(UseLayerMaskId, useLayerMask ? 1f : 0f);
                 SharedPropertyBlock.SetFloat(UseOutlineMaskId, useOutlineMask ? 1f : 0f);
+
+                // Outline-only layers keep their original colour but take the same edge, so they
+                // need the same neighbourhood inputs as the composite.
+                SharedPropertyBlock.SetVector(LowResolutionId, lowResolution);
+                recolor.Apply(SharedPropertyBlock);
 
                 cmd.DrawProcedural(Matrix4x4.identity, material, (int)ShaderPassIndex.Upscale, MeshTopology.Triangles, 3, 1, SharedPropertyBlock);
             }
@@ -513,6 +552,18 @@ namespace PixelPass
                         $"{passName} Outline Mask");
                 }
 
+                TextureHandle fullOutlineExcludeMaskTexture = TextureHandle.nullHandle;
+                if (m_UseOutlineExcludedMask)
+                {
+                    fullOutlineExcludeMaskTexture = CreateFullResolutionLayerMask(
+                        renderGraph,
+                        frameData,
+                        resourcesData,
+                        m_OutlineExcludedLayers,
+                        "_OutlinedPixelateOutlineExcludeMask",
+                        $"{passName} Outline Exclude Mask");
+                }
+
                 TextureDesc lowColorDesc = CreateLowResolutionDesc(renderGraph, resourcesData.activeColorTexture, lowWidth, lowHeight, "_OutlinedPixelateLowColor");
                 TextureHandle lowColorTexture = renderGraph.CreateTexture(lowColorDesc);
 
@@ -585,6 +636,15 @@ namespace PixelPass
                     "_OutlinedPixelateLowOutlineMask",
                     $"{passName} Low Outline Mask");
 
+                TextureHandle lowOutlineExcludeMaskTexture = CreateLowResolutionMask(
+                    renderGraph,
+                    resourcesData,
+                    fullOutlineExcludeMaskTexture,
+                    lowWidth,
+                    lowHeight,
+                    "_OutlinedPixelateLowOutlineExcludeMask",
+                    $"{passName} Low Outline Exclude Mask");
+
                 TextureDesc lowEdgeDesc = CreateLowResolutionDesc(renderGraph, resourcesData.activeColorTexture, lowWidth, lowHeight, "_OutlinedPixelateLowEdge");
                 lowEdgeDesc.format = GraphicsFormat.R16_SFloat;
                 TextureHandle lowEdgeTexture = renderGraph.CreateTexture(lowEdgeDesc);
@@ -624,15 +684,24 @@ namespace PixelPass
                 {
                     passData.material = m_Material;
                     passData.lowColorTexture = lowColorTexture;
+                    passData.lowDepthTexture = lowDepthTexture;
                     passData.lowEdgeTexture = lowEdgeTexture;
                     passData.lowMaskTexture = lowMaskTexture;
+                    passData.lowOutlineExcludeMaskTexture = lowOutlineExcludeMaskTexture;
                     passData.useLayerMask = lowMaskTexture.IsValid();
+                    passData.useOutlineExcludeMask = lowOutlineExcludeMaskTexture.IsValid();
+                    passData.lowResolution = lowResolution;
+                    passData.recolor = m_OutlineRecolor;
 
                     builder.UseTexture(passData.lowColorTexture, AccessFlags.Read);
+                    builder.UseTexture(passData.lowDepthTexture, AccessFlags.Read);
                     builder.UseTexture(passData.lowEdgeTexture, AccessFlags.Read);
 
                     if (passData.lowMaskTexture.IsValid())
                         builder.UseTexture(passData.lowMaskTexture, AccessFlags.Read);
+
+                    if (passData.lowOutlineExcludeMaskTexture.IsValid())
+                        builder.UseTexture(passData.lowOutlineExcludeMaskTexture, AccessFlags.Read);
 
                     builder.SetRenderAttachment(lowCompositeTexture, 0, AccessFlags.Write);
 
@@ -642,9 +711,14 @@ namespace PixelPass
                             context.cmd,
                             data.material,
                             data.lowColorTexture,
+                            data.lowDepthTexture,
                             data.lowEdgeTexture,
                             data.lowMaskTexture.IsValid() ? data.lowMaskTexture : null,
-                            data.useLayerMask);
+                            data.lowOutlineExcludeMaskTexture.IsValid() ? data.lowOutlineExcludeMaskTexture : null,
+                            data.useLayerMask,
+                            data.useOutlineExcludeMask,
+                            data.lowResolution,
+                            data.recolor);
                     });
                 }
 
@@ -660,15 +734,21 @@ namespace PixelPass
                     passData.material = m_Material;
                     passData.sourceTexture = resourcesData.activeColorTexture;
                     passData.compositeTexture = lowCompositeTexture;
+                    passData.lowColorTexture = lowColorTexture;
+                    passData.lowDepthTexture = lowDepthTexture;
                     passData.lowEdgeTexture = lowEdgeTexture;
                     passData.lowMaskTexture = lowMaskTexture;
                     passData.lowOutlineMaskTexture = lowOutlineMaskTexture;
                     passData.useLayerMask = lowMaskTexture.IsValid();
                     passData.useOutlineMask = lowOutlineMaskTexture.IsValid();
                     passData.subPixelOffset = subPixelOffset;
+                    passData.lowResolution = lowResolution;
+                    passData.recolor = m_OutlineRecolor;
 
                     builder.UseTexture(passData.sourceTexture, AccessFlags.Read);
                     builder.UseTexture(passData.compositeTexture, AccessFlags.Read);
+                    builder.UseTexture(passData.lowColorTexture, AccessFlags.Read);
+                    builder.UseTexture(passData.lowDepthTexture, AccessFlags.Read);
                     builder.UseTexture(passData.lowEdgeTexture, AccessFlags.Read);
 
                     if (passData.lowMaskTexture.IsValid())
@@ -686,12 +766,16 @@ namespace PixelPass
                             data.material,
                             data.sourceTexture,
                             data.compositeTexture,
+                            data.lowColorTexture,
+                            data.lowDepthTexture,
                             data.lowEdgeTexture,
                             data.lowMaskTexture.IsValid() ? data.lowMaskTexture : null,
                             data.lowOutlineMaskTexture.IsValid() ? data.lowOutlineMaskTexture : null,
                             data.useLayerMask,
                             data.useOutlineMask,
-                            data.subPixelOffset);
+                            data.subPixelOffset,
+                            data.lowResolution,
+                            data.recolor);
                     });
                 }
 
@@ -739,6 +823,51 @@ namespace PixelPass
                 }
             }
 
+            /// <summary>
+            /// Whether a silhouette darkens or lifts. Read by the composite and upscale passes
+            /// rather than the edge pass, because the decision needs the graded colour and the
+            /// edge pass only sees depth and normals.
+            /// </summary>
+            private readonly struct OutlineRecolor
+            {
+                public readonly bool Adaptive;
+                public readonly float Threshold;
+                public readonly float Softness;
+                public readonly float Lift;
+                public readonly float Smoothing;
+
+                private OutlineRecolor(
+                    bool adaptive, float threshold, float softness, float lift, float smoothing)
+                {
+                    Adaptive = adaptive;
+                    Threshold = threshold;
+                    Softness = softness;
+                    Lift = lift;
+                    Smoothing = smoothing;
+                }
+
+                public static OutlineRecolor Default => new OutlineRecolor(true, 0.25f, 0.08f, 0.6f, 4f);
+
+                public static OutlineRecolor FromVolume(OutlinedPixelateVolume volume)
+                {
+                    return new OutlineRecolor(
+                        volume.outlineAdaptive.value,
+                        Mathf.Clamp01(volume.outlineAdaptiveThreshold.value),
+                        Mathf.Max(0.0001f, volume.outlineAdaptiveSoftness.value),
+                        Mathf.Max(0f, volume.outlineAdaptiveLift.value),
+                        Mathf.Max(0f, volume.outlineAdaptiveSmoothing.value));
+                }
+
+                public void Apply(MaterialPropertyBlock properties)
+                {
+                    properties.SetFloat(OutlineAdaptiveId, Adaptive ? 1f : 0f);
+                    properties.SetFloat(OutlineAdaptiveThresholdId, Threshold);
+                    properties.SetFloat(OutlineAdaptiveSoftnessId, Softness);
+                    properties.SetFloat(OutlineAdaptiveLiftId, Lift);
+                    properties.SetFloat(OutlineAdaptiveSmoothingId, Smoothing);
+                }
+            }
+
             private sealed class CopyPassData
             {
                 public Material material;
@@ -761,9 +890,14 @@ namespace PixelPass
             {
                 public Material material;
                 public TextureHandle lowColorTexture;
+                public TextureHandle lowDepthTexture;
                 public TextureHandle lowEdgeTexture;
                 public TextureHandle lowMaskTexture;
+                public TextureHandle lowOutlineExcludeMaskTexture;
                 public bool useLayerMask;
+                public bool useOutlineExcludeMask;
+                public Vector4 lowResolution;
+                public OutlineRecolor recolor;
             }
 
             private sealed class UpscalePassData
@@ -771,12 +905,16 @@ namespace PixelPass
                 public Material material;
                 public TextureHandle sourceTexture;
                 public TextureHandle compositeTexture;
+                public TextureHandle lowColorTexture;
+                public TextureHandle lowDepthTexture;
                 public TextureHandle lowEdgeTexture;
                 public TextureHandle lowMaskTexture;
                 public TextureHandle lowOutlineMaskTexture;
                 public bool useLayerMask;
                 public bool useOutlineMask;
                 public Vector4 subPixelOffset;
+                public Vector4 lowResolution;
+                public OutlineRecolor recolor;
             }
 
             private sealed class LayerMaskPassData

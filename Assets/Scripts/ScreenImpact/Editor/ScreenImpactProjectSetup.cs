@@ -280,6 +280,7 @@ public static class ScreenImpactProjectSetup
             screenDistort ? ScreenImpactTintFlash.DefaultDistortSizeCurve : ScreenImpactTintFlash.DefaultFlatCurve;
         element.FindPropertyRelative("polarityCurve").animationCurveValue = new AnimationCurve();
         element.FindPropertyRelative("silhouetteFloor").boolValue = screenDistort;
+        element.FindPropertyRelative("silhouetteMode").enumValueIndex = (int)ScreenImpactFloorMode.Silhouette;
         element.FindPropertyRelative("silhouetteThreshold").floatValue = 0.5f;
         element.FindPropertyRelative("silhouetteEdge").floatValue = 2f;
         element.FindPropertyRelative("lutCore").boolValue = false;

@@ -82,6 +82,7 @@ public static class ScreenImpactDiagnostics
 
         sb.AppendLine(
             $"floor={ScreenImpactFrameState.SilhouetteFloor}  " +
+            $"mode={ScreenImpactFrameState.SilhouetteMode}  " +
             $"threshold={ScreenImpactFrameState.SilhouetteThreshold:F3}  " +
             $"rimPx={ScreenImpactFrameState.SilhouetteEdge:F2}");
 
