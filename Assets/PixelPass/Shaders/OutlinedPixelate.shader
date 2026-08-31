@@ -26,15 +26,16 @@ Shader "Hidden/PixelPass/OutlinedPixelate"
         #include "../ShaderLibrary/PixelPassEdge.hlsl"
 
         TEXTURE2D_X(_SourceTexture);
-        TEXTURE2D_X(_LowColorTexture);
         TEXTURE2D_X(_LowMaskTexture);
         TEXTURE2D_X(_LowOutlineMaskTexture);
+        TEXTURE2D_X(_LowOutlineExcludeMaskTexture);
         TEXTURE2D_X_FLOAT(_LowEdgeTexture);
         TEXTURE2D_X(_CompositeTexture);
 
         float4 _SubPixelOffset;
         float _UseLayerMask;
         float _UseOutlineMask;
+        float _UseOutlineExcludeMask;
 
         float SampleReferenceDepth(float2 uv)
         {
@@ -67,6 +68,14 @@ Shader "Hidden/PixelPass/OutlinedPixelate"
                 return 0.0;
 
             return SAMPLE_TEXTURE2D_X(_LowOutlineMaskTexture, sampler_PointClamp, uv).r;
+        }
+
+        float SampleStoredOutlineExcludeMask(float2 uv)
+        {
+            if (_UseOutlineExcludeMask <= 0.5)
+                return 0.0;
+
+            return SAMPLE_TEXTURE2D_X(_LowOutlineExcludeMaskTexture, sampler_PointClamp, uv).r;
         }
 
         float SampleStoredEdge(float2 uv)
@@ -151,7 +160,10 @@ Shader "Hidden/PixelPass/OutlinedPixelate"
                 if (_UseLayerMask > 0.5 && SampleStoredMask(uv) < 0.5)
                     return color;
 
-                return color * SampleStoredEdge(uv);
+                if (_UseOutlineExcludeMask > 0.5 && SampleStoredOutlineExcludeMask(uv) >= 0.5)
+                    return color;
+
+                return float4(PixelPassApplyEdge(color.rgb, uv, SampleStoredEdge(uv)), color.a);
             }
             ENDHLSL
         }
@@ -174,6 +186,9 @@ Shader "Hidden/PixelPass/OutlinedPixelate"
                 // block boundaries across the screen at full screen precision, which restores
                 // smooth motion while everything inside a block stays locked to the grid.
                 float2 lowUv = uv + _SubPixelOffset.xy;
+                // Snap to texel centre so sub-pixel camera motion cannot pull neighbour colours through the outline.
+                float2 lowPixel = floor(lowUv * _LowResolution.xy);
+                lowUv = (lowPixel + 0.5) * _LowResolution.zw;
 
                 float4 originalColor = SAMPLE_TEXTURE2D_X(_SourceTexture, sampler_PointClamp, uv);
 
@@ -181,7 +196,11 @@ Shader "Hidden/PixelPass/OutlinedPixelate"
                     return SAMPLE_TEXTURE2D_X(_CompositeTexture, sampler_PointClamp, lowUv);
 
                 if (SampleStoredOutlineMask(lowUv) >= 0.5)
-                    return originalColor * SampleStoredEdge(lowUv);
+                {
+                    return float4(
+                        PixelPassApplyEdge(originalColor.rgb, lowUv, SampleStoredEdge(lowUv)),
+                        originalColor.a);
+                }
 
                 return originalColor;
             }

@@ -29,8 +29,8 @@ public sealed class CameraZoomController : MonoBehaviour
 
     [Header("Defaults")]
     [Range(0.25f, 3f)]
-    [Tooltip("Free-roam runtime zoom (no lock-on). Above 1 zooms out, below 1 zooms in. " +
-             "Ignored while a higher-priority request (like lock-on) is active.")]
+    [Tooltip("Free-roam runtime zoom. Below 1 zooms in, above 1 zooms out. Clamped to PixelPerfectGrid min/max. " +
+             "Pixel block size on screen stays fixed — only framing changes.")]
     [SerializeField] private float defaultRuntimeZoom = 1f;
     [Min(0.01f)]
     [Tooltip("How quickly zoom blends when switching between default and lock-on.")]

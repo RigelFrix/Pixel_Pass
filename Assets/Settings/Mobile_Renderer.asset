@@ -85,3 +85,4 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::ScreenImpactRendererFeature
   m_Active: 1
   m_Material: {fileID: 2100000, guid: 2e76cf2b499347308f061db86058a427, type: 2}
+  m_SilhouetteMaterial: {fileID: 2100000, guid: 885af0320b2bdca4495eaaeea065e7f4, type: 2}

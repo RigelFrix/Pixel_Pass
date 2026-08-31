@@ -28,7 +28,7 @@ MonoBehaviour:
   - {fileID: 7833122117494664109}
   - {fileID: 2915083633865302373}
   - {fileID: 4829173640182736451}
-  m_RendererFeatureMap: ad6b866f10d7b46c65a118c71e757428
+  m_RendererFeatureMap: 
   m_UseNativeRenderPass: 1
   xrSystemData: {fileID: 0}
   postProcessData: {fileID: 11400000, guid: 41439944d30ece34e96484bdb6645b55, type: 2}
@@ -86,6 +86,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::ScreenImpactRendererFeature
   m_Active: 1
   m_Material: {fileID: 2100000, guid: 2e76cf2b499347308f061db86058a427, type: 2}
+  m_SilhouetteMaterial: {fileID: 2100000, guid: 885af0320b2bdca4495eaaeea065e7f4, type: 2}
 --- !u!114 &7833122117494664109
 MonoBehaviour:
   m_ObjectHideFlags: 0

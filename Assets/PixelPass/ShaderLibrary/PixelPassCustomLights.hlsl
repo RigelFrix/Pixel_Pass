@@ -2,6 +2,8 @@
 #define PIXELPASS_CUSTOM_LIGHTS_INCLUDED
 
 #include "PixelPassBanding.hlsl"
+#include "../World/ShaderLibrary/PixelPassWorldClouds.hlsl"
+#include "PixelPassLighting.hlsl"
 
 #define PIXELPASS_MAX_CUSTOM_LIGHTS 8
 
@@ -70,7 +72,8 @@ half PixelPassEvaluateCustomLightBand(
     lightColor = colorIntensity.rgb * colorIntensity.a;
     lightDirectionWS = lightDirection;
 
-    return PixelPassQuantizeLight(diffuse, spotAndStepData.z, spotAndStepData.w);
+    half band = PixelPassQuantizeLight(diffuse, spotAndStepData.z, spotAndStepData.w);
+    return PixelPassApplyFillCloudOcclusion(band, positionWS);
 }
 
 #endif
