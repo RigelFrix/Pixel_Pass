@@ -16,13 +16,12 @@ public class PlayerMotor : MonoBehaviour
     [SerializeField] private float terminalVelocity = -30f;
 
     [Header("References")]
-    [Tooltip("Optional. Leave empty to use the active Main Camera automatically.")]
+    [Tooltip("Optional. Leave empty to use GameCameraController.Active or Camera.main automatically.")]
     [SerializeField] private Transform movementCamera;
 
     private InputSystem_Actions inputActions;
     private CameraTargeting targeting;
     private CharacterController characterController;
-
     private AnimationManager animationManager;
 
     private Vector2 moveInput;
@@ -30,6 +29,16 @@ public class PlayerMotor : MonoBehaviour
     private float verticalVelocity;
     private bool jumpRequested;
     private bool isGrounded;
+    private bool hasAimRotation;
+    private Quaternion aimTargetRotation = Quaternion.identity;
+
+    /// <summary>
+    /// Set by future special-move controllers (roll, climb, combat, hard land) to reject
+    /// empty middle-click aim turns without queuing them.
+    /// </summary>
+    public bool IsBusyForAim { get; set; }
+
+    public bool IsGrounded => isGrounded;
 
     #region Unity Lifecycle
 
@@ -58,6 +67,33 @@ public class PlayerMotor : MonoBehaviour
         ReadInput();
         HandleMovement();
         HandleAnimation();
+    }
+
+    #endregion
+
+    #region Public Aim API
+
+    /// <summary>
+    /// Turns the character toward a ground-plane direction without walking (RigelFrix empty-MMB aimAt).
+    /// Rejected immediately (never queued) while airborne or busy in a special state.
+    /// Idle retains the resulting facing direction indefinitely.
+    /// </summary>
+    public bool TryAimToward(Vector3 worldDirection)
+    {
+        if (!isGrounded || IsBusyForAim)
+        {
+            return false;
+        }
+
+        Vector3 flat = Vector3.ProjectOnPlane(worldDirection, Vector3.up);
+        if (flat.sqrMagnitude < 0.0001f)
+        {
+            return false;
+        }
+
+        aimTargetRotation = Quaternion.LookRotation(flat.normalized, Vector3.up);
+        hasAimRotation = true;
+        return true;
     }
 
     #endregion
@@ -125,6 +161,7 @@ public class PlayerMotor : MonoBehaviour
         {
             verticalVelocity = Mathf.Sqrt(jumpHeight * -2f * gravity);
             isGrounded = false;
+            hasAimRotation = false;
         }
 
         jumpRequested = false;
@@ -152,6 +189,7 @@ public class PlayerMotor : MonoBehaviour
     {
         if (TryGetLockOnRotation(out Quaternion lockOnRotation))
         {
+            hasAimRotation = false;
             transform.rotation = Quaternion.RotateTowards(
                 transform.rotation,
                 lockOnRotation,
@@ -159,20 +197,44 @@ public class PlayerMotor : MonoBehaviour
             return;
         }
 
-        if (!hasMoveInput)
+        if (hasMoveInput)
         {
+            hasAimRotation = false;
+            Quaternion targetRotation = Quaternion.LookRotation(moveDirection);
+            transform.rotation = Quaternion.RotateTowards(
+                transform.rotation,
+                targetRotation,
+                rotationSpeed * Time.deltaTime);
             return;
         }
 
-        Quaternion targetRotation = Quaternion.LookRotation(moveDirection);
-        transform.rotation = Quaternion.RotateTowards(
-            transform.rotation,
-            targetRotation,
-            rotationSpeed * Time.deltaTime);
+        if (hasAimRotation)
+        {
+            transform.rotation = Quaternion.RotateTowards(
+                transform.rotation,
+                aimTargetRotation,
+                rotationSpeed * Time.deltaTime);
+            if (Quaternion.Angle(transform.rotation, aimTargetRotation) < 0.1f)
+            {
+                transform.rotation = aimTargetRotation;
+                hasAimRotation = false;
+            }
+        }
+
+        // Idle retains the last facing direction; never auto-rotates back toward the camera.
     }
 
     private Vector3 GetMoveDirection(Vector2 input)
     {
+        GameCameraController cameraRig = GameCameraController.Active;
+        if (cameraRig != null)
+        {
+            Vector3 rigForward = cameraRig.ScreenUp;
+            Vector3 rigRight = cameraRig.ScreenRight;
+            Vector3 rigDirection = rigForward * input.y + rigRight * input.x;
+            return rigDirection.sqrMagnitude > 1f ? rigDirection.normalized : rigDirection;
+        }
+
         if (movementCamera == null)
         {
             Vector3 localDirection = transform.forward * input.y + transform.right * input.x;

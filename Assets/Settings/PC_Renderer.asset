@@ -69,7 +69,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 59cb038ddc58e444b932569e0c1ed365, type: 3}
   m_Name: Outlined Pixelate
   m_EditorClassIdentifier: Assembly-CSharp::PixelPass.OutlinedPixelateRendererFeature
-  m_Active: 1
+  m_Active: 0
   m_Material: {fileID: 2100000, guid: 041dbfb0e55ecc34c92d3dcf36f65fd0, type: 2}
   m_FallbackReferencePixelHeight: 360
 --- !u!114 &4829173640182736451

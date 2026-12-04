@@ -184,7 +184,7 @@ MeshRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 2100000, guid: f5262999264a147408aa03f98b4aef0d, type: 2}
+  - {fileID: 2100000, guid: b1c2d3e4f5a640028000000000000023, type: 2}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0
@@ -445,7 +445,7 @@ Camera:
   far clip plane: 44.52
   field of view: 60
   orthographic: 1
-  orthographic size: 6.2504654
+  orthographic size: 7.75
   m_Depth: -1
   m_CullingMask:
     serializedVersion: 2
@@ -469,13 +469,13 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 330585543}
   serializedVersion: 2
-  m_LocalRotation: {x: -0.0000000113133405, y: 0.9659259, z: -0.25881907, w: -0.000000042221963}
-  m_LocalPosition: {x: -0.23, y: 2.16, z: 14.43}
+  m_LocalRotation: {x: -0.148634, y: 0.851346, z: -0.358835, w: -0.352639}
+  m_LocalPosition: {x: 7.400254, y: 9.700644, z: 7.700254}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 0}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+  m_LocalEulerAnglesHint: {x: 45.71, y: 225, z: 0}
 --- !u!114 &330585547
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -527,7 +527,7 @@ MonoBehaviour:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 330585543}
-  m_Enabled: 1
+  m_Enabled: 0
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 7b3c1a9e4d5f42a7b8c0d1e2f3a4b5c6, type: 3}
   m_Name: 
@@ -538,28 +538,30 @@ MonoBehaviour:
   snapCameraToGrid: 1
   smoothSubPixelMotion: 1
   driveOrthographicSize: 1
-  minZoomMultiplier: 1.343
-  maxZoomMultiplier: 2.238
-  zoomMultiplier: 2.238
+  minZoomMultiplier: 0.25
+  maxZoomMultiplier: 3
+  zoomMultiplier: 3
 --- !u!114 &330585549
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1927298811}
+  m_GameObject: {fileID: 1384687525}
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 4d2b98ec7f194b34a87c0f640f0cb1a1, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::CameraZoomController
   pixelPerfectGrid: {fileID: 330585548}
-  targetSource: {fileID: 1927298818}
+  inputHandler: {fileID: 1384687528}
+  enableUserZoom: 1
   defaultRuntimeZoom: 1
+  minUserZoomMultiplier: 0.588
+  maxUserZoomMultiplier: 1.429
+  wheelZoomSensitivity: 0.0015
+  wheelZoomResponsiveness: 14
   zoomResponsiveness: 8
-  zoomOutOnLockOn: 1
-  lockOnZoomMultiplier: 1.2
-  lockOnPriority: 10
 --- !u!1 &410087039
 GameObject:
   m_ObjectHideFlags: 0
@@ -824,7 +826,7 @@ MeshRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 2100000, guid: 6abaf3b0953f7d048ada18b56e2f720f, type: 2}
+  - {fileID: 2100000, guid: b1c2d3e4f5a640028000000000000022, type: 2}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0
@@ -1163,7 +1165,7 @@ MeshRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 2100000, guid: 6abaf3b0953f7d048ada18b56e2f720f, type: 2}
+  - {fileID: 2100000, guid: b1c2d3e4f5a640028000000000000022, type: 2}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0
@@ -1300,8 +1302,12 @@ GameObject:
   m_Component:
   - component: {fileID: 1384687526}
   - component: {fileID: 1384687527}
+  - component: {fileID: 1384687528}
+  - component: {fileID: 330585549}
+  - component: {fileID: 1384687530}
+  - component: {fileID: 1384687531}
   m_Layer: 0
-  m_Name: CameraRoot
+  m_Name: CameraRig
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -1315,13 +1321,13 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1384687525}
   serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalRotation: {x: 0, y: 0.923880, z: 0, w: -0.382683}
+  m_LocalPosition: {x: -0.500000, y: -1.752390, z: -0.200000}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
-  m_Father: {fileID: 1927298815}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 225, z: 0}
 --- !u!114 &1384687527
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1331,31 +1337,66 @@ MonoBehaviour:
   m_GameObject: {fileID: 1384687525}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 21bc3e8c465ec3c49bafca6ff5a76b18, type: 3}
+  m_Script: {fileID: 11500000, guid: c4a91000000040008000000000000011, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::CinemachineThirdPersonTarget
+  m_EditorClassIdentifier: Assembly-CSharp::GameCameraController
+  settings: {fileID: 11400000, guid: c4a91000000040008000000000000020, type: 2}
+  followTarget: {fileID: 826943299}
   playerRoot: {fileID: 1927298815}
-  centerOffset: {x: 0, y: 0, z: 0}
-  legacyLookTarget: {fileID: 0}
-  extendedLookStrength: 2
-  extendedLookResponsiveness: 15
-  extendedLookScreenBounds: {x: 0.35, y: 0.25}
-  lockOnLookStrength: 0.35
-  lockOnLookResponsiveness: 12
-  cameraDistance: 13.9
-  cameraHeight: 4.7
-  cameraRotationOffsetEuler: {x: 0, y: 0, z: 0}
-  orthographicSize: 5.625
-  nearClipPlane: 0.001
-  farClipPlane: 44.52
-  collisionLayers:
-    serializedVersion: 2
-    m_Bits: 4294967295
-  cameraCollisionRadius: 0.35
-  cameraCollisionPadding: 0.1
-  mouseSensitivity: 0.12
-  showCursorInGame: 1
-  serializedVersion: 3
+  drivenCamera: {fileID: 330585545}
+  targeting: {fileID: 1927298818}
+  playerMotor: {fileID: 1927298817}
+  inputHandler: {fileID: 1384687528}
+  impulseFeedback: {fileID: 1384687530}
+  occlusionBroadcaster: {fileID: 1384687531}
+--- !u!114 &1384687528
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1384687525}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c4a91000000040008000000000000012, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::CameraInputHandler
+  lockOnKey: 34
+  blockPointerActionsOverUI: 1
+--- !u!114 &1384687530
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1384687525}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c4a91000000040008000000000000014, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::CameraImpulseFeedback
+  enableVerticalImpact: 1
+  verticalImpactScale: 0.45
+  verticalImpactDecayRate: 9.5
+  snapVerticalImpactToGrid: 1
+  enableScreenShake: 1
+  shakeDecayRate: 1.8
+  maxShakeAmplitude: 1
+  keepShakeUnsnapped: 1
+--- !u!114 &1384687531
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1384687525}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c4a91000000040008000000000000017, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::CameraOcclusionBroadcaster
+  chestHeight: 0.95
+  seeThroughRadius: 1.35
 --- !u!1 &1390405345
 GameObject:
   m_ObjectHideFlags: 0
@@ -1422,7 +1463,7 @@ MeshRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 2100000, guid: 6abaf3b0953f7d048ada18b56e2f720f, type: 2}
+  - {fileID: 2100000, guid: b1c2d3e4f5a640028000000000000022, type: 2}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0
@@ -1646,7 +1687,7 @@ PrefabInstance:
     - target: {fileID: -7511558181221131132, guid: da271f537cebbc1418d419d309c55bcf, type: 3}
       propertyPath: 'm_Materials.Array.data[0]'
       value: 
-      objectReference: {fileID: 2100000, guid: d4e7b82c1a9f4e3b8c6d5a4f3e2b1c0a, type: 2}
+      objectReference: {fileID: 2100000, guid: b1c2d3e4f5a640028000000000000021, type: 2}
     - target: {fileID: 919132149155446097, guid: da271f537cebbc1418d419d309c55bcf, type: 3}
       propertyPath: m_Name
       value: sword
@@ -1953,7 +1994,7 @@ PrefabInstance:
     - target: {fileID: 5822821947120931875, guid: f5800a4836ac6064ea7154c0f194f880, type: 3}
       propertyPath: 'm_Materials.Array.data[0]'
       value: 
-      objectReference: {fileID: 2100000, guid: d4e7b82c1a9f4e3b8c6d5a4f3e2b1c0a, type: 2}
+      objectReference: {fileID: 2100000, guid: b1c2d3e4f5a640028000000000000020, type: 2}
     - target: {fileID: 6240733294840144465, guid: f5800a4836ac6064ea7154c0f194f880, type: 3}
       propertyPath: m_Layer
       value: 7
@@ -2019,7 +2060,6 @@ GameObject:
   - component: {fileID: 1927298819}
   - component: {fileID: 1927298822}
   - component: {fileID: 1927298821}
-  - component: {fileID: 330585549}
   m_Layer: 0
   m_Name: Player
   m_TagString: Untagged
@@ -2075,7 +2115,7 @@ MeshRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 2100000, guid: 6abaf3b0953f7d048ada18b56e2f720f, type: 2}
+  - {fileID: 2100000, guid: b1c2d3e4f5a640028000000000000022, type: 2}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0
@@ -2120,7 +2160,6 @@ Transform:
   m_LocalScale: {x: 3.02, y: 3.02, z: 3.02}
   m_ConstrainProportionsScale: 1
   m_Children:
-  - {fileID: 1384687526}
   - {fileID: 826943299}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
@@ -2187,6 +2226,8 @@ MonoBehaviour:
   targetableLayers:
     serializedVersion: 2
     m_Bits: 64
+  inputHandler: {fileID: 1384687528}
+  fallbackLockOnKey: 34
 --- !u!114 &1927298819
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -2318,7 +2359,7 @@ MeshRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 2100000, guid: 7d6adfed5cb270d40b1bdfa0c8ae05e9, type: 2}
+  - {fileID: 2100000, guid: b1c2d3e4f5a640028000000000000024, type: 2}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0
@@ -2370,6 +2411,7 @@ SceneRoots:
   m_ObjectHideFlags: 0
   m_Roots:
   - {fileID: 330585546}
+  - {fileID: 1384687526}
   - {fileID: 1927298815}
   - {fileID: 410087041}
   - {fileID: 832575519}

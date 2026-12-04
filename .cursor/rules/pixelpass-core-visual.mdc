@@ -5,7 +5,9 @@ alwaysApply: true
 
 # PixelPass core visual lock
 
-This project’s look is a **stable 3D pixel silhouette**: integer pixel grid, camera snap + sub-pixel remainder, cel/toon lighting, and depth/normal outlines. Treat that as frozen unless the user asked to change the art direction.
+> **Archive Status:** The PixelPass 3D pixel-art pipeline is currently **safely archived** (kept intact under `Assets/PixelPass/` and `Assets/Settings/PixelPass_Archive/` with `Outlined Pixelate` and `PixelPerfectGrid` disabled on active rendering). Active rendering uses the migrated non-pixelated RigelFrix stylized shaders under `Assets/Shaders/Stylized/` (`Docs/stylized-shader-migration.md`). The rules below still protect every archived PixelPass file so the pixel-art look remains cleanly toggleable without regressions.
+
+This project’s archived PixelPass look is a **stable 3D pixel silhouette**: integer pixel grid, camera snap + sub-pixel remainder, cel/toon lighting, and depth/normal outlines. Treat archived `Assets/PixelPass/` files as frozen unless the user asks to edit them.
 
 ## Art scale + zoom (do not bypass)
 
