@@ -10,14 +10,14 @@ Shader "Stylized/World Toon Lit"
         [Toggle(_RECEIVE_SHADOWS_OFF)] _ReceiveShadowsOff("Disable Shadow Receiving", Float) = 0.0
 
         [Header(3 Band Stylized Toon Ramp)]
-        _BandLevel0("Shadow Band Level (76/255)", Range(0.0, 1.0)) = 0.298
-        _BandLevel1("Midtone Band Level (158/255)", Range(0.0, 1.0)) = 0.620
-        _BandLevel2("Lit Band Level (252/255)", Range(0.0, 1.2)) = 0.988
+        _BandLevel0("Shadow Band Level (76/255)", Range(0.0, 1.0)) = 0.30
+        _BandLevel1("Midtone Band Level (158/255)", Range(0.0, 1.0)) = 0.64
+        _BandLevel2("Lit Band Level (252/255)", Range(0.0, 1.2)) = 1.06
         _BandEdge1("Shadow to Mid Edge", Range(0.0, 1.0)) = 0.46
         _BandEdge2("Mid to Lit Edge", Range(0.0, 1.0)) = 0.64
         _BandSoftness("Band Edge Softness", Range(0.005, 0.25)) = 0.04
-        _ShadowTint("Cool Shadow Tint", Color) = (0.76, 0.82, 0.94, 1.0)
-        _AmbientStrength("Scene Ambient SH Blend", Range(0.0, 1.0)) = 0.24
+        _ShadowTint("Cool Shadow Tint", Color) = (0.76, 0.84, 0.96, 1.0)
+        _AmbientStrength("Scene Ambient SH Blend", Range(0.0, 1.2)) = 0.40
 
         [Header(Warm Sunlit Fresnel Rim)]
         _RimColor("Warm Rim Color", Color) = (1.0, 0.902, 0.769, 1.0)
@@ -25,15 +25,15 @@ Shader "Stylized/World Toon Lit"
         _RimStrength("Rim Strength", Range(0.0, 0.6)) = 0.06
 
         [Header(Atmosphere and Clouds)]
-        _CloudShadeStrength("Cloud Shade Strength", Range(0.0, 1.0)) = 0.85
+        _CloudShadeStrength("Cloud Shade Strength", Range(0.0, 1.0)) = 0.25
         [Toggle] _EnableLowElevationTint("Enable Low Elevation Cool Tint", Float) = 0.0
         _LowTintMinY("Low Tint Min Y", Float) = -1.2
         _LowTintMaxY("Low Tint Max Y", Float) = 2.2
         _LowTintStrength("Low Tint Strength", Range(0.0, 1.0)) = 0.45
         _LowTintColor("Low Tint Color", Color) = (0.72, 0.84, 0.98, 1.0)
         [Toggle] _EnableAerialHaze("Enable Distance Aerial Haze", Float) = 0.0
-        _AerialStartDist("Aerial Haze Start Distance", Float) = 20.0
-        _AerialEndDist("Aerial Haze End Distance", Float) = 62.0
+        _AerialStartDist("Aerial Haze Start Distance", Float) = 85.0
+        _AerialEndDist("Aerial Haze End Distance", Float) = 127.0
         _AerialStrength("Aerial Haze Strength", Range(0.0, 1.0)) = 0.16
         _AerialColor("Aerial Haze Color", Color) = (0.56, 0.72, 0.89, 1.0)
 
@@ -221,15 +221,19 @@ Shader "Stylized/World Toon Lit"
                 mainLight.shadowAttenuation = 1.0h;
             #endif
 
+                // RigelFrix CLOUD_SHADE: clouds attenuate direct sun (1 - cloudK * 0.78) and add a cool sky tint,
+                // while Hemisphere ambient fill stays vibrant so shadowed greens never turn muddy.
                 half cloudShade = StylizedSampleCloudShade(input.positionWS, _CloudShadeStrength);
-                half3 color = albedo * SampleSH(normalWS) * (_AmbientStrength * cloudShade);
+                half cloudK = saturate(1.0h - cloudShade);
+                half cloudDirectMul = saturate(1.0h - cloudK * 0.78h);
+                half3 color = albedo * StylizedSampleHemisphereAmbient(normalWS) * _AmbientStrength;
 
             #if defined(_LIGHT_LAYERS)
                 if (IsMatchingLightLayer(mainLight.layerMask, meshRenderingLayers))
             #endif
                 {
                     half ndotl = dot(normalWS, mainLight.direction);
-                    half shadowCombined = mainLight.distanceAttenuation * mainLight.shadowAttenuation * cloudShade;
+                    half shadowCombined = mainLight.distanceAttenuation * mainLight.shadowAttenuation * cloudDirectMul;
                     half band = StylizedEvaluateThreeBandRamp(
                         ndotl,
                         shadowCombined,
@@ -245,7 +249,10 @@ Shader "Stylized/World Toon Lit"
                     color += albedo * mainLight.color * bandTint * band;
                 }
 
-            #if defined(USE_CLUSTER_LIGHT_LOOP)
+                // Subtle cool cloud tint matching world-island.js CLOUD_TINT (0.74, 0.80, 0.95)
+                color *= lerp(half3(1.0h, 1.0h, 1.0h), half3(0.74h, 0.80h, 0.95h), cloudK * 0.35h);
+
+            #if USE_CLUSTER_LIGHT_LOOP
                 UNITY_LOOP for (uint lightIndex = 0u; lightIndex < min(URP_FP_DIRECTIONAL_LIGHTS_COUNT, MAX_VISIBLE_LIGHTS); ++lightIndex)
                 {
                     Light light = GetAdditionalLight(lightIndex, input.positionWS, shadowMask);
@@ -286,6 +293,9 @@ Shader "Stylized/World Toon Lit"
                         color += albedo * customColor * customBand;
                     }
                 }
+
+                // Warm RigelFrix lamp & campfire ground pools (world-island.js LAMP_LIGHT)
+                color += StylizedEvaluateLampPools(input.positionWS, albedo);
 
                 // Warm sunlit fresnel rim (RigelFrix world-island.js withRim)
                 half rim = StylizedSafePow(1.0h - saturate(dot(normalWS, viewDirWS)), _RimPower);

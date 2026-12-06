@@ -5,8 +5,6 @@
 // Included by every pass (ForwardLit, Outline, ShadowCaster, DepthOnly, DepthNormals) so the
 // SRP Batcher sees an identical constant layout across all passes.
 
-#include "../../PixelPass/ShaderLibrary/PixelPassVertexEffectProperties.hlsl"
-
 CBUFFER_START(UnityPerMaterial)
 float4 _BaseMap_ST;
 half4 _BaseColor;
@@ -37,8 +35,22 @@ half _OutlineEnabled;
 float _OutlineWidthPx;
 half _OutlineDarken;
 float _OutlineZBias;
+half _UseOutlineVertexColorAlpha;
 half _CloudShadeStrength;
-PIXELPASS_VERTEX_EFFECT_PROPERTIES
+// RigelFrix per-bone Quadratic-Bezier skinned smear properties (world-smear.js)
+float _SmearStretch;
+float _SmearNoiseScale;
+float _SmearNoisePower;
+half4 _SmearSheenColor;
 CBUFFER_END
+
+// Optional scene-wide climate globals published by StylizedSceneLighting (0 = use per-material defaults)
+half _StylizedCharLightActive;
+half4 _StylizedCharAmbientGlobal;
+half4 _StylizedCharKeyGlobal;
+half _StylizedCharFaceLiftGlobal;
+half _StylizedWeatherWet;
+half _StylizedWeatherFog;
+half4 _StylizedWeatherFogColor;
 
 #endif

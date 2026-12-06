@@ -1,6 +1,6 @@
 # Pixel_Pass Migration — Session Export & Machine Handoff
 
-- **Exported:** 2026-12-04
+- **Updated:** 2026-12-07
 - **Repository:** `Pixel_Pass` (`https://github.com/RigelFrix/Pixel_Pass.git`), branch `main`
 - **Source Reference Repo:** sibling folder `../RigelFrix.github.io` (Three.js Niko game prototype)
 - **Unity Version:** `6000.3.10f1` (URP `17.5.0`, Cinemachine `3.1.7`, Input System `1.20.0`, Test Framework `1.7.0`)
@@ -11,105 +11,93 @@
 
 When you open this repository on the new machine, point your AI agent to this file or paste:
 
-> Read `.agents/rules/core-memory.md`, `Docs/session-handoff.md`, `Docs/camera-migration-notes.md`, and `Docs/stylized-shader-migration.md`, then verify `SampleScene.unity` in Unity Play Mode and continue the migration from `../RigelFrix.github.io`.
+> Read `.agents/rules/core-memory.md`, `.agents/rules/anim-migration-memory.md`, and `Docs/session-handoff.md`. Verify `Assets/Scenes/Island.unity` and `Assets/Scenes/MovementGym.unity` in Unity Play Mode, run EditMode tests, and continue the migration from `../RigelFrix.github.io` (next milestone: Player Combat & Weapons).
 
 ### Machine Transfer Checklist
-1. **Uncommitted changes exist on `main`:** Commit & push (or copy the working tree) before moving machines so all new camera scripts, stylized shaders, archived PixelPass presets, and docs travel with the repo.
-2. **Clone sibling reference repo on the new machine:** Keep `RigelFrix.github.io` alongside `Pixel_Pass` (`../RigelFrix.github.io`) so future milestones (Niko GLBs, textures, JSON animations, locomotion, climbing, combat, boss) can read source files directly.
-3. **Open in Unity `6000.3.10f1`:** Let Unity reimport `Assets/Shaders/Stylized/`, `Assets/Materials/Stylized/`, and `Assets/Settings/PixelPass_Archive/`, then open `Assets/Scenes/SampleScene.unity`.
+1. **Pull latest `main`:** All changes from this session are committed and pushed directly to `origin/main`.
+2. **Keep sibling reference repo alongside `Pixel_Pass`:** Clone/update `../RigelFrix.github.io` next to `Pixel_Pass` so future combat/weapon/audio milestones can read source files directly.
+3. **Open in Unity `6000.3.10f1`:**
+   - Let Unity finish initial import/reimport (including the 12 uncompressed Niko textures, updated shaders, and `RigelFrixSetupTool` auto-checks).
+   - Open `Assets/Scenes/Island.unity` (main playable floating island) or `Assets/Scenes/MovementGym.unity` (movement/climbing/boss test arena).
+   - No manual scene rebuild is required — all materials, prefabs, scenes, Volume profile, URP asset, and lighting presets are synced on disk.
 
 ---
 
-## 2. Standing Architectural Standard (Mandatory for All Future Migrations)
+## 2. Standing Architectural & Workflow Rules
 
-Established during this session and locked into `.agents/rules/core-memory.md`:
+Locked into `.agents/rules/core-memory.md` (mirrored in `.cursor/rules/core-memory.mdc`):
 
-- **Developer-first, human-editable project:** Every migrated system must feel natively built for Unity and be directly inspectable/editable by a human developer in the Unity Editor (scenes, prefabs, ScriptableObjects, native `.shader`/`.mat` assets, Inspector-exposed parameters, clear object hierarchies, modular readable scripts).
-- **No AI-only workflows:** Never store maps, configs, or gameplay content in opaque generated files that require a custom AI tool or editor window just to modify.
-- **No portfolio/web baggage:** Migrate gameplay systems faithfully while dropping portfolio-only web glue.
-- **Verify in-engine & via Roslyn:** Run `powershell -ExecutionPolicy Bypass -File Tools\compile-check.ps1` after every C# edit (must exit 0), and verify visual/gameplay behavior in Unity Play Mode (reading `Logs/dev-session.log` when Dev Log is enabled).
-
----
-
-## 3. Chronological Conversation Log & Completed Work
-
-### Request 1 — AI Agent Memory System & Workspace Skills
-**Goal:** Give agents working on `Pixel_Pass` persistent memory and skills modeled on `RigelFrix.github.io`.
-
-**Completed:**
-- Updated [AGENTS.md](../AGENTS.md) to point to project memory, `Docs/`, and `.agents/skills/`.
-- Created synced core memory rules (keep both in parity):
-  - `.agents/rules/core-memory.md`
-  - `.cursor/rules/core-memory.mdc`
-- Created animation migration memory rules:
-  - `.agents/rules/anim-migration-memory.md`
-  - `.cursor/rules/anim-migration-memory.mdc`
-- Created deep reference docs outside `Assets/` (zero `.meta` clutter):
-  - `Docs/migration-reference.md`
-  - `Docs/pixelpass-architecture.md`
-- Created 5 workspace skills under `.agents/skills/`:
-  - `unity-niko-migration/SKILL.md`
-  - `unity-niko-animation/SKILL.md` (+ `turn-180-case.md`)
-  - `unity-character-asset/SKILL.md`
-  - `pixelpass-vfx-and-impact/SKILL.md`
-  - `pixelpass-unity-verify/SKILL.md`
+- **Developer-first, human-editable Unity architecture:** Native scenes, prefabs, ScriptableObjects, `.shader`/`.mat` assets, Inspector-exposed parameters, modular C# scripts — no AI-only opaque workflows or portfolio web glue.
+- **Active visual pipeline:** Normal (non-pixelated) RigelFrix stylized pipeline (`Assets/Shaders/Stylized/`, 4× MSAA, URP Neutral tonemapping). Original PixelPass pixel-art assets remain **safely archived** under `Assets/PixelPass/` and `Assets/Settings/PixelPass_Archive/` — **never delete** them.
+- **Mandatory C# verification after every script edit:**
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File Tools\compile-check.ps1
+  ```
+  (Uses Windows PowerShell 5.1 — chain commands with `;`, never `&&`. Do not launch batchmode Unity while the Editor is open.)
+- **Play Mode telemetry:** Enable **Tools → Dev Log → Enabled** and read `Logs/dev-session.log` instead of asking for Console pastebacks.
+- **Core memory hygiene:** Patch changed lines in-place in both `.agents/rules/core-memory.md` and `.cursor/rules/core-memory.mdc`.
 
 ---
 
-### Requests 2, 3, 4 & 5 — Pure RigelFrix Camera System Migration + Framing Center Fix
-**Goal:** Migrate the entire camera system from `RigelFrix.github.io` faithfully under the developer-first standard, remove all legacy `Pixel_Pass` camera behaviors/offsets, and fix character centering.
+## 3. Complete Inventory of Migrated & Verified Systems
 
-**Issues diagnosed & fixed during iteration:**
-1. **Removed legacy camera offsets:** Retired `CinemachineThirdPersonTarget.cs` and `CameraCollisionResolver.cs` (which introduced legacy ground-clearance offsets and wall pull-in that differed from `RigelFrix.github.io`). Camera now places directly at `viewAnchor + sphericalOffset` looking straight at `viewAnchor`.
-2. **Fixed character off-center framing:**
-   - Root cause 1: `Player` root sits `2.90 m` above `PlayerModel` in `SampleScene.unity`. Fixed by wiring `GameCameraController.followTarget` to `PlayerModel` (`fileID: 826943299`) and adding an auto-resolver fallback (`playerRoot.Find("PlayerModel")`) when `followTarget` is unassigned.
-   - Root cause 2: `CameraInputHandler` enabled cursor peek at Play startup before any mouse movement. Fixed by gating cursor peek behind actual pointer motion over the viewport (`hasPointerMovedSinceEnable`), plus UI/orbit/touch gating.
-   - Added startup framing verification telemetry via `DevLog` logging player viewport coordinates.
+### A. Camera System (`Assets/Scripts/Camera/`, `Assets/Settings/Camera/`)
+- Pure RigelFrix `CameraRig` (`GameCameraController`, `CameraOrbitMath`, `CameraInputHandler`, `CameraZoomController`, `CameraImpulseFeedback`, `CameraOcclusionBroadcaster`, `CameraTargeting`, `CameraTargetable`).
+- `45.71°` pitch, `225°` initial yaw, `16 m` follow distance, `7.75` ortho size, normalized InputSystem scroll wheel zoom (`0.7×–1.7×` @ `14/s`), move-gated cursor peek, `MMB`/`T` lock-on + empty `MMB` aim, chest see-through occlusion broadcaster.
+- Dedicated presets: `DefaultCameraSettings.asset`, `Assets/Island/IslandCameraSettings.asset`, `Assets/DevGym/MovementGymCameraSettings.asset`.
+- Unit tests: `Assets/Scripts/Camera/Editor/CameraSystemTests.cs`.
 
-**Completed camera architecture (`Assets/Scripts/Camera/` & `Assets/Settings/Camera/`):**
-- `CameraRigSettings.cs` + editable ScriptableObject asset `Assets/Settings/Camera/DefaultCameraSettings.asset`
-- `GameCameraController.cs` — `45.71°` pitch, `225°` initial yaw, `16 m` follow distance, speed-adaptive follow damping (`6..18/s`), `keepInFrame` (`0.35`), optional world bounds, move-gated meter-capped cursor peek (`0.80 m / 0.45 m`, `6/s`), lock-on midpoint framing + safe-viewport validation (`18 m / 18° / 0.08 / 0.2 s`), empty-MMB aim (`TryAimToward`), `ScreenUp`/`ScreenRight` movement basis.
-- `CameraOrbitMath.cs` — pure spherical orbit, angle damping, and projection math helpers.
-- `CameraInputHandler.cs` — RMB drag (`0.12°/px`) & gamepad orbit, mouse wheel & touch pinch zoom, move/UI/orbit/touch-gated cursor peek, `MMB` & `T` lock-on triggers.
-- `CameraZoomController.cs` — smooth `14/s` wheel & instant pinch zoom (`0.588..1.429` coverage multiplier), no lock-on auto-zoom, debug zoom override support; scales `Camera.orthographicSize` around `fallbackOrthographicSize` (`7.75`) when `PixelPerfectGrid` is disabled, or strictly delegates to `PixelPerfectGrid.SetRuntimeZoomMultiplier` when enabled.
-- `CameraTargeting.cs` & `CameraTargetable.cs` — lock-on candidate acquisition & targetable markers (preserved original `.meta` GUIDs when moved into `Assets/Scripts/Camera/`).
-- `CameraImpulseFeedback.cs` — damped landing dip (`AddVerticalImpact`) and unsnapped combat hit shake (`AddShake`).
-- `CameraOcclusionBroadcaster.cs` — publishes `_PixelPassPlayerViewPos` (player chest at `y + 0.95 m`) and `_PixelPassSeeThroughRadius` (`1.35 m`) every frame.
-- `Editor/CameraSystemTests.cs` — 7 NUnit EditMode tests covering orbit math, wheel zoom, follow/cursor math, and bounds.
-- Updated `Assets/Scripts/PlayerMotor.cs` to use `GameCameraController.ScreenUp` / `ScreenRight` and `TryAimToward`.
-- Documented full parity table & differences in `Docs/camera-migration-notes.md`.
+### B. Niko Character, Wardrobe, Cloak & Genshin Cel Shader (`Assets/Characters/Niko/`, `Assets/Scripts/Character/`, `Assets/Shaders/Stylized/StylizedCharacterLit.shader`)
+- Exported via `Tools/export-niko-to-unity.py`: `Niko_Body.fbx` (65 Mixamo bones, `2.17 m`, `+Z` forward, soles at `Y=0`, face outline vertex-alpha mask, skinned Eye/Brow decals), `Niko_Hair.fbx` (`Head`-local verified fit), 4 modular clothing FBXs (`Top`, `Bottom`, `Shoes`, `Cape` with `CapeAnchor` + 5×4 spring bones), 12 uncompressed cloth/body textures + 10 mip-safe eye PNGs.
+- Built into `Assets/Prefabs/Niko/Niko.prefab` + 4 wardrobe prefabs + `NikoWardrobeCatalog.asset` with `NikoRigController`, `NikoWardrobe`, `NikoCloakPhysics`, `NikoEyeController`, and `NikoContactShadow`.
+- **`Stylized/Character Lit` exact `RigelFrix.github.io` parity (fixed in latest session):**
+  - `AccumulateDirectLight` uses the exact 3-band `makeRamp([76, 158, 252])` (`[0.298, 0.620, 0.988]`) matching `world.js` `litRatio` & `0.32..0.48` Genshin cel threshold.
+  - Fixed double-gamma on all linear Genshin constants (`_StylizedCharAmbientGlobal` / `_StylizedCharKeyGlobal` published via `Shader.SetGlobalVector`, material fallbacks + SSS + shadow bias + rim + hair sheen stored as exact `.gamma` sRGB values across all 27 Niko `.mat` files, `_AmbientSHStrength = 0`).
+  - Moved `charKey`, orthographic-safe `cRim`, and Hair angel-ring sheen to **view space** (`TransformWorldToViewDir`) so Niko stays crisply modeled against the camera from every orbit angle.
+  - Upgraded `Outline` pass with GPU `Offset 1.5, 2.25` (`_OutlineZBias = 0`, removing 9 cm ortho clipping), CSS-height-normalized thickness (`clamp(viewport.y / 760.0, 1.0, 2.5)`), and position-welded smooth normals baked into `mesh.tangents` via `NikoSmoothOutlineNormals` (skinned automatically by `SkinnedMeshRenderer`, invoked both in `NikoAssetPostprocessor` and `NikoRigController.Awake`).
+  - Uncompressed character textures (`textureCompression = Uncompressed` in `NikoAssetPostprocessor` and all 12 texture `.meta` files).
 
----
+### C. Niko Locomotion, Climbing, Banking & Unified Gravity (`Assets/Scripts/Locomotion/`, `Assets/Characters/Niko/Animations/`, `Assets/Settings/Locomotion/`)
+- Single-clock `PlayableGraph` (`NikoAnimationDriver`) + `NikoAnimationLibrary.asset` (39 native `.anim` clips: 27 locomotion + 12 climbing) imported via `NikoJsonClipImporter`.
+- Flat-bottom cylinder collider `NikoMoveCollider` (`r=0.36, h=2.15`, `0.45 m` ground / `0.26 m` air step-up, 2-pass depenetration) + 15-segment bone OBB `NikoHitboxes` (`F7` wireframe toggle).
+- Modular controllers: `MoveDirectionClassifier`, `MoveStopController`, `MoveTurn180Controller`, `MoveJumpController`, `MoveLandingController`, `MoveRollController`, `ClimbSurfaceProbe` + `MoveClimbController`, `NikoHeadAim`, grounded 2-bone `NikoFootIK`, `PoseInertiaBridge` + `NikoStrideClock`.
+- **Carve banking & lean rework:** `NikoProceduralPose` distributes inward turn banking across `Hips` (`0.34`), `LeftUpLeg`/`RightUpLeg` (`0.08`), `Spine` (`0.28`), `Spine1`/`Spine2` (`0.16`), and `Head` counter-stabilization (`-0.46`), plus `world-niko.js` `leanDrop`, inward hip CoM shift, and fast-entry/smooth-release damping (`16 / 7.5`) exposed on `NikoLocoConfig`.
+- **Unified `NikoGravityPhysics` solver (`Assets/Scripts/Locomotion/NikoGravityPhysics.cs`):**
+  - Exact RigelFrix parabolic jump ballistics with `jumpApexScale = 2.5` (fixing the 14% height/gravity deficit from `modelToWorldScale = 2.155`).
+  - Single velocity-Verlet vertical integrator (`terminalVel = -18 m/s`).
+  - Crisp center-ray `SampleFloor` with tight seam fallback returning explicit `bool hasFloor` + `out float floorY`.
+  - Dedicated `else if (state.Falling)` free-fall horizontal air-momentum & steering branch (conserves ledge-drop speed, blocks mid-fall 180 turns).
+  - Swept `0.015 m` touchdown test + `voidRescueY = -14 m` rescue back to last solidly grounded position via `TeleportTo`.
+- VFX: `NikoFootDustVfx` (`Stylized/Locomotion Dust`), `NikoWindTearVfx` (`Stylized/Wind Tear`).
+- Unit tests: `Assets/Scripts/Locomotion/Editor/LocomotionSystemTests.cs` (includes banking, jump arc, and gravity/free-fall/void-rescue parity tests).
 
-### Request 6 — Safely Archive PixelPass Style & Migrate RigelFrix Stylized Shaders
-**Goal:** Switch the game from the pixelated PixelPass shader style to a normal (non-pixelated) stylized look matching `RigelFrix.github.io`, **without deleting** the existing PixelPass shaders/materials/presets.
+### D. Exact RigelFrix Lighting, Shadows & Streamlined Weather (`Assets/Scripts/Lighting/`, `Assets/Scripts/VFX/`, `Assets/Settings/Lighting/`, `Assets/Prefabs/Lighting/`)
+- Single weather & wind authority: `StylizedSceneLighting.Active` (`RigelFrixLightingRig.prefab`, `DefaultDaylightPreset.asset`, `F6` `StylizedWeatherTesterHud`).
+- Dirty-gated steady-state fast path (`SettleClimate` returns `bool`, skipping redundant Light/Volume/RenderSettings/Fog writes when weather is settled).
+- **Exact Three.js `Fair` lighting & shadow parity (calibrated in latest session):**
+  - `StylizedEvaluateThreeBandRamp` multiplies direct sun by `shadowAtten` (`ramp * saturate(shadowAtten)`) so cast shadows cleanly reveal cool sky hemisphere tone.
+  - `StylizedSampleHemisphereAmbient(normalWS)` evaluates exact Three.js `lerp(unity_AmbientGround, unity_AmbientSky, N.y * 0.5 + 0.5)` across Terrain, Props, Foliage, and Indirect Grass (avoiding Unity `SampleSH`'s ~25% upward darkening and eliminating terrain-vs-grass shadow seams).
+  - Linear `sunColor` `(1.0, 0.96, 0.88)` converted via `.gamma` (fixing double-gamma yellowing); Trilight ambient scaled in linear space by `ambientBaseIntensity = 0.62`.
+  - Three.js `1/π` BRDF intensities: `sun = 0.96`, `fill = 0.09`, `rim = 0.075`, `ambient = 0.62`, `sunShadowStrength = 0.88`, `basePostExposure = +0.06 EV`.
+  - `SampleSceneProfile.asset`: `Tonemapping = Neutral`, `ColorAdjustments +0.06 EV / 0 contrast / 0 sat`, subtle `SplitToning` (`0.47,0.49,0.54` / `0.515,0.50,0.48`), `Bloom 1.24 / 0.26`, `Vignette 0.11`.
+  - `PC_RPAsset.asset`: single tight `4096×4096` ortho shadow map (`m_ShadowDistance = 64`, `m_ShadowCascadeCount = 1`, `m_ShadowDepthBias = 0.015`, `m_ShadowNormalBias = 0.03`).
+  - `RigelFrixSetupTool` auto-upgrader synced to these exact values so Unity focus never reverts them.
+- **Natural grass/foliage wind & optimized weather VFX:**
+  - `StylizedWindMapGenerator` generates a cached seamless `256×256` C2-smooth `_StylizedWindMap` sampled by `Assets/Shaders/Stylized/ShaderLibrary/StylizedWindField.hlsl` (shared by 3-segment curved grass cards & foliage canopies).
+  - `StylizedRainSystem`: 100% GPU-procedural `Graphics.DrawMeshInstancedProcedural` (`StylizedRainDrop.shader`, 0 CPU drop loop, <=2 splash raycasts/frame).
+  - `StylizedWindRibbons` (11-tap terrain glide + idle early-out) & `StylizedSunRays` (8-slice shadow-mapped beams, zero draw calls when `Rays <= 0.01`).
+- Unit tests: `Assets/Scripts/Lighting/Editor/LightingSystemTests.cs`.
 
-**Completed:**
-1. **Safely archived PixelPass (zero files deleted):**
-   - Kept all files under `Assets/PixelPass/` completely untouched (5 shaders, 7 materials, grass, world lighting, runtime scripts).
-   - Saved pipeline preset snapshots in `Assets/Settings/PixelPass_Archive/` (`PC_Renderer_PixelPass.asset`, `Mobile_Renderer_PixelPass.asset`, `PC_RPAsset_PixelPass.asset`, `SampleSceneProfile_PixelPass.asset`, plus restore guide `README.md`).
-   - Updated `.cursor/rules/pixelpass-core-visual.mdc` with an archive status note while preserving its protection rules.
-2. **Switched active URP pipeline to normal stylized rendering:**
-   - `Assets/Settings/PC_Renderer.asset` & `Mobile_Renderer.asset`: `Outlined Pixelate` set inactive (`m_Active: 0`); `Screen Impact Filter` & `SSAO` kept active.
-   - `Assets/Settings/PC_RPAsset.asset`: `m_MSAA` set to `4` (4× MSAA).
-   - `Assets/Settings/SampleSceneProfile.asset`: `OutlinedPixelateVolume` set inactive (`active: 0`); Bloom (`threshold 1.24`, `intensity 0.26`) & Vignette (`intensity 0.11`) matched to `RigelFrix.github.io`'s `world-post.js`.
-   - `SampleScene.unity`: disabled `PixelPerfectGrid` on `Main Camera` (`m_Enabled: 0`, component kept attached) and set `orthographic size: 7.75`.
-   - Updated `CameraZoomController.cs` & `GameCameraController.cs` so wheel/pinch zoom works seamlessly both with and without `PixelPerfectGrid`.
-3. **Implemented native URP 17 stylized shaders (`Assets/Shaders/Stylized/`):**
-   - `ShaderLibrary/StylizedCommon.hlsl` — URP 17 `_CLUSTER_LIGHT_LOOP` `InputData` init, safe `pow`, `PixelPassWorldClouds.hlsl` cloud shade wrapper, 3-band ramp evaluator, and 4×4 Bayer see-through cutout (`_PixelPassPlayerViewPos` / `_PixelPassSeeThroughRadius`).
-   - `StylizedCharacterLit.shader` + `StylizedCharacterLitInput.hlsl` (`Shader "Stylized/Character Lit"`) — faithful port of `world.js` (`withCharLight`) + `world-niko.js` (`inkMaterial`): Genshin 2-tone cel lighting (`0.32..0.48`), warm subsurface terminator (`0.40 / 0.13`, Face mode lift), stepped rim (`0.58..0.78`), Hair angel-ring sheen toggle, cloud shade, and built-in `Outline` pass (`SRPDefaultUnlit`, `Cull Front`, zoom-invariant clip-space width, `UNITY_REVERSED_Z`-safe depth bias, albedo-tinted plum-charcoal ink).
-   - `StylizedWorldLit.shader` + `StylizedWorldLitInput.hlsl` (`Shader "Stylized/World Toon Lit"`) — faithful port of `world-island.js` (`makeRamp`, `withRim`, `atmos`, `occlude`): 3-band toon ramp (`0.298 / 0.620 / 0.988` at `0.46 / 0.64`, softness `0.04`), cool shadow tint, warm sunlit rim (`#ffe6c4`), optional vertex colors, cloud shade, optional low-elevation cool tint & distance aerial haze, and camera see-through dither.
-   - Both shaders maintain SRP Batcher CBUFFER parity across all passes, `PixelPassApplyVertexEffects` (smear VFX), and `_BaseMap`/`_BaseColor` compatibility with `ScreenImpactSilhouette.shader`.
-4. **Created native stylized materials (`Assets/Materials/Stylized/`) & wired `SampleScene.unity`:**
-   - `Stylized_Character.mat` → `Y Bot`
-   - `Stylized_Weapon.mat` → `sword`
-   - `Stylized_Prop.mat` → `Cube`, `Capsule`, `Octahedron`, `Player`
-   - `Stylized_BlockDark.mat` → `Cube (1)`
-   - `Stylized_BlockAccent.mat` → `Cube (2)`
-   - Existing `Grass Floor` and `Grass Instances` remain active and crisp under `PixelPassWorldLighting`.
-5. **Documentation & memory updated:**
-   - Created `Docs/stylized-shader-migration.md`.
-   - Patched `.agents/rules/core-memory.md` and `.cursor/rules/core-memory.mdc` (in sync, 49 body lines).
+### E. Main Floating Island (`Assets/Scenes/Island.unity`, `Assets/Island/`, `Assets/Scripts/Island/`)
+- Full `world-map.js` + `world-ground.js` + `world-island.js` floating island (v8) built natively via `IslandAssetLibraryBuilder` + `IslandSceneBuilder`:
+  - `Stylized/Foliage Toon Lit` + `Island_FoliageAtlas.png` leaf-card canopies, beveled rocks, `RoundedBox` stairs/ruins/wood, Linear `Mesh.colors` painterly weathering, Linear `Island_GroundPaint.png`.
+  - `IslandGrassField`: 3-segment curved blade cards (8 verts, 6 tris) in `12×12 m` `DrawMeshInstancedIndirect` chunks with zero-GC `Plane[6]` frustum pre-culling + 256×256 Niko foot-trample trail (`Stylized/Grass Trail`).
+  - All 5 atmosphere layers wired: low-elevation cool tint (`-1.2..2.2 m`, strength `0.45`), quadratic warm lamp/campfire ground pools (`StylizedEvaluateLampPools` published by `IslandEnvironmentAnimator`), orthographic `Stylized/Sky Gradient` skybox, subtle camera-attached `IslandAtmosphereOverlay` (`Stylized/Atmosphere Screen Grade`), 140 GPU-instanced `IslandPollenMotes`, additive campfire/lantern/shrine halos + `Stylized/Rigel Star Flare`, and `NikoContactShadow`.
+  - Niko spawns at `spots.landing`; `ColossusBoss` spawns at Northern Cove.
+
+### F. Movement Gym & Colossus Boss (`Assets/Scenes/MovementGym.unity`, `Assets/Scripts/DevGym/`, `Assets/Characters/Boss/`, `Assets/Scripts/Boss/`)
+- `MovementGym.unity`: PBR graybox test arena matching `world-dev-map.js` with `MovementGymHud` (speed bar, 180 marker, 10 station warps including Boss Spar Ring, Training Dummy).
+- `ColossusBoss`: `ColossusBoss.fbx` (`2.44 m`, 22 Mixamo bones, `Stylized/Character Lit`), `ColossusBossConfig`, `ColossusBossAnimator`, `StylizedSkinnedSmear` (shared per-bone Bezier arm smear), `ColossusBossController` (Sekiro phased attacks, lock-on ring, hit detection, camera shake), `ColossusBossTests.cs`.
 
 ---
 
@@ -117,68 +105,26 @@ Established during this session and locked into `.agents/rules/core-memory.md`:
 
 ### Already Verified (Passed)
 - `powershell -ExecutionPolicy Bypass -File Tools\compile-check.ps1`:
-  - `Assembly-CSharp-check OK` (39 files)
-  - `Assembly-CSharp-Editor-check OK` (11 files)
-- Asset & shader static integrity scan:
-  - 616 `.meta` files scanned, **0 duplicate GUIDs**, **0 missing project GUIDs** across `SampleScene.unity`, URP assets, archive presets, and stylized materials.
-  - All `#include` paths in `Assets/Shaders/Stylized/` resolve on disk.
-  - All archived PixelPass assets intact (5 shaders, 7 materials).
+  - `Assembly-CSharp-check OK` (**86 files**, 0 errors)
+  - `Assembly-CSharp-Editor-check OK` (**23 files**, 0 errors)
 
-### Pending Verification on the New Machine (Unity Editor)
-1. Open `Assets/Scenes/SampleScene.unity` in Unity `6000.3.10f1` and confirm **zero Console shader/compile errors** and **no pink materials** on `Y Bot`, `sword`, props, blocks, or grass.
-2. Enter Play Mode and eye-check:
-   - Character (`Y Bot`) sits centered on screen at startup (`FollowTarget -> PlayerModel`), with Genshin 2-tone cel shading and crisp albedo-tinted outline.
-   - Props show 3-band toon shading, warm rim, cloud shadows, and see-through dither when placed between camera and player.
-   - RMB drag orbits smoothly, mouse wheel zooms smoothly (`0.588..1.429` × `7.75`), cursor peek activates only after moving mouse, `MMB`/`T` lock-on and empty `MMB` aim work, and `F` Screen Impact flash still works cleanly.
-3. Run the 7 EditMode unit tests in `Assets/Scripts/Camera/Editor/CameraSystemTests.cs` via Unity **Window → General → Test Runner → EditMode**.
+### Quick Play Mode Eye-Check on the New Machine
+1. Open `Assets/Scenes/Island.unity` and press Play:
+   - Confirm `Fair` (`09:30`) lighting matches `RigelFrix.github.io`: crisp cool-blue translucent cast shadows (`sunShadowStrength = 0.88`, `StylizedSampleHemisphereAmbient`), clean meadow green grass (no yellow/warm wash), and natural rolling 3-segment grass wind waves.
+   - Confirm Niko looks crisp against the camera: 2-tone Genshin cel shading, warm SSS terminator, camera-left key light, silhouette rim, hair angel-ring sheen, and continuous unbroken smooth-normal outlines.
+   - Test `F6` weather HUD across `Fair`, `Cloudy`, `Rain`, `Storm`, `Windy`, `Heatwave`.
+   - Test sprint curve banking (`leanDrop` + inward lean), ledge drop free-fall momentum, jump height/arc parity, and void-fall rescue off the island edge.
+2. Open **Window → General → Test Runner → EditMode** and run all suites (`CameraSystemTests`, `LightingSystemTests`, `LocomotionSystemTests`, `ColossusBossTests`).
 
 ---
 
-## 5. Exact Working Tree Snapshot (`git status --short` on `main`)
+## 5. Next Migration Milestones (Where to Pick Up Next)
 
-```text
- M .cursor/rules/pixelpass-core-visual.mdc
- M AGENTS.md
- M Assets/Scenes/SampleScene.unity
- D Assets/Scripts/CameraTargetable.cs          (moved -> Assets/Scripts/Camera/)
- D Assets/Scripts/CameraTargetable.cs.meta     (moved -> Assets/Scripts/Camera/, GUID preserved)
- D Assets/Scripts/CameraTargeting.cs           (moved -> Assets/Scripts/Camera/)
- D Assets/Scripts/CameraTargeting.cs.meta      (moved -> Assets/Scripts/Camera/, GUID preserved)
- D Assets/Scripts/CameraZoomController.cs      (moved -> Assets/Scripts/Camera/)
- D Assets/Scripts/CameraZoomController.cs.meta (moved -> Assets/Scripts/Camera/, GUID preserved)
- D Assets/Scripts/CinemachineThirdPersonTarget.cs      (retired)
- D Assets/Scripts/CinemachineThirdPersonTarget.cs.meta (retired)
- M Assets/Scripts/PlayerMotor.cs
- M Assets/Settings/Mobile_Renderer.asset
- M Assets/Settings/PC_RPAsset.asset
- M Assets/Settings/PC_Renderer.asset
- M Assets/Settings/SampleSceneProfile.asset
- M ProjectSettings/EditorBuildSettings.asset
-?? .agents/
-?? .cursor/rules/anim-migration-memory.mdc
-?? .cursor/rules/core-memory.mdc
-?? .vsconfig
-?? Assets/Materials/Stylized/
-?? Assets/Scripts/Camera/
-?? Assets/Settings/Camera/
-?? Assets/Settings/PixelPass_Archive/
-?? Assets/Shaders/Stylized/
-?? Docs/
-```
-
----
-
-## 6. Next Migration Milestones (Where to Pick Up Next)
-
-1. **Niko Character & Wardrobe Import** (`unity-character-asset` skill):
-   - Import `niko.glb`, `hair.glb`, `niko-eyes.png`, and modular clothes (`top`, `bottom`, `shoes`, `cape`) from `../RigelFrix.github.io` into `Assets/Characters/Niko/`.
-   - Wire materials with `Stylized/Character Lit` (enabling **Face Material Mode** for face/skin and **Hair Material Mode** for hair angel-ring sheen), cape spring bones, and mutable-bone-safe wardrobe swaps.
-2. **Animation Pipeline** (`unity-niko-animation` skill):
-   - Import Cascadeur/Mixamo FBX animations and build a deterministic Three.js JSON → Unity `.anim` importer with root/yaw extraction for authored clips (`idle`, `jump-*`, `fall-*`, `medium-land`, `climb-*`, `turn-180`, `stop-mirror`, `one-punch`, `punch-combo`).
-3. **Movement Gym & Locomotion**:
-   - Build a native human-editable Unity Movement Gym scene (drop towers, `1.10/1.35/1.60/1.70/1.90/2.55 m` ledges, low vault blocks, ramps, stairs, precision pads).
-   - Port Niko's gait ladder (`4.6` → `8.5` → `10.5 m/s` after `0.65 s`), `direct-180` vs `arc` turns, sprint stop, 3-tier real-gravity jump + coyote + `applyLandCushion`, 3-tier landings wired to `CameraImpulseFeedback.AddVerticalImpact`, and run/sprint-only roll.
-4. **Climbing & Vaulting**:
-   - Port surface probe, `0.56 s` low vault, short-wall direct height-matched `climb-up` (`topY - baseY < lipOffsetY + 0.02`), hang/shimmy/wall-climb, ballistic-apex guard, and movement-preserving exits (`norm >= 0.76`).
-5. **Combat, VFX & Boss**:
-   - Port Flying Knee, One Punch, Xiphos + Longsword grips, arm/blade smear via `PixelPassApplyVertexEffects`, hitstop flashes via `ScreenImpactDirector` + `CameraImpulseFeedback.AddShake`, rebind `ScreenImpactTestTrigger` off `F`, and port the Northern Cove boss.
+1. **Player Combat & Weapons:**
+   - Import `punch-combo.json` & `one-punch.json` clips + Flying Knee into `NikoAnimationLibrary.asset`.
+   - Migrate Xiphos + Longsword weapon grips and combat state machine (combo chains, hitboxes via `NikoHitboxes`, arm/blade smear via `StylizedSkinnedSmear` / `PixelPassApplyVertexEffects`).
+   - Wire combat hitstop flashes into `ScreenImpactDirector` + `CameraImpulseFeedback.AddShake`, rebind `ScreenImpactTestTrigger` off `F`, and connect player attack hit detection to `ColossusBossController` damage/stagger/death.
+2. **Wardrobe UI & Interactive Stops:**
+   - Wire a native Unity uGUI wardrobe switcher onto `NikoWardrobe` (swapping `Top`, `Bottom`, `Shoes`, `Cape` prefabs cleanly at runtime without breaking `NikoCloakPhysics` or `NikoSmoothOutlineNormals`).
+3. **Audio & Polish:**
+   - Footsteps (grass/stone/water), wind/rain ambience driven by `StylizedSceneLighting.Active`, combat impact SFX, and final Play Mode profiling pass.

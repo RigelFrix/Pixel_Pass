@@ -48,6 +48,8 @@ namespace PixelPass.Grass
 
         private void OnEnable()
         {
+            m_PropertyBlock ??= new MaterialPropertyBlock();
+
             if (floorMaterial == null && transform.parent != null)
             {
                 Transform floorTransform = transform.parent.Find("Grass Floor");
@@ -245,6 +247,7 @@ namespace PixelPass.Grass
             ApplyMaterialsIfNeeded();
 
             grassMaterial.enableInstancing = true;
+            m_PropertyBlock ??= new MaterialPropertyBlock();
 
 #if UNITY_EDITOR
             if (!Application.isPlaying)

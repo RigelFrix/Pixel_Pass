@@ -1,3 +1,4 @@
+using Niko.Locomotion;
 using UnityEngine;
 
 public class AnimationManager : MonoBehaviour
@@ -10,19 +11,47 @@ public class AnimationManager : MonoBehaviour
     private int isLockedOn;
     private Animator animator;
     private bool wasLockedOn;
+    private bool delegatedToPlayableGraph;
 
     private void Awake()
     {
-        animator = GetComponent<Animator>();
+        NikoLocomotionController loco = GetComponent<NikoLocomotionController>();
+        if (loco != null && loco.enabled)
+        {
+            delegatedToPlayableGraph = true;
+            return;
+        }
+
+        animator = ResolveAnimator();
         horizontal = Animator.StringToHash("Horizontal");
         vertical = Animator.StringToHash("Vertical");
         locomotionSpeed = Animator.StringToHash("LocomotionSpeed");
         isLockedOn = Animator.StringToHash("IsLockedOn");
     }
 
+    private Animator ResolveAnimator()
+    {
+        Animator own = GetComponent<Animator>();
+        if (own != null && own.enabled && own.avatar != null)
+        {
+            return own;
+        }
+
+        Animator[] childAnimators = GetComponentsInChildren<Animator>(false);
+        for (int i = 0; i < childAnimators.Length; i++)
+        {
+            if (childAnimators[i] != null && childAnimators[i].enabled)
+            {
+                return childAnimators[i];
+            }
+        }
+
+        return own;
+    }
+
     public void SetLocomotionMode(bool lockedOn)
     {
-        if (animator == null)
+        if (delegatedToPlayableGraph || animator == null || animator.runtimeAnimatorController == null)
         {
             return;
         }
@@ -37,7 +66,7 @@ public class AnimationManager : MonoBehaviour
 
     public void UpdateFreeRoamAnimatorValues(float verticalMovement)
     {
-        if (animator == null)
+        if (delegatedToPlayableGraph || animator == null || animator.runtimeAnimatorController == null)
         {
             return;
         }
@@ -50,7 +79,7 @@ public class AnimationManager : MonoBehaviour
 
     public void UpdateLockOnAnimatorValues(float horizontalMovement, float verticalMovement, float speed)
     {
-        if (animator == null)
+        if (delegatedToPlayableGraph || animator == null || animator.runtimeAnimatorController == null)
         {
             return;
         }

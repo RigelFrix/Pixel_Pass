@@ -305,11 +305,26 @@ public sealed class CameraInputHandler : MonoBehaviour
             MouseOrbitDeltaX = mouseDelta.x;
         }
 
-        float scrollY = mouse.scroll.ReadValue().y;
+        float scrollY = NormalizeScrollWheelToPixelUnits(mouse.scroll.ReadValue().y);
         if (Mathf.Abs(scrollY) > 0.0001f && insideScreen && (!blockPointerActionsOverUI || !IsPointerOverUI))
         {
             WheelScrollDeltaY = scrollY;
         }
+    }
+
+    /// <summary>
+    /// Normalizes Unity 6 InputSystem mouse scroll values (~1.0 per wheel notch on Windows)
+    /// into browser-equivalent WheelEvent pixel units (~120 per notch) so CameraZoomController
+    /// matches RigelFrix's exact zoom step per notch without breaking raw-pixel callers.
+    /// </summary>
+    public static float NormalizeScrollWheelToPixelUnits(float rawScrollY)
+    {
+        if (Mathf.Abs(rawScrollY) < 0.0001f)
+        {
+            return 0f;
+        }
+
+        return Mathf.Abs(rawScrollY) <= 15f ? rawScrollY * 120f : rawScrollY;
     }
 
     private void UpdateGamepadOrbit()

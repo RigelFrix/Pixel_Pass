@@ -1,0 +1,145 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: fb3439ea956fcc842b6d3c8f7656c16a, type: 3}
+  m_Name: IslandGrassData
+  m_EditorClassIdentifier: Assembly-CSharp::Niko.Island.IslandGrassData
+  BoundsMinXZ: {x: -44, y: -44}
+  Span: 88
+  ChunkSize: 12
+  TotalInstanceCount: 25613
+  PackedInstances: {fileID: 4900000, guid: cfc3fa2ee11dc254eb99e7c741dd570a, type: 3}
+  Chunks:
+  - StartIndex: 0
+    Count: 112
+    Bounds:
+      m_Center: {x: -25.251995, y: 5.566246, z: 4.9912443}
+      m_Extent: {x: 1.9422667, y: 1.0290322, z: 5.6855392}
+  - StartIndex: 112
+    Count: 2
+    Bounds:
+      m_Center: {x: -24.24337, y: 5.5816073, z: -0.19472677}
+      m_Extent: {x: 0.79105395, y: 1.0033998, z: 0.7203354}
+  - StartIndex: 114
+    Count: 883
+    Bounds:
+      m_Center: {x: -17.965307, y: 6.871369, z: -5.952436}
+      m_Extent: {x: 6.6408715, y: 2.343719, z: 6.648275}
+  - StartIndex: 997
+    Count: 1187
+    Bounds:
+      m_Center: {x: -17.969368, y: 4.284576, z: 6.0025144}
+      m_Extent: {x: 6.659445, y: 2.3273034, z: 6.6759305}
+  - StartIndex: 2184
+    Count: 467
+    Bounds:
+      m_Center: {x: -16.796623, y: 4.2716594, z: 15.315005}
+      m_Extent: {x: 5.481947, y: 2.3382325, z: 4.0102043}
+  - StartIndex: 2651
+    Count: 23
+    Bounds:
+      m_Center: {x: -16.002434, y: 8.159538, z: -16.699617}
+      m_Extent: {x: 4.526957, y: 1.0226536, z: 5.338697}
+  - StartIndex: 2674
+    Count: 536
+    Bounds:
+      m_Center: {x: -5.9555087, y: 6.873639, z: -17.250528}
+      m_Extent: {x: 6.650371, y: 2.3348792, z: 5.9338756}
+  - StartIndex: 3210
+    Count: 1132
+    Bounds:
+      m_Center: {x: -5.978737, y: 4.262552, z: -5.9942236}
+      m_Extent: {x: 6.6676044, y: 2.34511, z: 6.682708}
+  - StartIndex: 4342
+    Count: 1915
+    Bounds:
+      m_Center: {x: -5.983871, y: 4.2721205, z: 5.992369}
+      m_Extent: {x: 6.681103, y: 2.3339577, z: 6.679873}
+  - StartIndex: 6257
+    Count: 233
+    Bounds:
+      m_Center: {x: -6.0088315, y: 2.9730976, z: 15.46041}
+      m_Extent: {x: 6.6630187, y: 1.0310421, z: 4.1499367}
+  - StartIndex: 6490
+    Count: 1387
+    Bounds:
+      m_Center: {x: 5.9744997, y: 4.286671, z: -17.747284}
+      m_Extent: {x: 6.6637926, y: 2.3301754, z: 6.4282026}
+  - StartIndex: 7877
+    Count: 1770
+    Bounds:
+      m_Center: {x: 5.9895077, y: 4.267901, z: -5.990179}
+      m_Extent: {x: 6.6879387, y: 2.3421965, z: 6.68064}
+  - StartIndex: 9647
+    Count: 1754
+    Bounds:
+      m_Center: {x: 5.996605, y: 1.7416406, z: 5.989174}
+      m_Extent: {x: 6.681553, y: 2.2716405, z: 6.688779}
+  - StartIndex: 11401
+    Count: 1474
+    Bounds:
+      m_Center: {x: 5.9868736, y: 1.7357641, z: 17.253506}
+      m_Extent: {x: 6.6866455, y: 2.2662277, z: 5.9450283}
+  - StartIndex: 12875
+    Count: 1402
+    Bounds:
+      m_Center: {x: 17.997147, y: 3.034705, z: -15.883774}
+      m_Extent: {x: 6.6835327, y: 3.5647051, z: 4.582013}
+  - StartIndex: 14277
+    Count: 1623
+    Bounds:
+      m_Center: {x: 17.999535, y: 1.7186443, z: -6.571581}
+      m_Extent: {x: 6.6924706, y: 2.2859063, z: 6.1062517}
+  - StartIndex: 15900
+    Count: 1648
+    Bounds:
+      m_Center: {x: 18.00094, y: 1.7164273, z: 7.00669}
+      m_Extent: {x: 6.696364, y: 2.2464273, z: 5.671447}
+  - StartIndex: 17548
+    Count: 1106
+    Bounds:
+      m_Center: {x: 18.00234, y: 0.47, z: 16.470018}
+      m_Extent: {x: 6.693158, y: 1, z: 5.1685615}
+  - StartIndex: 18654
+    Count: 751
+    Bounds:
+      m_Center: {x: 30.00061, y: 0.47, z: -13.965623}
+      m_Extent: {x: 6.6991034, y: 1, z: 2.6564314}
+  - StartIndex: 19405
+    Count: 2715
+    Bounds:
+      m_Center: {x: 29.99892, y: 0.47, z: -5.9882393}
+      m_Extent: {x: 6.6973114, y: 1, z: 6.68371}
+  - StartIndex: 22120
+    Count: 2205
+    Bounds:
+      m_Center: {x: 29.991314, y: 0.46812123, z: 5.992903}
+      m_Extent: {x: 6.6905136, y: 1.0018787, z: 6.6846347}
+  - StartIndex: 24325
+    Count: 201
+    Bounds:
+      m_Center: {x: 26.608261, y: 0.47, z: 13.239372}
+      m_Extent: {x: 3.3066256, y: 1, z: 1.9252603}
+  - StartIndex: 24526
+    Count: 45
+    Bounds:
+      m_Center: {x: 36.74227, y: 0.47, z: -12.992798}
+      m_Extent: {x: 1.4340985, y: 1, z: 1.6614897}
+  - StartIndex: 24571
+    Count: 856
+    Bounds:
+      m_Center: {x: 38.000275, y: 0.47, z: -5.988612}
+      m_Extent: {x: 2.6991951, y: 1, z: 6.679757}
+  - StartIndex: 25427
+    Count: 186
+    Bounds:
+      m_Center: {x: 37.653328, y: 0.4632416, z: 2.3250222}
+      m_Extent: {x: 2.350362, y: 1.0067585, z: 3.0111778}

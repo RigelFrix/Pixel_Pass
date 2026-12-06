@@ -107,6 +107,13 @@ public sealed class CameraSystemTests
         // RigelFrix magnification bounds 0.7..1.7 map cleanly to 1.4286..0.5882 coverage multipliers.
         Assert.That(CameraOrbitMath.MagnificationToCoverageMultiplier(1.7f), Is.EqualTo(0.588235f).Within(1e-4f));
         Assert.That(CameraOrbitMath.MagnificationToCoverageMultiplier(0.7f), Is.EqualTo(1.428571f).Within(1e-4f));
+
+        // Unity 6 InputSystem normalized notch scroll (+-1.0) scales to browser WheelEvent units (+-120),
+        // while already-scaled raw pixel deltas stay untouched.
+        Assert.That(CameraInputHandler.NormalizeScrollWheelToPixelUnits(1f), Is.EqualTo(120f).Within(1e-4f));
+        Assert.That(CameraInputHandler.NormalizeScrollWheelToPixelUnits(-1f), Is.EqualTo(-120f).Within(1e-4f));
+        Assert.That(CameraInputHandler.NormalizeScrollWheelToPixelUnits(120f), Is.EqualTo(120f).Within(1e-4f));
+        Assert.That(CameraInputHandler.NormalizeScrollWheelToPixelUnits(0f), Is.EqualTo(0f).Within(1e-6f));
     }
 
     [Test]

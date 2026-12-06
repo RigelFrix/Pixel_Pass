@@ -1,0 +1,36 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: bd4abb90f32488443ab774d5e8e72ba6, type: 3}
+  m_Name: DefaultColossusBossConfig
+  m_EditorClassIdentifier: Assembly-CSharp::Niko.Boss.ColossusBossConfig
+  runSpeed: 3.1
+  attackRange: 3.65
+  pursuitStopDist: 2.65
+  engageMaxRange: 14
+  homeReturnDist: 0.4
+  preSwingPushSpeed: 2.6
+  preSwingStopDist: 2.05
+  punchDuration: 2.45
+  comboCooldown: 0.8
+  enableSecondHit: 1
+  colliderRadius: 0.85
+  colliderHeight: 2.45
+  lockOnFocusHeight: 1.65
+  hitCheckRadius: 1.25
+  hitVerticalTolerance: 1.15
+  hit1CameraShake: 0.25
+  hit2CameraShake: 0.28
+  smearLagWeight: 6.8
+  smearStretch: 1.48
+  smearNoiseScale: 8.5
+  smearNoisePower: 2.35
+  smearSheenColor: {r: 0.28, g: 0.09, b: 0.02, a: 1}

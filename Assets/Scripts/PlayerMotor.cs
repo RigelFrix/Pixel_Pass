@@ -1,3 +1,4 @@
+using Niko.Locomotion;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -23,6 +24,7 @@ public class PlayerMotor : MonoBehaviour
     private CameraTargeting targeting;
     private CharacterController characterController;
     private AnimationManager animationManager;
+    private NikoLocomotionController nikoLocomotion;
 
     private Vector2 moveInput;
     private float currentSpeed;
@@ -38,7 +40,9 @@ public class PlayerMotor : MonoBehaviour
     /// </summary>
     public bool IsBusyForAim { get; set; }
 
-    public bool IsGrounded => isGrounded;
+    public bool IsGrounded => IsNikoLocomotionActive ? nikoLocomotion.IsGrounded : isGrounded;
+
+    private bool IsNikoLocomotionActive => nikoLocomotion != null && nikoLocomotion.isActiveAndEnabled;
 
     #region Unity Lifecycle
 
@@ -47,6 +51,7 @@ public class PlayerMotor : MonoBehaviour
         inputActions = new InputSystem_Actions();
         targeting = GetComponent<CameraTargeting>();
         animationManager = GetComponent<AnimationManager>();
+        nikoLocomotion = GetComponent<NikoLocomotionController>();
         SetupCharacterController();
         RefreshMovementCamera();
     }
@@ -63,6 +68,11 @@ public class PlayerMotor : MonoBehaviour
 
     private void Update()
     {
+        if (IsNikoLocomotionActive)
+        {
+            return;
+        }
+
         RefreshMovementCamera();
         ReadInput();
         HandleMovement();
@@ -80,6 +90,11 @@ public class PlayerMotor : MonoBehaviour
     /// </summary>
     public bool TryAimToward(Vector3 worldDirection)
     {
+        if (IsNikoLocomotionActive)
+        {
+            return !IsBusyForAim && nikoLocomotion.TryAimToward(worldDirection);
+        }
+
         if (!isGrounded || IsBusyForAim)
         {
             return false;

@@ -11,45 +11,54 @@ Shader "Stylized/Character Lit"
         [Header(Genshin Cel Shading)]
         _CelThresholdLow("Cel Threshold Low", Range(0.0, 1.5)) = 0.32
         _CelThresholdHigh("Cel Threshold High", Range(0.0, 1.5)) = 0.48
-        _CharAmbientColor("Shadow Ambient Floor", Color) = (0.19, 0.21, 0.31, 1.0)
-        _ShadowBiasColor("Cool Shadow Bias", Color) = (0.05, 0.07, 0.15, 1.0)
-        _CharKeyColor("Warm Key Lift Color", Color) = (0.24, 0.22, 0.19, 1.0)
-        _CharKeyDir("Warm Key Direction", Vector) = (-0.42, 0.55, 0.72, 0.0)
+        _CharAmbientColor("Shadow Ambient Floor", Color) = (0.472, 0.494, 0.591, 1.0)
+        _ShadowBiasColor("Cool Shadow Bias", Color) = (0.248, 0.294, 0.424, 1.0)
+        _CharKeyColor("Warm Key Lift Color", Color) = (0.526, 0.505, 0.472, 1.0)
+        _CharKeyDir("Warm Key Direction (View Space)", Vector) = (-0.42, 0.55, 0.72, 0.0)
         _DirectDiffuseFill("Direct Light Fill", Range(0.0, 1.0)) = 0.18
-        _AmbientSHStrength("Scene Ambient SH Blend", Range(0.0, 1.0)) = 0.16
+        _AmbientSHStrength("Scene Ambient SH Blend", Range(0.0, 1.0)) = 0.0
 
         [Header(Subsurface Terminator)]
         _SssCenter("SSS Band Center", Range(0.0, 1.2)) = 0.40
         _SssWidth("SSS Band Width", Range(0.02, 0.5)) = 0.13
-        _SssColor("Body SSS Tint", Color) = (0.18, 0.08, 0.03, 1.0)
-        _FaceSssColor("Face SSS Tint", Color) = (0.30, 0.13, 0.05, 1.0)
+        _SssColor("Body SSS Tint", Color) = (0.461, 0.314, 0.191, 1.0)
+        _FaceSssColor("Face SSS Tint", Color) = (0.583, 0.397, 0.248, 1.0)
         [Toggle] _IsFace("Face Material Mode", Float) = 0.0
         _FaceLightBoost("Face Shadow Lift", Range(0.0, 0.5)) = 0.14
 
         [Header(Stepped Rim and Hair Angel Ring)]
-        _RimColor("Rim Color", Color) = (1.0, 0.94, 0.84, 1.0)
+        _RimColor("Rim Color", Color) = (1.0, 0.973, 0.926, 1.0)
         _RimLow("Rim Threshold Low", Range(0.0, 1.0)) = 0.58
         _RimHigh("Rim Threshold High", Range(0.0, 1.0)) = 0.78
         _RimStrength("Rim Strength", Range(0.0, 1.5)) = 0.18
         [Toggle] _IsHair("Hair Material Mode", Float) = 0.0
-        _HairSheenColor("Hair Angel Ring Color", Color) = (0.95, 0.97, 1.0, 1.0)
+        _HairSheenColor("Hair Angel Ring Color", Color) = (0.977, 0.986, 1.0, 1.0)
         _HairSheenStrength("Hair Angel Ring Strength", Range(0.0, 1.0)) = 0.22
 
         [Header(Albedo Tinted Outline)]
         [Toggle] _OutlineEnabled("Enable Outline", Float) = 1.0
-        _OutlineWidthPx("Outline Width (Screen px)", Range(0.0, 4.0)) = 1.15
+        _OutlineWidthPx("Outline Width (CSS px)", Range(0.0, 4.0)) = 0.85
         _OutlineDarken("Outline Darkness Multiplier", Range(0.2, 2.0)) = 1.0
-        _OutlineZBias("Outline Depth Bias", Range(0.0, 0.01)) = 0.0005
+        _OutlineZBias("Outline Depth Bias", Range(0.0, 0.01)) = 0.0
+        [Toggle] _UseOutlineVertexColorAlpha("Mask Outline by Vertex Alpha", Float) = 0.0
 
-        [Header(World and Emission)]
+        [Header(Surface and World)]
+        [Enum(UnityEngine.Rendering.CullMode)] _Cull("Cull Mode", Float) = 2.0
         _CloudShadeStrength("Cloud Shade Strength", Range(0.0, 1.0)) = 0.80
         [Toggle(_EMISSION)] _UseEmission("Enable Emission", Float) = 0.0
         [HDR] _EmissionColor("Emission Color", Color) = (0, 0, 0, 0)
         _EmissionMap("Emission Map", 2D) = "white" {}
 
+        [Header(RigelFrix Skinned Arm Smear)]
+        _SmearStretch("Smear Stretch", Float) = 0.0
+        _SmearNoiseScale("Smear Noise Scale", Float) = 13.0
+        _SmearNoisePower("Smear Noise Power", Float) = 2.35
+        _SmearSheenColor("Smear Ridge Sheen Color", Color) = (0.28, 0.09, 0.02, 1.0)
+        [HideInInspector] _SmearMidBoneTex("Smear Mid Bone Tex", 2D) = "black" {}
+        [HideInInspector] _SmearLagBoneTex("Smear Lag Bone Tex", 2D) = "black" {}
+
         [HideInInspector] _Surface("__surface", Float) = 0.0
         [HideInInspector] _Blend("__blend", Float) = 0.0
-        [HideInInspector] _Cull("__cull", Float) = 2.0
         [HideInInspector] _SrcBlend("__src", Float) = 1.0
         [HideInInspector] _DstBlend("__dst", Float) = 0.0
         [HideInInspector] _SrcBlendAlpha("__srcA", Float) = 1.0
@@ -58,13 +67,6 @@ Shader "Stylized/Character Lit"
         [HideInInspector] _AlphaToMask("__alphaToMask", Float) = 0.0
         [HideInInspector] _MainTex("Base Map", 2D) = "white" {}
         [HideInInspector] _Color("Base Color", Color) = (1, 1, 1, 1)
-
-        // Vertex VFX compatibility (PixelPassSmearEffect). Strength 0 leaves vertices untouched.
-        [HideInInspector] _SmearCurrentPositionWS("Smear Current Position", Vector) = (0, 0, 0, 0)
-        [HideInInspector] _SmearPreviousPositionWS("Smear Previous Position", Vector) = (0, 0, 0, 0)
-        [HideInInspector] _SmearStrength("Smear Strength", Float) = 0.0
-        [HideInInspector] _SmearMaxDistance("Smear Max Distance", Float) = 1.0
-        [HideInInspector] _SmearNoiseScale("Smear Noise Scale", Float) = 0.0
     }
 
     SubShader
@@ -78,7 +80,7 @@ Shader "Stylized/Character Lit"
         }
 
         // ------------------------------------------------------------------
-        // Pass 1: Genshin-style Character Cel Lighting (RigelFrix withCharLight)
+        // Pass 1: Genshin-style Character Cel Lighting + RigelFrix Skinned Smear
         // ------------------------------------------------------------------
         Pass
         {
@@ -119,14 +121,17 @@ Shader "Stylized/Character Lit"
 
             #include "StylizedCharacterLitInput.hlsl"
             #include "ShaderLibrary/StylizedCommon.hlsl"
+            #include "ShaderLibrary/StylizedSkinnedSmear.hlsl"
             #include "../../PixelPass/ShaderLibrary/PixelPassCustomLights.hlsl"
-            #include "../../PixelPass/ShaderLibrary/PixelPassVertexEffects.hlsl"
 
             struct Attributes
             {
                 float4 positionOS : POSITION;
                 float3 normalOS : NORMAL;
                 float2 uv : TEXCOORD0;
+                float4 smearRestPos : TEXCOORD1;
+                float4 smearBoneIdx : TEXCOORD2;
+                float4 smearBoneW : TEXCOORD3;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
@@ -136,8 +141,9 @@ Shader "Stylized/Character Lit"
                 float3 positionWS : TEXCOORD1;
                 half3 normalWS : TEXCOORD2;
                 half fogFactor : TEXCOORD3;
+                half smearT : TEXCOORD4;
             #if defined(REQUIRES_VERTEX_SHADOW_COORD_INTERPOLATOR)
-                float4 shadowCoord : TEXCOORD4;
+                float4 shadowCoord : TEXCOORD5;
             #endif
                 float4 positionCS : SV_POSITION;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
@@ -152,28 +158,53 @@ Shader "Stylized/Character Lit"
                 UNITY_TRANSFER_INSTANCE_ID(input, output);
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
 
-                float3 positionOS = PixelPassApplyVertexEffects(input.positionOS.xyz);
-                VertexPositionInputs posInputs = GetVertexPositionInputs(positionOS);
-                VertexNormalInputs normInputs = GetVertexNormalInputs(input.normalOS);
+                float3 positionWS = TransformObjectToWorld(input.positionOS.xyz);
+                float3 normalWS = TransformObjectToWorldNormal(input.normalOS);
 
-                output.positionWS = posInputs.positionWS;
-                output.normalWS = NormalizeNormalPerVertex(normInputs.normalWS);
+                half smearT = 0.0h;
+                positionWS = StylizedApplySkinnedSmearWS(
+                    positionWS,
+                    normalWS,
+                    input.smearRestPos,
+                    input.smearBoneIdx,
+                    input.smearBoneW,
+                    smearT);
+
+                float4 positionCS = TransformWorldToHClip(positionWS);
+
+                output.positionWS = positionWS;
+                output.normalWS = NormalizeNormalPerVertex(normalWS);
                 output.uv = TRANSFORM_TEX(input.uv, _BaseMap);
-                output.positionCS = posInputs.positionCS;
-                output.fogFactor = ComputeFogFactor(posInputs.positionCS.z);
+                output.positionCS = positionCS;
+                output.fogFactor = ComputeFogFactor(positionCS.z);
+                output.smearT = smearT;
 
             #if defined(REQUIRES_VERTEX_SHADOW_COORD_INTERPOLATOR)
+                VertexPositionInputs posInputs = (VertexPositionInputs)0;
+                posInputs.positionWS = positionWS;
+                posInputs.positionCS = positionCS;
                 output.shadowCoord = GetShadowCoord(posInputs);
             #endif
 
                 return output;
             }
 
+            // Exact RigelFrix MeshToonMaterial + makeRamp([76, 158, 252]/255 at 0.46, 0.64):
+            // matches world.js reflectedLight.directDiffuse so litRatio & Genshin cel threshold match 1:1.
             half3 AccumulateDirectLight(Light light, half3 albedo, half3 normalWS)
             {
-                half ndotl = saturate(dot(normalWS, light.direction));
+                half ndotl = dot(normalWS, light.direction);
                 half atten = light.distanceAttenuation * light.shadowAttenuation;
-                return albedo * light.color * (ndotl * atten);
+                half band = StylizedEvaluateThreeBandRamp(
+                    ndotl,
+                    atten,
+                    0.46h,
+                    0.64h,
+                    0.04h,
+                    0.298h,
+                    0.620h,
+                    0.988h);
+                return albedo * light.color * band;
             }
 
             half4 Frag(Varyings input) : SV_Target
@@ -208,16 +239,18 @@ Shader "Stylized/Character Lit"
             #endif
 
                 half cloudShade = StylizedSampleCloudShade(input.positionWS, _CloudShadeStrength);
+                half cloudK = saturate(1.0h - cloudShade);
+                half cloudDirectMul = saturate(1.0h - cloudK * 0.78h);
                 half3 directDiffuse = 0.0h;
 
             #if defined(_LIGHT_LAYERS)
                 if (IsMatchingLightLayer(mainLight.layerMask, meshRenderingLayers))
             #endif
                 {
-                    directDiffuse += AccumulateDirectLight(mainLight, albedo, normalWS) * cloudShade;
+                    directDiffuse += AccumulateDirectLight(mainLight, albedo, normalWS) * cloudDirectMul;
                 }
 
-            #if defined(USE_CLUSTER_LIGHT_LOOP)
+            #if USE_CLUSTER_LIGHT_LOOP
                 UNITY_LOOP for (uint lightIndex = 0u; lightIndex < min(URP_FP_DIRECTIONAL_LIGHTS_COUNT, MAX_VISIBLE_LIGHTS); ++lightIndex)
                 {
                     Light light = GetAdditionalLight(lightIndex, input.positionWS, shadowMask);
@@ -274,36 +307,68 @@ Shader "Stylized/Character Lit"
                 half3 sssTint = albedo * sssTintColor * sssBand;
 
                 // Shadow pole: cool ambient floor with subtle extra lift on face materials
-                half faceLift = _IsFace > 0.5h ? (_FaceLightBoost * 0.55h) : 0.0h;
-                half3 shadowCol = albedo * (_CharAmbientColor.rgb * 1.15h + _ShadowBiasColor.rgb + faceLift);
+                half3 charAmbient = _StylizedCharLightActive > 0.5h ? _StylizedCharAmbientGlobal.rgb : _CharAmbientColor.rgb;
+                half3 charKey = _StylizedCharLightActive > 0.5h ? _StylizedCharKeyGlobal.rgb : _CharKeyColor.rgb;
+                half charFaceBoost = _StylizedCharLightActive > 0.5h ? _StylizedCharFaceLiftGlobal : _FaceLightBoost;
 
-                // Lit pole: crisp albedo with directional warm key highlight + gentle direct fill
-                half3 keyDir = SafeNormalize((half3)_CharKeyDir.xyz);
-                half keyRamp = smoothstep(0.0h, 0.35h, dot(normalWS, keyDir));
-                half3 litCol = albedo * (0.98h + _CharKeyColor.rgb * keyRamp * 0.55h) + directDiffuse * _DirectDiffuseFill;
+                half faceLift = _IsFace > 0.5h ? (charFaceBoost * 0.55h) : 0.0h;
+                half3 shadowCol = albedo * (charAmbient * 1.15h + _ShadowBiasColor.rgb + faceLift);
+
+                // View-space normal (OpenGL +X right, +Y up, +Z toward camera — exact Three.js view-space normal!)
+                half3 normalVS = SafeNormalize((half3)TransformWorldToViewDir(normalWS, true));
+                half3 viewDirVS = unity_OrthoParams.w > 0.5h
+                    ? half3(0.0h, 0.0h, 1.0h)
+                    : SafeNormalize((half3)TransformWorldToViewDir(viewDirWS, true));
+
+                // Lit pole: crisp albedo with camera upper-left warm key highlight + gentle direct fill
+                half3 keyDirVS = SafeNormalize((half3)_CharKeyDir.xyz);
+                half keyRamp = smoothstep(0.0h, 0.35h, dot(normalVS, keyDirVS));
+                half3 litCol = albedo * (0.98h + charKey * keyRamp * 0.55h) + directDiffuse * _DirectDiffuseFill;
 
                 half3 color = lerp(shadowCol, litCol, cel) + sssTint;
 
-                // Subtle scene SH tint so the character harmonizes with Unity skybox / lighting
-                color += albedo * SampleSH(normalWS) * (_AmbientSHStrength * cloudShade);
+                if (_AmbientSHStrength > 0.001h)
+                {
+                    color += albedo * StylizedSampleHemisphereAmbient(normalWS) * (_AmbientSHStrength * cloudShade);
+                }
 
-                // Stepped stylized rim highlight (stronger on lit side)
-                half ndotv = saturate(dot(normalWS, viewDirWS));
+                // Stepped stylized silhouette rim highlight in view space (exact world.js cRim)
+                half ndotv = saturate(dot(normalVS, viewDirVS));
                 half rimLow = min(_RimLow, _RimHigh - 0.001h);
                 half cRim = smoothstep(rimLow, _RimHigh, 1.0h - ndotv) * (0.25h + 0.75h * cel);
                 half rimStrength = _IsHair > 0.5h ? max(_RimStrength, 0.28h) : _RimStrength;
-                color += _RimColor.rgb * (cRim * rimStrength * cloudShade);
+                color += _RimColor.rgb * (cRim * rimStrength * cloudDirectMul);
 
-                // Hair angel-ring sheen band (RigelFrix world.js hair branch)
+                // Hair angel-ring sheen band in view space (always frames crown cleanly against the camera!)
                 if (_IsHair > 0.5h)
                 {
-                    half sheen = smoothstep(0.62h, 0.86h, normalWS.y) *
-                                 smoothstep(0.20h, 0.65h, abs(normalWS.z)) *
+                    half sheen = smoothstep(0.62h, 0.86h, normalVS.y) *
+                                 smoothstep(0.20h, 0.65h, abs(normalVS.z)) *
                                  cel;
-                    color += _HairSheenColor.rgb * (sheen * _HairSheenStrength * cloudShade);
+                    color += _HairSheenColor.rgb * (sheen * _HairSheenStrength * cloudDirectMul);
                 }
 
+                // RigelFrix smear ridge sheen highlight (world-smear.js lines 227-231)
+                if (input.smearT > 0.01h)
+                {
+                    half ridge = smoothstep(0.08h, 0.78h, input.smearT);
+                    color = lerp(color, color * 1.14h + _SmearSheenColor.rgb, ridge * 0.68h);
+                }
+
+                // Subtle cool cloud tint matching world.js CLOUD_SHADE(vCharPos, 0.8)
+                color *= lerp(half3(1.0h, 1.0h, 1.0h), half3(0.74h, 0.80h, 0.95h), cloudK * 0.35h);
+
+                // Warm RigelFrix lamp & campfire bounce onto Niko (world-island.js lamped)
+                color += StylizedEvaluateLampPools(input.positionWS, albedo);
+
                 color += emission;
+
+                if (_StylizedCharLightActive > 0.5h)
+                {
+                    color *= lerp(half3(1.0h, 1.0h, 1.0h), half3(0.80h, 0.84h, 0.92h), saturate(_StylizedWeatherWet) * 0.45h);
+                    color = lerp(color, _StylizedWeatherFogColor.rgb, clamp(_StylizedWeatherFog * 0.40h, 0.0h, 0.32h));
+                }
+
                 color = MixFog(color, input.fogFactor);
 
                 return half4(color, alpha);
@@ -312,8 +377,7 @@ Shader "Stylized/Character Lit"
         }
 
         // ------------------------------------------------------------------
-        // Pass 2: Clip-Space Albedo-Tinted Inverted-Hull Outline (RigelFrix inkMaterial)
-        // Executed automatically by URP Forward (SRPDefaultUnlit) with zero extra render passes.
+        // Pass 2: Clip-Space Albedo-Tinted Inverted-Hull Outline (tracks smeared arc)
         // ------------------------------------------------------------------
         Pass
         {
@@ -326,6 +390,9 @@ Shader "Stylized/Character Lit"
             Cull Front
             ZWrite On
             ZTest LEqual
+            // Exact world-niko.js polygonOffset(1.5, 2.25): pushes back-face ink hull cleanly behind
+            // front geometry without ortho clip-space zBias pushing outlines 9cm into walls/limbs.
+            Offset 1.5, 2.25
 
             HLSLPROGRAM
             #pragma target 3.0
@@ -340,13 +407,18 @@ Shader "Stylized/Character Lit"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/SurfaceInput.hlsl"
 
             #include "StylizedCharacterLitInput.hlsl"
-            #include "../../PixelPass/ShaderLibrary/PixelPassVertexEffects.hlsl"
+            #include "ShaderLibrary/StylizedSkinnedSmear.hlsl"
 
             struct OutlineAttributes
             {
                 float4 positionOS : POSITION;
                 float3 normalOS : NORMAL;
+                float4 tangentOS : TANGENT;
                 float2 uv : TEXCOORD0;
+                float4 smearRestPos : TEXCOORD1;
+                float4 smearBoneIdx : TEXCOORD2;
+                float4 smearBoneW : TEXCOORD3;
+                half4 color : COLOR;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
@@ -354,6 +426,7 @@ Shader "Stylized/Character Lit"
             {
                 float2 uv : TEXCOORD0;
                 half fogFactor : TEXCOORD1;
+                half outlineWeight : TEXCOORD2;
                 float4 positionCS : SV_POSITION;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
                 UNITY_VERTEX_OUTPUT_STEREO
@@ -367,36 +440,56 @@ Shader "Stylized/Character Lit"
                 UNITY_TRANSFER_INSTANCE_ID(input, output);
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
 
-                if (_OutlineEnabled < 0.5h || _OutlineWidthPx <= 0.001)
+                half outlineWeight = _UseOutlineVertexColorAlpha > 0.5h ? input.color.a : 1.0h;
+                if (_OutlineEnabled < 0.5h || _OutlineWidthPx <= 0.001 || outlineWeight <= 0.01h)
                 {
                     output.positionCS = float4(0.0, 0.0, 0.0, 0.0);
+                    output.outlineWeight = 0.0h;
                     return output;
                 }
 
-                float3 positionOS = PixelPassApplyVertexEffects(input.positionOS.xyz);
-                float3 positionWS = TransformObjectToWorld(positionOS);
+                // Use welded smooth outline normal baked into TANGENT.xyz (skinned automatically by Unity!)
+                // Self-detecting: standard UV tangents are orthogonal to normalOS (dot ~ 0), smooth normals have dot > 0.25.
+                float3 inkNormalOS = (dot(input.normalOS, input.tangentOS.xyz) > 0.25) ? input.tangentOS.xyz : input.normalOS;
+
+                float3 positionWS = TransformObjectToWorld(input.positionOS.xyz);
+                float3 normalWS = TransformObjectToWorldNormal(inkNormalOS);
+
+                half smearT = 0.0h;
+                positionWS = StylizedApplySkinnedSmearWS(
+                    positionWS,
+                    normalWS,
+                    input.smearRestPos,
+                    input.smearBoneIdx,
+                    input.smearBoneW,
+                    smearT);
+
                 float4 positionCS = TransformWorldToHClip(positionWS);
 
-                float3 normalWS = TransformObjectToWorldNormal(input.normalOS);
                 float3 normalVS = TransformWorldToViewDir(normalWS, true);
                 float2 clipNormal = mul(UNITY_MATRIX_P, float4(normalVS, 0.0)).xy;
                 float clipLen = length(clipNormal);
                 clipNormal = clipLen > 1e-5 ? (clipNormal / clipLen) : float2(0.0, 1.0);
 
-                // Constant screen-pixel thickness at any zoom or resolution (orthographic & perspective)
                 float2 viewport = max(_ScreenParams.xy, float2(1.0, 1.0));
-                positionCS.xy += clipNormal * (_OutlineWidthPx * 2.0 / viewport) * positionCS.w;
+                // Match RigelFrix CSS-pixel resolution scaling (~760-800 CSS px height) so 0.85px outlines
+                // stay crisply defined on 1080p/1440p/4K displays instead of vanishing under 4x MSAA.
+                float cssScale = clamp(viewport.y / 760.0, 1.0, 2.5);
+                positionCS.xy += clipNormal * (_OutlineWidthPx * cssScale * outlineWeight * 2.0 / viewport) * positionCS.w;
 
-                // Push outline slightly back along depth to prevent z-fighting with front faces
-            #if defined(UNITY_REVERSED_Z)
-                positionCS.z -= _OutlineZBias * positionCS.w;
-            #else
-                positionCS.z += _OutlineZBias * positionCS.w;
-            #endif
+                if (_OutlineZBias > 1e-6)
+                {
+                #if defined(UNITY_REVERSED_Z)
+                    positionCS.z -= _OutlineZBias * positionCS.w;
+                #else
+                    positionCS.z += _OutlineZBias * positionCS.w;
+                #endif
+                }
 
                 output.positionCS = positionCS;
                 output.uv = TRANSFORM_TEX(input.uv, _BaseMap);
                 output.fogFactor = ComputeFogFactor(positionCS.z);
+                output.outlineWeight = outlineWeight;
 
                 return output;
             }
@@ -406,7 +499,7 @@ Shader "Stylized/Character Lit"
                 UNITY_SETUP_INSTANCE_ID(input);
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
 
-                if (_OutlineEnabled < 0.5h || _OutlineWidthPx <= 0.001)
+                if (_OutlineEnabled < 0.5h || _OutlineWidthPx <= 0.001 || input.outlineWeight <= 0.01h)
                 {
                     clip(-1.0);
                 }
@@ -414,7 +507,6 @@ Shader "Stylized/Character Lit"
                 half4 albedoAlpha = SampleAlbedoAlpha(input.uv, TEXTURE2D_ARGS(_BaseMap, sampler_BaseMap));
                 half alpha = Alpha(albedoAlpha.a, _BaseColor, _Cutoff);
 
-                // Genshin albedo-tinted plum-charcoal ink (RigelFrix world-niko.js inkMaterial)
                 half3 baseInk = saturate(albedoAlpha.rgb * _BaseColor.rgb);
                 half3 genshinInk = baseInk * lerp(
                     half3(0.16h, 0.13h, 0.20h),
@@ -429,6 +521,9 @@ Shader "Stylized/Character Lit"
             ENDHLSL
         }
 
+        // ------------------------------------------------------------------
+        // Pass 3: ShadowCaster (tracks smeared arc so cast shadows match!)
+        // ------------------------------------------------------------------
         Pass
         {
             Name "ShadowCaster"
@@ -452,11 +547,86 @@ Shader "Stylized/Character Lit"
             #pragma multi_compile_instancing
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/SurfaceInput.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Shadows.hlsl"
             #include "StylizedCharacterLitInput.hlsl"
-            #include "../../PixelPass/ShaderLibrary/Passes/PixelPassShadowCasterPass.hlsl"
+            #include "ShaderLibrary/StylizedSkinnedSmear.hlsl"
+
+            float3 _LightDirection;
+            float3 _LightPosition;
+
+            struct ShadowAttributes
+            {
+                float4 positionOS : POSITION;
+                float3 normalOS : NORMAL;
+                float2 uv : TEXCOORD0;
+                float4 smearRestPos : TEXCOORD1;
+                float4 smearBoneIdx : TEXCOORD2;
+                float4 smearBoneW : TEXCOORD3;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+
+            struct ShadowVaryings
+            {
+                float2 uv : TEXCOORD0;
+                float4 positionCS : SV_POSITION;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+                UNITY_VERTEX_OUTPUT_STEREO
+            };
+
+            ShadowVaryings ShadowCasterVert(ShadowAttributes input)
+            {
+                ShadowVaryings output = (ShadowVaryings)0;
+                UNITY_SETUP_INSTANCE_ID(input);
+                UNITY_TRANSFER_INSTANCE_ID(input, output);
+                UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
+
+                float3 positionWS = TransformObjectToWorld(input.positionOS.xyz);
+                float3 normalWS = TransformObjectToWorldNormal(input.normalOS);
+
+                half smearT = 0.0h;
+                positionWS = StylizedApplySkinnedSmearWS(
+                    positionWS,
+                    normalWS,
+                    input.smearRestPos,
+                    input.smearBoneIdx,
+                    input.smearBoneW,
+                    smearT);
+
+            #if _CASTING_PUNCTUAL_LIGHT_SHADOW
+                float3 lightDirectionWS = normalize(_LightPosition - positionWS);
+            #else
+                float3 lightDirectionWS = _LightDirection;
+            #endif
+
+                float4 positionCS = TransformWorldToHClip(ApplyShadowBias(positionWS, normalWS, lightDirectionWS));
+            #if UNITY_REVERSED_Z
+                positionCS.z = min(positionCS.z, UNITY_NEAR_CLIP_VALUE);
+            #else
+                positionCS.z = max(positionCS.z, UNITY_NEAR_CLIP_VALUE);
+            #endif
+
+                output.uv = TRANSFORM_TEX(input.uv, _BaseMap);
+                output.positionCS = positionCS;
+                return output;
+            }
+
+            half4 ShadowCasterFrag(ShadowVaryings input) : SV_Target
+            {
+                UNITY_SETUP_INSTANCE_ID(input);
+                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
+            #if defined(_ALPHATEST_ON)
+                half alpha = SampleAlbedoAlpha(input.uv, TEXTURE2D_ARGS(_BaseMap, sampler_BaseMap)).a * _BaseColor.a;
+                clip(alpha - _Cutoff);
+            #endif
+                return 0;
+            }
             ENDHLSL
         }
 
+        // ------------------------------------------------------------------
+        // Pass 4: DepthOnly (tracks smeared arc)
+        // ------------------------------------------------------------------
         Pass
         {
             Name "DepthOnly"
@@ -478,11 +648,69 @@ Shader "Stylized/Character Lit"
             #pragma multi_compile_instancing
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/SurfaceInput.hlsl"
             #include "StylizedCharacterLitInput.hlsl"
-            #include "../../PixelPass/ShaderLibrary/Passes/PixelPassDepthOnlyPass.hlsl"
+            #include "ShaderLibrary/StylizedSkinnedSmear.hlsl"
+
+            struct DepthAttributes
+            {
+                float4 positionOS : POSITION;
+                float3 normalOS : NORMAL;
+                float2 uv : TEXCOORD0;
+                float4 smearRestPos : TEXCOORD1;
+                float4 smearBoneIdx : TEXCOORD2;
+                float4 smearBoneW : TEXCOORD3;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+
+            struct DepthVaryings
+            {
+                float2 uv : TEXCOORD0;
+                float4 positionCS : SV_POSITION;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+                UNITY_VERTEX_OUTPUT_STEREO
+            };
+
+            DepthVaryings DepthOnlyVert(DepthAttributes input)
+            {
+                DepthVaryings output = (DepthVaryings)0;
+                UNITY_SETUP_INSTANCE_ID(input);
+                UNITY_TRANSFER_INSTANCE_ID(input, output);
+                UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
+
+                float3 positionWS = TransformObjectToWorld(input.positionOS.xyz);
+                float3 normalWS = TransformObjectToWorldNormal(input.normalOS);
+
+                half smearT = 0.0h;
+                positionWS = StylizedApplySkinnedSmearWS(
+                    positionWS,
+                    normalWS,
+                    input.smearRestPos,
+                    input.smearBoneIdx,
+                    input.smearBoneW,
+                    smearT);
+
+                output.uv = TRANSFORM_TEX(input.uv, _BaseMap);
+                output.positionCS = TransformWorldToHClip(positionWS);
+                return output;
+            }
+
+            half DepthOnlyFrag(DepthVaryings input) : SV_Target
+            {
+                UNITY_SETUP_INSTANCE_ID(input);
+                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
+            #if defined(_ALPHATEST_ON)
+                half alpha = SampleAlbedoAlpha(input.uv, TEXTURE2D_ARGS(_BaseMap, sampler_BaseMap)).a * _BaseColor.a;
+                clip(alpha - _Cutoff);
+            #endif
+                return input.positionCS.z;
+            }
             ENDHLSL
         }
 
+        // ------------------------------------------------------------------
+        // Pass 5: DepthNormals (tracks smeared arc)
+        // ------------------------------------------------------------------
         Pass
         {
             Name "DepthNormals"
@@ -504,8 +732,66 @@ Shader "Stylized/Character Lit"
             #pragma multi_compile_instancing
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/SurfaceInput.hlsl"
             #include "StylizedCharacterLitInput.hlsl"
-            #include "../../PixelPass/ShaderLibrary/Passes/PixelPassDepthNormalsPass.hlsl"
+            #include "ShaderLibrary/StylizedSkinnedSmear.hlsl"
+
+            struct DN_Attributes
+            {
+                float4 positionOS : POSITION;
+                float3 normalOS : NORMAL;
+                float2 uv : TEXCOORD0;
+                float4 smearRestPos : TEXCOORD1;
+                float4 smearBoneIdx : TEXCOORD2;
+                float4 smearBoneW : TEXCOORD3;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+
+            struct DN_Varyings
+            {
+                float2 uv : TEXCOORD0;
+                half3 normalWS : TEXCOORD1;
+                float4 positionCS : SV_POSITION;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+                UNITY_VERTEX_OUTPUT_STEREO
+            };
+
+            DN_Varyings DepthNormalsVert(DN_Attributes input)
+            {
+                DN_Varyings output = (DN_Varyings)0;
+                UNITY_SETUP_INSTANCE_ID(input);
+                UNITY_TRANSFER_INSTANCE_ID(input, output);
+                UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
+
+                float3 positionWS = TransformObjectToWorld(input.positionOS.xyz);
+                float3 normalWS = TransformObjectToWorldNormal(input.normalOS);
+
+                half smearT = 0.0h;
+                positionWS = StylizedApplySkinnedSmearWS(
+                    positionWS,
+                    normalWS,
+                    input.smearRestPos,
+                    input.smearBoneIdx,
+                    input.smearBoneW,
+                    smearT);
+
+                output.uv = TRANSFORM_TEX(input.uv, _BaseMap);
+                output.normalWS = NormalizeNormalPerVertex(normalWS);
+                output.positionCS = TransformWorldToHClip(positionWS);
+                return output;
+            }
+
+            half4 DepthNormalsFrag(DN_Varyings input) : SV_Target
+            {
+                UNITY_SETUP_INSTANCE_ID(input);
+                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
+            #if defined(_ALPHATEST_ON)
+                half alpha = SampleAlbedoAlpha(input.uv, TEXTURE2D_ARGS(_BaseMap, sampler_BaseMap)).a * _BaseColor.a;
+                clip(alpha - _Cutoff);
+            #endif
+                float3 normalWS = NormalizeNormalPerPixel(input.normalWS);
+                return half4(NormalizeNormalPerPixel(normalWS), 0.0h);
+            }
             ENDHLSL
         }
 

@@ -10,6 +10,36 @@
 float4 _PixelPassPlayerViewPos;
 float _PixelPassSeeThroughRadius;
 
+// Published per frame by IslandEnvironmentAnimator / StylizedSceneLighting (world-island.js LAMP_GLSL).
+#define STYLIZED_MAX_LAMPS 16
+float4 _StylizedLampLights[STYLIZED_MAX_LAMPS]; // xyz = world pos, w = radius
+int _StylizedLampCount;
+float _StylizedLampGain;
+float _StylizedLampPoolMin;
+
+// Exact RigelFrix world-island.js lampAt / LAMP_LIGHT quadratic warm ground pools (LAMP_COLOUR = 1.0, 0.66, 0.26).
+half3 StylizedEvaluateLampPools(float3 positionWS, half3 albedo)
+{
+    int count = min(_StylizedLampCount, STYLIZED_MAX_LAMPS);
+    float gain = max(_StylizedLampGain, _StylizedLampPoolMin);
+    if (count <= 0 || gain <= 0.001)
+    {
+        return half3(0.0h, 0.0h, 0.0h);
+    }
+
+    float k = 0.0;
+    UNITY_LOOP for (int i = 0; i < count; ++i)
+    {
+        float4 lp = _StylizedLampLights[i];
+        float3 d = positionWS - lp.xyz;
+        float r2 = max(lp.w * lp.w, 0.01);
+        float f = max(0.0, 1.0 - dot(d, d) / r2);
+        k += f * f;
+    }
+
+    return (albedo * 0.85h + 0.04h) * half3(1.0h, 0.66h, 0.26h) * (half)(k * gain);
+}
+
 static const float kStylizedBayer4x4[16] =
 {
     0.0 / 16.0,  8.0 / 16.0,  2.0 / 16.0, 10.0 / 16.0,
@@ -44,8 +74,19 @@ half StylizedSampleCloudShade(float3 positionWS, half cloudStrength)
     return lerp(1.0h, rawCloud, saturate(cloudStrength));
 }
 
-// Migrated from RigelFrix.github.io (world-island.js makeRamp):
-// 3-band crisp stylized toon ramp with soft edges (defaults: [76, 158, 252]/255 at u = 0.46, 0.64).
+// Exact Three.js HemisphereLight evaluation: mix(ground, sky, normalWS.y * 0.5 + 0.5).
+// Avoids Unity Trilight SampleSH's ~25% darkening on upward surfaces and keeps Indirect Grass,
+// Terrain, Foliage, and Props 100% matched in cast shadows.
+half3 StylizedSampleHemisphereAmbient(half3 normalWS)
+{
+    half hemiT = saturate(normalWS.y * 0.5h + 0.5h);
+    return lerp((half3)unity_AmbientGround.rgb, (half3)unity_AmbientSky.rgb, hemiT);
+}
+
+// Migrated from RigelFrix.github.io (world-island.js makeRamp + Three.js MeshToonMaterial):
+// 3-band stylized toon ramp ([76, 158, 252]/255 at u = 0.46, 0.64) for NdotL self-shading,
+// multiplied by cast shadowAtten so cast shadows cut 100% of direct sun and let the cool
+// sky HemisphereLight own the shadow color cleanly (matching Three.js PCFShadowMap).
 half StylizedEvaluateThreeBandRamp(
     half ndotl,
     half shadowAtten,
@@ -62,7 +103,7 @@ half StylizedEvaluateThreeBandRamp(
     half t2 = smoothstep(edge2 - soft, edge2 + soft, u);
     half ramp = lerp(level0, level1, t1);
     ramp = lerp(ramp, level2, t2);
-    return lerp(level0, ramp, saturate(shadowAtten));
+    return ramp * saturate(shadowAtten);
 }
 
 // Migrated from RigelFrix.github.io (world-island.js occlude):
