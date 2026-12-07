@@ -53,7 +53,7 @@ namespace Niko.Character.Editor
         private static readonly Vector3 VerifiedHairLocalEuler = new(-90f, 0f, 0f);
         private static readonly Vector3 VerifiedHairLocalScale = new(1.1f, 1.1f, 1.1f);
 
-        private const string SessionVerifiedKey = "RigelFrixSetupTool.VerifiedV4";
+        private const string SessionVerifiedKey = "RigelFrixSetupTool.VerifiedV7";
 
         static RigelFrixSetupTool()
         {
@@ -78,6 +78,7 @@ namespace Niko.Character.Editor
             if (hasNikoPrefab && hasLightingPrefab)
             {
                 EnsureWeatherAndVolumeUpgraded();
+                EnsureNikoFaceMaterialsUpgraded();
                 SessionState.SetBool(SessionVerifiedKey, true);
                 return;
             }
@@ -226,6 +227,63 @@ namespace Niko.Character.Editor
                 changed = true;
             }
             return changed;
+        }
+
+        private static void EnsureNikoFaceMaterialsUpgraded()
+        {
+            GameObject bodyFbx = AssetDatabase.LoadAssetAtPath<GameObject>(ModelsDir + "/Niko_Body.fbx");
+            if (bodyFbx == null || !File.Exists(NikoPrefabPath))
+            {
+                return;
+            }
+
+            GameObject nikoPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(NikoPrefabPath);
+            if (nikoPrefab == null)
+            {
+                return;
+            }
+
+            bool fbxHasSeparateHead = FindDeepChild(bodyFbx.transform, "Niko_Head") != null;
+            bool prefabHasSeparateHead = FindDeepChild(nikoPrefab.transform, "Niko_Head") != null;
+            bool fbxHasEyeDecals = FindDeepChild(bodyFbx.transform, "Niko_Eye_L") != null;
+            bool prefabHasEyeDecals = FindDeepChild(nikoPrefab.transform, "Niko_Eye_L") != null;
+
+            bool needsRebuild = (fbxHasSeparateHead != prefabHasSeparateHead) ||
+                                (fbxHasEyeDecals != prefabHasEyeDecals);
+
+            if (!needsRebuild)
+            {
+                Material faceMat = AssetDatabase.LoadAssetAtPath<Material>(MaterialsDir + "/Niko_Face.mat");
+                if (faceMat == null || faceMat.GetTexture("_BaseMap") == null)
+                {
+                    needsRebuild = true;
+                }
+                else if (fbxHasSeparateHead)
+                {
+                    Transform headT = FindDeepChild(nikoPrefab.transform, "Niko_Head");
+                    SkinnedMeshRenderer headSmr = headT != null ? headT.GetComponent<SkinnedMeshRenderer>() : null;
+                    if (headSmr == null || headSmr.sharedMaterials == null || headSmr.sharedMaterials.Length < 3)
+                    {
+                        needsRebuild = true;
+                    }
+                }
+                else
+                {
+                    Transform bodyT = FindDeepChild(nikoPrefab.transform, "Niko_Body");
+                    SkinnedMeshRenderer bodySmr = bodyT != null ? bodyT.GetComponent<SkinnedMeshRenderer>() : null;
+                    if (bodySmr == null || bodySmr.sharedMesh == null ||
+                        (bodySmr.sharedMesh.subMeshCount >= 2 && (bodySmr.sharedMaterials == null || bodySmr.sharedMaterials.Length < 2)))
+                    {
+                        needsRebuild = true;
+                    }
+                }
+            }
+
+            if (needsRebuild)
+            {
+                BuildNikoPrefabs();
+                AssetDatabase.SaveAssets();
+            }
         }
 
         private static void EnsureWeatherAndVolumeUpgraded()
@@ -494,7 +552,8 @@ namespace Niko.Character.Editor
                 return null;
             }
 
-            // Base Body & Hair materials
+            // Base Body, 3D Genshin Head (Face / Eyes / EyeOverlay) & Hair materials
+            // Keep isFace: true so Niko_Body (neck/torso/limbs) shares exact shadow-floor lift & SSS with Niko_Face.
             Material bodyMat = CreateOrUpdateCharMaterial(
                 MaterialsDir + "/Niko_Body.mat",
                 charShader,
@@ -502,9 +561,65 @@ namespace Niko.Character.Editor
                 Color.white,
                 outlineWidth: 0.85f,
                 useOutlineVertexAlpha: true,
-                isFace: false,
+                isFace: true,
                 isHair: false,
                 doubleSided: true);
+
+            Texture2D faceTex = LoadTex(TexturesDir + "/Niko_Face_Albedo.png");
+            Texture2D facePartsTex = LoadTex(TexturesDir + "/Niko_FaceParts_Albedo.png");
+
+            // Dedicated Genshin Face material (matched skin tone, smile, cheek blush, ear tint, outline masked on inner face)
+            Material faceMat = CreateOrUpdateCharMaterial(
+                MaterialsDir + "/Niko_Face.mat",
+                charShader,
+                faceTex,
+                faceTex != null ? Color.white : Hex("#f9c3aa"),
+                outlineWidth: 0.85f,
+                useOutlineVertexAlpha: true,
+                isFace: true,
+                isHair: false,
+                doubleSided: false);
+
+            Material eyesMat = null;
+            Material eyeOverlayMat = null;
+            if (facePartsTex != null)
+            {
+                eyesMat = CreateOrUpdateCharMaterial(
+                    MaterialsDir + "/Niko_Eyes.mat",
+                    charShader,
+                    facePartsTex,
+                    Color.white,
+                    outlineWidth: 0f,
+                    useOutlineVertexAlpha: false,
+                    isFace: true,
+                    isHair: false,
+                    doubleSided: false);
+                eyesMat.SetFloat("_ReceiveShadowsOff", 1f);
+                eyesMat.EnableKeyword("_RECEIVE_SHADOWS_OFF");
+                EditorUtility.SetDirty(eyesMat);
+
+                eyeOverlayMat = CreateOrUpdateCharMaterial(
+                    MaterialsDir + "/Niko_EyeOverlay.mat",
+                    charShader,
+                    facePartsTex,
+                    Color.white,
+                    outlineWidth: 0f,
+                    useOutlineVertexAlpha: false,
+                    isFace: true,
+                    isHair: false,
+                    doubleSided: true);
+                eyeOverlayMat.SetFloat("_ReceiveShadowsOff", 1f);
+                eyeOverlayMat.EnableKeyword("_RECEIVE_SHADOWS_OFF");
+                eyeOverlayMat.SetFloat("_AlphaClip", 1f);
+                eyeOverlayMat.SetFloat("_Cutoff", 0.25f);
+                eyeOverlayMat.EnableKeyword("_ALPHATEST_ON");
+                eyeOverlayMat.SetFloat("_Surface", 1f);
+                eyeOverlayMat.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
+                eyeOverlayMat.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
+                eyeOverlayMat.SetFloat("_ZWrite", 0f);
+                eyeOverlayMat.renderQueue = 3003;
+                EditorUtility.SetDirty(eyeOverlayMat);
+            }
 
             Material hairMat = CreateOrUpdateCharMaterial(
                 MaterialsDir + "/Niko_Hair.mat",
@@ -643,8 +758,9 @@ namespace Niko.Character.Editor
             nikoRoot.name = "Niko";
             try
             {
-                // Assign materials to Base Body + Skinned Eye/Brow decals
+                // Assign materials to Base Body, 3D Genshin Head, & legacy Eye/Brow decals (if present)
                 SkinnedMeshRenderer bodySmr = null;
+                SkinnedMeshRenderer headSmr = null;
                 Renderer eyeLRenderer = null;
                 Renderer eyeRRenderer = null;
 
@@ -656,10 +772,30 @@ namespace Niko.Character.Editor
                     switch (smr.name)
                     {
                         case "Niko_Body":
-                            smr.sharedMaterial = bodyMat;
+                            if (smr.sharedMesh != null && smr.sharedMesh.subMeshCount >= 2)
+                            {
+                                smr.sharedMaterials = new[] { bodyMat, faceMat };
+                            }
+                            else
+                            {
+                                smr.sharedMaterial = bodyMat;
+                            }
                             smr.shadowCastingMode = ShadowCastingMode.On;
                             smr.receiveShadows = true;
                             bodySmr = smr;
+                            break;
+                        case "Niko_Head":
+                            if (smr.sharedMesh != null && smr.sharedMesh.subMeshCount >= 3 && eyesMat != null && eyeOverlayMat != null)
+                            {
+                                smr.sharedMaterials = new[] { faceMat, eyesMat, eyeOverlayMat };
+                            }
+                            else
+                            {
+                                smr.sharedMaterial = faceMat;
+                            }
+                            smr.shadowCastingMode = ShadowCastingMode.On;
+                            smr.receiveShadows = true;
+                            headSmr = smr;
                             break;
                         case "Niko_Eye_L":
                             smr.sharedMaterial = eyeLMat;
@@ -725,6 +861,7 @@ namespace Niko.Character.Editor
                 // Attach modular Niko components
                 NikoCloakPhysics cloakPhysics = nikoRoot.AddComponent<NikoCloakPhysics>();
                 NikoEyeController eyeController = nikoRoot.AddComponent<NikoEyeController>();
+                eyeController.SetHeadRenderer(headSmr != null ? headSmr : bodySmr);
                 eyeController.SetEyeRenderers(eyeLRenderer, eyeRRenderer);
                 NikoRigController rigController = nikoRoot.AddComponent<NikoRigController>();
                 NikoWardrobe wardrobe = nikoRoot.AddComponent<NikoWardrobe>();

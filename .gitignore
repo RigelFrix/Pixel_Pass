@@ -36,6 +36,12 @@ crashlytics-build.properties
 .DS_Store
 Thumbs.db
 
+# Blender autosave backups & Unity crash recovery temp
+*.blend1
+*.blend2
+Assets/_Recovery/
+Assets/_Recovery.meta
+
 # Large reference archives (keep local only; GitHub 100MB limit)
 Dylearn-3D-Pixel-Art-Grass-Demo-main.zip
 3DPixelArt_Tutorial_Vegetation.7z
