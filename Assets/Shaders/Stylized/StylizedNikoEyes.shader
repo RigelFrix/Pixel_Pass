@@ -240,8 +240,8 @@ Shader "Stylized/Niko Eyes"
 
                 if (_StylizedCharLightActive > 0.5h)
                 {
-                    color *= lerp(half3(1.0h, 1.0h, 1.0h), half3(0.80h, 0.84h, 0.92h), saturate(_StylizedWeatherWet) * 0.45h);
-                    color = lerp(color, _StylizedWeatherFogColor.rgb, clamp(_StylizedWeatherFog * 0.40h, 0.0h, 0.32h));
+                    // Gentle cool tint in rain without washing out eye irises into milky fog
+                    color *= lerp(half3(1.0h, 1.0h, 1.0h), half3(0.90h, 0.93h, 0.99h), saturate(_StylizedWeatherWet) * 0.22h);
                 }
 
                 color = MixFog(color, input.fogFactor);

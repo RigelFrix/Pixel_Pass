@@ -52,5 +52,6 @@ half _StylizedCharFaceLiftGlobal;
 half _StylizedWeatherWet;
 half _StylizedWeatherFog;
 half4 _StylizedWeatherFogColor;
+float4 _StylizedSkyParams; // (dawn, storm, heat, gold)
 
 #endif

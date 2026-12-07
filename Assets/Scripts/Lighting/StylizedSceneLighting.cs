@@ -513,7 +513,10 @@ namespace Stylized.Lighting
                     }
                 }
 
-                bool wantFog = currentSample.WeatherFog > 0.08f;
+                // Orthographic cameras use StylizedAtmosphereGrade + sky backdrop instead of RenderSettings.fog,
+                // because URP ComputeFogFactor(positionCS.z) distorts orthographic depth across different near planes.
+                bool isOrthoCam = cachedMainCamera != null && cachedMainCamera.orthographic;
+                bool wantFog = !isOrthoCam && currentSample.WeatherFog > 0.08f;
                 if (RenderSettings.fog != wantFog || lastFogEnabled != wantFog)
                 {
                     RenderSettings.fog = wantFog;

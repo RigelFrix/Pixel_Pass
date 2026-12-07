@@ -209,11 +209,32 @@ namespace Stylized.Lighting.Editor
                 Assert.AreEqual(0.96f, linSun.g, 0.015f, "Fair sun linear G must match Three.js 0.96.");
                 Assert.AreEqual(0.88f, linSun.b, 0.015f, "Fair sun linear B must match Three.js 0.88 (not yellowed).");
 
-                // Three.js MeshToonMaterial divides direct lights by PI (sun=2.95/PI=0.939, hemi=0.62, full cast shadows=1.0).
+                // Three.js MeshToonMaterial divides direct lights by PI (sun=2.95/PI=0.939, hemi=0.62, crisp cool-sky cast shadows=0.98).
                 Assert.AreEqual(0.96f, preset.sunBaseIntensity, 0.02f);
                 Assert.AreEqual(0.62f, preset.ambientBaseIntensity, 0.01f);
-                Assert.AreEqual(0.88f, preset.sunShadowStrength, 0.01f);
+                Assert.AreEqual(0.98f, preset.sunShadowStrength, 0.01f);
                 Assert.AreEqual(0.06f, preset.basePostExposure, 0.01f);
+            }
+            finally
+            {
+                Object.DestroyImmediate(preset);
+            }
+        }
+
+        [Test]
+        public void RainWeather_PreservesReadableOvercastLightingAndRichCharacterPalette()
+        {
+            StylizedLightingPreset preset = ScriptableObject.CreateInstance<StylizedLightingPreset>();
+            try
+            {
+                preset.Evaluate(9.5f, StylizedWeatherKind.Fair, out StylizedLightingSample fair);
+                preset.Evaluate(9.5f, StylizedWeatherKind.Rain, out StylizedLightingSample rain);
+
+                Assert.Greater(rain.SunIntensity, fair.SunIntensity * 0.25f, "Rain should retain soft overcast directional modeling.");
+                Assert.Less(rain.SunIntensity, fair.SunIntensity * 0.55f, "Rain sun must stay noticeably dimmer than Fair.");
+                Assert.Greater(rain.GradeColor.b, rain.GradeColor.r, "Rain grade should stay cool-toned.");
+                Assert.Greater(rain.CharAmbient.b, rain.CharAmbient.r + 0.10f, "Rain character shadow floor should stay rich indigo-blue, not flat grey.");
+                Assert.GreaterOrEqual(rain.CharEyeMult, 0.88f, "Character eyes must stay vivid and readable in rain.");
             }
             finally
             {

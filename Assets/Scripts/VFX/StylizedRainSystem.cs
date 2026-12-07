@@ -185,7 +185,11 @@ namespace Stylized.Vfx
 
             StylizedLightingSample sample = lighting.CurrentSample;
             float rain = sample.Rain;
-            if (rain < 0.03f) return;
+            if (rain < 0.03f)
+            {
+                ClearActiveSplashes();
+                return;
+            }
 
             if (cachedMainCamera == null || !cachedMainCamera.isActiveAndEnabled)
             {
@@ -269,6 +273,8 @@ namespace Stylized.Vfx
             int toSpawn = Mathf.Min(Mathf.FloorToInt(splashCarry), 2);
             splashCarry -= toSpawn;
 
+            Transform ignoredPlayerRoot = ResolveIgnoredPlayerRoot();
+
             for (int s = 0; s < toSpawn; s++)
             {
                 float x = center.x + Random.Range(-radius, radius);
@@ -277,18 +283,21 @@ namespace Stylized.Vfx
                 int hits = Physics.RaycastNonAlloc(origin, Vector3.down, rayHits, 32f, groundLayers, QueryTriggerInteraction.Ignore);
                 if (hits <= 0) continue;
 
-                int best = 0;
-                float bestY = rayHits[0].point.y;
-                for (int h = 1; h < hits; h++)
+                int best = -1;
+                float bestY = float.NegativeInfinity;
+                for (int h = 0; h < hits; h++)
                 {
-                    if (rayHits[h].point.y > bestY)
+                    RaycastHit hit = rayHits[h];
+                    if (hit.normal.y < 0.65f) continue;
+                    if (IsIgnoredCharacterHit(hit.collider, ignoredPlayerRoot)) continue;
+                    if (hit.point.y > bestY)
                     {
-                        bestY = rayHits[h].point.y;
+                        bestY = hit.point.y;
                         best = h;
                     }
                 }
 
-                if (rayHits[best].normal.y < 0.65f) continue;
+                if (best < 0) continue;
 
                 ref SplashState slot = ref splashes[splashCursor];
                 splashCursor = (splashCursor + 1) % splashes.Length;
@@ -296,7 +305,7 @@ namespace Stylized.Vfx
                 slot.Position = rayHits[best].point;
                 slot.Age = 0f;
                 slot.Duration = Random.Range(0.22f, 0.36f);
-                slot.Radius = Random.Range(0.16f, 0.28f) * (0.85f + rain * 0.3f);
+                slot.Radius = Random.Range(0.18f, 0.30f) * (0.85f + rain * 0.3f);
                 slot.Spin = Random.Range(0f, Mathf.PI * 2f);
                 slot.Intensity = Random.Range(0.65f, 1.0f);
                 slot.Active = true;
@@ -355,6 +364,36 @@ namespace Stylized.Vfx
             }
 
             return cam.transform.position + cam.transform.forward * 14f;
+        }
+
+        private void ClearActiveSplashes()
+        {
+            if (splashes == null) return;
+            for (int i = 0; i < splashes.Length; i++)
+            {
+                splashes[i].Active = false;
+            }
+            splashCarry = 0f;
+        }
+
+        private Transform ResolveIgnoredPlayerRoot()
+        {
+            if (GameCameraController.Active != null && GameCameraController.Active.PlayerRoot != null)
+            {
+                return GameCameraController.Active.PlayerRoot;
+            }
+            return focusTarget != null ? focusTarget.root : null;
+        }
+
+        private static bool IsIgnoredCharacterHit(Collider col, Transform playerRoot)
+        {
+            if (col == null) return false;
+            Transform t = col.transform;
+            if (playerRoot != null && (t == playerRoot || t.IsChildOf(playerRoot)))
+            {
+                return true;
+            }
+            return col.gameObject.layer == 7; // Player layer
         }
 
         private static float ResolveVolumeRadius(Camera cam)

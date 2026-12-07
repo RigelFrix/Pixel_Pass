@@ -174,7 +174,7 @@ namespace Niko.Island.Editor
             lib.MatFlowerGold = CreateWorldToonMat("Mat_Island_FlowerGold.mat", IslandMeshFactory.Hex("#ffe066"), null, useVertCol: false, rim: 0.08f, seeThrough: false);
 
             // Emissive / Translucent Materials
-            lib.MatLanternGlow = CreateEmissiveMat("Mat_Island_LanternGlow.mat", IslandMeshFactory.Hex("#ffd98a"), 2.1f);
+            lib.MatLanternGlow = CreateEmissiveMat("Mat_Island_LanternGlow.mat", IslandMeshFactory.Hex("#ffd98a"), 1.48f);
             lib.MatFlameOuter = CreateEmissiveMat("Mat_Island_FlameOuter.mat", IslandMeshFactory.Hex("#ff8a3c"), 2.2f);
             lib.MatFlameInner = CreateEmissiveMat("Mat_Island_FlameInner.mat", IslandMeshFactory.Hex("#ffd36a"), 2.4f);
             lib.MatStarGold = CreateEmissiveMat("Mat_Island_StarGold.mat", IslandMeshFactory.ColStar, 1.85f);
@@ -758,7 +758,9 @@ namespace Niko.Island.Editor
                 AddPart(root.transform, "LanternRoof", peakMesh, iron, new Vector3(0f, 1.75f, 0.70f), Quaternion.identity, new Vector3(0.26f, 0.12f, 0.26f));
                 AddPart(root.transform, "LanternRim", boxMesh, iron, new Vector3(0f, 1.685f, 0.70f), Quaternion.identity, new Vector3(0.15f, 0.025f, 0.15f));
                 AddPart(root.transform, "LanternGlow", flareMesh, glowMat, new Vector3(0f, 1.57f, 0.70f), Quaternion.identity, new Vector3(0.17f, 0.20f, 0.17f), castShadows: false);
-                AddPart(root.transform, "LanternHalo", quadMesh, lanternHaloMat, new Vector3(0f, 1.57f, 0.70f), Quaternion.identity, new Vector3(0.90f, 0.90f, 1f), castShadows: false);
+                GameObject haloGo = AddPart(root.transform, "LanternHalo", quadMesh, lanternHaloMat, new Vector3(0f, 1.57f, 0.70f), Quaternion.identity, new Vector3(0.90f, 0.90f, 1f), castShadows: false);
+                // Match world.js:613 (island.halos.visible = !bloom): keep fallback halo inactive while URP Bloom is on.
+                haloGo.SetActive(false);
                 AddPart(root.transform, "LanternBase", boxMesh, iron, new Vector3(0f, 1.46f, 0.70f), Quaternion.identity, new Vector3(0.075f, 0.03f, 0.075f));
                 AddPart(root.transform, "LanternTip", peakMesh, iron, new Vector3(0f, 1.42f, 0.70f), Quaternion.Euler(180f, 0f, 0f), new Vector3(0.06f, 0.06f, 0.06f));
 
@@ -768,8 +770,8 @@ namespace Niko.Island.Editor
                 Light pt = lightGo.AddComponent<Light>();
                 pt.type = LightType.Point;
                 pt.color = IslandMeshFactory.Hex("#ffcf7a");
-                pt.intensity = 3.8f;
-                pt.range = 7.5f;
+                pt.intensity = 1.1f;
+                pt.range = 5.5f;
                 pt.shadows = LightShadows.None;
 
                 CapsuleCollider cc = root.AddComponent<CapsuleCollider>();

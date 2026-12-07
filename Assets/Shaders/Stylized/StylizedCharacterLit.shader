@@ -207,7 +207,7 @@ Shader "Stylized/Character Lit"
                 return albedo * light.color * band;
             }
 
-            half4 Frag(Varyings input) : SV_Target
+            half4 Frag(Varyings input, bool isFrontFace : SV_IsFrontFace) : SV_Target
             {
                 UNITY_SETUP_INSTANCE_ID(input);
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
@@ -218,6 +218,12 @@ Shader "Stylized/Character Lit"
                 half3 emission = SampleEmission(input.uv, _EmissionColor.rgb, TEXTURE2D_ARGS(_EmissionMap, sampler_EmissionMap));
 
                 half3 normalWS = NormalizeNormalPerPixel(input.normalWS);
+                // Match Three.js DoubleSide (Niko_Hair _Cull: 0): flip back-face normals so hair lock undersides
+                // shade and release shadows cleanly instead of inverting lighting across thin bangs.
+                if (!isFrontFace)
+                {
+                    normalWS = -normalWS;
+                }
                 half3 viewDirWS = SafeNormalize(GetWorldSpaceViewDir(input.positionWS));
                 half4 shadowMask = half4(1.0h, 1.0h, 1.0h, 1.0h);
                 uint meshRenderingLayers = GetMeshRenderingLayer();
@@ -247,7 +253,9 @@ Shader "Stylized/Character Lit"
                 if (IsMatchingLightLayer(mainLight.layerMask, meshRenderingLayers))
             #endif
                 {
-                    directDiffuse += AccumulateDirectLight(mainLight, albedo, normalWS) * cloudDirectMul;
+                    // Exact world.js order: evaluate directDiffuse & cel/hair shadow release BEFORE CLOUD_SHADE,
+                    // so drifting clouds softly tint the character afterward without chopping up hair shadows.
+                    directDiffuse += AccumulateDirectLight(mainLight, albedo, normalWS);
                 }
 
             #if USE_CLUSTER_LIGHT_LOOP
@@ -292,19 +300,34 @@ Shader "Stylized/Character Lit"
                     }
                 }
 
+                // View-space normal (OpenGL +X right, +Y up, +Z toward camera — exact Three.js view-space normal!)
+                half3 normalVS = SafeNormalize((half3)TransformWorldToViewDir(normalWS, true));
+                half3 viewDirVS = unity_OrthoParams.w > 0.5h
+                    ? half3(0.0h, 0.0h, 1.0h)
+                    : SafeNormalize((half3)TransformWorldToViewDir(viewDirWS, true));
+                half3 keyDirVS = SafeNormalize((half3)_CharKeyDir.xyz);
+
                 // Genshin-style 2-tone cel evaluation (RigelFrix world.js withCharLight)
                 half albLum = max(StylizedLuminance(albedo), 0.04h);
                 half dirLum = StylizedLuminance(directDiffuse);
                 half litRatio = clamp(dirLum / albLum, 0.0h, 2.5h);
 
+                // In heavy overcast / rain / storm, direct sun dims dramatically. Preserve crisp 2-tone
+                // Genshin modeling via soft overcast sky-dome key lighting instead of collapsing Niko
+                // into 100% flat shadowCol. (stormT == 0 in Fair weather -> zero change to Fair daylight.)
+                half stormT = _StylizedCharLightActive > 0.5h ? saturate((half)_StylizedSkyParams.y) : 0.0h;
+                half overcastKeyLit = saturate(dot(normalVS, keyDirVS) * 0.58h + 0.26h) *
+                                      (0.68h + 0.32h * saturate(normalWS.y));
+                litRatio = max(litRatio, overcastKeyLit * stormT * 0.74h);
+
                 half celLow = min(_CelThresholdLow, _CelThresholdHigh - 0.001h);
                 half cel = smoothstep(celLow, _CelThresholdHigh, litRatio);
 
-                // Warm subsurface scattering band right along the shadow terminator
+                // Warm subsurface scattering band right along the shadow terminator (cooler/gentler in storm)
                 half sssArg = (litRatio - _SssCenter) / max(_SssWidth, 0.01h);
                 half sssBand = exp(-(sssArg * sssArg));
                 half3 sssTintColor = _IsFace > 0.5h ? _FaceSssColor.rgb : _SssColor.rgb;
-                half3 sssTint = albedo * sssTintColor * sssBand;
+                half3 sssTint = albedo * sssTintColor * (sssBand * lerp(1.0h, 0.65h, stormT));
 
                 // Shadow pole: cool ambient floor with subtle extra lift on face materials
                 half3 charAmbient = _StylizedCharLightActive > 0.5h ? _StylizedCharAmbientGlobal.rgb : _CharAmbientColor.rgb;
@@ -314,16 +337,10 @@ Shader "Stylized/Character Lit"
                 half faceLift = _IsFace > 0.5h ? (charFaceBoost * 0.55h) : 0.0h;
                 half3 shadowCol = albedo * (charAmbient * 1.15h + _ShadowBiasColor.rgb + faceLift);
 
-                // View-space normal (OpenGL +X right, +Y up, +Z toward camera — exact Three.js view-space normal!)
-                half3 normalVS = SafeNormalize((half3)TransformWorldToViewDir(normalWS, true));
-                half3 viewDirVS = unity_OrthoParams.w > 0.5h
-                    ? half3(0.0h, 0.0h, 1.0h)
-                    : SafeNormalize((half3)TransformWorldToViewDir(viewDirWS, true));
-
-                // Lit pole: crisp albedo with camera upper-left warm key highlight + gentle direct fill
-                half3 keyDirVS = SafeNormalize((half3)_CharKeyDir.xyz);
+                // Lit pole: crisp albedo with camera upper-left key highlight + gentle direct fill
                 half keyRamp = smoothstep(0.0h, 0.35h, dot(normalVS, keyDirVS));
-                half3 litCol = albedo * (0.98h + charKey * keyRamp * 0.55h) + directDiffuse * _DirectDiffuseFill;
+                half overcastDim = lerp(1.0h, 0.88h, stormT);
+                half3 litCol = albedo * (0.98h * overcastDim + charKey * keyRamp * 0.55h) + directDiffuse * _DirectDiffuseFill;
 
                 half3 color = lerp(shadowCol, litCol, cel) + sssTint;
 
@@ -337,7 +354,8 @@ Shader "Stylized/Character Lit"
                 half rimLow = min(_RimLow, _RimHigh - 0.001h);
                 half cRim = smoothstep(rimLow, _RimHigh, 1.0h - ndotv) * (0.25h + 0.75h * cel);
                 half rimStrength = _IsHair > 0.5h ? max(_RimStrength, 0.28h) : _RimStrength;
-                color += _RimColor.rgb * (cRim * rimStrength * cloudDirectMul);
+                half3 rimTint = lerp(_RimColor.rgb, half3(0.76h, 0.86h, 1.00h), stormT * 0.65h);
+                color += rimTint * (cRim * rimStrength);
 
                 // Hair angel-ring sheen band in view space (always frames crown cleanly against the camera!)
                 if (_IsHair > 0.5h)
@@ -345,7 +363,7 @@ Shader "Stylized/Character Lit"
                     half sheen = smoothstep(0.62h, 0.86h, normalVS.y) *
                                  smoothstep(0.20h, 0.65h, abs(normalVS.z)) *
                                  cel;
-                    color += _HairSheenColor.rgb * (sheen * _HairSheenStrength * cloudDirectMul);
+                    color += _HairSheenColor.rgb * (sheen * _HairSheenStrength);
                 }
 
                 // RigelFrix smear ridge sheen highlight (world-smear.js lines 227-231)
@@ -356,7 +374,7 @@ Shader "Stylized/Character Lit"
                 }
 
                 // Subtle cool cloud tint matching world.js CLOUD_SHADE(vCharPos, 0.8)
-                color *= lerp(half3(1.0h, 1.0h, 1.0h), half3(0.74h, 0.80h, 0.95h), cloudK * 0.35h);
+                color *= lerp(half3(1.0h, 1.0h, 1.0h), half3(0.76h, 0.82h, 0.96h), cloudK * 0.22h);
 
                 // Warm RigelFrix lamp & campfire bounce onto Niko (world-island.js lamped)
                 color += StylizedEvaluateLampPools(input.positionWS, albedo);
@@ -365,8 +383,12 @@ Shader "Stylized/Character Lit"
 
                 if (_StylizedCharLightActive > 0.5h)
                 {
-                    color *= lerp(half3(1.0h, 1.0h, 1.0h), half3(0.80h, 0.84h, 0.92h), saturate(_StylizedWeatherWet) * 0.45h);
-                    color = lerp(color, _StylizedWeatherFogColor.rgb, clamp(_StylizedWeatherFog * 0.40h, 0.0h, 0.32h));
+                    // Rich rain wetness: deepens cool cloth/hair color and adds a crisp upper wet-sheen rim
+                    // WITHOUT pasting a milky flat weather-fog veil over the foreground character.
+                    half wet = saturate(_StylizedWeatherWet);
+                    color *= lerp(half3(1.0h, 1.0h, 1.0h), half3(0.88h, 0.91h, 0.98h), wet * 0.32h);
+                    half wetRim = smoothstep(0.50h, 0.82h, 1.0h - ndotv) * saturate(normalWS.y * 0.5h + 0.60h) * wet;
+                    color += half3(0.66h, 0.78h, 1.00h) * (wetRim * 0.20h);
                 }
 
                 color = MixFog(color, input.fogFactor);

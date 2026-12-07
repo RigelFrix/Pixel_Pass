@@ -19823,32 +19823,32 @@ MonoBehaviour:
     PoolRadius: 3.6
     PoolYOffset: -0.05
   - PointLight: {fileID: 539639850}
-    BaseIntensity: 3.8
+    BaseIntensity: 1.1
     Phase: 0
     PoolRadius: 3.4
     PoolYOffset: -1.4
   - PointLight: {fileID: 1340272458}
-    BaseIntensity: 3.8
+    BaseIntensity: 1.1
     Phase: 2.6
     PoolRadius: 3.4
     PoolYOffset: -1.4
   - PointLight: {fileID: 1505212449}
-    BaseIntensity: 3.8
+    BaseIntensity: 1.1
     Phase: 3.8999999
     PoolRadius: 3.4
     PoolYOffset: -1.4
   - PointLight: {fileID: 511256548}
-    BaseIntensity: 3.8
+    BaseIntensity: 1.1
     Phase: 6.5
     PoolRadius: 3.4
     PoolYOffset: -1.4
   - PointLight: {fileID: 284162319}
-    BaseIntensity: 3.8
+    BaseIntensity: 1.1
     Phase: 7.7999997
     PoolRadius: 3.4
     PoolYOffset: -1.4
   - PointLight: {fileID: 2000369145}
-    BaseIntensity: 3.8
+    BaseIntensity: 1.1
     Phase: 12.2
     PoolRadius: 3.4
     PoolYOffset: -1.4

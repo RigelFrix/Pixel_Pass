@@ -170,7 +170,7 @@ namespace Niko.Character.Editor
             preset.fillBaseIntensity = 0.09f;
             preset.rimBaseIntensity = 0.075f;
             preset.ambientBaseIntensity = 0.62f;
-            preset.sunShadowStrength = 0.88f;
+            preset.sunShadowStrength = 0.98f;
             preset.basePostExposure = 0.06f;
             EditorUtility.SetDirty(preset);
             return preset;
@@ -263,9 +263,9 @@ namespace Niko.Character.Editor
                 anyAssetChanged = true;
             }
 
-            // 3. Auto-upgrade DefaultDaylightPreset.asset to exact RigelFrix Three.js 1/PI parity (0.96 sun / 0.62 hemi / 0.88 shadow / +0.06 EV)
+            // 3. Auto-upgrade DefaultDaylightPreset.asset to exact RigelFrix Three.js 1/PI parity (0.96 sun / 0.62 hemi / 0.98 shadow / +0.06 EV)
             StylizedLightingPreset preset = AssetDatabase.LoadAssetAtPath<StylizedLightingPreset>(LightingPresetPath);
-            if (preset != null && (Mathf.Abs(preset.sunBaseIntensity - 0.96f) > 0.02f || Mathf.Abs(preset.sunShadowStrength - 0.88f) > 0.02f))
+            if (preset != null && (Mathf.Abs(preset.sunBaseIntensity - 0.96f) > 0.02f || Mathf.Abs(preset.sunShadowStrength - 0.98f) > 0.02f))
             {
                 EnsureDefaultLightingPreset();
                 anyAssetChanged = true;
@@ -373,8 +373,8 @@ namespace Niko.Character.Editor
 
                 Bloom bloom = GetOrAddPersistedVolumeComponent<Bloom>(profile);
                 bloom.threshold.Override(1.24f);
-                bloom.intensity.Override(0.26f);
-                bloom.scatter.Override(0.50f);
+                bloom.intensity.Override(0.16f);
+                bloom.scatter.Override(0.42f);
                 bloom.highQualityFiltering.Override(true);
 
                 Vignette vignette = GetOrAddPersistedVolumeComponent<Vignette>(profile);
@@ -384,7 +384,7 @@ namespace Niko.Character.Editor
                 EditorUtility.SetDirty(profile);
             }
 
-            // Grounded crisp shadows matching world-post.js (single tight 4096 ortho frustum, minimal bias so feet/trunks stay grounded)
+            // Grounded crisp shadows matching world-post.js (4096 2-cascade ortho frustum: tight ~1.1cm near cascade on Niko/hair + 64m island far cascade)
             UniversalRenderPipelineAsset rpAsset = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>(PcRpAssetPath);
             if (rpAsset != null)
             {
@@ -394,11 +394,13 @@ namespace Niko.Character.Editor
                 SerializedProperty distProp = so.FindProperty("m_ShadowDistance");
                 if (distProp != null) distProp.floatValue = 64f;
                 SerializedProperty cascadesProp = so.FindProperty("m_ShadowCascadeCount");
-                if (cascadesProp != null) cascadesProp.intValue = 1;
+                if (cascadesProp != null) cascadesProp.intValue = 2;
+                SerializedProperty split2Prop = so.FindProperty("m_Cascade2Split");
+                if (split2Prop != null) split2Prop.floatValue = 0.25f;
                 SerializedProperty depthBiasProp = so.FindProperty("m_ShadowDepthBias");
-                if (depthBiasProp != null) depthBiasProp.floatValue = 0.015f;
+                if (depthBiasProp != null) depthBiasProp.floatValue = 0.006f;
                 SerializedProperty normalBiasProp = so.FindProperty("m_ShadowNormalBias");
-                if (normalBiasProp != null) normalBiasProp.floatValue = 0.03f;
+                if (normalBiasProp != null) normalBiasProp.floatValue = 0.015f;
                 so.ApplyModifiedPropertiesWithoutUndo();
                 EditorUtility.SetDirty(rpAsset);
             }

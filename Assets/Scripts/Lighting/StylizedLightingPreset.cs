@@ -161,24 +161,24 @@ namespace Stylized.Lighting
         public Color moonColor = new(0.60f, 0.70f, 1.00f, 1f);
 
         [Header("Sun Shadow Settings")]
-        [Range(0f, 1f)] public float sunShadowStrength = 0.88f;
+        [Range(0f, 1f)] public float sunShadowStrength = 0.98f;
 
         [Header("Character Cel Light Floor (world.js charLight)")]
         public Color charAmbientDay = new(0.19f, 0.21f, 0.31f, 1f);
         public Color charAmbientNight = new(0.28f, 0.33f, 0.50f, 1f);
-        public Color charAmbientStorm = new(0.20f, 0.23f, 0.30f, 1f);
+        public Color charAmbientStorm = new(0.17f, 0.21f, 0.34f, 1f);
 
         public Color charKeyDay = new(0.24f, 0.22f, 0.19f, 1f);
         public Color charKeyNight = new(0.26f, 0.28f, 0.36f, 1f);
-        public Color charKeyStorm = new(0.18f, 0.19f, 0.22f, 1f);
+        public Color charKeyStorm = new(0.20f, 0.23f, 0.28f, 1f);
 
         [Range(0f, 0.5f)] public float charFaceDay = 0.14f;
         [Range(0f, 0.5f)] public float charFaceNight = 0.20f;
-        [Range(0f, 0.5f)] public float charFaceStorm = 0.12f;
+        [Range(0f, 0.5f)] public float charFaceStorm = 0.13f;
 
         [Range(0.5f, 1.2f)] public float charEyeDay = 1.00f;
         [Range(0.5f, 1.2f)] public float charEyeNight = 0.88f;
-        [Range(0.5f, 1.2f)] public float charEyeStorm = 0.84f;
+        [Range(0.5f, 1.2f)] public float charEyeStorm = 0.90f;
 
         public static StylizedWeatherChannels GetWeatherPreset(StylizedWeatherKind kind)
         {
@@ -188,16 +188,16 @@ namespace Stylized.Lighting
                     return new StylizedWeatherChannels
                     {
                         Name = "Storm", Wind = 2.6f, Gust = 0.9f, Rain = 1f, Cloud = 1f, Fog = 0.7f, Heat = 0f,
-                        Sun = 0.12f, Hemi = 0.5f, Fill = 0.4f, Rim = 0.18f,
-                        Sky = new Vector3(0.22f, 0.28f, 0.38f), Grade = new Vector3(0.78f, 0.84f, 0.95f),
+                        Sun = 0.18f, Hemi = 0.58f, Fill = 0.52f, Rim = 0.36f,
+                        Sky = new Vector3(0.22f, 0.28f, 0.38f), Grade = new Vector3(0.80f, 0.87f, 0.98f),
                         Water = 1.35f, Bolt = 1f, Clouds = 0.9f, Rays = 0f,
                     };
                 case StylizedWeatherKind.Rain:
                     return new StylizedWeatherChannels
                     {
                         Name = "Rain", Wind = 1.25f, Gust = 0.4f, Rain = 0.62f, Cloud = 0.86f, Fog = 0.42f, Heat = 0f,
-                        Sun = 0.36f, Hemi = 0.66f, Fill = 0.52f, Rim = 0.3f,
-                        Sky = new Vector3(0.40f, 0.47f, 0.57f), Grade = new Vector3(0.86f, 0.89f, 0.96f),
+                        Sun = 0.48f, Hemi = 0.72f, Fill = 0.62f, Rim = 0.48f,
+                        Sky = new Vector3(0.40f, 0.47f, 0.57f), Grade = new Vector3(0.89f, 0.92f, 0.99f),
                         Water = 1.12f, Bolt = 0f, Clouds = 0.85f, Rays = 0f,
                     };
                 case StylizedWeatherKind.Overcast:
@@ -359,7 +359,7 @@ namespace Stylized.Lighting
 
             float sunMul = !isSun
                 ? 0.24f * skyFade * night * (1f - storm * 0.75f)
-                : wx.Sun * day * skyFade * (1f - storm * 0.55f);
+                : wx.Sun * day * skyFade * (1f - storm * 0.48f);
             float hemiMul = Mathf.Lerp(0.62f, wx.Hemi, day) * Mathf.Lerp(1f, 0.75f, heat);
             float fillMul = Mathf.Lerp(0.5f, wx.Fill, day);
             float rimMul = Mathf.Lerp(0.45f, wx.Rim, day) * Mathf.Lerp(1f, 1.15f, gold);
@@ -434,7 +434,7 @@ namespace Stylized.Lighting
                 RimDirectionToSky = rimPositionDirection.sqrMagnitude > 0.0001f ? rimPositionDirection.normalized : new Vector3(-14f, 8f, -6f).normalized,
 
                 SunColor = sunColor,
-                SunIntensity = sunBaseIntensity * sunMul * (1f + lightning * 2.5f),
+                SunIntensity = sunBaseIntensity * sunMul * (1f + lightning * 2.5f) + lightning * sunBaseIntensity * 1.85f,
 
                 FillColor = Color.Lerp(fillColorDay, fillColorNight, night),
                 FillIntensity = fillBaseIntensity * fillMul,

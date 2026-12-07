@@ -100,9 +100,18 @@ Shader "Stylized/Rain Drop"
                 float axisLen = length(axis);
                 axis = axisLen > 1e-4 ? (axis / axisLen) : float3(0.0, -1.0, 0.0);
 
-                float3 toCam = GetCameraPositionWS() - center;
-                float toCamLen = length(toCam);
-                toCam = toCamLen > 1e-4 ? (toCam / toCamLen) : float3(0.0, 0.0, 1.0);
+                float3 toCam;
+                if (unity_OrthoParams.w > 0.5)
+                {
+                    // Orthographic camera: uniform view back direction prevents edge twist (world-rain.js)
+                    toCam = normalize(float3(UNITY_MATRIX_V[2].x, UNITY_MATRIX_V[2].y, UNITY_MATRIX_V[2].z));
+                }
+                else
+                {
+                    toCam = GetCameraPositionWS() - center;
+                    float toCamLen = length(toCam);
+                    toCam = toCamLen > 1e-4 ? (toCam / toCamLen) : float3(0.0, 0.0, 1.0);
+                }
 
                 float3 right = cross(toCam, axis);
                 float rightLen = length(right);

@@ -66,8 +66,10 @@ Shader "Stylized/Rain Splash"
                 float4 param = UNITY_ACCESS_INSTANCED_PROP(Props, _SplashParam);
                 float radius = max(param.y, 0.05);
 
-                float3 center = float3(unity_ObjectToWorld._m03, unity_ObjectToWorld._m13, unity_ObjectToWorld._m23);
-                float3 worldPos = center + float3(IN.positionOS.x * (radius * 2.0), 0.018, IN.positionOS.z * (radius * 2.0));
+                // Must use TransformObjectToWorld (UNITY_MATRIX_M) — raw unity_ObjectToWorld is NOT
+                // remapped to unity_ObjectToWorldArray[unity_InstanceID] in URP 17 instancing!
+                float3 center = TransformObjectToWorld(float3(0.0, 0.0, 0.0));
+                float3 worldPos = center + float3(IN.positionOS.x * (radius * 2.0), 0.035, IN.positionOS.z * (radius * 2.0));
 
                 OUT.positionCS = TransformWorldToHClip(worldPos);
                 OUT.uv = IN.uv;
