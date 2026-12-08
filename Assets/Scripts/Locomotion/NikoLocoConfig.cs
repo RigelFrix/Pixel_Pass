@@ -126,8 +126,8 @@ namespace Niko.Locomotion
         [Header("Traversal Capabilities (Feature Gates)")]
         [Tooltip("Enable ledge grabbing, hanging idle, horizontal shimmy, 180-degree push-off jump, and drop-off (LedgeHangController).")]
         public bool enableLedgeHang = true;
-        [Tooltip("Enable forward-input pull-up from ledge hang onto the deck. Disabled by default while climb-up/mantle is inactive.")]
-        public bool enableLedgePullUp = false;
+        [Tooltip("Enable pulling up from a ledge hang onto the top deck (toward-wall input or neutral/toward Space). Exits gradually via Jog -> Run -> Evolved.")]
+        public bool enableLedgePullUp = true;
         [Tooltip("Enable independent low-obstacle hurdle vaulting (LedgeVaultController).")]
         public bool enableLedgeVault = true;
         [Tooltip("Enable 4-way vertical wall climbing, climb-hop, wall-kick, and short-wall direct climb-up (ClimbTraversalController). Disabled by default while wall climbing is redesigned.")]

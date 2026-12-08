@@ -109,7 +109,7 @@ MonoBehaviour:
   rollBlendOut: 0.1
   rollDistScale: 1
   enableLedgeHang: 1
-  enableLedgePullUp: 0
+  enableLedgePullUp: 1
   enableLedgeVault: 1
   enableClimbing: 0
   climbGrabAnimScale: 1

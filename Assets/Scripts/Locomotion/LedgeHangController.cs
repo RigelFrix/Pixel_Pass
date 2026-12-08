@@ -12,13 +12,15 @@ namespace Niko.Locomotion
     /// - Intentional 180-degree Ledge Push-Off Jump (<see cref="NikoLedgeHangStage.PushOff"/>) when pressing
     ///   Jump together with camera-relative input pointing away from the wall, synchronizing authored
     ///   animation, 180-degree yaw rotation, parabolic launch, and seamless airborne handoff
-    /// - Explicit drop-off (R / X) into falling or grounded locomotion
-    /// - Optional config-gated pull-up (<see cref="NikoLocoConfig.enableLedgePullUp"/>, disabled by default).
+    /// - Pulling up onto the ledge deck (<see cref="NikoLedgeHangStage.PullUp"/>) via toward-wall
+    ///   input or neutral/toward Jump, exiting gradually through Jog -&gt; Run -&gt; Evolved
+    /// - Explicit drop-off (R / X) into falling or grounded locomotion.
     ///
     /// Architectural boundary:
     /// - Completely independent of vertical wall climbing (<see cref="ClimbTraversalController"/>)
     ///   and low-obstacle vaulting (<see cref="LedgeVaultController"/>).
-    /// - Pressing Jump without outward directional input never triggers Push-Off or climbing.
+    /// - Outward directional input + Jump triggers Push-Off (never pull-up or climbing); neutral or
+    ///   toward-wall Jump triggers Pull-Up when <see cref="NikoLocoConfig.enableLedgePullUp"/> is on.
     /// - Short walls (&lt; lipOffsetY + 0.02m) are rejected so overhead hang never clamps hands above the floor.
     /// </summary>
     public sealed class LedgeHangController
@@ -37,6 +39,9 @@ namespace Niko.Locomotion
 
         private Vector3 grabTargetPos;
         private Vector3 pullUpEntryOffset;
+        private Vector3 pushOffOriginWallIn;
+        private Vector3 pushOffOriginLipPos;
+        private float grabStartYaw;
         private bool hadContinuousFwd;
         private bool pushOffLaunched;
 
@@ -193,10 +198,13 @@ namespace Niko.Locomotion
                 return false;
             }
 
-            bool wasAirborne = state.Jumping || state.Falling || state.Airborne;
+            bool wasAirborne = state.Jumping || state.Falling || state.Airborne || state.IsLedgePushingOff;
+            float entryYaw = NikoLocoState.WrapYawRad(state.YawRad);
             poseInertia?.CaptureLive(rig);
             ClearConflictingStates(hit);
             ApplyHitToState(hit);
+            grabStartYaw = wasAirborne ? entryYaw : hit.WallYaw;
+            state.YawRad = grabStartYaw;
 
             float dy = Mathf.Max(0.25f, hit.TopY - rootTransform.position.y);
             float animScale = Mathf.Max(0.25f, config.climbGrabAnimScale);
@@ -236,7 +244,8 @@ namespace Niko.Locomotion
         /// Evaluates Jump while hanging using actual ledge orientation and camera-relative input:
         /// - Outward directional input (Dot(input, WallOut) &gt;= ledgePushOffOutDot) + Jump: triggers
         ///   the synchronized 180-degree Ledge Push-Off Jump.
-        /// - Jump without outward directional input: ignored cleanly (never triggers push-off or climbing).
+        /// - Neutral or toward-wall Jump when <see cref="NikoLocoConfig.enableLedgePullUp"/> is on:
+        ///   triggers Pull-Up onto the ledge deck (exiting gradually into Jog -&gt; Run -&gt; Evolved).
         /// - Already pushing off or pulling up: ignored cleanly (prevents repeat triggers).
         /// </summary>
         public bool OnJumpPressed(
@@ -257,24 +266,35 @@ namespace Niko.Locomotion
                 return false;
             }
 
-            Vector3 flatIn = new Vector3(cameraRelativeInput.x, 0f, cameraRelativeInput.z);
-            if (flatIn.sqrMagnitude < 0.04f)
-            {
-                return false;
-            }
-            flatIn.Normalize();
-
             Vector3 wallOut = state.LedgeWallOut.sqrMagnitude > 1e-4f
                 ? new Vector3(state.LedgeWallOut.x, 0f, state.LedgeWallOut.z).normalized
                 : -WallForwardFallback();
 
-            float awayDot = Vector3.Dot(flatIn, wallOut);
-            if (awayDot < config.ledgePushOffOutDot)
+            Vector3 flatIn = new Vector3(cameraRelativeInput.x, 0f, cameraRelativeInput.z);
+            bool hasInput = flatIn.sqrMagnitude >= 0.04f;
+            if (hasInput)
             {
-                return false;
+                flatIn.Normalize();
+                float awayDot = Vector3.Dot(flatIn, wallOut);
+                if (awayDot >= config.ledgePushOffOutDot)
+                {
+                    return StartPushOff(rig, rootTransform, dustVfx, flatIn, wallOut);
+                }
+
+                // Avoid ambiguous deadzone between sideways and outward-away push-off
+                float towardDot = Vector3.Dot(flatIn, state.LedgeWallIn);
+                if (towardDot < -0.15f)
+                {
+                    return false;
+                }
             }
 
-            return StartPushOff(rig, rootTransform, dustVfx, flatIn, wallOut);
+            if (config.enableLedgePullUp)
+            {
+                return StartPullUp(rig, rootTransform);
+            }
+
+            return false;
         }
 
         /// <summary>
@@ -324,7 +344,8 @@ namespace Niko.Locomotion
                 setRootPos?.Invoke(pos);
 
                 state.ClimbLookWeight = 0f;
-                state.YawRad = state.LedgeWallYaw;
+                float yawDelta = NikoLocoState.WrapYawRad(state.LedgeWallYaw - grabStartYaw);
+                state.YawRad = NikoLocoState.WrapYawRad(grabStartYaw + yawDelta * alignEase);
                 state.MoveDir = state.LedgeWallIn;
                 state.LedgeHangWeight = 1f;
                 state.SpeedMeter = 0f;
@@ -593,6 +614,11 @@ namespace Niko.Locomotion
                 yawDelta -= 2f * Mathf.PI;
             }
 
+            pushOffOriginWallIn = state.LedgeWallIn.sqrMagnitude > 1e-4f
+                ? new Vector3(state.LedgeWallIn.x, 0f, state.LedgeWallIn.z).normalized
+                : WallForwardFallback();
+            pushOffOriginLipPos = state.LedgeLipPos;
+
             state.LedgePushOffMirror = mirror;
             NikoClipId pushClip = ActivePushOffClipId();
             float clipDur = ClipDuration(pushClip, 0.7333f);
@@ -698,6 +724,12 @@ namespace Niko.Locomotion
             {
                 state.FallPeakY = Mathf.Max(state.FallPeakY, rootTransform.position.y);
 
+                // Catch another reachable ledge mid-flight (wall-to-wall / ledge-to-ledge push-off)
+                if (norm >= 0.22f && TryCatchLedgeDuringPushOff(rig, rootTransform, dustVfx))
+                {
+                    return true;
+                }
+
                 // Early floor touchdown during descent hands off cleanly to landing / grounded locomotion
                 float floorY = 0f;
                 bool hasFloor = probeFloor != null && probeFloor(rootTransform.position, out floorY);
@@ -735,6 +767,77 @@ namespace Niko.Locomotion
             return true;
         }
 
+        /// <summary>
+        /// Probes ahead along the active push-off flight trajectory so Niko can catch and hang on
+        /// another ledge mid-flight (wall-to-wall / ledge-to-ledge traversal), while strictly
+        /// rejecting the origin ledge and any obstacle too low to hang from.
+        /// </summary>
+        private bool TryCatchLedgeDuringPushOff(
+            NikoRigController rig,
+            Transform rootTransform,
+            NikoFootDustVfx dustVfx)
+        {
+            if (!config.enableLedgeHang || probe == null || rootTransform == null)
+            {
+                return false;
+            }
+
+            Vector3 travelDir = state.AirVel.sqrMagnitude > 0.04f
+                ? new Vector3(state.AirVel.x, 0f, state.AirVel.z).normalized
+                : state.LedgePushOffDir;
+            if (travelDir.sqrMagnitude < 0.04f)
+            {
+                return false;
+            }
+            travelDir.Normalize();
+
+            Vector3 pos = rootTransform.position;
+            if (!probe.ProbeLedge(pos, travelDir, out ClimbLedgeHit hit, maxDist: 1.45f, minStepH: config.climbMantleMinDy))
+            {
+                return false;
+            }
+
+            // Never re-grab the origin ledge we just pushed off from
+            Vector3 hitLip = new Vector3(hit.LipX, hit.TopY, hit.LipZ);
+            if (Vector3.Dot(hit.WallIn, pushOffOriginWallIn) > 0.55f &&
+                Vector3.Distance(hitLip, pushOffOriginLipPos) < 1.35f)
+            {
+                return false;
+            }
+
+            if (Vector3.Dot(travelDir, hit.WallIn) < 0.35f)
+            {
+                return false;
+            }
+
+            // Full overhead hanging clearance below the target lip (never hang on low hurdles)
+            if (hit.TopY - hit.BaseY < LipY + 0.02f)
+            {
+                return false;
+            }
+
+            float dy = hit.Dy;
+            if (dy < config.climbMantleMinDy || dy > config.climbMantleMaxDy)
+            {
+                return false;
+            }
+
+            // If push-off apex clears the target ledge top cleanly, let Niko land on top instead of snagging
+            if (ClimbSurfaceProbe.WouldJumpApexClearTop(pos.y, state.VelY, config.fallGravity, hit.TopY))
+            {
+                return false;
+            }
+
+            if (!ClimbSurfaceProbe.IsWithinAirborneReach(pos, hit, maxReach: 1.24f))
+            {
+                return false;
+            }
+
+            DevLog.Action("LedgeHang", "PushOffCatch",
+                $"dy={dy:F2} topY={hit.TopY:F2} wallIn=({hit.WallIn.x:F2},{hit.WallIn.z:F2})");
+            return StartGrab(rig, rootTransform, dustVfx, hit);
+        }
+
         private void FinishPushOffToAirborne(NikoRigController rig, Transform rootTransform)
         {
             float endYaw = NikoLocoState.WrapYawRad(state.LedgePushOffStartYawRad + state.LedgePushOffYawDeltaRad);
@@ -747,7 +850,7 @@ namespace Niko.Locomotion
             state.LedgeHangStage = NikoLedgeHangStage.None;
             state.LedgeHangWeight = 0f;
             state.LedgeHangTimer = 0f;
-            state.LedgeHangCooldownT = 0.38f;
+            state.LedgeHangCooldownT = 0f;
             state.ClimbLookWeight = 0f;
 
             state.Falling = true;

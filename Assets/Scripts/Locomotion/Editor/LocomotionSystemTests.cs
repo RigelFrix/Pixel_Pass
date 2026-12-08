@@ -812,7 +812,7 @@ namespace Niko.Locomotion.Editor
         }
 
         [Test]
-        public void LedgeHang_GrabsShimmiesDropsAndNeverTriggersDisabledClimbingOrPullUp()
+        public void LedgeHang_GrabsShimmiesPullsUpDropsAndNeverTriggersWallClimbing()
         {
             NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
             NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
@@ -820,14 +820,19 @@ namespace Niko.Locomotion.Editor
             try
             {
                 Assert.IsTrue(cfg.enableLedgeHang);
-                Assert.IsFalse(cfg.enableClimbing);
-                Assert.IsFalse(cfg.enableLedgePullUp, "Ledge pull-up / mantle must stay disabled by default.");
+                Assert.IsTrue(cfg.enableLedgePullUp, "Ledge pull-up from hang must be enabled by default.");
+                Assert.IsFalse(cfg.enableClimbing, "Vertical wall climbing must stay disabled by default.");
 
                 lib.climbLipOffsetY = 1.7335f;
                 lib.climbLipOffsetOut = 0.3644f;
                 lib.climbTopLandingInset = 0.4527f;
                 lib.climbWallStandOff = 0.40f;
                 lib.climbGrabContactTime = 7f / 30f;
+                lib.climbUpLastFrame = 3;
+                lib.climbUpRootTimes = new[] { 0f, 0.5f, 1.0f, 1.541f };
+                lib.climbUpCurve = new[] { 0f, 0.35f, 0.85f, 1.0f };
+                lib.climbFwdCurve = new[] { 0f, 0.15f, 0.70f, 1.0f };
+                lib.climbToeFloor = new[] { 0.05f, 0.45f, 0.90f, 1.70f };
 
                 float SampleStep(float x, float z, float refY) => z >= 1.0f ? 2.60f : 0f;
                 ClimbSurfaceProbe probe = new(SampleStep, lib.climbTopLandingInset, lib.climbWallStandOff);
@@ -845,7 +850,7 @@ namespace Niko.Locomotion.Editor
                     setRootPos: p => rootGo.transform.position = p,
                     snapRootY: y => { Vector3 p = rootGo.transform.position; p.y = y; rootGo.transform.position = p; });
 
-                // 1. Grab -> Settle into Hang -> Shimmy Left/Right -> Backward/Forward input never triggers climbing or disabled pull-up -> DropOff
+                // 1. Grab -> Settle into Hang -> Shimmy Left/Right -> Backward input never triggers wall climb -> DropOff
                 NikoLocoState state = new() { JumpAirborne = true, VelY = -0.5f };
                 LedgeHangController hang = new(state, cfg, lib, new PoseInertiaBridge(), probe);
                 rootGo.transform.position = new Vector3(0f, 1.00f, 0.45f);
@@ -857,25 +862,9 @@ namespace Niko.Locomotion.Editor
                 Assert.AreEqual(NikoLedgeHangStage.Hang, state.LedgeHangStage);
                 Assert.AreEqual(NikoClipId.ClimbHang, state.LedgeHangMotion);
 
-                // Forward input toward wall while hanging must NOT pull up or climb when disabled
-                for (int i = 0; i < 20; i++) StepHang(hang, Vector3.forward);
-                Assert.IsTrue(state.LedgeHanging);
-                Assert.AreEqual(NikoLedgeHangStage.Hang, state.LedgeHangStage);
-                Assert.IsFalse(state.Climbing);
-
                 // Backward input on tall ledge must NOT switch into vertical wall climbing
                 for (int i = 0; i < 12; i++) StepHang(hang, Vector3.back);
                 Assert.IsTrue(state.LedgeHanging);
-                Assert.AreEqual(NikoLedgeHangStage.Hang, state.LedgeHangStage);
-                Assert.IsFalse(state.Climbing);
-
-                // Neutral Jump, Toward-Wall Jump, and Sideways Jump must NOT trigger PushOff or PullUp
-                Assert.IsFalse(hang.OnJumpPressed(null, rootGo.transform, null, Vector3.zero),
-                    "Neutral Jump without outward input must not trigger PushOff or PullUp.");
-                Assert.IsFalse(hang.OnJumpPressed(null, rootGo.transform, null, Vector3.forward),
-                    "Toward-wall Jump must not trigger PushOff or disabled climbing.");
-                Assert.IsFalse(hang.OnJumpPressed(null, rootGo.transform, null, Vector3.right),
-                    "Pure sideways Jump must not trigger PushOff.");
                 Assert.AreEqual(NikoLedgeHangStage.Hang, state.LedgeHangStage);
                 Assert.IsFalse(state.Climbing);
 
@@ -894,6 +883,42 @@ namespace Niko.Locomotion.Editor
                 hang.DropOff(null, rootGo.transform, _ => 0f, p => rootGo.transform.position = p);
                 Assert.IsFalse(state.LedgeHanging);
                 Assert.IsTrue(state.Falling && state.Airborne);
+
+                // 2. Pull-Up via neutral Space -> completes onto deck at slower Jog speed (even with Shift held)
+                state = new NikoLocoState { JumpAirborne = true, VelY = -0.5f, ShiftHeld = true };
+                hang = new LedgeHangController(state, cfg, lib, new PoseInertiaBridge(), probe);
+                rootGo.transform.position = new Vector3(0f, 1.00f, 0.45f);
+                Assert.IsTrue(hang.TryAttach(null, rootGo.transform, null, Vector3.forward, true, false, false));
+                for (int i = 0; i < 40; i++) StepHang(hang, Vector3.zero);
+                Assert.IsTrue(hang.OnJumpPressed(null, rootGo.transform, null, Vector3.zero),
+                    "Neutral Space while hanging must trigger Ledge PullUp.");
+                Assert.AreEqual(NikoLedgeHangStage.PullUp, state.LedgeHangStage);
+                Assert.IsFalse(state.Climbing, "Ledge PullUp is owned by LedgeHangController, not ClimbTraversalController.");
+
+                bool finishedPullUp = false;
+                for (int i = 0; i < 180; i++)
+                {
+                    if (!StepHang(hang, Vector3.forward))
+                    {
+                        finishedPullUp = true;
+                        break;
+                    }
+                }
+                Assert.IsTrue(finishedPullUp, "Ledge PullUp must finish cleanly onto the deck.");
+                Assert.IsFalse(state.LedgeHanging);
+                Assert.AreEqual(NikoGaitTier.Jog, state.GaitTier, "Post-PullUp must start in Jog for gradual Jog -> Run -> Evolved acceleration.");
+                Assert.Less(state.SpeedMeter, cfg.jogSpeed);
+                Assert.Greater(state.SpeedMeter, cfg.jogSpeed * 0.60f);
+
+                // 3. Pull-Up via pressing toward the ledge while settled in Hang
+                state = new NikoLocoState { JumpAirborne = true, VelY = -0.5f };
+                hang = new LedgeHangController(state, cfg, lib, new PoseInertiaBridge(), probe);
+                rootGo.transform.position = new Vector3(0f, 1.00f, 0.45f);
+                Assert.IsTrue(hang.TryAttach(null, rootGo.transform, null, Vector3.forward, true, false, false));
+                for (int i = 0; i < 40; i++) StepHang(hang, Vector3.zero);
+                StepHang(hang, Vector3.forward);
+                Assert.AreEqual(NikoLedgeHangStage.PullUp, state.LedgeHangStage,
+                    "Pressing toward the ledge after settling must trigger Ledge PullUp.");
             }
             finally
             {
@@ -1048,6 +1073,37 @@ namespace Niko.Locomotion.Editor
                 Assert.IsFalse(state.LedgeHanging);
                 Assert.IsFalse(state.Airborne, "Touching floor during PushOff must clear Airborne cleanly.");
                 Assert.AreEqual(0f, rootGo.transform.position.y, 0.03f, "Early floor landing must seat root at floor height.");
+
+                // 4. Ledge-to-ledge catch: pushing off +Z ledge (z >= 1.0) across a gap catches opposite -Z ledge (z <= -2.0)
+                float SampleFacingLedges(float x, float z, float refY) => (z >= 1.0f || z <= -2.0f) ? 2.60f : 0f;
+                ClimbSurfaceProbe probeGap = new(SampleFacingLedges, lib.climbTopLandingInset, lib.climbWallStandOff);
+                state = new NikoLocoState { JumpAirborne = true, VelY = -0.5f };
+                landing = new MoveLandingController(state, cfg, lib, inertia, clock);
+                hang = new LedgeHangController(state, cfg, lib, inertia, probeGap, clock, landing);
+                rootGo.transform.position = new Vector3(0f, 1.00f, 0.45f);
+                Assert.IsTrue(hang.TryAttach(null, rootGo.transform, null, Vector3.forward, true, false, false));
+                for (int i = 0; i < 40; i++) StepHang(hang, Vector3.zero, 0f);
+                Assert.AreEqual(NikoLedgeHangStage.Hang, state.LedgeHangStage);
+                Assert.Greater(state.LedgeWallIn.z, 0.9f, "Initial hang must face +Z ledge.");
+
+                // Trigger 180 PushOff away (-Z) toward opposite ledge at z = -2.0
+                Assert.IsTrue(hang.OnJumpPressed(null, rootGo.transform, null, Vector3.back));
+                Assert.AreEqual(NikoLedgeHangStage.PushOff, state.LedgeHangStage);
+
+                bool caughtOppositeLedge = false;
+                for (int i = 0; i < 90; i++)
+                {
+                    StepHang(hang, Vector3.back, 0f);
+                    if (state.LedgeHangStage == NikoLedgeHangStage.Grab && state.LedgeWallIn.z < -0.9f)
+                    {
+                        caughtOppositeLedge = true;
+                        break;
+                    }
+                }
+                Assert.IsTrue(caughtOppositeLedge, "180 PushOff reaching an opposite ledge must catch and hang on it.");
+                Assert.IsTrue(state.LedgeHanging);
+                Assert.Less(state.LedgeWallIn.z, -0.9f, "Caught opposite ledge must face -Z.");
+                Assert.IsFalse(state.Climbing);
             }
             finally
             {
