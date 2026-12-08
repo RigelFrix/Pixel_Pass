@@ -60,7 +60,11 @@ Material:
     - _DstBlend: 0
     - _DstBlendAlpha: 0
     - _FaceLightBoost: 0.14
+    - _HairBackfaceDarken: 0
+    - _HairCreaseStrength: 0
+    - _HairCreaseThreshold: 0.26
     - _HairSheenStrength: 0.22
+    - _HairTipGradient: 0
     - _IsFace: 0
     - _IsHair: 1
     - _OutlineDarken: 1
@@ -90,6 +94,7 @@ Material:
     - _Color: {r: 1, g: 1, b: 1, a: 1}
     - _EmissionColor: {r: 0, g: 0, b: 0, a: 0}
     - _FaceSssColor: {r: 0.583, g: 0.397, b: 0.248, a: 1}
+    - _HairInkColor: {r: 0.31999996, g: 0.36999997, b: 0.54999995, a: 1}
     - _HairSheenColor: {r: 0.977, g: 0.986, b: 1, a: 1}
     - _RimColor: {r: 1, g: 0.973, b: 0.926, a: 1}
     - _ShadowBiasColor: {r: 0.248, g: 0.294, b: 0.424, a: 1}

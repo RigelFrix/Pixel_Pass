@@ -34,6 +34,11 @@ Shader "Stylized/Character Lit"
         [Toggle] _IsHair("Hair Material Mode", Float) = 0.0
         _HairSheenColor("Hair Angel Ring Color", Color) = (0.977, 0.986, 1.0, 1.0)
         _HairSheenStrength("Hair Angel Ring Strength", Range(0.0, 1.0)) = 0.22
+        _HairInkColor("Hair Crease & Depth Tint", Color) = (0.32, 0.37, 0.55, 1.0)
+        _HairCreaseStrength("Hair Strand Crease Ink", Range(0.0, 1.0)) = 0.0
+        _HairCreaseThreshold("Hair Crease Sensitivity", Range(0.05, 1.0)) = 0.26
+        _HairBackfaceDarken("Hair Inner Lock Depth", Range(0.0, 1.0)) = 0.0
+        _HairTipGradient("Hair Underside Cool Depth", Range(0.0, 1.0)) = 0.0
 
         [Header(Albedo Tinted Outline)]
         [Toggle] _OutlineEnabled("Enable Outline", Float) = 1.0
@@ -224,6 +229,21 @@ Shader "Stylized/Character Lit"
                 {
                     normalWS = -normalWS;
                 }
+
+                // Hair volume depth: separate inner back-facing shells & downward lock undersides on light/white hair
+                // so front bangs pop off the inner cap and bright Angel-Ring highlights don't clip into flat white.
+                if (_IsHair > 0.5h)
+                {
+                    if (!isFrontFace && _HairBackfaceDarken > 0.001h)
+                    {
+                        albedo *= lerp(half3(1.0h, 1.0h, 1.0h), _HairInkColor.rgb, _HairBackfaceDarken);
+                    }
+                    if (_HairTipGradient > 0.001h)
+                    {
+                        half underT = smoothstep(0.35h, -0.55h, normalWS.y);
+                        albedo *= lerp(half3(1.0h, 1.0h, 1.0h), lerp(half3(1.0h, 1.0h, 1.0h), _HairInkColor.rgb, 0.55h), underT * _HairTipGradient);
+                    }
+                }
                 half3 viewDirWS = SafeNormalize(GetWorldSpaceViewDir(input.positionWS));
                 half4 shadowMask = half4(1.0h, 1.0h, 1.0h, 1.0h);
                 uint meshRenderingLayers = GetMeshRenderingLayer();
@@ -357,13 +377,26 @@ Shader "Stylized/Character Lit"
                 half3 rimTint = lerp(_RimColor.rgb, half3(0.76h, 0.86h, 1.00h), stormT * 0.65h);
                 color += rimTint * (cRim * rimStrength);
 
-                // Hair angel-ring sheen band in view space (always frames crown cleanly against the camera!)
+                // Hair angel-ring sheen band + crisp inner-strand crease & lock-edge anime ink
                 if (_IsHair > 0.5h)
                 {
                     half sheen = smoothstep(0.62h, 0.86h, normalVS.y) *
                                  smoothstep(0.20h, 0.65h, abs(normalVS.z)) *
                                  cel;
                     color += _HairSheenColor.rgb * (sheen * _HairSheenStrength);
+
+                    if (_HairCreaseStrength > 0.001h)
+                    {
+                        // Normal-discontinuity ink along sharp hair lock ridges/seams + subtle grazing lock contour
+                        float3 dnx = ddx((float3)normalVS);
+                        float3 dny = ddy((float3)normalVS);
+                        half nGrad = (half)sqrt(dot(dnx, dnx) + dot(dny, dny));
+                        half crease = smoothstep(_HairCreaseThreshold, _HairCreaseThreshold + 0.24h, nGrad);
+                        half lockEdge = smoothstep(0.30h, 0.07h, ndotv) * (isFrontFace ? 0.68h : 0.35h);
+                        half hairInkMask = saturate(max(crease, lockEdge * 0.72h)) * _HairCreaseStrength;
+                        half3 hairLineCol = _HairInkColor.rgb * (0.42h + 0.18h * cel);
+                        color = lerp(color, hairLineCol, hairInkMask);
+                    }
                 }
 
                 // RigelFrix smear ridge sheen highlight (world-smear.js lines 227-231)
@@ -534,6 +567,12 @@ Shader "Stylized/Character Lit"
                     half3(0.16h, 0.13h, 0.20h),
                     baseInk * half3(0.22h, 0.17h, 0.24h),
                     0.5h) + half3(0.012h, 0.008h, 0.018h);
+
+                if (_IsHair > 0.5h && _HairCreaseStrength > 0.001h)
+                {
+                    // Keep white/silver hair's outer silhouette ink crisp cool indigo-slate rather than pale grey
+                    genshinInk = lerp(genshinInk, _HairInkColor.rgb * 0.34h, 0.65h);
+                }
 
                 half3 color = genshinInk * _OutlineDarken;
                 color = MixFog(color, input.fogFactor);

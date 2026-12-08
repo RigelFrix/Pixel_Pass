@@ -248,7 +248,7 @@ namespace Niko.Locomotion
             bool pullActive = inDecel || gaitBlending || walkTrans;
             float transitionUrgency = inDecel ? (0.75f * smoothEnv) : ((gaitBlending || walkTrans) ? 0.68f : 0f);
             float maxPullY = inDecel ? 0.085f : ((gaitBlending || walkTrans) ? 0.075f : 0f);
-            bool allowLock = (state.SpeedMeter > 0.15f || inDecel) && activity > 0.1f;
+            bool allowLock = !state.Turning180 && (state.SpeedMeter > 0.15f || inDecel) && activity > 0.1f;
 
             Vector3 fwd = rootTransform.forward;
             fwd.y = 0f;

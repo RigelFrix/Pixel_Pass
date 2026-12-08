@@ -144,7 +144,7 @@ namespace Niko.Locomotion.Editor
 
         #endregion
 
-        private const string SessionVerifiedKey = "NikoJsonClipImporter.VerifiedV1";
+        private const string SessionVerifiedKey = "NikoJsonClipImporter.VerifiedV9";
 
         static NikoJsonClipImporter()
         {
@@ -180,13 +180,15 @@ namespace Niko.Locomotion.Editor
                     existingLib.climbUp != null &&
                     existingLib.climbVault != null &&
                     existingLib.climbWall != null &&
-                    existingLib.climbShimmyLeft != null)
+                    existingLib.climbShimmyLeft != null &&
+                    existingLib.poseSamples != null &&
+                    existingLib.poseSamples.Count == 39)
                 {
                     SessionState.SetBool(SessionVerifiedKey, true);
                     return;
                 }
 
-                // Existing library predates climb migration: reimport clips & populate library without switching scenes.
+                // Existing library predates latest clip set: reimport clips & populate library without switching scenes.
                 ImportAllInternal(wireScene: false, saveScene: false);
                 SessionState.SetBool(SessionVerifiedKey, true);
                 return;

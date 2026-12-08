@@ -625,12 +625,23 @@ namespace Niko.Character.Editor
                 MaterialsDir + "/Niko_Hair.mat",
                 charShader,
                 null,
-                Color.white,
-                outlineWidth: 0.78f,
+                new Color(0.89f, 0.915f, 0.965f, 1f),
+                outlineWidth: 1.12f,
                 useOutlineVertexAlpha: false,
                 isFace: false,
                 isHair: true,
                 doubleSided: true);
+            if (hairMat != null)
+            {
+                hairMat.SetFloat("_OutlineDarken", 0.72f);
+                hairMat.SetFloat("_HairSheenStrength", 0.28f);
+                hairMat.SetFloat("_HairCreaseStrength", 0.58f);
+                hairMat.SetFloat("_HairCreaseThreshold", 0.26f);
+                hairMat.SetFloat("_HairBackfaceDarken", 0.42f);
+                hairMat.SetFloat("_HairTipGradient", 0.22f);
+                hairMat.SetColor("_HairInkColor", new Color(0.32f, 0.37f, 0.55f, 1f));
+                EditorUtility.SetDirty(hairMat);
+            }
 
             // Layered Genshin Eye & Brow materials
             Material eyeLMat = CreateOrUpdateEyeMaterial(MaterialsDir + "/Niko_Eye_L.mat", eyeShader, "L", isBrow: false, renderQueue: 3003);

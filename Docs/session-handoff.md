@@ -1,6 +1,6 @@
 # Pixel_Pass Migration — Session Export & Machine Handoff
 
-- **Updated:** 2026-12-07
+- **Updated:** 2026-12-08
 - **Repository:** `Pixel_Pass` (`https://github.com/RigelFrix/Pixel_Pass.git`), branch `main`
 - **Source Reference Repo:** sibling folder `../RigelFrix.github.io` (Three.js Niko game prototype)
 - **Unity Version:** `6000.3.10f1` (URP `17.5.0`, Cinemachine `3.1.7`, Input System `1.20.0`, Test Framework `1.7.0`)
@@ -12,6 +12,13 @@
 When you open this repository on the new machine, point your AI agent to this file or paste:
 
 > Read `.agents/rules/core-memory.md`, `.agents/rules/anim-migration-memory.md`, `Docs/character-blend-context.md`, and `Docs/session-handoff.md`. Verify `Assets/Scenes/Island.unity` and `Assets/Scenes/MovementGym.unity` in Unity Play Mode, run EditMode tests, and continue the migration from `../RigelFrix.github.io` (next milestone: Player Combat & Weapons).
+
+### Latest Local Update Summary (2026-12-08 — Where We Left Off)
+- **Hair shader depth & crease ink (`StylizedCharacterLit.shader`, `StylizedCharacterLitInput.hlsl`, `RigelFrixSetupTool.cs`, character `.mat`s):** Added `_HairInkColor`, `_HairCreaseStrength`, `_HairCreaseThreshold`, `_HairBackfaceDarken`, and `_HairTipGradient` so white/silver anime hair keeps inner-shell separation, underside cool depth, normal-discontinuity strand crease ink, and cool indigo-slate silhouette outlines (`Niko_Hair.mat` synced in `RigelFrixSetupTool.cs`).
+- **Direct walking steering & Foot IK 180 fix (`MoveDirectionClassifier.cs`, `NikoLocomotionController.cs`, `NikoFootIK.cs`, `LocomotionSystemTests.cs`):** Restricted arc-steering, `PathOmega` curvature, chest twist, and carve bank strictly to run/sprint speeds (`IsArcTurnEligible()` + `arcRunBlend`) so walking steers directly onto input with zero arc U-turns or bank (`WalkingGait_DoesNotTriggerArcTurnsOrPathCurvature` test added). Disabled `NikoFootIK` XZ ankle-pinning (`allowLock = !state.Turning180 && ...`) during 180° turns to prevent ankle drag.
+- **Walk 180° turn removed (back to clean 39-clip set):** An experimental walking 180° pivot (`WalkTurn180`) was prototyped and then cleanly removed per user preference. `NikoJsonClipImporter.cs` (`VerifiedV9`, `poseSamples.Count == 39` guard) and `NikoAnimationLibrary.asset` are cleanly synced to the exact 39-clip locomotion + climbing set.
+- **New Blender MCP humanoid animation skill (`.agents/skills/blender-mcp-humanoid-animation/SKILL.md`):** Saved and adopted the 5-step live Blender MCP humanoid rigging/animation workflow (inspect armature/constraints first, safe `POSE` mode + clean `Action`, pelvis-driven weight & counter-rotation, `BEZIER`/`AUTO_CLAMPED` F-Curves, viewport visual verification via Blender MCP `look`).
+  - **Important Control Rig note (`Art/Niko/Niko_Source.blend`):** `Ctrl_LegPole_IK_Left/Right` have `CHILD_OF` constraints on `Ctrl_Foot_IK_Left/Right` (not `Ctrl_Master`), so keep leg poles at neutral `(0, 0, 0)` when animating foot IK — world-space pole offsets double-rotate on 180° turns and flip IK knees backward.
 
 ### Machine Transfer Checklist
 1. **Pull latest `main`:** All changes from this session are committed and pushed directly to `origin/main`.
@@ -108,7 +115,7 @@ Locked into `.agents/rules/core-memory.md` (mirrored in `.cursor/rules/core-memo
 ### Already Verified (Passed)
 - `powershell -ExecutionPolicy Bypass -File Tools\compile-check.ps1`:
   - `Assembly-CSharp-check OK` (**86 files**, 0 errors)
-  - `Assembly-CSharp-Editor-check OK` (**23 files**, 0 errors)
+  - `Assembly-CSharp-Editor-check OK` (**25 files**, 0 errors)
 
 ### Quick Play Mode Eye-Check on the New Machine
 1. Open `Assets/Scenes/Island.unity` and press Play:

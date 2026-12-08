@@ -1134,8 +1134,10 @@ namespace Niko.Locomotion
                 state.YawRad = curYaw;
             }
 
+            float arcRunBlend = Mathf.Clamp01((state.SpeedMeter - (config.jogSpeed + config.runGaitEnterOffset * 0.5f)) / Mathf.Max(0.1f, config.sprintSpeed - config.jogSpeed));
+
             float twistGoal = 0f;
-            if (moving && !hasLockTarget && !state.Turning180 && !activeSpecial && input.sqrMagnitude > 0.0001f)
+            if (moving && arcRunBlend > 0.01f && !hasLockTarget && !state.Turning180 && !activeSpecial && input.sqrMagnitude > 0.0001f)
             {
                 float intentYaw = Mathf.Atan2(input.x, input.z);
                 float faceToTravel = NikoLocoState.WrapYawRad(state.YawRad - curYaw);
@@ -1144,7 +1146,7 @@ namespace Niko.Locomotion
                     ? Mathf.Sign(state.PathOmega) * Mathf.Abs(travelToIntent)
                     : travelToIntent;
                 float sprintAmt = Mathf.Clamp01(state.Sprint);
-                twistGoal = Mathf.Clamp((faceToTravel + signedIntent) * Mathf.Lerp(0.4f, 0.85f, sprintAmt), -0.7f, 0.7f);
+                twistGoal = Mathf.Clamp((faceToTravel + signedIntent) * Mathf.Lerp(0.4f, 0.85f, sprintAmt) * arcRunBlend, -0.7f, 0.7f);
             }
             state.ChestTwist = NikoLocoState.Damp(state.ChestTwist, twistGoal, moving ? 26f : 18f, dt);
 
@@ -1184,14 +1186,13 @@ namespace Niko.Locomotion
                 }
             }
 
-            float speedRatio = Mathf.Clamp01((state.SpeedMeter - config.jogSpeed * 0.5f) / Mathf.Max(0.1f, config.sprintSpeed - config.jogSpeed * 0.5f));
             float omega = state.PathOmega;
-            float maxBank = Mathf.Lerp(config.bankMaxRad * 0.55f, config.bankMaxRad, speedRatio);
-            float targetBank = (moving && !hasLockTarget && !state.Turning180 && !activeSpecial)
-                ? Mathf.Clamp(-omega * (config.bankGainBase + config.bankGainSprint * speedRatio), -maxBank, maxBank)
+            float maxBank = Mathf.Lerp(config.bankMaxRad * 0.55f, config.bankMaxRad, arcRunBlend);
+            float targetBank = (moving && arcRunBlend > 0.01f && !hasLockTarget && !state.Turning180 && !activeSpecial)
+                ? Mathf.Clamp(-omega * (config.bankGainBase + config.bankGainSprint * arcRunBlend) * arcRunBlend, -maxBank, maxBank)
                 : 0f;
-            float targetLead = (moving && !hasLockTarget && !state.Turning180 && !activeSpecial)
-                ? Mathf.Clamp(omega * (0.10f + 0.08f * state.Sprint), -0.32f, 0.32f)
+            float targetLead = (moving && arcRunBlend > 0.01f && !hasLockTarget && !state.Turning180 && !activeSpecial)
+                ? Mathf.Clamp(omega * (0.10f + 0.08f * state.Sprint) * arcRunBlend, -0.32f, 0.32f)
                 : 0f;
             float bankDamp = !moving
                 ? 16f

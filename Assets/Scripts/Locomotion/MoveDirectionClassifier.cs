@@ -58,6 +58,14 @@ namespace Niko.Locomotion
         public bool CommitFromEvolved => commitFromEvolved;
         public bool ArcActive => arcActive;
 
+        /// <summary>
+        /// Arc turns and curvature-limited steering only apply at run/sprint speeds (above walk/jog).
+        /// </summary>
+        public bool IsArcTurnEligible()
+        {
+            return state.SpeedMeter > cfg.jogSpeed + cfg.runGaitEnterOffset || state.Sprint > 0.08f;
+        }
+
         public MoveDirectionClassifier(NikoLocoState locoState, NikoLocoConfig config, PoseInertiaBridge inertia)
         {
             state = locoState;
@@ -183,6 +191,7 @@ namespace Niko.Locomotion
             float gapSec = neutralGapT;
             neutralGapT = 0f;
             Vector3 inDir = flatInput.normalized;
+            bool allowArc = IsArcTurnEligible();
 
             if (!hasLastActive)
             {
@@ -229,13 +238,21 @@ namespace Niko.Locomotion
                         arcSign = 0f;
                         arcExpiresT = 0f;
                     }
-                    else
+                    else if (allowArc)
                     {
                         float crossYaw = inDir.x * lastActiveDir.z - inDir.z * lastActiveDir.x;
                         float stepSign = Mathf.Abs(crossYaw) > 1e-4f ? Mathf.Sign(crossYaw) : 0f;
                         arcActive = true;
                         arcExpiresT = cfg.dirArcHoldSec;
                         if (stepSign != 0f) arcSign = stepSign;
+                        directPending = false;
+                        directTimer = 0f;
+                    }
+                    else
+                    {
+                        arcActive = false;
+                        arcSign = 0f;
+                        arcExpiresT = 0f;
                         directPending = false;
                         directTimer = 0f;
                     }
@@ -254,6 +271,13 @@ namespace Niko.Locomotion
                         if (directTimer <= 0f) directPending = false;
                     }
                 }
+            }
+
+            if (!allowArc && arcActive)
+            {
+                arcActive = false;
+                arcSign = 0f;
+                arcExpiresT = 0f;
             }
 
             bool useCommitRef = commitTimer > 0f && (state.Stopping || !state.WasMoving || gapSec > 0f);
@@ -290,7 +314,7 @@ namespace Niko.Locomotion
             {
                 kind = NikoDirectionKind.Direct180;
             }
-            else if (arcActive || travelDot < 0.98f)
+            else if (allowArc && (arcActive || travelDot < 0.98f))
             {
                 kind = NikoDirectionKind.Arc;
             }
@@ -327,8 +351,10 @@ namespace Niko.Locomotion
                 return travelYaw;
             }
 
-            if ((!state.WasMoving && !recentMoveGap) || state.MoveDir.sqrMagnitude < 0.001f)
+            if ((!state.WasMoving && !recentMoveGap) || state.MoveDir.sqrMagnitude < 0.001f || !IsArcTurnEligible())
             {
+                // Walking/jogging steers directly onto input without wide arc U-turns;
+                // visual facing rotates smoothly in StepFacingAndLean.
                 state.MoveDir = inputDir;
                 state.PathOmega = 0f;
                 return desiredYaw;

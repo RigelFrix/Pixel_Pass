@@ -723,5 +723,47 @@ namespace Niko.Locomotion.Editor
                 Object.DestroyImmediate(cfg);
             }
         }
+
+        [Test]
+        public void WalkingGait_DoesNotTriggerArcTurnsOrPathCurvature()
+        {
+            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
+            try
+            {
+                NikoLocoState state = new()
+                {
+                    MoveDir = Vector3.left,
+                    WasMoving = true,
+                    SpeedMeter = cfg.jogSpeed,
+                    Sprint = 0f,
+                };
+                MoveDirectionClassifier dir = new(state, cfg, new PoseInertiaBridge());
+                dir.SyncTravel(Vector3.left);
+                dir.Evaluate(Vector3.left, 0.05f);
+
+                // Gradual A -> W -> D while walking must NOT trigger Arc steering or curved PathOmega
+                DirectionEvalResult walkW = dir.Evaluate(Vector3.forward, 0.016f);
+                Assert.IsFalse(dir.IsArcTurnEligible(), "Walking speed must not be eligible for arc turns.");
+                Assert.IsFalse(walkW.ArcActive, "Walking turn must not activate ArcActive.");
+                Assert.IsFalse(state.ArcSteering, "Walking turn must keep ArcSteering false.");
+                Assert.AreNotEqual(NikoDirectionKind.Arc, walkW.Kind, "Walking turn must not classify as Arc.");
+
+                dir.StepSteering(Vector3.forward, 0.016f, recentMoveGap: false, walkW, currentFaceYawRad: -Mathf.PI * 0.5f);
+                Assert.AreEqual(0f, state.PathOmega, 1e-4f, "Walking turn must steer directly without curved PathOmega.");
+                Assert.Greater(Vector3.Dot(state.MoveDir, Vector3.forward), 0.99f, "Walking MoveDir must align directly to input.");
+
+                // At running speed, the same turn cleanly enables arc steering
+                state.SpeedMeter = cfg.runSpeed;
+                state.Sprint = 0.65f;
+                DirectionEvalResult runD = dir.Evaluate(Vector3.right, 0.016f);
+                Assert.IsTrue(dir.IsArcTurnEligible(), "Running speed must enable arc turns.");
+                Assert.IsTrue(runD.ArcActive);
+                Assert.AreEqual(NikoDirectionKind.Arc, runD.Kind);
+            }
+            finally
+            {
+                Object.DestroyImmediate(cfg);
+            }
+        }
     }
 }
