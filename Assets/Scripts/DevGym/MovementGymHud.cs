@@ -187,14 +187,26 @@ namespace Niko.DevGym
             }
 
             string tag = s.GaitTier.ToString().ToUpperInvariant();
-            if (s.Climbing)
+            if (s.LedgeHanging)
+            {
+                tag = s.LedgeHangStage switch
+                {
+                    NikoLedgeHangStage.Grab => "LEDGE (GRAB)",
+                    NikoLedgeHangStage.PushOff => "LEDGE (PUSH-OFF 180)",
+                    NikoLedgeHangStage.PullUp => "LEDGE (PULL-UP)",
+                    _ => s.LedgeHangShimmyBlend > 0.35f ? "LEDGE (SHIMMY)" : "LEDGE (HANG)",
+                };
+            }
+            else if (s.Vaulting)
+            {
+                tag = "VAULT";
+            }
+            else if (s.Climbing)
             {
                 tag = s.ClimbMode switch
                 {
-                    NikoClimbMode.Grab => s.ClimbStage == NikoClimbStage.WallGrab ? "CLIMB (WALL CATCH)" : "CLIMB (GRAB)",
-                    NikoClimbMode.Vault => "CLIMB (VAULT)",
+                    NikoClimbMode.WallGrab => "CLIMB (WALL CATCH)",
                     NikoClimbMode.ClimbUp => "CLIMB (CLIMB-UP)",
-                    NikoClimbMode.Hang => s.ClimbShimmyBlend > 0.35f ? "CLIMB (SHIMMY)" : "CLIMB (HANG)",
                     NikoClimbMode.Wall => s.ClimbMoveBlend > 0.35f ? "CLIMB (WALL)" : "CLIMB (WALL IDLE)",
                     _ => "CLIMB",
                 };
@@ -522,8 +534,8 @@ namespace Niko.DevGym
 
             // 2C. Shortcuts Legend (.dev-gym-shortcuts with #ffd873 gold keys)
             string shortcuts =
-                "<color=#ffd873><b>[WASD]</b></color> Move/Climb · <color=#ffd873><b>Shift</b></color> Run · hold 0.65s → Sprint\n" +
-                "<color=#ffd873><b>[Space]</b></color> Jump / Climb-Up / Wall-Kick · <color=#ffd873><b>[R/X]</b></color> Roll / Drop\n" +
+                "<color=#ffd873><b>[WASD]</b></color> Move / Shimmy · <color=#ffd873><b>Shift</b></color> Run · hold 0.65s → Sprint\n" +
+                "<color=#ffd873><b>[Space]</b></color> Jump / Away+Space Push-Off · <color=#ffd873><b>[R/X]</b></color> Roll / Drop\n" +
                 "<color=#ffd873><b>[T]</b></color> Lock-On · <color=#ffd873><b>[M-Click]</b></color> Face/Lock · <color=#ffd873><b>[R-Drag]</b></color> Orbit · <color=#ffd873><b>[Scroll]</b></color> Zoom";
             Text shortcutTxt = CreateText("Shortcuts", detailsContainer.transform, shortcuts, 11, FontStyle.Normal, TextMuted);
             shortcutTxt.supportRichText = true;

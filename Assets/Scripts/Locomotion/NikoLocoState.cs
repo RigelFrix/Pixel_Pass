@@ -33,25 +33,29 @@ namespace Niko.Locomotion
         Direct180 = 3,
     }
 
-    public enum NikoClimbMode
+    public enum NikoLedgeHangStage
     {
         None = 0,
         Grab = 1,
         Hang = 2,
-        ClimbUp = 3,
-        Vault = 4,
-        Wall = 5,
+        PullUp = 3,
+        PushOff = 4,
+    }
+
+    public enum NikoClimbMode
+    {
+        None = 0,
+        WallGrab = 1,
+        ClimbUp = 2,
+        Wall = 3,
     }
 
     public enum NikoClimbStage
     {
         None = 0,
-        GrabSettle = 1,
-        WallGrab = 2,
-        HangIdle = 3,
-        ClimbUp = 4,
-        Vault = 5,
-        WallClimb = 6,
+        WallGrab = 1,
+        ClimbUp = 2,
+        WallClimb = 3,
     }
 
     /// <summary>
@@ -195,20 +199,54 @@ namespace Niko.Locomotion
         // Lock-On Strafe
         public float LockStrafePhase;
 
-        // Climbing, Ledge Hanging, Shimmy & Vaulting (move-climb.js)
+        // Ledge Hanging & Lateral Shimmy (owned solely by LedgeHangController)
+        public bool LedgeHanging;
+        public NikoLedgeHangStage LedgeHangStage = NikoLedgeHangStage.None;
+        public NikoClipId LedgeHangMotion = NikoClipId.ClimbHang;
+        public float LedgeHangTimer;
+        public float LedgeHangDur;
+        public float LedgeHangWeight;
+        public float LedgeHangT;
+        public float LedgeHangHoldFwdT;
+        public float LedgeHangIdleTime;
+        public float LedgeHangShimmyPhase;
+        public float LedgeHangShimmyBlend;
+        public float LedgeHangCooldownT;
+        public float LedgePullUpStartTime;
+        public bool LedgePushOffMirror;
+        public float LedgePushOffStartYawRad;
+        public float LedgePushOffYawDeltaRad;
+        public Vector3 LedgePushOffDir = Vector3.back;
+        public Vector3 LedgeWallIn = Vector3.forward;
+        public Vector3 LedgeWallOut = Vector3.back;
+        public float LedgeWallYaw;
+        public Vector3 LedgeLipPos;
+        public Vector3 LedgeTopPos;
+        public float LedgeTopY;
+        public float LedgeBaseY;
+        public Vector3 LedgeStartPos;
+
+        // Low-Obstacle Vault (owned solely by LedgeVaultController)
+        public bool Vaulting;
+        public float VaultTimer;
+        public float VaultDur;
+        public float VaultWeight;
+        public float VaultCooldownT;
+        public Vector3 VaultWallIn = Vector3.forward;
+        public float VaultWallYaw;
+        public Vector3 VaultStartPos;
+        public Vector3 VaultTopPos;
+
+        // Vertical Climbing Traversal (owned solely by ClimbTraversalController; disabled by default)
         public bool Climbing;
         public NikoClimbMode ClimbMode = NikoClimbMode.None;
         public NikoClimbStage ClimbStage = NikoClimbStage.None;
-        public NikoClipId ClimbMotion = NikoClipId.ClimbHang;
+        public NikoClipId ClimbMotion = NikoClipId.ClimbWall;
         public float ClimbTimer;
         public float ClimbStartTime;
         public float ClimbDur;
         public float ClimbWeight;
         public float ClimbPhase;
-        public float ClimbIdleTime;
-        public float ClimbHangT;
-        public float ClimbHangHoldFwdT;
-        public float ClimbShimmyBlend;
         public float ClimbMoveBlend;
         public float ClimbHopT;
         public float ClimbCooldownT;
@@ -221,13 +259,20 @@ namespace Niko.Locomotion
         public float ClimbTopY;
         public float ClimbBaseY;
         public Vector3 ClimbStartPos;
+
+        // Approach ledge head-aim target (read by NikoHeadAim)
         public Vector3 ClimbLookTarget;
         public float ClimbLookWeight;
 
-        public bool IsInSpecialMove => Jumping || Rolling || HardLanding || MediumLanding || Climbing;
+        public bool IsLedgeGrabbing => LedgeHanging && LedgeHangStage == NikoLedgeHangStage.Grab;
+        public bool IsLedgeHangIdle => LedgeHanging && LedgeHangStage == NikoLedgeHangStage.Hang;
+        public bool IsLedgePushingOff => LedgeHanging && LedgeHangStage == NikoLedgeHangStage.PushOff;
+        public bool IsInTraversal => LedgeHanging || Vaulting || Climbing;
+
+        public bool IsInSpecialMove => Jumping || Rolling || HardLanding || MediumLanding || IsInTraversal;
 
         public bool IsBusyForAim =>
-            Jumping || Rolling || Turning180 || Stopping || Falling || HardLanding || MediumLanding || Climbing;
+            Jumping || Rolling || Turning180 || Stopping || Falling || HardLanding || MediumLanding || IsInTraversal;
 
         public static float WrapYawRad(float yaw) => Mathf.Atan2(Mathf.Sin(yaw), Mathf.Cos(yaw));
 

@@ -123,7 +123,17 @@ namespace Niko.Locomotion
         public float rollBlendOut = 0.10f;
         public float rollDistScale = 1.0f;
 
-        [Header("Climbing, Hanging & Vaulting (move-climb.js / climb-surface.js)")]
+        [Header("Traversal Capabilities (Feature Gates)")]
+        [Tooltip("Enable ledge grabbing, hanging idle, horizontal shimmy, 180-degree push-off jump, and drop-off (LedgeHangController).")]
+        public bool enableLedgeHang = true;
+        [Tooltip("Enable forward-input pull-up from ledge hang onto the deck. Disabled by default while climb-up/mantle is inactive.")]
+        public bool enableLedgePullUp = false;
+        [Tooltip("Enable independent low-obstacle hurdle vaulting (LedgeVaultController).")]
+        public bool enableLedgeVault = true;
+        [Tooltip("Enable 4-way vertical wall climbing, climb-hop, wall-kick, and short-wall direct climb-up (ClimbTraversalController). Disabled by default while wall climbing is redesigned.")]
+        public bool enableClimbing = false;
+
+        [Header("Ledge Hanging, Vaulting & Recoverable Climbing")]
         public float climbGrabAnimScale = 1.0f;
         public float climbMantleAnimScale = 1.0f;
         public float climbApproachScanDist = 2.4f;
@@ -145,6 +155,14 @@ namespace Niko.Locomotion
         public float climbHopDur = 0.28f;
         public float climbBlendIn = 0.08f;
         public float climbBlendOut = 0.12f;
+
+        [Header("Ledge Push-Off 180 Jump")]
+        [Tooltip("Outward horizontal launch speed (m/s) when pushing off a ledge with Jump + away input.")]
+        public float ledgePushOffOutSpeed = 5.4f;
+        [Tooltip("Initial upward velocity (m/s) at push-off release (peaks near mid-turn apex under fallGravity).")]
+        public float ledgePushOffUpVel = 7.4f;
+        [Tooltip("Minimum dot product between camera-relative input and outward wall normal to trigger Ledge Push-Off.")]
+        public float ledgePushOffOutDot = 0.45f;
 
         [Header("Arc Banking & Carve Lean (world-loco.js / procedural-pose.js)")]
         [Tooltip("Maximum sprint carve lean angle in radians (~0.55 rad = ~31.5 deg).")]

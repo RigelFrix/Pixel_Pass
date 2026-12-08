@@ -108,6 +108,10 @@ MonoBehaviour:
   rollBlendIn: 0.06
   rollBlendOut: 0.1
   rollDistScale: 1
+  enableLedgeHang: 1
+  enableLedgePullUp: 0
+  enableLedgeVault: 1
+  enableClimbing: 0
   climbGrabAnimScale: 1
   climbMantleAnimScale: 1
   climbApproachScanDist: 2.4
@@ -129,6 +133,9 @@ MonoBehaviour:
   climbHopDur: 0.28
   climbBlendIn: 0.08
   climbBlendOut: 0.12
+  ledgePushOffOutSpeed: 5.4
+  ledgePushOffUpVel: 7.4
+  ledgePushOffOutDot: 0.45
   bankMaxRad: 0.55
   bankGainBase: 0.095
   bankGainSprint: 0.145

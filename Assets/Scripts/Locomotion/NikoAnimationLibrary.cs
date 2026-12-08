@@ -45,6 +45,8 @@ namespace Niko.Locomotion
         ClimbWallRight = 36,
         ClimbShimmyLeft = 37,
         ClimbShimmyRight = 38,
+        LedgePushOff = 39,
+        LedgePushOffMirror = 40,
     }
 
     [Serializable]
@@ -183,6 +185,12 @@ namespace Niko.Locomotion
         public float[] climbVaultUpCurve;
         public float[] climbVaultFwdCurve;
 
+        [Header("Ledge Push-Off 180 Jump")]
+        public AnimationClip ledgePushOff;
+        public AnimationClip ledgePushOffMirror;
+        public float[] ledgePushOffYawCurve;
+        public float ledgePushOffYawDeltaDeg = -180f;
+
         [Header("Pre-Baked Phase Match & End-Pose Tables (Auto-Built by Importer)")]
         public List<NikoClipPoseSamples> poseSamples = new();
 
@@ -231,6 +239,8 @@ namespace Niko.Locomotion
                 case NikoClipId.ClimbWallRight: return climbWallRight;
                 case NikoClipId.ClimbShimmyLeft: return climbShimmyLeft;
                 case NikoClipId.ClimbShimmyRight: return climbShimmyRight;
+                case NikoClipId.LedgePushOff: return ledgePushOff;
+                case NikoClipId.LedgePushOffMirror: return ledgePushOffMirror;
                 default: return null;
             }
         }

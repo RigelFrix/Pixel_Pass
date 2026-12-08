@@ -57,7 +57,7 @@ namespace Niko.Locomotion
             if (!rig.TryGetBone("LeftFoot", out Transform leftFoot) || leftFoot == null) return false;
             if (!rig.TryGetBone("RightFoot", out Transform rightFoot) || rightFoot == null) return false;
 
-            if (!moving && state.Walk < 0.03f && !state.Jumping && !state.Rolling && !state.Climbing && idleWeight > 0.94f)
+            if (!moving && state.Walk < 0.03f && !state.Jumping && !state.Rolling && !state.IsInTraversal && idleWeight > 0.94f)
             {
                 float hL = leftFoot.position.y - floor;
                 float hR = rightFoot.position.y - floor;
@@ -189,7 +189,7 @@ namespace Niko.Locomotion
                 return;
             }
 
-            if (state.Jumping || state.Airborne || state.Falling || state.Climbing ||
+            if (state.Jumping || state.Airborne || state.Falling || state.IsInTraversal ||
                 state.HardLanding || state.MediumLanding || state.Rolling || hasLockTarget)
             {
                 activity = 0f;

@@ -56,7 +56,9 @@ namespace Niko.Locomotion
         private MoveJumpController jumpLoco;
         private MoveRollController rollLoco;
         private ClimbSurfaceProbe climbProbe;
-        private MoveClimbController climbLoco;
+        private LedgeHangController ledgeHangLoco;
+        private LedgeVaultController ledgeVaultLoco;
+        private ClimbTraversalController climbLoco;
         private NikoGravityPhysics gravityPhysics;
         private NikoHeadAim headAim;
         private NikoFootIK footIK;
@@ -258,7 +260,9 @@ namespace Niko.Locomotion
             float landingInset = animationLibrary.climbTopLandingInset > 0.05f ? animationLibrary.climbTopLandingInset : 0.4527f;
             float wallStandOff = animationLibrary.climbWallStandOff > 0.05f ? animationLibrary.climbWallStandOff : 0.40f;
             climbProbe = new ClimbSurfaceProbe(SampleClimbSurfaceHeight, landingInset, wallStandOff);
-            climbLoco = new MoveClimbController(state, config, animationLibrary, poseInertia, strideClock, climbProbe, jumpLoco);
+            ledgeHangLoco = new LedgeHangController(state, config, animationLibrary, poseInertia, climbProbe, strideClock, landingLoco);
+            ledgeVaultLoco = new LedgeVaultController(state, config, animationLibrary, poseInertia, strideClock, climbProbe);
+            climbLoco = new ClimbTraversalController(state, config, animationLibrary, poseInertia, strideClock, climbProbe, jumpLoco);
             gravityPhysics = new NikoGravityPhysics(state, config);
             gravityPhysics.RecordSafeGround(transform.position, transform.eulerAngles.y);
             headAim = new NikoHeadAim();
@@ -355,6 +359,20 @@ namespace Niko.Locomotion
             state.Turn180Weight = 0f;
             state.Rolling = false;
             state.RollWeight = 0f;
+            state.LedgeHanging = false;
+            state.LedgeHangStage = NikoLedgeHangStage.None;
+            state.LedgeHangWeight = 0f;
+            state.LedgeHangTimer = 0f;
+            state.LedgeHangT = 0f;
+            state.LedgeHangHoldFwdT = 0f;
+            state.LedgeHangIdleTime = 0f;
+            state.LedgeHangShimmyBlend = 0f;
+            state.LedgeHangCooldownT = 0f;
+            state.LedgePullUpStartTime = 0f;
+            state.Vaulting = false;
+            state.VaultWeight = 0f;
+            state.VaultTimer = 0f;
+            state.VaultCooldownT = 0f;
             state.Climbing = false;
             state.ClimbMode = NikoClimbMode.None;
             state.ClimbStage = NikoClimbStage.None;
@@ -362,7 +380,6 @@ namespace Niko.Locomotion
             state.ClimbLookWeight = 0f;
             state.ClimbHopT = 0f;
             state.ClimbCooldownT = 0f;
-            state.ClimbShimmyBlend = 0f;
             state.ClimbMoveBlend = 0f;
             state.AirVel = Vector3.zero;
             state.Bank = 0f;
@@ -410,10 +427,27 @@ namespace Niko.Locomotion
             bool hasLockTarget = TryGetLockTargetFocus(out Vector3 targetFocus);
             lastFrameHasLock = hasLockTarget;
 
+            ledgeHangLoco.TickCooldown(dt);
+            ledgeVaultLoco.TickCooldown(dt);
             climbLoco.TickCooldown(dt);
 
             // Immediate action dispatch — never buffered across states
-            if (state.Climbing)
+            if (state.LedgeHanging)
+            {
+                if (jumpPressed)
+                {
+                    ledgeHangLoco.OnJumpPressed(rigController, transform, footDustVfx, liveInput);
+                }
+                else if (rollPressed || dropClimbPressed)
+                {
+                    ledgeHangLoco.DropOff(rigController, transform, SampleFloor, SetRootPositionForClimb);
+                }
+            }
+            else if (state.Vaulting)
+            {
+                // Low-obstacle vault owns the body until top-out; ignore conflicting action presses.
+            }
+            else if (state.Climbing)
             {
                 if (jumpPressed)
                 {
@@ -471,12 +505,55 @@ namespace Niko.Locomotion
             bool moving;
             bool startedStopFromMove = false;
 
-            if (state.Climbing)
+            if (state.LedgeHanging)
+            {
+                bool stillHanging = ledgeHangLoco.Step(
+                    rigController,
+                    transform,
+                    cameraImpulse,
+                    footDustVfx,
+                    dt,
+                    liveInput,
+                    ProbeFloor,
+                    MoveRootDelta,
+                    SetRootPositionForClimb,
+                    SetRootY);
+                moving = stillHanging || (!state.Falling && !landingLoco.IsActive && liveInput.sqrMagnitude > 0.0001f);
+                direction.ClearCommit();
+                if (!stillHanging)
+                {
+                    direction.SyncTravel(state.MoveDir);
+                    if (!state.Falling && !landingLoco.IsActive && liveInput.sqrMagnitude > 0.0001f)
+                    {
+                        StepFreeRoamMove(liveInput, dt, shiftHeld, stopNorm, dirIntent);
+                        moving = true;
+                    }
+                }
+            }
+            else if (state.Vaulting)
+            {
+                bool stillVaulting = ledgeVaultLoco.Step(
+                    rigController,
+                    dt,
+                    liveInput,
+                    SetRootPositionForClimb);
+                moving = stillVaulting || liveInput.sqrMagnitude > 0.0001f;
+                direction.ClearCommit();
+                if (!stillVaulting)
+                {
+                    direction.SyncTravel(state.MoveDir);
+                    if (liveInput.sqrMagnitude > 0.0001f)
+                    {
+                        StepFreeRoamMove(liveInput, dt, shiftHeld, stopNorm, dirIntent);
+                        moving = true;
+                    }
+                }
+            }
+            else if (state.Climbing)
             {
                 bool stillClimbing = climbLoco.Step(
                     rigController,
                     transform,
-                    footDustVfx,
                     dt,
                     liveInput,
                     SampleFloor,
@@ -519,21 +596,13 @@ namespace Niko.Locomotion
                     }
                 }
 
-                // Airborne jump-to-ledge/wall grab (ballistic apex & reach guards inside TryAttach)
+                // Airborne jump-to-vault / ledge-hang / (optional) wall-climb attachment
                 if (stillJumping && !state.JumpLanded && state.JumpAirborne && !hasLockTarget && liveInput.sqrMagnitude > 0.04f)
                 {
-                    climbLoco.TryAttach(
-                        rigController,
-                        transform,
-                        footDustVfx,
-                        liveInput,
-                        fromJump: true,
-                        fromFall: false,
-                        fromGround: false,
-                        SetRootPositionForClimb);
+                    TryAttachTraversal(liveInput, fromJump: true, fromFall: false, fromGround: false);
                 }
 
-                if (state.Climbing)
+                if (state.IsInTraversal)
                 {
                     moving = true;
                     direction.ClearCommit();
@@ -588,7 +657,7 @@ namespace Niko.Locomotion
                 StepFreeRoamMove(input, dt, isSprint, stopNorm, dirIntent);
                 moving = true;
 
-                // Grounded wall push auto-vault / auto-climb / short-wall climb-up
+                // Grounded wall push auto-vault / ledge-hang / (optional) short-wall climb
                 if (!hasLockTarget && !state.Falling && !state.Airborne && liveInput.sqrMagnitude > 0.25f)
                 {
                     Vector3 flatMoved = transform.position - beforeMove;
@@ -597,15 +666,7 @@ namespace Niko.Locomotion
                     float forwardProgress = Vector3.Dot(flatMoved, pushDir);
                     if (forwardProgress < config.jogSpeed * dt * 0.28f)
                     {
-                        climbLoco.TryAttach(
-                            rigController,
-                            transform,
-                            footDustVfx,
-                            pushDir,
-                            fromJump: false,
-                            fromFall: false,
-                            fromGround: true,
-                            SetRootPositionForClimb);
+                        TryAttachTraversal(pushDir, fromJump: false, fromFall: false, fromGround: true);
                     }
                 }
             }
@@ -639,16 +700,18 @@ namespace Niko.Locomotion
                 if (stopDelta.sqrMagnitude > 1e-10f) MoveRootHorizontal(stopDelta);
             }
 
-            // Grounding & airborne ledge-drop gravity loop (bypassed while climbing)
-            if (!state.Climbing)
+            // Grounding & airborne ledge-drop gravity loop (bypassed during traversal)
+            if (!state.IsInTraversal)
             {
                 StepVerticalAndFalling(dt, liveInput, moving, hasLockTarget);
             }
 
-            // Approach ledge head-aim scan while moving, jumping, or falling toward a climbable surface
-            if (!state.Climbing)
+            // Approach ledge head-aim scan while moving, jumping, or falling toward a traversable ledge
+            if (!state.IsInTraversal)
             {
-                bool canScanApproach = !hasLockTarget &&
+                bool anyTraversalEnabled = config.enableLedgeHang || config.enableLedgeVault || config.enableClimbing;
+                bool canScanApproach = anyTraversalEnabled &&
+                                       !hasLockTarget &&
                                        !state.Turning180 &&
                                        !state.Rolling &&
                                        !state.HardLanding &&
@@ -952,11 +1015,32 @@ namespace Niko.Locomotion
             return false;
         }
 
+        private bool TryAttachTraversal(Vector3 approachDir, bool fromJump, bool fromFall, bool fromGround)
+        {
+            if (ledgeVaultLoco.TryAttach(rigController, transform, footDustVfx, approachDir, fromJump, fromFall, fromGround))
+            {
+                return true;
+            }
+
+            if (ledgeHangLoco.TryAttach(rigController, transform, footDustVfx, approachDir, fromJump, fromFall, fromGround))
+            {
+                return true;
+            }
+
+            if (config.enableClimbing &&
+                climbLoco.TryAttach(rigController, transform, footDustVfx, approachDir, fromJump, fromFall, fromGround))
+            {
+                return true;
+            }
+
+            return false;
+        }
+
         private void StepVerticalAndFalling(float dt, Vector3 liveInput, bool moving, bool hasLockTarget)
         {
             bool hasFloor = ProbeFloor(transform.position, out float floor);
             lastFloorY = floor;
-            if (state.Jumping || state.Climbing) return;
+            if (state.Jumping || state.IsInTraversal) return;
 
             if (state.Falling)
             {
@@ -967,17 +1051,9 @@ namespace Niko.Locomotion
                 state.FallPeakY = Mathf.Max(state.FallPeakY, transform.position.y);
                 state.FallTimer += dt;
 
-                // Mid-fall ledge/wall catch while pressing toward a surface
+                // Mid-fall ledge catch / vault / (optional) wall climb while pressing toward a surface
                 if (!hasLockTarget && liveInput.sqrMagnitude > 0.04f &&
-                    climbLoco.TryAttach(
-                        rigController,
-                        transform,
-                        footDustVfx,
-                        liveInput,
-                        fromJump: false,
-                        fromFall: true,
-                        fromGround: false,
-                        SetRootPositionForClimb))
+                    TryAttachTraversal(liveInput, fromJump: false, fromFall: true, fromGround: false))
                 {
                     return;
                 }
@@ -1153,7 +1229,7 @@ namespace Niko.Locomotion
 
             if (!hasLockTarget)
             {
-                bool exitFacingLock = state.Turning180 || state.Rolling || landingLoco.IsActive ||
+                bool exitFacingLock = state.Turning180 || state.IsLedgePushingOff || state.Rolling || landingLoco.IsActive ||
                                       (poseInertia.Active && poseInertia.Kind == "out");
                 if (exitFacingLock)
                 {
@@ -1164,7 +1240,7 @@ namespace Niko.Locomotion
                 {
                     float turn = NikoLocoState.WrapYawRad(state.YawRad - curYaw);
                     float faceRate = moving ? (21.5f - state.Sprint * 4.0f) : 10f;
-                    if (state.Climbing)
+                    if (state.IsInTraversal)
                     {
                         faceRate = 16.0f;
                     }
@@ -1251,6 +1327,14 @@ namespace Niko.Locomotion
             else if (state.MediumLandWeight > 0f) state.MediumLandWeight = NikoLocoState.Damp(state.MediumLandWeight, 0f, 24f, dt);
             if (!state.MediumLanding && state.MediumLandWeight < 0.005f) state.MediumLandWeight = 0f;
 
+            if (state.LedgeHanging) state.LedgeHangWeight = 1f;
+            else if (state.LedgeHangWeight > 0f) state.LedgeHangWeight = NikoLocoState.Damp(state.LedgeHangWeight, 0f, 24f, dt);
+            if (!state.LedgeHanging && state.LedgeHangWeight < 0.005f) state.LedgeHangWeight = 0f;
+
+            if (state.Vaulting) state.VaultWeight = 1f;
+            else if (state.VaultWeight > 0f) state.VaultWeight = NikoLocoState.Damp(state.VaultWeight, 0f, 24f, dt);
+            if (!state.Vaulting && state.VaultWeight < 0.005f) state.VaultWeight = 0f;
+
             if (state.Climbing) state.ClimbWeight = 1f;
             else if (state.ClimbWeight > 0f) state.ClimbWeight = NikoLocoState.Damp(state.ClimbWeight, 0f, 24f, dt);
             if (!state.Climbing && state.ClimbWeight < 0.005f) state.ClimbWeight = 0f;
@@ -1321,7 +1405,10 @@ namespace Niko.Locomotion
             float effRollW = state.RollWeight;
             float effHardLandW = state.HardLandWeight;
             float effMedLandW = state.MediumLandWeight;
+            float effLedgeHangW = state.LedgeHangWeight;
+            float effVaultW = state.VaultWeight;
             float effClimbW = state.ClimbWeight;
+            float effTraversalW = Mathf.Max(effLedgeHangW, Mathf.Max(effVaultW, effClimbW));
 
             float motionSuppress = Mathf.Max(
                 effStopW,
@@ -1329,7 +1416,7 @@ namespace Niko.Locomotion
                     effTurn180W,
                     Mathf.Max(
                         effJumpW + effFallW,
-                        Mathf.Max(effRollW, Mathf.Max(effHardLandW, Mathf.Max(effMedLandW, effClimbW))))));
+                        Mathf.Max(effRollW, Mathf.Max(effHardLandW, Mathf.Max(effMedLandW, effTraversalW))))));
             float gaitWeight = state.Walk * (1f - motionSuppress);
             bool liveGait = (!state.Stopping || holdSprintInStop) && !inSpecialMove;
 
@@ -1442,72 +1529,20 @@ namespace Niko.Locomotion
                 animDriver.SetClip(NikoClipId.HardLand, effHardLandW, hlNorm * hlDur, loop: false);
             }
 
-            // Climbing, Hanging, Shimmy, Vault & 4-Way Wall Climb
+            // Independent traversal clip owners: Ledge Hanging, Low Vault, and Recoverable Vertical Climbing
+            if (effLedgeHangW > 0.001f)
+            {
+                ledgeHangLoco.ApplyAnimation(animDriver, effLedgeHangW);
+            }
+
+            if (effVaultW > 0.001f)
+            {
+                ledgeVaultLoco.ApplyAnimation(animDriver, effVaultW);
+            }
+
             if (effClimbW > 0.001f)
             {
-                StepClimbMixerClips(effClimbW);
-            }
-        }
-
-        private void StepClimbMixerClips(float effClimbW)
-        {
-            // Exact 1:1 with world-loco.js lines 825-848:
-            // - Grab: ClimbWallGrab (wall) or ClimbGrab (hang)
-            // - Vault: ClimbVault
-            // - ClimbUp: ClimbUp scrubbed via ClimbUpClipTime (fractional height-matched start)
-            // - Hang: ClimbShimmyLeft/Right when shimmying, else ClimbHang loop
-            // - Wall: active ClimbWall* scrubbed by ClimbPhase (holds rock pose locked when WASD released!)
-            float norm = Mathf.Clamp01(state.ClimbTimer / Mathf.Max(0.001f, state.ClimbDur));
-            NikoClipId motion;
-            bool isGrab = state.ClimbMode == NikoClimbMode.Grab;
-            bool isHang = state.ClimbMode == NikoClimbMode.Hang;
-            bool isClimbUp = state.ClimbMode == NikoClimbMode.ClimbUp;
-            bool isVault = state.ClimbMode == NikoClimbMode.Vault;
-
-            if (isGrab)
-            {
-                motion = state.ClimbStage == NikoClimbStage.WallGrab && animDriver.HasClip(NikoClipId.ClimbWallGrab)
-                    ? NikoClipId.ClimbWallGrab
-                    : NikoClipId.ClimbGrab;
-            }
-            else if (isVault)
-            {
-                motion = NikoClipId.ClimbVault;
-            }
-            else if (isClimbUp)
-            {
-                motion = NikoClipId.ClimbUp;
-            }
-            else if (isHang)
-            {
-                bool isShimmy = state.ClimbMotion == NikoClipId.ClimbShimmyLeft || state.ClimbMotion == NikoClipId.ClimbShimmyRight;
-                motion = isShimmy && animDriver.HasClip(state.ClimbMotion) ? state.ClimbMotion : NikoClipId.ClimbHang;
-            }
-            else
-            {
-                bool isWallClip = state.ClimbMotion == NikoClipId.ClimbWall ||
-                                  state.ClimbMotion == NikoClipId.ClimbWallDown ||
-                                  state.ClimbMotion == NikoClipId.ClimbWallLeft ||
-                                  state.ClimbMotion == NikoClipId.ClimbWallRight;
-                motion = isWallClip && animDriver.HasClip(state.ClimbMotion) ? state.ClimbMotion : NikoClipId.ClimbWall;
-            }
-
-            float dur = animDriver.GetClipDuration(motion, 1.0f);
-            if (isClimbUp)
-            {
-                animDriver.SetClip(motion, effClimbW, climbLoco.ClimbUpClipTime(norm, dur), loop: false);
-            }
-            else if (isVault || isGrab)
-            {
-                animDriver.SetClip(motion, effClimbW, norm * dur, loop: false);
-            }
-            else if (motion == NikoClipId.ClimbHang)
-            {
-                animDriver.SetClip(motion, effClimbW, state.ClimbIdleTime % dur, loop: true);
-            }
-            else
-            {
-                animDriver.SetClip(motion, effClimbW, state.ClimbPhase * dur, loop: true);
+                climbLoco.ApplyAnimation(animDriver, effClimbW);
             }
         }
 

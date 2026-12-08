@@ -14,6 +14,6 @@ This repo’s art direction is a stable 3D pixel look. Follow `.cursor/rules/pix
 
 **Dev Log:** optional session file at `Logs/dev-session.log` (**Tools → Dev Log → Enabled**). When debugging Play Mode / editor actions, agents should read that file instead of asking for Console pastebacks. API: `DevLog.Event/Action/Info/...` (no-op when off).
 
-**Project Memory & Skills:** Active project state, ownership map, migration roadmap from `../RigelFrix.github.io`, and standing constraints live in `.agents/rules/core-memory.md` (mirrored in `.cursor/rules/core-memory.mdc`) and `.agents/rules/anim-migration-memory.md`. Deep on-demand references live in `Docs/` (`Docs/migration-reference.md`, `Docs/pixelpass-architecture.md`), and project runbooks live in `.agents/skills/`. After completing a task, patch the changed line in both core-memory files instead of appending history.
+**Project Memory & Skills:** Read `.agents/rules/core-memory.md` (the single canonical core-memory file shared across all agents) and `.agents/rules/anim-migration-memory.md` for active project state, ownership map, migration roadmap from `../RigelFrix.github.io`, and standing constraints. Deep on-demand references live in `Docs/` (`Docs/migration-reference.md`, `Docs/pixelpass-architecture.md`), and project runbooks live in `.agents/skills/`. Only patch `.agents/rules/core-memory.md` in-place when a lasting architectural change lands; do not modify handoff `.md` files unless explicitly requested.
 
 

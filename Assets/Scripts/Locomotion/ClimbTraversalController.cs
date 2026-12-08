@@ -6,22 +6,16 @@ using UnityEngine;
 namespace Niko.Locomotion
 {
     /// <summary>
-    /// Genshin-style climbing, ledge-hanging, lateral shimmy, low-vault, short-wall direct
-    /// height-matched climb-up, 4-way wall-climbing, climb-hop, wall-kick, and drop-off controller
-    /// ported 1:1 from RigelFrix.github.io (loco/move-climb.js).
+    /// Isolated, recoverable vertical climbing traversal controller owning:
+    /// - Short-wall direct height-matched climb-up (obsH &lt; lipOffsetY + 0.02m)
+    /// - Lip-anchored climb-up/mantle with gradual Jog -&gt; Run -&gt; Evolved Sprint exit progression
+    /// - Tall-cliff 4-way wall climbing, wall catch, climb-hop, summit climb-up, wall-kick, and wall drop-off.
     ///
-    /// Standing invariants preserved:
-    /// - Zero runtime climbing hand IK (authored clips provide exact lip-anchored poses).
-    /// - Knee/Hip/Waist contact (0.42..1.05m) OR short block (obsH &lt;= 1.08m): instant height-scaled Vault.
-    /// - Chest/Shoulder/Head contact (1.05..2.35m): Grab -> Hang -> ClimbUp, with short walls
-    ///   (obsH &lt; lipOffsetY + 0.02m) skipping overhead hang and entering ClimbUp on the exact
-    ///   fractional height-matched upCurve + toeFloor tuck frame.
-    /// - Tall cliff (&gt; 2.35m airborne): 4-way wall climb with locked holds, climb-hop, and JumpWalk wall-kick.
-    /// - Ballistic apex-clearance guard prevents mid-jump wall snatching when jump clears topY+0.06m.
-    /// - Zero delayed input queues during Grab/ClimbUp/Vault.
-    /// - Movement-preserving exits into live Jog/Run with PoseInertia + StrideClock phase matching.
+    /// Feature-gated behind <see cref="NikoLocoConfig.enableClimbing"/> (false by default).
+    /// Completely decoupled from <see cref="LedgeHangController"/> and <see cref="LedgeVaultController"/>
+    /// so climbing can be redesigned or re-enabled later without modifying ledge hanging.
     /// </summary>
-    public sealed class MoveClimbController
+    public sealed class ClimbTraversalController
     {
         private readonly NikoLocoState state;
         private readonly NikoLocoConfig config;
@@ -32,13 +26,11 @@ namespace Niko.Locomotion
         private readonly MoveJumpController jumpLoco;
         private readonly Dictionary<string, Quaternion> tempMatchQuats = new(16);
 
-        private NikoClimbMode grabTargetMode = NikoClimbMode.Hang;
         private Vector3 grabTargetPos;
         private Vector3 mantleEntryOffset;
         private const float MantleEntryBlend = 0.18f;
-        private bool hadContinuousFwd;
 
-        public MoveClimbController(
+        public ClimbTraversalController(
             NikoLocoState locoState,
             NikoLocoConfig locoConfig,
             NikoAnimationLibrary animLibrary,
@@ -74,43 +66,15 @@ namespace Niko.Locomotion
             return Mathf.Min(GrabContactTime / Mathf.Max(0.25f, config.climbGrabAnimScale), dur);
         }
 
-        private bool IsGrabCatchComplete()
+        private bool IsWallGrabCatchComplete()
         {
             return state.ClimbTimer >= GrabAlignDuration() - 1e-4f;
         }
 
-        private void ResetGaitToJog(float speed)
-        {
-            state.GaitEvolved = false;
-            state.EvolvedGraceT = 0f;
-            state.RunEvolveT = 0f;
-            state.SprintHold = false;
-            state.GaitSprint = false;
-            state.GaitLevel = 0f;
-            state.GaitTier = NikoGaitTier.Jog;
-            state.GaitMix = 0f;
-            state.WasSprinting = false;
-            state.Sprint = 0f;
-            state.SprintMul = 1f;
-            state.SpeedMeter = speed;
-        }
-
-        /// <summary>
-        /// Maps normalized climb progress (0..1) into clip seconds starting at <see cref="NikoLocoState.ClimbStartTime"/>.
-        /// </summary>
         public float ClimbUpClipTime(float norm, float clipDur)
         {
             float startT = Mathf.Clamp(state.ClimbStartTime, 0f, Mathf.Max(0f, clipDur - 0.02f));
             return Mathf.Lerp(startT, clipDur, Mathf.Clamp01(norm));
-        }
-
-        /// <summary>
-        /// Unity LH right vector perpendicular to horizontal wallIn: Cross(Up, wallIn) = (wallIn.z, 0, -wallIn.x).
-        /// </summary>
-        public static Vector3 WallRight(Vector3 wallIn)
-        {
-            Vector3 r = new Vector3(wallIn.z, 0f, -wallIn.x);
-            return r.sqrMagnitude > 1e-6f ? r.normalized : Vector3.right;
         }
 
         public void TickCooldown(float dt)
@@ -122,9 +86,8 @@ namespace Niko.Locomotion
         }
 
         /// <summary>
-        /// Probes ahead along <paramref name="approachDir"/> and routes into Knee/Waist Vault,
-        /// Short-Wall Height-Matched Climb-Up, Chest/Overhead Hang Grab, or 4-Way Tall Wall Grab
-        /// matching move-climb.js tryAttach 1:1.
+        /// Probes ahead for vertical climbing attachments (short-wall direct climb-up or tall-cliff
+        /// 4-way wall grab). Immediately returns false whenever <see cref="NikoLocoConfig.enableClimbing"/> is false.
         /// </summary>
         public bool TryAttach(
             NikoRigController rig,
@@ -133,10 +96,9 @@ namespace Niko.Locomotion
             Vector3 approachDir,
             bool fromJump,
             bool fromFall,
-            bool fromGround,
-            Action<Vector3> setRootPos)
+            bool fromGround)
         {
-            if (state.Climbing || state.ClimbCooldownT > 0f || probe == null || rootTransform == null)
+            if (!config.enableClimbing || state.IsInTraversal || state.ClimbCooldownT > 0f || probe == null || rootTransform == null)
             {
                 return false;
             }
@@ -163,266 +125,93 @@ namespace Niko.Locomotion
                 return false;
             }
 
-            float vaultMin = config.climbVaultMinDy;
-            float vaultMax = config.climbVaultMaxDy;
-            float mantleMax = config.climbMantleMaxDy;
             float dy = hit.Dy;
             float obsHeight = hit.TopY - hit.BaseY;
 
-            // Ballistic apex-clearance guard: if rising jump will naturally clear topY + 0.06m, let Niko land cleanly!
-            if (fromJump && state.VelY > 0.25f)
+            if (fromJump && ClimbSurfaceProbe.WouldJumpApexClearTop(pos.y, state.VelY, config.fallGravity, hit.TopY))
             {
-                float g = config.fallGravity > 1f ? config.fallGravity : 28f;
-                float predictedApexY = pos.y + (state.VelY * state.VelY) / (2f * g);
-                if (predictedApexY >= hit.TopY + 0.06f)
-                {
-                    return false;
-                }
-            }
-
-            // Physical airborne reach gate: avoid snapping across wide mid-air gaps before body contact
-            if (fromJump || fromFall)
-            {
-                float lipDist = (hit.LipX - pos.x) * hit.WallIn.x + (hit.LipZ - pos.z) * hit.WallIn.z;
-                float maxReach = (dy <= vaultMax || obsHeight <= 1.08f) ? 1.05f : 1.24f;
-                if (lipDist > maxReach)
-                {
-                    return false;
-                }
-            }
-
-            if (fromGround)
-            {
-                if (dy >= vaultMin && (dy <= vaultMax || obsHeight <= 1.08f))
-                {
-                    return StartVault(rig, rootTransform, dustVfx, hit);
-                }
-
-                if (dy > vaultMax && dy <= 1.85f)
-                {
-                    return StartGrab(rig, rootTransform, dustVfx, hit, NikoClimbMode.Hang);
-                }
-
                 return false;
             }
 
-            // Height-tiered airborne routing (exact move-climb.js lines 388-401):
-            // - Knee/Hip/Waist contact (0.42..1.05m) OR short block (<= 1.08m): instant athletic Vault!
-            // - Chest/Shoulder/Overhead contact (1.05..2.35m): Grab -> Hang -> ClimbUp (or direct height-matched ClimbUp on short walls).
-            // - Tall cliff (> 2.35m): 4-way wall climb.
-            if (dy >= vaultMin && (dy <= vaultMax || obsHeight <= 1.08f))
+            if ((fromJump || fromFall) && !ClimbSurfaceProbe.IsWithinAirborneReach(pos, hit, maxReach: 1.24f))
             {
-                return StartVault(rig, rootTransform, dustVfx, hit);
+                return false;
             }
 
-            if (dy > vaultMax && dy <= mantleMax)
+            // 1. Short walls that cannot fit an overhead hang route straight into height-matched ClimbUp
+            if (dy > config.climbVaultMaxDy && dy <= (fromGround ? 1.85f : config.climbMantleMaxDy) && obsHeight < LipY + 0.02f)
             {
-                return StartGrab(rig, rootTransform, dustVfx, hit, NikoClimbMode.Hang);
+                return StartClimbUp(rig, rootTransform, hit, fromWall: false);
             }
 
-            if (dy > mantleMax)
+            // 2. Tall cliff (> climbMantleMaxDy, airborne only): 4-way vertical wall climb
+            if (!fromGround && dy > config.climbMantleMaxDy)
             {
-                return StartGrab(rig, rootTransform, dustVfx, hit, NikoClimbMode.Wall);
+                return StartWallGrab(rig, rootTransform, dustVfx, hit);
             }
 
             return false;
         }
 
-        private void ClearOtherStates(in ClimbLedgeHit hit)
-        {
-            state.Jumping = false;
-            state.JumpWeight = 0f;
-            state.JumpAirborne = false;
-            state.JumpFalling = false;
-            state.JumpLanded = false;
-            state.JumpLift = 0f;
-            state.Falling = false;
-            state.FallWeight = 0f;
-            state.FallTimer = 0f;
-            state.Airborne = false;
-            state.VelY = 0f;
-            state.AirVel = Vector3.zero;
-            state.Stopping = false;
-            state.StopWeight = 0f;
-            state.Turn180RecoveryT = 0f;
-            state.Turning180 = false;
-            state.Turn180Weight = 0f;
-            state.Rolling = false;
-            state.RollWeight = 0f;
-            state.HardLanding = false;
-            state.HardLandWeight = 0f;
-            state.MediumLanding = false;
-            state.MediumLandWeight = 0f;
-            state.Bank = 0f;
-            state.TurnLead = 0f;
-            state.ChestTwist = 0f;
-            state.PathOmega = 0f;
-            state.YawRad = hit.WallYaw;
-            state.MoveDir = hit.WallIn;
-        }
-
-        private void ApplyHitToState(in ClimbLedgeHit hit)
-        {
-            state.ClimbWallIn = hit.WallIn;
-            state.ClimbWallOut = hit.WallOut;
-            state.ClimbWallYaw = hit.WallYaw;
-            state.ClimbLipPos = new Vector3(hit.LipX, hit.TopY, hit.LipZ);
-            state.ClimbTopPos = new Vector3(hit.TopX, hit.TopY, hit.TopZ);
-            state.ClimbTopY = hit.TopY;
-            state.ClimbBaseY = hit.BaseY;
-            state.YawRad = hit.WallYaw;
-            state.MoveDir = hit.WallIn;
-        }
-
-        private ClimbLedgeHit CurrentHitFromState()
-        {
-            return new ClimbLedgeHit
-            {
-                LipX = state.ClimbLipPos.x,
-                LipZ = state.ClimbLipPos.z,
-                TopX = state.ClimbTopPos.x,
-                TopZ = state.ClimbTopPos.z,
-                TopY = state.ClimbTopY,
-                BaseY = state.ClimbBaseY,
-                Dy = state.ClimbTopY - state.ClimbBaseY,
-                Height = state.ClimbTopY - state.ClimbBaseY,
-                WallIn = state.ClimbWallIn,
-                WallOut = state.ClimbWallOut,
-                WallYaw = state.ClimbWallYaw,
-                Dist = 0f,
-            };
-        }
-
-        public bool StartGrab(
-            NikoRigController rig,
-            Transform rootTransform,
-            NikoFootDustVfx dustVfx,
-            in ClimbLedgeHit hit,
-            NikoClimbMode targetMode)
-        {
-            float lipY = LipY;
-            // Standing invariant: full overhead hang only fits if root sits below lip without floor clamp!
-            if (targetMode == NikoClimbMode.Hang && hit.TopY - hit.BaseY < lipY + 0.02f)
-            {
-                return StartClimbUp(rig, rootTransform, dustVfx, hit, fromWall: false, fromGrab: false, fromHang: false);
-            }
-
-            bool wasAirborne = state.Jumping || state.Falling || state.Airborne;
-            poseInertia?.CaptureLive(rig);
-            ClearOtherStates(hit);
-            ApplyHitToState(hit);
-
-            float dy = Mathf.Max(0.25f, hit.TopY - rootTransform.position.y);
-            float animScale = Mathf.Max(0.25f, config.climbGrabAnimScale);
-
-            if (targetMode == NikoClimbMode.Wall)
-            {
-                float stand = WallStandOff;
-                float tgtY = Mathf.Clamp(
-                    rootTransform.position.y,
-                    hit.BaseY + 0.15f,
-                    Mathf.Max(hit.BaseY + 0.20f, hit.TopY - lipY - 0.06f));
-                grabTargetPos = new Vector3(
-                    hit.LipX + hit.WallOut.x * stand,
-                    tgtY,
-                    hit.LipZ + hit.WallOut.z * stand);
-                state.ClimbStage = NikoClimbStage.WallGrab;
-                state.ClimbDur = ClipDuration(NikoClipId.ClimbWallGrab, 0.3667f) / animScale;
-            }
-            else
-            {
-                float hangY = Mathf.Max(hit.BaseY + 0.02f, hit.TopY - lipY);
-                grabTargetPos = new Vector3(
-                    hit.LipX + hit.WallOut.x * LipOut,
-                    hangY,
-                    hit.LipZ + hit.WallOut.z * LipOut);
-                state.ClimbStage = NikoClimbStage.GrabSettle;
-                state.ClimbDur = ClipDuration(NikoClipId.ClimbGrab, 0.5667f) / animScale;
-            }
-
-            grabTargetMode = targetMode;
-            state.Climbing = true;
-            state.ClimbMode = NikoClimbMode.Grab;
-            state.ClimbMotion = targetMode == NikoClimbMode.Wall ? NikoClipId.ClimbWall : NikoClipId.ClimbHang;
-            state.ClimbStartTime = 0f;
-            state.ClimbTimer = 0f;
-            state.ClimbWeight = 1f;
-            state.ClimbPhase = 0f;
-            state.ClimbIdleTime = 0f;
-            state.ClimbHangT = 0f;
-            state.ClimbHangHoldFwdT = 0f;
-            state.ClimbShimmyBlend = 0f;
-            state.ClimbMoveBlend = 0f;
-            state.ClimbHopT = 0f;
-            state.ClimbFromShift = state.ShiftHeld;
-            state.ClimbStartPos = rootTransform.position;
-            ResetGaitToJog(0f);
-            hadContinuousFwd = true;
-
-            poseInertia?.Play("climb-in", 0.21f);
-            SpawnClimbDust(
-                dustVfx,
-                new Vector3(hit.LipX, targetMode == NikoClimbMode.Wall ? grabTargetPos.y + 1.2f : hit.TopY, hit.LipZ),
-                hit.WallOut,
-                wasAirborne ? 0.62f : 0.42f);
-
-            DevLog.Action("Climb", targetMode == NikoClimbMode.Wall ? "WallGrab" : "LedgeGrab",
-                $"dy={dy:F2} topY={hit.TopY:F2} baseY={hit.BaseY:F2} obsH={hit.Height:F2}");
-            return true;
-        }
-
-        public bool StartVault(
+        public bool StartWallGrab(
             NikoRigController rig,
             Transform rootTransform,
             NikoFootDustVfx dustVfx,
             in ClimbLedgeHit hit)
         {
-            bool wasAirborne = state.Jumping || state.Falling || state.Airborne;
-            float entryDy = Mathf.Clamp(hit.TopY - rootTransform.position.y, 0.35f, 1.15f);
-            bool fromShift = state.ShiftHeld || state.GaitLevel >= 1f;
+            if (!config.enableClimbing || rootTransform == null) return false;
 
+            bool wasAirborne = state.Jumping || state.Falling || state.Airborne;
             poseInertia?.CaptureLive(rig);
-            ClearOtherStates(hit);
+            ClearConflictingStates(hit);
             ApplyHitToState(hit);
 
-            // Height-scaled vault duration (exact move-climb.js lines 280-282: snappier at knee height, fuller at waist)
-            float clipDur = ClipDuration(NikoClipId.ClimbVault, 0.56f);
-            float heightRatio = Mathf.Clamp(entryDy / 0.85f, 0.72f, 1.15f);
-            float dur = clipDur * Mathf.Lerp(0.80f, 1.08f, (heightRatio - 0.72f) / 0.43f);
+            float dy = Mathf.Max(0.25f, hit.TopY - rootTransform.position.y);
+            float animScale = Mathf.Max(0.25f, config.climbGrabAnimScale);
+            float stand = WallStandOff;
+            float tgtY = Mathf.Clamp(
+                rootTransform.position.y,
+                hit.BaseY + 0.15f,
+                Mathf.Max(hit.BaseY + 0.20f, hit.TopY - LipY - 0.06f));
+
+            grabTargetPos = new Vector3(
+                hit.LipX + hit.WallOut.x * stand,
+                tgtY,
+                hit.LipZ + hit.WallOut.z * stand);
 
             state.Climbing = true;
-            state.ClimbMode = NikoClimbMode.Vault;
-            state.ClimbStage = NikoClimbStage.Vault;
-            state.ClimbMotion = NikoClipId.ClimbVault;
+            state.ClimbMode = NikoClimbMode.WallGrab;
+            state.ClimbStage = NikoClimbStage.WallGrab;
+            state.ClimbMotion = NikoClipId.ClimbWallGrab;
             state.ClimbStartTime = 0f;
             state.ClimbTimer = 0f;
-            state.ClimbDur = dur;
+            state.ClimbDur = ClipDuration(NikoClipId.ClimbWallGrab, 0.3667f) / animScale;
             state.ClimbWeight = 1f;
+            state.ClimbPhase = 0f;
+            state.ClimbMoveBlend = 0f;
             state.ClimbHopT = 0f;
-            state.ClimbShimmyBlend = 0f;
-            state.ClimbFromShift = fromShift;
+            state.ClimbFromShift = state.ShiftHeld;
             state.ClimbStartPos = rootTransform.position;
-            state.ClimbLookWeight = 0f;
+            ResetGaitToJog(0f);
 
-            poseInertia?.Play("climb-in", 0.15f);
-            SpawnClimbDust(dustVfx, new Vector3(hit.LipX, hit.TopY, hit.LipZ), hit.WallOut, wasAirborne ? 0.50f : 0.32f);
-            DevLog.Action("Climb", "Vault", $"dy={entryDy:F2} dur={dur:F2} topY={hit.TopY:F2} obsH={hit.Height:F2}");
+            poseInertia?.Play("climb-in", 0.21f);
+            SpawnClimbDust(dustVfx, new Vector3(hit.LipX, grabTargetPos.y + 1.2f, hit.LipZ), hit.WallOut, wasAirborne ? 0.62f : 0.42f);
+            DevLog.Action("Climb", "WallGrab", $"dy={dy:F2} topY={hit.TopY:F2} baseY={hit.BaseY:F2} obsH={hit.Height:F2}");
             return true;
         }
 
         public bool StartClimbUp(
             NikoRigController rig,
             Transform rootTransform,
-            NikoFootDustVfx dustVfx,
             in ClimbLedgeHit hit,
-            bool fromWall,
-            bool fromGrab = false,
-            bool fromHang = false)
+            bool fromWall)
         {
+            if (!config.enableClimbing || rootTransform == null) return false;
+
             poseInertia?.CaptureLive(rig);
-            if (!fromGrab && !fromHang)
+            if (!fromWall)
             {
-                ClearOtherStates(hit);
+                ClearConflictingStates(hit);
             }
             ApplyHitToState(hit);
 
@@ -437,7 +226,6 @@ namespace Niko.Locomotion
             Vector3 curPos = rootTransform.position;
             float curDy = Mathf.Max(0.25f, hit.TopY - curPos.y);
 
-            // Exact move-climb.js lines 202-218: fractional height-matched entry on upCurve + fullHangY toeFloor clearance
             float wantedRise = fromWall ? 0f : Mathf.Clamp01(1f - curDy / lipY);
             float startF = 0f;
             if (upCurve != null && upCurve.Length > 1)
@@ -461,7 +249,6 @@ namespace Niko.Locomotion
             float fullHangZ = hit.LipZ + hit.WallOut.z * lipOut;
             float fullHangY = hit.TopY - lipY;
 
-            // Low obstacles cannot fit full-length hanging legs: advance startF until toes clear baseY + 0.015m!
             if (toeFloor != null && toeFloor.Length > 1)
             {
                 while (startF < lastF - 1 &&
@@ -497,24 +284,16 @@ namespace Niko.Locomotion
             state.ClimbDur = Mathf.Max(0.12f, (clipDur - rootStartTime) / scale);
             state.ClimbWeight = 1f;
             state.ClimbHopT = 0f;
-            state.ClimbShimmyBlend = 0f;
             state.ClimbLookWeight = 0f;
             state.ClimbFromShift = state.ClimbFromShift || state.ShiftHeld;
             ResetGaitToJog(0f);
 
             poseInertia?.Play("climb-in", MantleEntryBlend);
             DevLog.Action("Climb", "ClimbUp",
-                $"dy={curDy:F2} startF={startF:F1} startT={rootStartTime:F2}s fromWall={fromWall} fromHang={fromHang} obsH={hit.Height:F2}");
+                $"dy={curDy:F2} startF={startF:F1} startT={rootStartTime:F2}s fromWall={fromWall} obsH={hit.Height:F2}");
             return true;
         }
 
-        /// <summary>
-        /// Handles Space while climbing (move-climb.js onJumpPressed):
-        /// - Ignored during Grab, ClimbUp, or Vault (zero delayed queues).
-        /// - Away + Space: JumpWalk Wall-Kick off the wall!
-        /// - Hang + Space: Climb-Up.
-        /// - Wall + Space: Summit Climb-Up near top, otherwise Climb-Hop burst.
-        /// </summary>
         public bool OnJumpPressed(
             NikoRigController rig,
             Transform rootTransform,
@@ -523,18 +302,13 @@ namespace Niko.Locomotion
             bool hasLockTarget,
             Action<Vector3> setRootPos)
         {
-            if (!state.Climbing) return false;
-
-            if (state.ClimbMode == NikoClimbMode.ClimbUp || state.ClimbMode == NikoClimbMode.Vault)
-            {
-                return true;
-            }
+            if (!config.enableClimbing || !state.Climbing || rootTransform == null) return false;
+            if (state.ClimbMode == NikoClimbMode.ClimbUp) return true;
 
             Vector3 flatIn = new Vector3(liveInput.x, 0f, liveInput.z);
             bool hasInput = flatIn.sqrMagnitude > 0.04f;
             if (hasInput) flatIn.Normalize();
 
-            // Wall-Kick only when intentionally pulling away from the wall + Space
             if (hasInput && Vector3.Dot(flatIn, state.ClimbWallOut) > 0.55f)
             {
                 Vector3 kickPos = rootTransform.position + state.ClimbWallOut * 0.24f;
@@ -553,7 +327,7 @@ namespace Niko.Locomotion
 
                 if (jumpLoco != null && jumpLoco.Start(rig, rootTransform, state.ClimbWallOut, hasLockTarget, NikoJumpVariant.Walk))
                 {
-                    // JumpWalk arc launched cleanly off the wall!
+                    // JumpWalk arc launched cleanly off the wall
                 }
                 else
                 {
@@ -570,34 +344,15 @@ namespace Niko.Locomotion
                 return true;
             }
 
-            // Ignore accidental jump double-taps only during the initial pre-contact reach;
-            // once hands have caught the lip, respond immediately so hanging never feels locked.
-            if (state.ClimbMode == NikoClimbMode.Grab)
+            if (state.ClimbMode == NikoClimbMode.WallGrab)
             {
-                if (!IsGrabCatchComplete())
-                {
-                    return true;
-                }
-
-                if (grabTargetMode == NikoClimbMode.Hang)
-                {
-                    StartClimbUp(rig, rootTransform, dustVfx, CurrentHitFromState(), fromWall: false, fromGrab: true, fromHang: true);
-                    return true;
-                }
-
+                if (!IsWallGrabCatchComplete()) return true;
                 state.ClimbMode = NikoClimbMode.Wall;
                 state.ClimbStage = NikoClimbStage.WallClimb;
                 state.ClimbMotion = NikoClipId.ClimbWall;
                 state.ClimbTimer = 0f;
             }
 
-            if (state.ClimbMode == NikoClimbMode.Hang)
-            {
-                StartClimbUp(rig, rootTransform, dustVfx, CurrentHitFromState(), fromWall: false, fromGrab: false, fromHang: true);
-                return true;
-            }
-
-            // 4-way Wall mode: summit climb-up or climb-hop
             if (state.ClimbHopT <= 0f)
             {
                 float rem = state.ClimbTopY - rootTransform.position.y;
@@ -608,10 +363,11 @@ namespace Niko.Locomotion
                         rootTransform.position.x - state.ClimbWallIn.x * 0.22f,
                         state.ClimbBaseY + 0.10f,
                         rootTransform.position.z - state.ClimbWallIn.z * 0.22f);
-                    ClimbLedgeHit summitHit = probe.ProbeLedge(probeStart, state.ClimbWallIn, out ClimbLedgeHit probedSummit, maxDist: 1.40f, minStepH: 0.45f)
+                    ClimbLedgeHit summitHit = probe != null &&
+                                              probe.ProbeLedge(probeStart, state.ClimbWallIn, out ClimbLedgeHit probedSummit, maxDist: 1.40f, minStepH: 0.45f)
                         ? probedSummit
                         : CurrentHitFromState();
-                    StartClimbUp(rig, rootTransform, dustVfx, summitHit, fromWall: true);
+                    StartClimbUp(rig, rootTransform, summitHit, fromWall: true);
                     return true;
                 }
 
@@ -629,7 +385,7 @@ namespace Niko.Locomotion
             Func<Vector3, float> sampleFloor,
             Action<Vector3> setRootPos)
         {
-            if (!state.Climbing) return;
+            if (!state.Climbing || rootTransform == null) return;
             poseInertia?.CaptureLive(rig);
 
             Vector3 pos = rootTransform.position + state.ClimbWallOut * 0.24f;
@@ -640,11 +396,11 @@ namespace Niko.Locomotion
             state.ClimbStage = NikoClimbStage.None;
             state.ClimbWeight = 0f;
             state.ClimbHopT = 0f;
-            state.ClimbShimmyBlend = 0f;
+            state.ClimbMoveBlend = 0f;
             state.ClimbCooldownT = 0.40f;
             state.ClimbLookWeight = 0f;
-            state.SpeedMeter = 0f;
             state.AirVel = Vector3.zero;
+            ResetGaitToJog(0f);
 
             float floor = sampleFloor != null ? sampleFloor(pos) : state.ClimbBaseY;
             if (pos.y <= floor + config.ledgeDropThreshold)
@@ -675,20 +431,25 @@ namespace Niko.Locomotion
         public bool Step(
             NikoRigController rig,
             Transform rootTransform,
-            NikoFootDustVfx dustVfx,
             float dt,
             Vector3 liveInput,
             Func<Vector3, float> sampleFloor,
             Action<Vector3> setRootPos)
         {
-            if (!state.Climbing) return false;
+            if (!state.Climbing || rootTransform == null) return false;
+
+            if (!config.enableClimbing)
+            {
+                DropOff(rig, rootTransform, sampleFloor, setRootPos);
+                return false;
+            }
 
             Vector3 dir = new Vector3(liveInput.x, 0f, liveInput.z);
             bool hasInput = dir.sqrMagnitude > 0.0001f;
             if (hasInput) dir.Normalize();
 
-            // 1. Dedicated Grab-to-Hang / Grab-to-Wall settle transition
-            if (state.ClimbMode == NikoClimbMode.Grab)
+            // 1. Wall-Grab catch settle
+            if (state.ClimbMode == NikoClimbMode.WallGrab)
             {
                 state.ClimbTimer += dt;
                 float dur = Mathf.Max(0.04f, state.ClimbDur);
@@ -696,12 +457,6 @@ namespace Niko.Locomotion
                 float alignDur = GrabAlignDuration();
                 float alignNorm = Mathf.Clamp01(state.ClimbTimer / Mathf.Max(0.03f, alignDur));
                 float alignEase = alignNorm * alignNorm * (3f - 2f * alignNorm);
-
-                float towardDot = hasInput ? Vector3.Dot(dir, state.ClimbWallIn) : 0f;
-                if (!hasInput || towardDot <= 0.35f)
-                {
-                    hadContinuousFwd = false;
-                }
 
                 float sag = alignNorm < 1f ? -0.015f * Mathf.Sin(alignEase * Mathf.PI) : 0f;
                 Vector3 pos = Vector3.Lerp(state.ClimbStartPos, grabTargetPos, alignEase);
@@ -714,169 +469,17 @@ namespace Niko.Locomotion
                 state.ClimbWeight = 1f;
                 state.SpeedMeter = 0f;
 
-                // Once hands have caught the lip, respond immediately to a fresh toward-ledge press
-                if (IsGrabCatchComplete() && grabTargetMode == NikoClimbMode.Hang && !hadContinuousFwd && hasInput && towardDot > 0.35f)
-                {
-                    return StartClimbUp(rig, rootTransform, dustVfx, CurrentHitFromState(), fromWall: false, fromGrab: true, fromHang: true);
-                }
-
                 if (norm >= 1f)
                 {
-                    if (grabTargetMode == NikoClimbMode.Hang)
-                    {
-                        state.ClimbMode = NikoClimbMode.Hang;
-                        state.ClimbStage = NikoClimbStage.HangIdle;
-                        state.ClimbMotion = NikoClipId.ClimbHang;
-                        state.ClimbTimer = 0f;
-                        state.ClimbHangT = 0f;
-                        state.ClimbHangHoldFwdT = 0f;
-                        state.ClimbShimmyBlend = 0f;
-                    }
-                    else
-                    {
-                        state.ClimbMode = NikoClimbMode.Wall;
-                        state.ClimbStage = NikoClimbStage.WallClimb;
-                        state.ClimbMotion = NikoClipId.ClimbWall;
-                        state.ClimbTimer = 0f;
-                    }
-                }
-                return true;
-            }
-
-            // 2. Dedicated Ledge Hanging Idle & Lateral Shimmy
-            if (state.ClimbMode == NikoClimbMode.Hang)
-            {
-                state.ClimbHangT += dt;
-                state.ClimbIdleTime += dt;
-                Vector3 right = WallRight(state.ClimbWallIn);
-
-                float towardDot = 0f;
-                float sideIn = 0f;
-                if (hasInput)
-                {
-                    towardDot = Vector3.Dot(dir, state.ClimbWallIn);
-                    sideIn = Vector3.Dot(dir, right);
-                }
-                else
-                {
-                    hadContinuousFwd = false;
-                }
-
-                float lipY = LipY;
-                float lipOut = LipOut;
-
-                // Pulling back down a tall cliff (> 2.35m) transitions cleanly into free 4-way wall climb!
-                if (hasInput && towardDot < -0.45f && (state.ClimbTopY - state.ClimbBaseY) > 2.35f)
-                {
-                    Vector3 dropPos = rootTransform.position;
-                    dropPos.y = Mathf.Min(dropPos.y, state.ClimbTopY - lipY - 0.08f);
-                    setRootPos?.Invoke(dropPos);
-                    SelectMotion(NikoClipId.ClimbWallDown, rig);
                     state.ClimbMode = NikoClimbMode.Wall;
                     state.ClimbStage = NikoClimbStage.WallClimb;
-                    state.ClimbMoveBlend = 0.25f;
-                    state.ClimbShimmyBlend = 0f;
-                    return true;
-                }
-
-                // Forward input triggers Climb-Up immediately on a fresh press while hanging,
-                // or after a brief settle hold when continuously holding forward from the jump/grab.
-                if (hasInput && towardDot > 0.35f)
-                {
-                    state.ClimbHangHoldFwdT += dt;
-                    if (!hadContinuousFwd ||
-                        (state.ClimbHangT >= config.climbHangSettleSec && state.ClimbHangHoldFwdT >= config.climbHangAutoClimbHoldSec))
-                    {
-                        return StartClimbUp(rig, rootTransform, dustVfx, CurrentHitFromState(), fromWall: false, fromGrab: false, fromHang: true);
-                    }
-                }
-                else
-                {
-                    state.ClimbHangHoldFwdT = 0f;
-                    if (hasInput && Mathf.Abs(sideIn) > 0.35f) hadContinuousFwd = false;
-                }
-
-                // Lateral shimmy along ledge lip
-                float movedDist = 0f;
-                if (hasInput && Mathf.Abs(sideIn) > 0.35f && towardDot <= 0.35f)
-                {
-                    float dSide = sideIn * config.climbShimmySpeed * dt;
-                    Vector3 prevPos = rootTransform.position;
-                    float candX = prevPos.x + right.x * dSide;
-                    float candZ = prevPos.z + right.z * dSide;
-                    Vector3 probeStart = new Vector3(
-                        candX - state.ClimbWallIn.x * 0.32f,
-                        state.ClimbBaseY + 0.10f,
-                        candZ - state.ClimbWallIn.z * 0.32f);
-
-                    if (probe.ProbeLedge(probeStart, state.ClimbWallIn, out ClimbLedgeHit refreshed, maxDist: 1.50f, minStepH: 0.45f) &&
-                        Mathf.Abs(refreshed.TopY - state.ClimbTopY) <= 0.35f)
-                    {
-                        float hangY = Mathf.Max(refreshed.BaseY + 0.02f, refreshed.TopY - lipY);
-                        ApplyHitToState(refreshed);
-                        Vector3 nextPos = new Vector3(
-                            refreshed.LipX + refreshed.WallOut.x * lipOut,
-                            hangY,
-                            refreshed.LipZ + refreshed.WallOut.z * lipOut);
-                        setRootPos?.Invoke(nextPos);
-                        movedDist = Vector2.Distance(new Vector2(prevPos.x, prevPos.z), new Vector2(nextPos.x, nextPos.z));
-                    }
-                }
-
-                bool shimmying = movedDist > 0.001f;
-                state.ClimbShimmyBlend = NikoLocoState.Damp(state.ClimbShimmyBlend, shimmying ? 1f : 0f, 12f, dt);
-                if (shimmying)
-                {
-                    SelectMotion(sideIn < 0f ? NikoClipId.ClimbShimmyLeft : NikoClipId.ClimbShimmyRight, rig);
-                    AdvancePhase(movedDist, SideStrideMeters);
-                }
-                else if (state.ClimbMotion == NikoClipId.ClimbShimmyLeft || state.ClimbMotion == NikoClipId.ClimbShimmyRight)
-                {
-                    SelectMotion(NikoClipId.ClimbHang, rig);
-                    state.ClimbIdleTime = 0f;
-                }
-
-                state.YawRad = state.ClimbWallYaw;
-                state.MoveDir = state.ClimbWallIn;
-                state.SpeedMeter = movedDist / Mathf.Max(1e-4f, dt);
-                state.ClimbWeight = 1f;
-                return true;
-            }
-
-            // 3A. Instant Low/Hip-Height Athletic Vault-Mantle
-            if (state.ClimbMode == NikoClimbMode.Vault)
-            {
-                state.ClimbTimer += dt;
-                float dur = Mathf.Max(0.10f, state.ClimbDur);
-                float norm = Mathf.Clamp01(state.ClimbTimer / dur);
-                int lastF = library != null && library.climbVaultLastFrame > 0 ? library.climbVaultLastFrame : 34;
-                float fFloat = norm * lastF;
-                float uY = NikoAnimationLibrary.SampleCurveByFrame(library?.climbVaultUpCurve, fFloat, norm);
-                float uFwd = NikoAnimationLibrary.SampleCurveByFrame(library?.climbVaultFwdCurve, fFloat, norm);
-
-                Vector3 nextPos = new Vector3(
-                    Mathf.Lerp(state.ClimbStartPos.x, state.ClimbTopPos.x, uFwd),
-                    Mathf.Lerp(state.ClimbStartPos.y, state.ClimbTopPos.y, uY),
-                    Mathf.Lerp(state.ClimbStartPos.z, state.ClimbTopPos.z, uFwd));
-                setRootPos?.Invoke(nextPos);
-
-                state.YawRad = state.ClimbWallYaw;
-                state.MoveDir = state.ClimbWallIn;
-                state.ClimbWeight = 1f;
-                state.SpeedMeter = hasInput ? (state.ShiftHeld ? config.runSpeed * 0.85f : config.jogSpeed * 0.95f) : 0f;
-
-                bool vaultExitReady = norm >= 1f || (hasInput && norm >= 0.76f);
-                if (vaultExitReady)
-                {
-                    FinishTopOutExit(rig, NikoClipId.ClimbVault, state.ClimbTopPos, hasInput, dir,
-                        cooldown: 0.18f, runRatio: 0.85f, jogRatio: 0.95f, gaitMix: 0.75f,
-                        blendMove: 0.13f, blendIdle: 0.18f, preserveRunTier: true, setRootPos);
-                    return false;
+                    state.ClimbMotion = NikoClipId.ClimbWall;
+                    state.ClimbTimer = 0f;
                 }
                 return true;
             }
 
-            // 3B. Dedicated Lip-Anchored Climb-Up Pull -> Press -> Step-Up -> Grounded Stand-Up
+            // 2. Lip-Anchored Climb-Up Pull -> Press -> Step-Up -> Grounded Jog Handoff
             if (state.ClimbMode == NikoClimbMode.ClimbUp)
             {
                 state.ClimbTimer += dt;
@@ -905,17 +508,14 @@ namespace Niko.Locomotion
                 bool climbExitReady = norm >= 1f || (hasInput && norm >= 0.76f && uY >= 0.98f && uFwd >= 0.95f);
                 if (climbExitReady)
                 {
-                    // Always start at a slower jog speed after climbing up so normal Jog -> Run -> Evolved acceleration takes over smoothly
-                    FinishTopOutExit(rig, NikoClipId.ClimbUp, state.ClimbTopPos, hasInput, dir,
-                        cooldown: 0.22f, runRatio: 0.72f, jogRatio: 0.72f, gaitMix: 0f,
-                        blendMove: 0.16f, blendIdle: 0.22f, preserveRunTier: false, setRootPos);
+                    FinishClimbUpExit(rig, hasInput, dir, setRootPos);
                     return false;
                 }
                 return true;
             }
 
-            // 4. Free 4-Way Wall-Climb Mode with Locked Idle Holds & Summit Climb-Up
-            Vector3 wallRight = WallRight(state.ClimbWallIn);
+            // 3. Free 4-Way Vertical Wall Climbing
+            Vector3 wallRight = ClimbSurfaceProbe.WallRight(state.ClimbWallIn);
             float upIn = hasInput ? Vector3.Dot(dir, state.ClimbWallIn) : 0f;
             float sideWallIn = hasInput ? Vector3.Dot(dir, wallRight) : 0f;
 
@@ -938,7 +538,7 @@ namespace Niko.Locomotion
             ClimbLedgeHit refreshedWall = CurrentHitFromState();
             bool hasRefreshed = false;
 
-            if (attemptingMove)
+            if (attemptingMove && probe != null)
             {
                 float candX = prevWPos.x + wallRight.x * dSideWall;
                 float candZ = prevWPos.z + wallRight.z * dSideWall;
@@ -983,7 +583,7 @@ namespace Niko.Locomotion
                     Vector3 restorePos = rootTransform.position;
                     restorePos.y = prevWPos.y;
                     setRootPos?.Invoke(restorePos);
-                    return StartClimbUp(rig, rootTransform, dustVfx, hasRefreshed ? refreshedWall : CurrentHitFromState(), fromWall: true);
+                    return StartClimbUp(rig, rootTransform, hasRefreshed ? refreshedWall : CurrentHitFromState(), fromWall: true);
                 }
 
                 float minWallRem = trigDy + 0.02f;
@@ -1010,7 +610,7 @@ namespace Niko.Locomotion
                 state.Falling = false;
                 state.Airborne = false;
                 state.VelY = 0f;
-                state.SpeedMeter = 0f;
+                ResetGaitToJog(0f);
 
                 poseInertia?.CaptureLive(rig);
                 poseInertia?.Play("climb-out", 0.12f);
@@ -1052,50 +652,65 @@ namespace Niko.Locomotion
             return true;
         }
 
-        private void FinishTopOutExit(
+        public void ApplyAnimation(NikoAnimationDriver animDriver, float weight)
+        {
+            if (animDriver == null || weight <= 0.001f) return;
+
+            float norm = Mathf.Clamp01(state.ClimbTimer / Mathf.Max(0.001f, state.ClimbDur));
+            if (state.ClimbMode == NikoClimbMode.WallGrab)
+            {
+                NikoClipId grabClip = animDriver.HasClip(NikoClipId.ClimbWallGrab) ? NikoClipId.ClimbWallGrab : NikoClipId.ClimbGrab;
+                float dur = animDriver.GetClipDuration(grabClip, 0.3667f);
+                animDriver.SetClip(grabClip, weight, norm * dur, loop: false);
+                return;
+            }
+
+            if (state.ClimbMode == NikoClimbMode.ClimbUp)
+            {
+                float dur = animDriver.GetClipDuration(NikoClipId.ClimbUp, 1.541f);
+                animDriver.SetClip(NikoClipId.ClimbUp, weight, ClimbUpClipTime(norm, dur), loop: false);
+                return;
+            }
+
+            bool isWallClip = state.ClimbMotion == NikoClipId.ClimbWall ||
+                              state.ClimbMotion == NikoClipId.ClimbWallDown ||
+                              state.ClimbMotion == NikoClipId.ClimbWallLeft ||
+                              state.ClimbMotion == NikoClipId.ClimbWallRight;
+            NikoClipId motion = isWallClip && animDriver.HasClip(state.ClimbMotion)
+                ? state.ClimbMotion
+                : NikoClipId.ClimbWall;
+            float wallDur = animDriver.GetClipDuration(motion, 1.0f);
+            animDriver.SetClip(motion, weight, state.ClimbPhase * wallDur, loop: true);
+        }
+
+        /// <summary>
+        /// Exits ClimbUp onto the deck at a slower Jog speed so the normal locomotion ladder
+        /// smoothly accelerates through Jog -&gt; Running -&gt; Evolved Running.
+        /// </summary>
+        private void FinishClimbUpExit(
             NikoRigController rig,
-            NikoClipId exitClipId,
-            Vector3 topPos,
             bool hasInput,
             Vector3 dir,
-            float cooldown,
-            float runRatio,
-            float jogRatio,
-            float gaitMix,
-            float blendMove,
-            float blendIdle,
-            bool preserveRunTier,
             Action<Vector3> setRootPos)
         {
-            setRootPos?.Invoke(topPos);
+            setRootPos?.Invoke(state.ClimbTopPos);
 
             state.Climbing = false;
             state.ClimbMode = NikoClimbMode.None;
             state.ClimbStage = NikoClimbStage.None;
             state.ClimbWeight = 0f;
             state.ClimbLookWeight = 0f;
-            state.ClimbCooldownT = cooldown;
+            state.ClimbCooldownT = 0.22f;
             state.VelY = 0f;
             state.Airborne = false;
             state.Falling = false;
 
-            bool enterRunDirectly = preserveRunTier && hasInput && state.ShiftHeld;
-            if (enterRunDirectly)
+            if (hasInput)
             {
                 state.Walk = 1f;
                 state.MoveDir = dir;
                 state.YawRad = Mathf.Atan2(dir.x, dir.z);
-                state.GaitLevel = Mathf.Max(state.GaitLevel, 1f);
-                state.GaitTier = NikoGaitTier.Run;
-                state.GaitMix = gaitMix;
-                state.SpeedMeter = Mathf.Max(config.runSpeed * runRatio, config.jogSpeed * 1.20f);
-            }
-            else if (hasInput)
-            {
-                state.Walk = 1f;
-                state.MoveDir = dir;
-                state.YawRad = Mathf.Atan2(dir.x, dir.z);
-                ResetGaitToJog(config.jogSpeed * jogRatio);
+                ResetGaitToJog(config.jogSpeed * 0.72f);
             }
             else
             {
@@ -1109,26 +724,107 @@ namespace Niko.Locomotion
                 {
                     poseInertia.CaptureLive(rig);
                     poseInertia.ReadLiveMatchQuats(rig, tempMatchQuats);
-                    if (enterRunDirectly && library != null && library.run != null)
-                    {
-                        float p = poseInertia.MatchClipPhase(library, NikoClipId.Run, tempMatchQuats);
-                        strideClock?.SyncStridesFrom(NikoGaitTier.Run, p);
-                    }
-                    else if (library != null && library.jog != null)
+                    if (library != null && library.jog != null)
                     {
                         float p = poseInertia.MatchClipPhase(library, NikoClipId.Jog, tempMatchQuats);
                         strideClock?.SyncStridesFrom(NikoGaitTier.Jog, p);
                     }
                 }
-                else if (!poseInertia.CaptureClipEnd(library, exitClipId) && rig != null)
+                else if (!poseInertia.CaptureClipEnd(library, NikoClipId.ClimbUp) && rig != null)
                 {
                     poseInertia.CaptureLive(rig);
                 }
 
-                poseInertia.Play("climb-out", hasInput ? blendMove : blendIdle);
+                poseInertia.Play("climb-out", hasInput ? 0.16f : 0.22f);
             }
 
-            DevLog.Action("Climb", "TopOutExit", $"clip={exitClipId} moving={hasInput} tier={state.GaitTier} speed={state.SpeedMeter:F2}");
+            DevLog.Action("Climb", "TopOutExit", $"clip=ClimbUp moving={hasInput} tier={state.GaitTier} speed={state.SpeedMeter:F2}");
+        }
+
+        private void ClearConflictingStates(in ClimbLedgeHit hit)
+        {
+            state.Jumping = false;
+            state.JumpWeight = 0f;
+            state.JumpAirborne = false;
+            state.JumpFalling = false;
+            state.JumpLanded = false;
+            state.JumpLift = 0f;
+            state.Falling = false;
+            state.FallWeight = 0f;
+            state.FallTimer = 0f;
+            state.Airborne = false;
+            state.VelY = 0f;
+            state.AirVel = Vector3.zero;
+            state.Stopping = false;
+            state.StopWeight = 0f;
+            state.Turn180RecoveryT = 0f;
+            state.Turning180 = false;
+            state.Turn180Weight = 0f;
+            state.Rolling = false;
+            state.RollWeight = 0f;
+            state.HardLanding = false;
+            state.HardLandWeight = 0f;
+            state.MediumLanding = false;
+            state.MediumLandWeight = 0f;
+            state.LedgeHanging = false;
+            state.LedgeHangStage = NikoLedgeHangStage.None;
+            state.LedgeHangWeight = 0f;
+            state.Vaulting = false;
+            state.VaultWeight = 0f;
+            state.Bank = 0f;
+            state.TurnLead = 0f;
+            state.ChestTwist = 0f;
+            state.PathOmega = 0f;
+            state.YawRad = hit.WallYaw;
+            state.MoveDir = hit.WallIn;
+        }
+
+        private void ApplyHitToState(in ClimbLedgeHit hit)
+        {
+            state.ClimbWallIn = hit.WallIn;
+            state.ClimbWallOut = hit.WallOut;
+            state.ClimbWallYaw = hit.WallYaw;
+            state.ClimbLipPos = new Vector3(hit.LipX, hit.TopY, hit.LipZ);
+            state.ClimbTopPos = new Vector3(hit.TopX, hit.TopY, hit.TopZ);
+            state.ClimbTopY = hit.TopY;
+            state.ClimbBaseY = hit.BaseY;
+            state.YawRad = hit.WallYaw;
+            state.MoveDir = hit.WallIn;
+        }
+
+        private ClimbLedgeHit CurrentHitFromState()
+        {
+            return new ClimbLedgeHit
+            {
+                LipX = state.ClimbLipPos.x,
+                LipZ = state.ClimbLipPos.z,
+                TopX = state.ClimbTopPos.x,
+                TopZ = state.ClimbTopPos.z,
+                TopY = state.ClimbTopY,
+                BaseY = state.ClimbBaseY,
+                Dy = state.ClimbTopY - state.ClimbBaseY,
+                Height = state.ClimbTopY - state.ClimbBaseY,
+                WallIn = state.ClimbWallIn,
+                WallOut = state.ClimbWallOut,
+                WallYaw = state.ClimbWallYaw,
+                Dist = 0f,
+            };
+        }
+
+        private void ResetGaitToJog(float speed)
+        {
+            state.GaitEvolved = false;
+            state.EvolvedGraceT = 0f;
+            state.RunEvolveT = 0f;
+            state.SprintHold = false;
+            state.GaitSprint = false;
+            state.GaitLevel = 0f;
+            state.GaitTier = NikoGaitTier.Jog;
+            state.GaitMix = 0f;
+            state.WasSprinting = false;
+            state.Sprint = 0f;
+            state.SprintMul = 1f;
+            state.SpeedMeter = speed;
         }
 
         private void SelectMotion(NikoClipId nextMotion, NikoRigController rig)

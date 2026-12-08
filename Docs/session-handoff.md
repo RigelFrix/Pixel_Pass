@@ -14,11 +14,16 @@ When you open this repository on the new machine, point your AI agent to this fi
 > Read `.agents/rules/core-memory.md`, `.agents/rules/anim-migration-memory.md`, `Docs/character-blend-context.md`, and `Docs/session-handoff.md`. Verify `Assets/Scenes/Island.unity` and `Assets/Scenes/MovementGym.unity` in Unity Play Mode, run EditMode tests, and continue the migration from `../RigelFrix.github.io` (next milestone: Player Combat & Weapons).
 
 ### Latest Local Update Summary (2026-12-08 — Where We Left Off)
-- **Hair shader depth & crease ink (`StylizedCharacterLit.shader`, `StylizedCharacterLitInput.hlsl`, `RigelFrixSetupTool.cs`, character `.mat`s):** Added `_HairInkColor`, `_HairCreaseStrength`, `_HairCreaseThreshold`, `_HairBackfaceDarken`, and `_HairTipGradient` so white/silver anime hair keeps inner-shell separation, underside cool depth, normal-discontinuity strand crease ink, and cool indigo-slate silhouette outlines (`Niko_Hair.mat` synced in `RigelFrixSetupTool.cs`).
-- **Direct walking steering & Foot IK 180 fix (`MoveDirectionClassifier.cs`, `NikoLocomotionController.cs`, `NikoFootIK.cs`, `LocomotionSystemTests.cs`):** Restricted arc-steering, `PathOmega` curvature, chest twist, and carve bank strictly to run/sprint speeds (`IsArcTurnEligible()` + `arcRunBlend`) so walking steers directly onto input with zero arc U-turns or bank (`WalkingGait_DoesNotTriggerArcTurnsOrPathCurvature` test added). Disabled `NikoFootIK` XZ ankle-pinning (`allowLock = !state.Turning180 && ...`) during 180° turns to prevent ankle drag.
-- **Walk 180° turn removed (back to clean 39-clip set):** An experimental walking 180° pivot (`WalkTurn180`) was prototyped and then cleanly removed per user preference. `NikoJsonClipImporter.cs` (`VerifiedV9`, `poseSamples.Count == 39` guard) and `NikoAnimationLibrary.asset` are cleanly synced to the exact 39-clip locomotion + climbing set.
-- **New Blender MCP humanoid animation skill (`.agents/skills/blender-mcp-humanoid-animation/SKILL.md`):** Saved and adopted the 5-step live Blender MCP humanoid rigging/animation workflow (inspect armature/constraints first, safe `POSE` mode + clean `Action`, pelvis-driven weight & counter-rotation, `BEZIER`/`AUTO_CLAMPED` F-Curves, viewport visual verification via Blender MCP `look`).
-  - **Important Control Rig note (`Art/Niko/Niko_Source.blend`):** `Ctrl_LegPole_IK_Left/Right` have `CHILD_OF` constraints on `Ctrl_Foot_IK_Left/Right` (not `Ctrl_Master`), so keep leg poles at neutral `(0, 0, 0)` when animating foot IK — world-space pole offsets double-rotate on 180° turns and flip IK knees backward.
+- **180-Degree Ledge Push-Off Jump (`LedgeHangController.cs`, `NikoLocomotionController.cs`, `NikoAnimationLibrary.cs`/`.asset`, `NikoJsonClipImporter.cs` `VerifiedV10`, `Tools/export-ledge-push-off.py`, `Assets/Characters/Niko/Data/ledge-push-off.json`, `Assets/Characters/Niko/SourceFBX/Jump From Wall.fbx`):**
+  - Preserved the original Mixamo `Jump From Wall.fbx` reference and authored a refined Niko derivative (`ledge-push-off.json`, `45` samples @ `60 fps`, `0.7333 s`, `apexFrame = 22`, trimmed raw `+48°` overshoot, athletic non-linear timing, `ClimbHang` → `LedgePushOff` → `FallRun` seams, stripped baked root travel/yaw).
+  - Imported and wired `Niko_LedgePushOff.anim` and `Niko_LedgePushOffMirror.anim` plus `ledgePushOffYawCurve` (`-180°`) into `NikoAnimationLibrary.asset` (**41 native `.anim` clips** total).
+  - Triggered strictly while hanging on camera-relative outward input (`Dot(input, WallOut) >= 0.45`) + Jump (`Space`); neutral, toward-wall, and sideways Jump presses are ignored cleanly, and repeat Jump or `DropOff` cannot interrupt an active push-off. Synchronizes single-clock pose, 180° root yaw (`ledgePushOffYawCurve`), parabolic launch (`ledgePushOffUpVel = 7.4`, `ledgePushOffOutSpeed = 5.4`), `NikoMoveCollider` collision, early floor touchdown, and seamless `FallRun` airborne handoff.
+- **Separated Traversal Architecture (`LedgeHangController.cs`, `LedgeVaultController.cs`, `ClimbTraversalController.cs`, `ClimbSurfaceProbe.cs`, removed `MoveClimbController.cs`):**
+  - Replaced monolithic `MoveClimbController` with independent single-responsibility controllers sharing `ClimbSurfaceProbe`, gated on `NikoLocoConfig` / `DefaultNikoLocoConfig.asset`: `enableLedgeHang = true`, `enableLedgeVault = true`, `enableLedgePullUp = false`, `enableClimbing = false`.
+  - Ledge hanging + lateral shimmy + 180° push-off + drop-off (`R`/`X`) and low-hurdle vaulting are active; vertical wall climbing and pull-up/mantle remain disabled by default and recoverable cleanly via config (with gradual Jog → Run → Evolved post-climb exit).
+- **Weighted Airborne Movement (`NikoLocoConfig.cs`, `DefaultNikoLocoConfig.asset`, `NikoGravityPhysics.cs`, `NikoLocomotionController.cs`):** Tuned restrained midair rotation and lateral redirection (`airAccel = 8.5`, `runAirAccel = 6.8`, `airSteerRate = 2.3`, `airReleaseDrag = 1.35`) so jumps and falls carry physical weight while retaining usable player steering.
+- **Canonical Core Memory Consolidation:** Deleted duplicate `.cursor/rules/core-memory.mdc`; `.agents/rules/core-memory.md` is now the single canonical core memory referenced by `AGENTS.md`.
+- **Previous session baseline retained:** Hair shader depth/crease ink, direct walking steering (arc/bank strictly run/sprint), Foot IK 180° ankle-pinning fix, clean removal of experimental `WalkTurn180`, and `.agents/skills/blender-mcp-humanoid-animation/SKILL.md` (keep `Ctrl_LegPole_IK_Left/Right` at neutral `(0, 0, 0)` in `Niko_Source.blend`).
 
 ### Machine Transfer Checklist
 1. **Pull latest `main`:** All changes from this session are committed and pushed directly to `origin/main`.
@@ -32,7 +37,7 @@ When you open this repository on the new machine, point your AI agent to this fi
 
 ## 2. Standing Architectural & Workflow Rules
 
-Locked into `.agents/rules/core-memory.md` (mirrored in `.cursor/rules/core-memory.mdc`):
+Locked into `.agents/rules/core-memory.md` (single canonical core memory):
 
 - **Developer-first, human-editable Unity architecture:** Native scenes, prefabs, ScriptableObjects, `.shader`/`.mat` assets, Inspector-exposed parameters, modular C# scripts — no AI-only opaque workflows or portfolio web glue.
 - **Active visual pipeline:** Normal (non-pixelated) RigelFrix stylized pipeline (`Assets/Shaders/Stylized/`, 4× MSAA, URP Neutral tonemapping). Original PixelPass pixel-art assets remain **safely archived** under `Assets/PixelPass/` and `Assets/Settings/PixelPass_Archive/` — **never delete** them.
@@ -42,7 +47,7 @@ Locked into `.agents/rules/core-memory.md` (mirrored in `.cursor/rules/core-memo
   ```
   (Uses Windows PowerShell 5.1 — chain commands with `;`, never `&&`. Do not launch batchmode Unity while the Editor is open.)
 - **Play Mode telemetry:** Enable **Tools → Dev Log → Enabled** and read `Logs/dev-session.log` instead of asking for Console pastebacks.
-- **Core memory hygiene:** Patch changed lines in-place in both `.agents/rules/core-memory.md` and `.cursor/rules/core-memory.mdc`.
+- **Core memory hygiene:** Patch `.agents/rules/core-memory.md` in-place only for lasting architectural changes; do not modify handoff `.md` files unless explicitly requested.
 
 ---
 
@@ -66,10 +71,10 @@ Locked into `.agents/rules/core-memory.md` (mirrored in `.cursor/rules/core-memo
   - Upgraded `Outline` pass with GPU `Offset 1.5, 2.25` (`_OutlineZBias = 0`, removing 9 cm ortho clipping), CSS-height-normalized thickness (`clamp(viewport.y / 760.0, 1.0, 2.5)`), and position-welded smooth normals baked into `mesh.tangents` via `NikoSmoothOutlineNormals` (skinned automatically by `SkinnedMeshRenderer`, invoked both in `NikoAssetPostprocessor` and `NikoRigController.Awake`).
   - Uncompressed character textures (`textureCompression = Uncompressed` in `NikoAssetPostprocessor` and all 12 texture `.meta` files).
 
-### C. Niko Locomotion, Climbing, Banking & Unified Gravity (`Assets/Scripts/Locomotion/`, `Assets/Characters/Niko/Animations/`, `Assets/Settings/Locomotion/`)
-- Single-clock `PlayableGraph` (`NikoAnimationDriver`) + `NikoAnimationLibrary.asset` (39 native `.anim` clips: 27 locomotion + 12 climbing) imported via `NikoJsonClipImporter`.
+### C. Niko Locomotion, Ledge Hanging/Push-Off, Banking & Unified Gravity (`Assets/Scripts/Locomotion/`, `Assets/Characters/Niko/Animations/`, `Assets/Settings/Locomotion/`)
+- Single-clock `PlayableGraph` (`NikoAnimationDriver`) + `NikoAnimationLibrary.asset` (**41 native `.anim` clips**: 27 locomotion + 14 climb/ledge including `Niko_LedgePushOff` / `Niko_LedgePushOffMirror`) imported via `NikoJsonClipImporter` (`VerifiedV10`).
 - Flat-bottom cylinder collider `NikoMoveCollider` (`r=0.36, h=2.15`, `0.45 m` ground / `0.26 m` air step-up, 2-pass depenetration) + 15-segment bone OBB `NikoHitboxes` (`F7` wireframe toggle).
-- Modular controllers: `MoveDirectionClassifier`, `MoveStopController`, `MoveTurn180Controller`, `MoveJumpController`, `MoveLandingController`, `MoveRollController`, `ClimbSurfaceProbe` + `MoveClimbController`, `NikoHeadAim`, grounded 2-bone `NikoFootIK`, `PoseInertiaBridge` + `NikoStrideClock`.
+- Modular controllers: `MoveDirectionClassifier`, `MoveStopController`, `MoveTurn180Controller`, `MoveJumpController`, `MoveLandingController`, `MoveRollController`, `ClimbSurfaceProbe` + separated `LedgeHangController` (active: grab/hang/shimmy + 180° `PushOff` + `DropOff`; `enableLedgePullUp = false`), `LedgeVaultController` (active), and `ClimbTraversalController` (disabled by default via `enableClimbing = false`, recoverable), `NikoHeadAim`, grounded 2-bone `NikoFootIK`, `PoseInertiaBridge` + `NikoStrideClock`.
 - **Carve banking & lean rework:** `NikoProceduralPose` distributes inward turn banking across `Hips` (`0.34`), `LeftUpLeg`/`RightUpLeg` (`0.08`), `Spine` (`0.28`), `Spine1`/`Spine2` (`0.16`), and `Head` counter-stabilization (`-0.46`), plus `world-niko.js` `leanDrop`, inward hip CoM shift, and fast-entry/smooth-release damping (`16 / 7.5`) exposed on `NikoLocoConfig`.
 - **Unified `NikoGravityPhysics` solver (`Assets/Scripts/Locomotion/NikoGravityPhysics.cs`):**
   - Exact RigelFrix parabolic jump ballistics with `jumpApexScale = 2.5` (fixing the 14% height/gravity deficit from `modelToWorldScale = 2.155`).
@@ -114,16 +119,18 @@ Locked into `.agents/rules/core-memory.md` (mirrored in `.cursor/rules/core-memo
 
 ### Already Verified (Passed)
 - `powershell -ExecutionPolicy Bypass -File Tools\compile-check.ps1`:
-  - `Assembly-CSharp-check OK` (**86 files**, 0 errors)
+  - `Assembly-CSharp-check OK` (**88 files**, 0 errors)
   - `Assembly-CSharp-Editor-check OK` (**25 files**, 0 errors)
+- `Niko_LedgePushOff.anim` & `Niko_LedgePushOffMirror.anim` generated and wired into `NikoAnimationLibrary.asset` (`41` clips total, `ledgePushOffYawCurve` + `-180°`).
+- Headless Blender 5.2 silhouette/knee verification on `Niko_Body.fbx` across 6 beats (`f0..f44`).
 
 ### Quick Play Mode Eye-Check on the New Machine
-1. Open `Assets/Scenes/Island.unity` and press Play:
-   - Confirm `Fair` (`09:30`) lighting matches `RigelFrix.github.io`: crisp cool-blue translucent cast shadows (`sunShadowStrength = 0.88`, `StylizedSampleHemisphereAmbient`), clean meadow green grass (no yellow/warm wash), and natural rolling 3-segment grass wind waves.
-   - Confirm Niko looks crisp against the camera: 2-tone Genshin cel shading, warm SSS terminator, camera-left key light, silhouette rim, hair angel-ring sheen, and continuous unbroken smooth-normal outlines.
-   - Test `F6` weather HUD across `Fair`, `Cloudy`, `Rain`, `Storm`, `Windy`, `Heatwave`.
-   - Test sprint curve banking (`leanDrop` + inward lean), ledge drop free-fall momentum, jump height/arc parity, and void-fall rescue off the island edge.
-2. Open **Window → General → Test Runner → EditMode** and run all suites (`CameraSystemTests`, `LightingSystemTests`, `LocomotionSystemTests`, `ColossusBossTests`).
+1. Open `Assets/Scenes/MovementGym.unity` and press Play:
+   - Grab a ledge (`2.05m`–`2.60m`), verify stable hang + left/right shimmy, verify neutral/toward-wall `Space` stays hanging (no unintended push-off or climbing), and press **camera-relative away + `Space`** across different camera yaw angles to confirm the 180° Ledge Push-Off Jump, mirrored left-shoulder turn, early landing, and seamless `FallRun` airborne handoff.
+   - Verify weighted midair steering/rotation and `R`/`X` ledge drop-off.
+2. Open `Assets/Scenes/Island.unity` and press Play:
+   - Confirm `Fair` (`09:30`) lighting, Niko Genshin cel shading + hair depth ink, `F6` weather HUD, sprint curve banking, and void-fall rescue.
+3. Open **Window → General → Test Runner → EditMode** and run all suites (`CameraSystemTests`, `LightingSystemTests`, `LocomotionSystemTests`, `ColossusBossTests`).
 
 ---
 

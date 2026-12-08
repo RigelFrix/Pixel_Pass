@@ -144,7 +144,7 @@ namespace Niko.Locomotion.Editor
 
         #endregion
 
-        private const string SessionVerifiedKey = "NikoJsonClipImporter.VerifiedV9";
+        private const string SessionVerifiedKey = "NikoJsonClipImporter.VerifiedV10";
 
         static NikoJsonClipImporter()
         {
@@ -181,8 +181,10 @@ namespace Niko.Locomotion.Editor
                     existingLib.climbVault != null &&
                     existingLib.climbWall != null &&
                     existingLib.climbShimmyLeft != null &&
+                    existingLib.ledgePushOff != null &&
+                    existingLib.ledgePushOffMirror != null &&
                     existingLib.poseSamples != null &&
-                    existingLib.poseSamples.Count == 39)
+                    existingLib.poseSamples.Count == 41)
                 {
                     SessionState.SetBool(SessionVerifiedKey, true);
                     return;
@@ -357,8 +359,10 @@ namespace Niko.Locomotion.Editor
             ClipFileDto climbWallRightDto = LoadClipDto(sourceDir, "climb-wall-right.json");
             ClipFileDto climbShimmyLeftDto = LoadClipDto(sourceDir, "climb-shimmy-left.json");
             ClipFileDto climbShimmyRightDto = LoadClipDto(sourceDir, "climb-shimmy-right.json");
+            string localDataDir = Path.Combine(Application.dataPath, "Characters", "Niko", "Data");
+            ClipFileDto ledgePushOffDto = LoadClipDto(localDataDir, "ledge-push-off.json");
 
-            // 4. Convert all 39 clips (32 authored + 7 sagittal mirrors) in memory
+            // 4. Convert all 41 clips (33 authored + 8 sagittal mirrors) in memory
             Dictionary<NikoClipId, ConvertedClipData> converted = new();
 
             void AddClip(NikoClipId id, string fileName, ClipFileDto dto, bool loop, bool mirror = false)
@@ -419,6 +423,8 @@ namespace Niko.Locomotion.Editor
             AddClip(NikoClipId.ClimbWallRight, "Niko_ClimbWallRight", climbWallRightDto, loop: true, mirror: false);
             AddClip(NikoClipId.ClimbShimmyLeft, "Niko_ClimbShimmyLeft", climbShimmyLeftDto, loop: true, mirror: false);
             AddClip(NikoClipId.ClimbShimmyRight, "Niko_ClimbShimmyRight", climbShimmyRightDto, loop: true, mirror: false);
+            AddClip(NikoClipId.LedgePushOff, "Niko_LedgePushOff", ledgePushOffDto, loop: false, mirror: false);
+            AddClip(NikoClipId.LedgePushOffMirror, "Niko_LedgePushOffMirror", ledgePushOffDto, loop: false, mirror: true);
 
             // 5. Cross-clip quaternion hemisphere matching (1:1 with world-niko.js lines 1805-1865)
             MatchHemispherePair(converted, NikoClipId.Jog, NikoClipId.Idle);
@@ -461,6 +467,8 @@ namespace Niko.Locomotion.Editor
             MatchHemispherePair(converted, NikoClipId.ClimbWallRight, NikoClipId.ClimbWall);
             MatchHemispherePair(converted, NikoClipId.ClimbShimmyLeft, NikoClipId.ClimbWall);
             MatchHemispherePair(converted, NikoClipId.ClimbShimmyRight, NikoClipId.ClimbWall);
+            MatchHemispherePair(converted, NikoClipId.LedgePushOff, NikoClipId.ClimbHang);
+            MatchHemispherePair(converted, NikoClipId.LedgePushOffMirror, NikoClipId.ClimbHang);
 
             // 6. Write all 27 native Unity .anim assets and bake pose-match tables
             Dictionary<NikoClipId, AnimationClip> savedClips = new();
@@ -572,6 +580,13 @@ namespace Niko.Locomotion.Editor
             library.climbVaultLastFrame = climbVaultDto != null && climbVaultDto.lastFrame > 0 ? climbVaultDto.lastFrame : 34;
             library.climbVaultUpCurve = climbVaultDto?.upCurve ?? Array.Empty<float>();
             library.climbVaultFwdCurve = climbVaultDto?.fwdCurve ?? Array.Empty<float>();
+
+            library.ledgePushOff = GetSaved(savedClips, NikoClipId.LedgePushOff);
+            library.ledgePushOffMirror = GetSaved(savedClips, NikoClipId.LedgePushOffMirror);
+            library.ledgePushOffYawCurve = ledgePushOffDto?.yawCurve ?? Array.Empty<float>();
+            library.ledgePushOffYawDeltaDeg = ledgePushOffDto != null && Mathf.Abs(ledgePushOffDto.yawDeltaDeg) > 1f
+                ? ledgePushOffDto.yawDeltaDeg
+                : -180f;
 
             library.poseSamples = poseTables;
             library.InvalidateCache();

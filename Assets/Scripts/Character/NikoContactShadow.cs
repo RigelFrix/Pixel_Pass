@@ -115,8 +115,8 @@ namespace Niko.Character
         {
             if (discTransform == null || discRenderer == null) return;
 
-            bool climbing = loco != null && loco.State != null && loco.State.Climbing;
-            if (climbing)
+            bool inTraversal = loco != null && loco.State != null && loco.State.IsInTraversal;
+            if (inTraversal)
             {
                 if (discRenderer.enabled) discRenderer.enabled = false;
                 return;

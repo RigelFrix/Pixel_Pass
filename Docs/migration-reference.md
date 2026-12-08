@@ -19,8 +19,8 @@ Keep one owner per concern. Do not pile migrated locomotion, climbing, wardrobe,
 | Jump, coyote time & air control | `loco/move-jump.js` | `Assets/Scripts/Locomotion/MoveJumpController.cs` | Real vertical gravity; baked lift stripped; 3 stride-mirrored tiers |
 | Fall & landing hierarchy | `loco/move-hard-land.js` | `Assets/Scripts/Locomotion/MoveLandingController.cs` | `normal` (`applyLandCushion` spring) vs `medium-land` vs `hard-land` |
 | Forward roll | `loco/move-roll.js` | `Assets/Scripts/Locomotion/MoveRollController.cs` | Run/sprint only (`R`); committed forward momentum |
-| Ledge/wall probing | `loco/climb-surface.js` | `Assets/Scripts/Locomotion/ClimbSurfaceProbe.cs` | Physics ray/capsule sweeps; geometry detection lives here only |
-| Vault, grab, hang, climb-up, wall climb | `loco/move-climb.js` | `Assets/Scripts/Locomotion/MoveClimbController.cs` | No runtime hand IK; short walls route straight to height-matched `climb-up` |
+| Ledge/wall probing | `loco/climb-surface.js` | `Assets/Scripts/Locomotion/ClimbSurfaceProbe.cs` | Physics height probes, wall orientation, hanging clearance & airborne apex/reach helpers only |
+| Ledge hang, low vault & recoverable climbing | `loco/move-climb.js` | `LedgeHangController.cs` (active), `LedgeVaultController.cs` (active), `ClimbTraversalController.cs` (disabled by default via `NikoLocoConfig.enableClimbing = false`) | Separated state ownership (`LedgeHanging`, `Vaulting`, `Climbing`); no runtime hand IK; hang-only by default while climbing is redesigned |
 | Pose bridging, foot IK, head aim | `loco/pose-inertia.js`, `foot-ik.js`, `head-aim.js` | `Assets/Scripts/Locomotion/PoseInertiaBridge.cs`, `NikoFootIK.cs`, `NikoHeadAim.cs` | Disable foot IK during aerial/root-motion; restore poses safely around mutable bones |
 | Niko body, hair, eyes, cloak spring | `world-niko.js` | `Assets/Scripts/Character/NikoRigController.cs`, `NikoCloakPhysics.cs` | 65 Mixamo bones + mutable cape spring bones; `PixelPass/Cel Character Lit` |
 | Modular wardrobe & UI | `world-wardrobe.js` | `Assets/Scripts/Character/NikoWardrobe.cs` | `top`, `bottom`, `shoes`, `cape`; rebuild cloak immediately on cape disposal |

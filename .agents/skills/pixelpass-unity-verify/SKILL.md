@@ -45,7 +45,7 @@ Mirror `RigelFrix.github.io`'s verifier rigor inside Unity (`com.unity.test-fram
 - **PlayMode / Movement Gym telemetry probes:** Measure and assert concrete numbers instead of eyeballing screenshots:
   - **Locomotion & 180° turn:** Clip wall duration matches authored duration; end root yaw error `< 0.5°`; per-frame hip heading step across handoff `<= 4°`; planted-foot drift matches source; both `W↔S` (with `0–140 ms` release gaps) and `A↔D` (overlapped) trigger cleanly.
   - **Jump & landings:** Real root Y arc (no double-lift); `120 ms` coyote time; `jump` and `jump-big` share identical height & distance; `medium-land` / `hard-land` thresholds match config; zero delayed jump firing after landing/stagger.
-  - **Climbing & short walls:** `1.10 / 1.35 / 1.60 / 1.70 m` walls route strictly to `climb-up` (zero overhead hang clamp, toe clearance intact, deck reached); `1.90 m` pad hangs/shimmies; `2.55 m` wall climbs; `0.42–1.05 m` blocks vault; holding WASD exits early (`norm >= 0.76`) with zero idle flash.
+  - **Ledge hanging, vaulting & gated wall climbing:** Default `enableClimbing = false`: `1.90–2.60 m` ledges grab, settle into stable `ClimbHang`, shimmy left/right, pull up onto the deck on `Space` or toward-ledge input (exiting at slower Jog for gradual Jog→Run→Evolved acceleration), jump off on `pull-away + Space`, and drop safely on `R`/`X` (never entering 4-way wall climbing); `0.42–1.05 m` blocks vault via `LedgeVaultController`; short walls (`< lipOffsetY + 0.02`) never force floating overhead hang. When `enableClimbing = true` (`ClimbTraversalController`), tall cliffs enable 4-way wall climbing and short walls route to height/toe-matched `climb-up`.
   - **Wardrobe mid-climb:** Strip to Base Body, re-equip, and replace cape mid-climb -> drop -> land with 0 NullReferenceExceptions.
   - **Camera & facing:** Idle keeps last heading; empty MMB rotates Niko + camera behind clicked ray with `0` translation; mouse peek recenters on UI hover/orbit/focus loss; `PixelPerfectGrid` stays sole owner of `orthographicSize`.
 
@@ -57,6 +57,6 @@ Mirror `RigelFrix.github.io`'s verifier rigor inside Unity (`com.unity.test-fram
 ## 5. Memory Maintenance
 
 When a milestone, architecture change, or newly verified subsystem lands:
-1. Patch only the affected bullet/row in `.agents/rules/core-memory.md` and `.cursor/rules/core-memory.mdc` (keep both identical in body and under ~85 lines).
+1. Patch only the affected bullet/row in `.agents/rules/core-memory.md` (single canonical core memory, under ~85 lines) when a lasting architectural change lands.
 2. Move verbose specs/tables into `Docs/migration-reference.md` or `Docs/pixelpass-architecture.md`.
 3. Never leave stale "not implemented" notes after shipping a feature, and never append chronological changelog bloat to core memory.

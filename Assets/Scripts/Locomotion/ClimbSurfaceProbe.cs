@@ -255,5 +255,37 @@ namespace Niko.Locomotion
             hit = found;
             return true;
         }
+
+        /// <summary>
+        /// Unity LH horizontal right vector perpendicular to <paramref name="wallIn"/>:
+        /// Cross(Up, wallIn) = (wallIn.z, 0, -wallIn.x).
+        /// </summary>
+        public static Vector3 WallRight(Vector3 wallIn)
+        {
+            Vector3 r = new Vector3(wallIn.z, 0f, -wallIn.x);
+            return r.sqrMagnitude > 1e-6f ? r.normalized : Vector3.right;
+        }
+
+        /// <summary>
+        /// Ballistic apex-clearance guard: returns true when a rising jump will naturally clear
+        /// <paramref name="topY"/> + 0.06m so mid-jump trajectories are never snatched prematurely.
+        /// </summary>
+        public static bool WouldJumpApexClearTop(float currentY, float velY, float fallGravity, float topY)
+        {
+            if (velY <= 0.25f) return false;
+            float g = fallGravity > 1f ? fallGravity : 28f;
+            float predictedApexY = currentY + (velY * velY) / (2f * g);
+            return predictedApexY >= topY + 0.06f;
+        }
+
+        /// <summary>
+        /// Physical airborne reach check along <see cref="ClimbLedgeHit.WallIn"/> so characters
+        /// do not snap across wide midair gaps before reaching the surface.
+        /// </summary>
+        public static bool IsWithinAirborneReach(Vector3 pos, in ClimbLedgeHit hit, float maxReach)
+        {
+            float lipDist = (hit.LipX - pos.x) * hit.WallIn.x + (hit.LipZ - pos.z) * hit.WallIn.z;
+            return lipDist <= maxReach;
+        }
     }
 }

@@ -33,8 +33,8 @@ namespace Niko.Locomotion
             float targetYaw = 0f;
             float targetPitch = 0f;
 
-            // Active climb uses authored head poses; approach head-aim runs while walking, jumping, or falling toward a ledge
-            bool wantAim = !state.Climbing &&
+            // Active traversal owns head pose; approach head-aim runs while walking, jumping, or falling toward a ledge
+            bool wantAim = !state.IsInTraversal &&
                            !state.Rolling &&
                            !state.HardLanding &&
                            !state.MediumLanding &&
