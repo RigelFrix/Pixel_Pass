@@ -732,7 +732,15 @@ namespace Niko.Locomotion
 
                     float maxAirSpd = isIdleJump ? cfg.idleAirSpeed : Mathf.Max(cfg.jogSpeed, state.JumpEntrySpeed);
                     bool maintainFast = !isIdleJump && !isWalkJump && dot >= 0f && state.ShiftHeld && !state.JumpAirBraked;
-                    float targetSpd = (isIdleJump || maintainFast) ? maxAirSpd : Mathf.Min(maxAirSpd, Mathf.Max(cfg.jogSpeed, curSpd));
+                    float alignedTarget = (isIdleJump || maintainFast)
+                        ? maxAirSpd
+                        : Mathf.Min(maxAirSpd, Mathf.Max(cfg.jogSpeed, curSpd));
+                    // Limit lateral/reverse target speed so midair direction changes feel weighted instead of whipping 180 deg at full speed
+                    float sideOrBackCap = Mathf.Lerp(
+                        cfg.idleAirSpeed,
+                        Mathf.Min(maxAirSpd, cfg.jogSpeed * 0.85f),
+                        Mathf.Clamp01(dot + 1f));
+                    float targetSpd = (isIdleJump || dot >= 0.1f) ? alignedTarget : sideOrBackCap;
                     float baseAccel = (isIdleJump || isWalkJump) ? cfg.airAccel : cfg.runAirAccel;
                     float accel = (curSpd > 0.3f && dot < 0.1f) ? cfg.airBrakeAccel : baseAccel;
 

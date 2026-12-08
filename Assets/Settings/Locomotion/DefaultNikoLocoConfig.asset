@@ -66,11 +66,11 @@ MonoBehaviour:
   ledgeDropThreshold: 0.35
   coyoteSec: 0.12
   voidRescueY: -14
-  idleAirSpeed: 3.4
-  airAccel: 14
-  runAirAccel: 11.5
-  airBrakeAccel: 19
-  airReleaseDrag: 2.2
+  idleAirSpeed: 2.6
+  airAccel: 8.5
+  runAirAccel: 6.8
+  airBrakeAccel: 10.5
+  airReleaseDrag: 1.35
   landGroundBrake: 7
   airBrakeCommitSec: 0.22
   airBrakeCancelSpeed: 3.8
@@ -79,9 +79,9 @@ MonoBehaviour:
   runWindupHoldScale: 0.72
   runWindupMoveFactor: 0.14
   runTakeoffBoost: 1.08
-  airSteerRate: 3.6
-  idleAirSteerRate: 7.5
-  walkAirSteerRate: 5.5
+  airSteerRate: 2.3
+  idleAirSteerRate: 4.5
+  walkAirSteerRate: 3.4
   jumpBlendIn: 0.085
   jumpWalkBlendIn: 0.075
   jumpBlendOut: 0.095
@@ -108,6 +108,27 @@ MonoBehaviour:
   rollBlendIn: 0.06
   rollBlendOut: 0.1
   rollDistScale: 1
+  climbGrabAnimScale: 1
+  climbMantleAnimScale: 1
+  climbApproachScanDist: 2.4
+  climbHangSettleSec: 0.05
+  climbHangAutoClimbHoldSec: 0.12
+  climbShimmySpeed: 1.05
+  climbHandHalfSpan: 0.24
+  climbMantleMinDy: 0.42
+  climbVaultMinDy: 0.42
+  climbVaultMaxDy: 1.05
+  climbMantleMaxDy: 2.35
+  climbBodyHeight: 2.15
+  climbAirStepUp: 0.26
+  climbJumpClearApexMargin: 1.05
+  climbSpeedUp: 0.7302
+  climbSpeedDown: 0.7302
+  climbSpeedSide: 1.05
+  climbHopHeight: 1.15
+  climbHopDur: 0.28
+  climbBlendIn: 0.08
+  climbBlendOut: 0.12
   bankMaxRad: 0.55
   bankGainBase: 0.095
   bankGainSprint: 0.145

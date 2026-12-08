@@ -75,11 +75,11 @@ namespace Niko.Locomotion
         public float coyoteSec = 0.12f;
         [Tooltip("World Y below which falling into the abyss with no ground below rescues Niko to last safe ground.")]
         public float voidRescueY = -14.0f;
-        public float idleAirSpeed = 3.4f;
-        public float airAccel = 14.0f;
-        public float runAirAccel = 11.5f;
-        public float airBrakeAccel = 19.0f;
-        public float airReleaseDrag = 2.2f;
+        public float idleAirSpeed = 2.6f;
+        public float airAccel = 8.5f;
+        public float runAirAccel = 6.8f;
+        public float airBrakeAccel = 10.5f;
+        public float airReleaseDrag = 1.35f;
         public float landGroundBrake = 7.0f;
         public float airBrakeCommitSec = 0.22f;
         public float airBrakeCancelSpeed = 3.8f;
@@ -88,9 +88,9 @@ namespace Niko.Locomotion
         public float runWindupHoldScale = 0.72f;
         public float runWindupMoveFactor = 0.14f;
         public float runTakeoffBoost = 1.08f;
-        public float airSteerRate = 3.6f;
-        public float idleAirSteerRate = 7.5f;
-        public float walkAirSteerRate = 5.5f;
+        public float airSteerRate = 2.3f;
+        public float idleAirSteerRate = 4.5f;
+        public float walkAirSteerRate = 3.4f;
         public float jumpBlendIn = 0.085f;
         public float jumpWalkBlendIn = 0.075f;
         public float jumpBlendOut = 0.095f;
@@ -127,8 +127,8 @@ namespace Niko.Locomotion
         public float climbGrabAnimScale = 1.0f;
         public float climbMantleAnimScale = 1.0f;
         public float climbApproachScanDist = 2.4f;
-        public float climbHangSettleSec = 0.10f;
-        public float climbHangAutoClimbHoldSec = 0.16f;
+        public float climbHangSettleSec = 0.05f;
+        public float climbHangAutoClimbHoldSec = 0.12f;
         public float climbShimmySpeed = 1.05f;
         public float climbHandHalfSpan = 0.24f;
         public float climbMantleMinDy = 0.42f;

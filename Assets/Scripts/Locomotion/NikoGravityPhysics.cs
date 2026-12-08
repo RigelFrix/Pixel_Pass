@@ -200,7 +200,12 @@ namespace Niko.Locomotion
 
                 float maxAirSpd = Mathf.Max(cfg.jogSpeed, state.FallEntrySpeed);
                 bool keepFast = fastFall && dot >= 0f && state.ShiftHeld;
-                float targetSpd = keepFast ? maxAirSpd : Mathf.Min(maxAirSpd, Mathf.Max(cfg.jogSpeed, curSpd));
+                float alignedTarget = keepFast ? maxAirSpd : Mathf.Min(maxAirSpd, Mathf.Max(cfg.jogSpeed, curSpd));
+                float sideOrBackCap = Mathf.Lerp(
+                    cfg.idleAirSpeed,
+                    Mathf.Min(maxAirSpd, cfg.jogSpeed * 0.85f),
+                    Mathf.Clamp01(dot + 1f));
+                float targetSpd = dot >= 0.1f ? alignedTarget : sideOrBackCap;
                 float baseAccel = fastFall ? cfg.runAirAccel : cfg.airAccel;
                 float accel = (curSpd > 0.3f && dot < 0.1f) ? cfg.airBrakeAccel : baseAccel;
 

@@ -401,7 +401,8 @@ namespace Niko.Locomotion
                              (Keyboard.current != null && (Keyboard.current.leftShiftKey.isPressed || Keyboard.current.rightShiftKey.isPressed));
             state.ShiftHeld = shiftHeld;
 
-            bool jumpPressed = inputActions.Player.Jump.WasPressedThisFrame();
+            bool jumpPressed = inputActions.Player.Jump.WasPressedThisFrame() ||
+                               (Keyboard.current != null && Keyboard.current.spaceKey.wasPressedThisFrame);
             bool rollPressed = (Keyboard.current != null && rollKey != Key.None && Keyboard.current[rollKey].wasPressedThisFrame) ||
                                (Gamepad.current != null && Gamepad.current.buttonEast.wasPressedThisFrame);
             bool dropClimbPressed = Keyboard.current != null && dropClimbKey != Key.None && Keyboard.current[dropClimbKey].wasPressedThisFrame;
@@ -1169,9 +1170,24 @@ namespace Niko.Locomotion
                     }
                     else if (state.Jumping)
                     {
-                        faceRate = state.JumpVariant == NikoJumpVariant.Idle
-                            ? 14.0f
-                            : (state.JumpVariant == NikoJumpVariant.Walk ? 12.5f : 11.0f);
+                        bool midAir = state.JumpAirborne && !state.JumpLanded;
+                        if (midAir)
+                        {
+                            faceRate = state.JumpVariant == NikoJumpVariant.Idle
+                                ? 8.5f
+                                : (state.JumpVariant == NikoJumpVariant.Walk ? 7.2f : 6.0f);
+                        }
+                        else
+                        {
+                            faceRate = state.JumpVariant == NikoJumpVariant.Idle
+                                ? 14.0f
+                                : (state.JumpVariant == NikoJumpVariant.Walk ? 12.5f : 11.0f);
+                        }
+                    }
+                    else if (state.Falling)
+                    {
+                        bool fastFall = state.FallFromGait >= 1 || state.FallEntrySpeed >= config.RunGaitEnter;
+                        faceRate = fastFall ? 6.0f : 7.2f;
                     }
                     else if (moving && state.Sprint > 0.2f)
                     {

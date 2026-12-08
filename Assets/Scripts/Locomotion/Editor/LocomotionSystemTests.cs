@@ -765,5 +765,168 @@ namespace Niko.Locomotion.Editor
                 Object.DestroyImmediate(cfg);
             }
         }
+
+        [Test]
+        public void AirborneControl_ReducesRotationAndLateralWhipWhilePreservingMidairControl()
+        {
+            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
+            try
+            {
+                // 1. Free-fall sideways pull from running speed retains forward momentum while allowing controlled lateral adjustment
+                NikoLocoState state = new()
+                {
+                    MoveDir = Vector3.forward,
+                    YawRad = 0f,
+                    SpeedMeter = cfg.runSpeed,
+                    ShiftHeld = true,
+                    GaitLevel = 1f,
+                };
+                NikoGravityPhysics grav = new(state, cfg);
+                grav.BeginFreeFall(new Vector3(0f, 5f, 0f));
+
+                // Pull 90 deg right for 0.25s in midair
+                const float dt = 1f / 60f;
+                for (int i = 0; i < 15; i++)
+                {
+                    grav.StepFreeFallHorizontal(Vector3.right, dt);
+                }
+
+                // Player still gets noticeable midair steer & yaw turn, but cannot whip 90 deg instantaneously
+                Assert.Greater(state.AirVel.x, 0.4f, "Player must retain usable midair lateral influence.");
+                Assert.Greater(state.AirVel.z, 5.0f, "Airborne forward momentum must stay weighted rather than collapsing immediately.");
+                Assert.Greater(state.YawRad, 0.35f, "Airborne yaw must still respond to directional input.");
+                Assert.Less(state.YawRad, 0.70f, "Airborne rotation rate must be restrained (~2.3 rad/s * 0.25s = ~0.575 rad).");
+            }
+            finally
+            {
+                Object.DestroyImmediate(cfg);
+            }
+        }
+
+        [Test]
+        public void ClimbHang_RespondsToSpaceAfterCatchAndFreshForwardInput()
+        {
+            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
+            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            GameObject rootGo = new("TestClimbHangRoot");
+            try
+            {
+                lib.climbLipOffsetY = 1.7335f;
+                lib.climbLipOffsetOut = 0.3644f;
+                lib.climbTopLandingInset = 0.4527f;
+                lib.climbWallStandOff = 0.40f;
+                lib.climbGrabContactTime = 7f / 30f;
+                lib.climbUpLastFrame = 3;
+                lib.climbUpRootTimes = new[] { 0f, 0.5f, 1.0f, 1.541f };
+                lib.climbUpCurve = new[] { 0f, 0.35f, 0.85f, 1.0f };
+                lib.climbFwdCurve = new[] { 0f, 0.15f, 0.70f, 1.0f };
+                lib.climbToeFloor = new[] { 0.05f, 0.45f, 0.90f, 1.70f };
+
+                float SampleStep(float x, float z, float refY) => z >= 1.0f ? 2.60f : 0f;
+                ClimbSurfaceProbe probe = new(SampleStep, lib.climbTopLandingInset, lib.climbWallStandOff);
+
+                // 1. Space pressed AFTER hands catch lip (t >= GrabContactTime) during Grab immediately triggers ClimbUp
+                NikoLocoState state = new() { JumpAirborne = true, VelY = -0.5f };
+                MoveClimbController climb = new(state, cfg, lib, new PoseInertiaBridge(), null, probe);
+                rootGo.transform.position = new Vector3(0f, 1.00f, 0.45f);
+                Assert.IsTrue(climb.TryAttach(null, rootGo.transform, null, Vector3.forward, true, false, false, p => rootGo.transform.position = p));
+                Assert.AreEqual(NikoClimbMode.Grab, state.ClimbMode);
+
+                // Advance past GrabContactTime (0.2333s) while still inside Grab clip (0.5667s)
+                for (int i = 0; i < 16; i++)
+                {
+                    climb.Step(null, rootGo.transform, null, 1f / 60f, Vector3.zero, _ => 0f, p => rootGo.transform.position = p);
+                }
+                Assert.AreEqual(NikoClimbMode.Grab, state.ClimbMode, "Still inside Grab settle window after hand contact.");
+                climb.OnJumpPressed(null, rootGo.transform, null, Vector3.zero, false, p => rootGo.transform.position = p);
+                Assert.AreEqual(NikoClimbMode.ClimbUp, state.ClimbMode, "Pressing Space after hand contact must trigger ClimbUp immediately.");
+
+                // 2. Settled in Hang: fresh angled forward input (~60 deg, dot = 0.50 > 0.35) triggers ClimbUp immediately on first frame
+                state = new NikoLocoState { JumpAirborne = true, VelY = -0.5f };
+                climb = new MoveClimbController(state, cfg, lib, new PoseInertiaBridge(), null, probe);
+                rootGo.transform.position = new Vector3(0f, 1.00f, 0.45f);
+                Assert.IsTrue(climb.TryAttach(null, rootGo.transform, null, Vector3.forward, true, false, false, p => rootGo.transform.position = p));
+                for (int i = 0; i < 40; i++)
+                {
+                    climb.Step(null, rootGo.transform, null, 1f / 60f, Vector3.zero, _ => 0f, p => rootGo.transform.position = p);
+                }
+                Assert.AreEqual(NikoClimbMode.Hang, state.ClimbMode);
+
+                Vector3 angledToward = new Vector3(0.85f, 0f, 0.50f).normalized; // dot ~ 0.50 with +Z
+                climb.Step(null, rootGo.transform, null, 1f / 60f, angledToward, _ => 0f, p => rootGo.transform.position = p);
+                Assert.AreEqual(NikoClimbMode.ClimbUp, state.ClimbMode, "Fresh toward-ledge input while hanging must trigger ClimbUp without stalling.");
+            }
+            finally
+            {
+                Object.DestroyImmediate(rootGo);
+                Object.DestroyImmediate(cfg);
+                Object.DestroyImmediate(lib);
+            }
+        }
+
+        [Test]
+        public void ClimbUpExit_StartsAtSlowerJogSpeedEvenWithShiftAndPriorEvolvedSprint()
+        {
+            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
+            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            GameObject rootGo = new("TestClimbExitRoot");
+            try
+            {
+                lib.climbLipOffsetY = 1.7335f;
+                lib.climbLipOffsetOut = 0.3644f;
+                lib.climbTopLandingInset = 0.4527f;
+                lib.climbWallStandOff = 0.40f;
+                lib.climbUpLastFrame = 3;
+                lib.climbUpRootTimes = new[] { 0f, 0.5f, 1.0f, 1.541f };
+                lib.climbUpCurve = new[] { 0f, 0.35f, 0.85f, 1.0f };
+                lib.climbFwdCurve = new[] { 0f, 0.15f, 0.70f, 1.0f };
+                lib.climbToeFloor = new[] { 0.05f, 0.45f, 0.90f, 1.70f };
+
+                float SampleStep(float x, float z, float refY) => z >= 1.0f ? 2.60f : 0f;
+                ClimbSurfaceProbe probe = new(SampleStep, lib.climbTopLandingInset, lib.climbWallStandOff);
+
+                // Start from full Evolved Sprint with Shift held into a ledge grab & climb-up
+                NikoLocoState state = new()
+                {
+                    JumpAirborne = true,
+                    VelY = -0.5f,
+                    ShiftHeld = true,
+                    GaitEvolved = true,
+                    GaitLevel = 2f,
+                    GaitTier = NikoGaitTier.Sprint,
+                    RunEvolveT = cfg.sprintEvolveTime,
+                    SpeedMeter = cfg.sprintSpeed,
+                };
+                MoveClimbController climb = new(state, cfg, lib, new PoseInertiaBridge(), null, probe);
+                rootGo.transform.position = new Vector3(0f, 1.00f, 0.45f);
+                Assert.IsTrue(climb.TryAttach(null, rootGo.transform, null, Vector3.forward, true, false, false, p => rootGo.transform.position = p));
+
+                // Step through Grab -> Hang -> ClimbUp -> TopOutExit while continuously holding Shift + Forward
+                bool exitedClimb = false;
+                for (int i = 0; i < 240; i++)
+                {
+                    bool still = climb.Step(null, rootGo.transform, null, 1f / 60f, Vector3.forward, _ => 2.60f, p => rootGo.transform.position = p);
+                    if (!still)
+                    {
+                        exitedClimb = true;
+                        break;
+                    }
+                }
+
+                Assert.IsTrue(exitedClimb, "ClimbUp must finish and hand off cleanly to grounded locomotion.");
+                Assert.AreEqual(NikoGaitTier.Jog, state.GaitTier, "Post-ClimbUp must start in Jog tier, never jumping straight to Run/Sprint.");
+                Assert.AreEqual(0f, state.GaitLevel, 1e-4f, "Post-ClimbUp GaitLevel must start at 0 (Jog).");
+                Assert.IsFalse(state.GaitEvolved, "Prior Evolved Sprint must not leak across a ClimbUp.");
+                Assert.AreEqual(0f, state.RunEvolveT, 1e-4f, "RunEvolveT must reset so Run -> Evolved progresses naturally.");
+                Assert.Greater(state.SpeedMeter, cfg.jogSpeed * 0.60f, "Exit speed must preserve smooth forward jogging momentum.");
+                Assert.Less(state.SpeedMeter, cfg.jogSpeed, "Exit speed must start below full jogSpeed so acceleration feels gradual.");
+            }
+            finally
+            {
+                Object.DestroyImmediate(rootGo);
+                Object.DestroyImmediate(cfg);
+                Object.DestroyImmediate(lib);
+            }
+        }
     }
 }
