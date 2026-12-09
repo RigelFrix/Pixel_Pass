@@ -13,10 +13,11 @@ import sys
 import bpy
 from mathutils import Matrix, Quaternion, Vector
 
-REPO = r"c:\Users\Rigel\Documents\PersonalGitHub\Pixel_Pass"
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC_FBX = os.path.join(REPO, "Assets", "Characters", "Niko", "SourceFBX", "Jump From Wall.fbx")
 REST_JSON = os.path.join(REPO, "Assets", "Characters", "Niko", "Data", "niko-rest-pose.json")
-HANG_JSON = os.path.normpath(os.path.join(REPO, "..", "RigelFrix.github.io", "assets", "niko", "climb-hang.json"))
+HANG_REFINED = os.path.join(REPO, "Assets", "Characters", "Niko", "Data", "climb-hang-refined.json")
+HANG_JSON = HANG_REFINED if os.path.exists(HANG_REFINED) else os.path.normpath(os.path.join(REPO, "..", "RigelFrix.github.io", "assets", "niko", "climb-hang.json"))
 FALL_JSON = os.path.normpath(os.path.join(REPO, "..", "RigelFrix.github.io", "assets", "niko", "fall-run.json"))
 OUT_JSON = os.path.join(REPO, "Assets", "Characters", "Niko", "Data", "ledge-push-off.json")
 NIKO_FBX = os.path.join(REPO, "Assets", "Characters", "Niko", "Models", "Niko_Body.fbx")
@@ -65,23 +66,37 @@ def slerp_shortest(qa, qb, t):
 
 def remap_source_frame(u):
     """
-    Athletic non-linear time remap from normalized u in [0..1] to Mixamo source frame [5.0..35.0]:
-    - Compresses sluggish pre-push wall hang (f5..f15 in 0.00..0.24u = 0.176s)
-    - Gives expressive hang-time through the 180-degree aerial spin & apex (f15..f28 in 0.24..0.74u)
-    - Finishes cleanly right at 180 deg (f35, trimming the +48 deg f36..f39 overshoot)
+    C1-continuous monotonic athletic time remap from normalized u in [0..1] to Mixamo source
+    frame [5.0..35.0] (zero discontinuities or frame skips):
+    - Compresses sluggish pre-push wall hang (f5..f15 in 0.00..0.24u)
+    - Carries expressive aerial spin smoothly through apex (f15..f28 in 0.24..0.74u)
+    - Completes the 180-degree turn smoothly into fall-run (f28..f35 in 0.74..1.00u)
     """
-    if u <= 0.24:
-        t = u / 0.24
-        # Slight ease-in coil accelerating into hand release at f15
-        t_shaped = 0.35 * t + 0.65 * (t * t)
-        return 5.0 + 10.0 * t_shaped
-    elif u <= 0.74:
-        t = (u - 0.24) / 0.50
-        return 15.0 + 13.0 * t
-    else:
-        t = (u - 0.74) / 0.26
-        t_ease = 1.0 - (1.0 - t) * (1.0 - t) * 0.25
-        return 28.0 + 7.0 * min(1.0, t_ease)
+    u = max(0.0, min(1.0, u))
+    pts = [(0.0, 5.0), (0.24, 15.0), (0.74, 28.0), (1.0, 35.0)]
+    # Fritsch-Carlson monotonic cubic Hermite tangents (strictly C1 and oscillation-free)
+    n = len(pts)
+    h = [pts[i + 1][0] - pts[i][0] for i in range(n - 1)]
+    d = [(pts[i + 1][1] - pts[i][1]) / h[i] for i in range(n - 1)]
+    m = [0.0] * n
+    m[0] = d[0]
+    m[-1] = d[-1]
+    for i in range(1, n - 1):
+        m[i] = 0.5 * (d[i - 1] + d[i]) if (d[i - 1] * d[i] > 0.0) else 0.0
+
+    for i in range(n - 1):
+        u0, y0 = pts[i]
+        u1, y1 = pts[i + 1]
+        if u <= u1 or i == n - 2:
+            t = max(0.0, min(1.0, (u - u0) / (u1 - u0)))
+            t2 = t * t
+            t3 = t2 * t
+            h00 = 2.0 * t3 - 3.0 * t2 + 1.0
+            h10 = t3 - 2.0 * t2 + t
+            h01 = -2.0 * t3 + 3.0 * t2
+            h11 = t3 - t2
+            return h00 * y0 + h10 * h[i] * m[i] + h01 * y1 + h11 * h[i] * m[i + 1]
+    return pts[-1][1]
 
 
 def build_rest_pose(rest_data):

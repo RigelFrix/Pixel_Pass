@@ -21,7 +21,13 @@ namespace Niko.Locomotion
         public float runGaitEnterOffset = 0.55f;
         public float jogAnimScale = 1.15f;
         public float runAnimScale = 1.20f;
-        public float sprintAnimScale = 0.85f;
+        public float sprintAnimScale = 1.12f;
+        [Tooltip("Additional exaggerated forward torso lean (degrees) when fully evolved into Sprint for orthographic readability.")]
+        [Range(0f, 35f)] public float evolvedSprintLeanDeg = 18.0f;
+        [Tooltip("Additional pelvis drop (meters) when grounded in Evolved Sprint so Niko runs visibly lower and leaner.")]
+        [Range(0f, 0.20f)] public float evolvedSprintHipDrop = 0.08f;
+        [Tooltip("Fraction of evolved forward lean countered by Neck/Head pitch so Niko keeps looking straight ahead.")]
+        [Range(0f, 1f)] public float evolvedSprintHeadCounterPitchRatio = 0.78f;
         public float stopSkidFactor = 0.48f;
         public float turn180SpeedMin = 6.0f;
 
@@ -126,7 +132,7 @@ namespace Niko.Locomotion
         [Header("Traversal Capabilities (Feature Gates)")]
         [Tooltip("Enable ledge grabbing, hanging idle, horizontal shimmy, 180-degree push-off jump, and drop-off (LedgeHangController).")]
         public bool enableLedgeHang = true;
-        [Tooltip("Enable pulling up from a ledge hang onto the top deck (toward-wall input or neutral/toward Space). Exits gradually via Jog -> Run -> Evolved.")]
+        [Tooltip("Enable pulling up from a ledge hang onto the top deck via neutral Space (hanging idle) or Space + clear toward-platform direction. Exits gradually via Jog -> Run -> Evolved.")]
         public bool enableLedgePullUp = true;
         [Tooltip("Enable independent low-obstacle hurdle vaulting (LedgeVaultController).")]
         public bool enableLedgeVault = true;
@@ -137,8 +143,8 @@ namespace Niko.Locomotion
         public float climbGrabAnimScale = 1.0f;
         public float climbMantleAnimScale = 1.0f;
         public float climbApproachScanDist = 2.4f;
-        public float climbHangSettleSec = 0.05f;
-        public float climbHangAutoClimbHoldSec = 0.12f;
+        public float climbHangSettleSec = 0.08f;
+        public float climbHangAutoClimbHoldSec = 0.14f;
         public float climbShimmySpeed = 1.05f;
         public float climbHandHalfSpan = 0.24f;
         public float climbMantleMinDy = 0.42f;
@@ -156,13 +162,59 @@ namespace Niko.Locomotion
         public float climbBlendIn = 0.08f;
         public float climbBlendOut = 0.12f;
 
+        [Header("Ledge Hang Directional Controls")]
+        [Tooltip("Minimum camera-relative input magnitude while hanging before classifying direction.")]
+        [Range(0.05f, 0.50f)] public float ledgeHangInputDeadzone = 0.20f;
+        [Tooltip("Minimum Dot(input, WallIn) for straight-toward idle stance without sideways drift (~0.78 = +/-38.7 deg).")]
+        [Range(0.55f, 0.95f)] public float ledgePullUpTowardDot = 0.78f;
+        [Tooltip("Minimum Dot(input, WallIn) required for Spacebar Pull-Up while hanging or shimmying (-0.15 allows neutral, forward, forward-diagonals, and isometric W+D/W+A lateral vectors while rejecting away-diagonals).")]
+        [Range(-0.35f, 0.55f)] public float ledgeJumpPullUpTowardDot = -0.15f;
+        [Tooltip("Stricter Dot(input, WallIn) hysteresis threshold keeping active shimmy locked against minor camera drift.")]
+        [Range(0.65f, 0.97f)] public float ledgePullUpFromShimmyDot = 0.86f;
+        [Tooltip("Minimum |Dot(input, WallRight)| required to start lateral shimmy along the ledge.")]
+        [Range(0.15f, 0.60f)] public float ledgeShimmySideEnterDot = 0.32f;
+        [Tooltip("Lower |Dot(input, WallRight)| hysteresis threshold to maintain active shimmy across minor camera angle changes.")]
+        [Range(0.10f, 0.50f)] public float ledgeShimmySideExitDot = 0.22f;
+        [Tooltip("Outward Dot(input, WallOut) cone reserved for pure away-from-wall stance (push-off prep) without sideways drift (~0.82 = +/-35 deg).")]
+        [Range(0.60f, 0.95f)] public float ledgeAwayIdleDot = 0.82f;
+        [Tooltip("Legacy tuning field retained for asset compatibility; directional input alone no longer auto-triggers Pull-Up (Space + toward is required).")]
+        [Range(0.04f, 0.40f)] public float ledgePullUpHoldSec = 0.14f;
+        [Tooltip("Legacy tuning field retained for asset compatibility; directional input alone no longer auto-triggers Pull-Up (Space + toward is required).")]
+        [Range(0.08f, 0.50f)] public float ledgePullUpFromShimmyHoldSec = 0.18f;
+        [Tooltip("Brief grace window (seconds) keeping shimmy animation smooth across single-frame edge probe blips.")]
+        [Range(0.02f, 0.20f)] public float ledgeShimmyReleaseGraceSec = 0.08f;
+
+        [Header("Ledge Corner Traversal & Hanging Hand IK")]
+        [Tooltip("Speed multiplier relative to climbShimmySpeed while wrapping continuously around sharp corners.")]
+        [Range(0.50f, 1.25f)] public float ledgeCornerArcSpeedScale = 0.92f;
+        [Tooltip("Maximum angular turn rate (deg/s) on curved ledges so faceted geometry never snaps facing or position.")]
+        [Range(90f, 360f)] public float ledgeCurveMaxTurnDegPerSec = 200f;
+        [Tooltip("Enable targeted per-hand contact IK during ledge hanging and shimmying (disabled during pull-up, push-off, drop, and climbing).")]
+        public bool enableLedgeHangHandIK = true;
+        [Tooltip("Maximum IK blend weight for per-hand ledge contact correction.")]
+        [Range(0f, 1f)] public float ledgeHandIKWeight = 0.92f;
+        [Tooltip("Maximum height difference (m) between an individual hand's probed ledge surface and the body centerline ledge height.")]
+        [Range(0.08f, 0.45f)] public float ledgeHandIKMaxHeightDelta = 0.30f;
+        [Tooltip("Maximum world-space hand position correction (m) allowed per hand so outlier geometry never distorts the arm.")]
+        [Range(0.08f, 0.40f)] public float ledgeHandIKMaxCorrection = 0.28f;
+        [Tooltip("Vertical palm clearance offset (m) above the probed ledge top surface.")]
+        [Range(-0.02f, 0.06f)] public float ledgeHandIKPalmYOffset = 0.012f;
+        [Tooltip("Inward lip grip inset (m) into the ledge top surface from the outer lip edge.")]
+        [Range(-0.04f, 0.08f)] public float ledgeHandIKLipInset = 0.015f;
+        [Tooltip("Minimum distance (m) Niko's centerline keeps inside a genuine ledge endpoint without a connected corner.")]
+        [Range(0.02f, 0.25f)] public float ledgeEndpointMinCenterMargin = 0.06f;
+        [Tooltip("Inward lateral safety inset (m) keeping gripping hand IK targets strictly inside physical ledge endpoints.")]
+        [Range(0.01f, 0.12f)] public float ledgeHandEdgeInset = 0.045f;
+        [Tooltip("Remaining lateral ledge extent (m) below which an edge-side hand releases naturally into a one-handed hanging idle pose when the other hand has solid contact.")]
+        [Range(0.08f, 0.32f)] public float ledgeHandReleaseThreshold = 0.22f;
+
         [Header("Ledge Push-Off 180 Jump")]
         [Tooltip("Outward horizontal launch speed (m/s) when pushing off a ledge with Jump + away input.")]
         public float ledgePushOffOutSpeed = 5.4f;
         [Tooltip("Initial upward velocity (m/s) at push-off release (peaks near mid-turn apex under fallGravity).")]
         public float ledgePushOffUpVel = 7.4f;
-        [Tooltip("Minimum dot product between camera-relative input and outward wall normal to trigger Ledge Push-Off.")]
-        public float ledgePushOffOutDot = 0.45f;
+        [Tooltip("Minimum dot product between camera-relative input and outward wall normal for Space + away Ledge Push-Off.")]
+        [Range(0.55f, 0.90f)] public float ledgePushOffOutDot = 0.60f;
 
         [Header("Arc Banking & Carve Lean (world-loco.js / procedural-pose.js)")]
         [Tooltip("Maximum sprint carve lean angle in radians (~0.55 rad = ~31.5 deg).")]

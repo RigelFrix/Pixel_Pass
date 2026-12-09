@@ -42,13 +42,21 @@ namespace Niko.Locomotion
                 ? Mathf.Sign(bank)
                 : (Mathf.Abs(twist) > 1e-4f ? -Mathf.Sign(twist) : 1f);
 
-            // Port world-niko.js leanDrop + inward CoM hip shift so the whole body carves into the turn
-            // while FootIK plants the feet solidly underneath.
-            if (Mathf.Abs(bank) > 0.002f && rig.TryGetBone("Hips", out Transform hipsBone) && hipsBone != null)
+            // Smoothly activate exaggerated low, lean overdrive posture ONLY when evolving past Run into Evolved Sprint.
+            float evolvedT = Mathf.Clamp01(state.GaitLevel - 1f);
+            float evolvedSmooth = evolvedT * evolvedT * (3f - 2f * evolvedT);
+            float evolvedAmt = (state.Airborne || state.Falling) ? 0f : (evolvedSmooth * sprintAmt);
+            float evolvedHipDrop = evolvedAmt * (config != null ? config.evolvedSprintHipDrop : 0.08f);
+            float evolvedLeanRad = evolvedAmt * (config != null ? config.evolvedSprintLeanDeg : 18.0f) * Mathf.Deg2Rad;
+            float evolvedHeadCounter = config != null ? config.evolvedSprintHeadCounterPitchRatio : 0.78f;
+
+            // Port world-niko.js leanDrop + inward CoM hip shift + grounded Evolved Sprint lower center-of-gravity
+            // so the whole body drops lower and carves forward while FootIK keeps feet planted cleanly.
+            if ((Mathf.Abs(bank) > 0.002f || evolvedHipDrop > 0.0005f) && rig.TryGetBone("Hips", out Transform hipsBone) && hipsBone != null)
             {
                 float leanDropScale = config != null ? config.bankLeanDrop : 0.12f;
                 float hipShiftScale = config != null ? config.bankHipShift : 0.14f;
-                float leanDrop = Mathf.Abs(bank) * leanDropScale * Mathf.Lerp(0.35f, 1f, sprintAmt);
+                float leanDrop = Mathf.Abs(bank) * leanDropScale * Mathf.Lerp(0.35f, 1f, sprintAmt) + evolvedHipDrop;
                 // Turning right has bank < 0, so -bank > 0 shifts hips toward +faceRight (into the turn).
                 float hipShift = -bank * hipShiftScale;
                 Vector3 wp = hipsBone.position;
@@ -62,6 +70,10 @@ namespace Niko.Locomotion
             // with head counter-stabilization to keep gaze level on the path.
             RotateBone(rig, "Hips", faceForward, bank * 0.34f);
             RotateBone(rig, "Hips", worldUp, -twistAmt * 0.18f);
+            if (evolvedLeanRad > 1e-4f)
+            {
+                RotateBone(rig, "Hips", faceRight, evolvedLeanRad * 0.15f);
+            }
             RotateBone(rig, "LeftUpLeg", faceForward, bank * 0.08f);
             RotateBone(rig, "RightUpLeg", faceForward, bank * 0.08f);
 
@@ -75,8 +87,18 @@ namespace Niko.Locomotion
             RotateBone(rig, "Head", faceForward, -bank * 0.46f);
 
             float forwardPitch = sprintAmt * 0.12f + Mathf.Abs(twistAmt) * 0.04f;
-            RotateBone(rig, "Spine", faceRight, forwardPitch * 0.55f);
-            RotateBone(rig, "Spine2", faceRight, forwardPitch * 0.45f);
+            RotateBone(rig, "Spine", faceRight, forwardPitch * 0.55f + evolvedLeanRad * 0.30f);
+            if (evolvedLeanRad > 1e-4f)
+            {
+                RotateBone(rig, "Spine1", faceRight, evolvedLeanRad * 0.30f);
+            }
+            RotateBone(rig, "Spine2", faceRight, forwardPitch * 0.45f + evolvedLeanRad * 0.25f);
+            if (evolvedLeanRad > 1e-4f && evolvedHeadCounter > 1e-4f)
+            {
+                float headLift = evolvedLeanRad * evolvedHeadCounter;
+                RotateBone(rig, "Neck", faceRight, -headLift * 0.38f);
+                RotateBone(rig, "Head", faceRight, -headLift * 0.62f);
+            }
 
             float shoulderRoll = (Mathf.Abs(bank) * 0.32f + Mathf.Abs(twistAmt) * 0.22f) * shoulderSide;
             RotateBone(rig, "LeftShoulder", faceForward, -shoulderRoll * 0.85f);

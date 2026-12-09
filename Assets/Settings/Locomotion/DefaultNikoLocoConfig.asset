@@ -22,7 +22,10 @@ MonoBehaviour:
   runGaitEnterOffset: 0.55
   jogAnimScale: 1.15
   runAnimScale: 1.2
-  sprintAnimScale: 0.85
+  sprintAnimScale: 1.12
+  evolvedSprintLeanDeg: 18
+  evolvedSprintHipDrop: 0.08
+  evolvedSprintHeadCounterPitchRatio: 0.78
   stopSkidFactor: 0.48
   turn180SpeedMin: 6
   dirChangeDot: 0.96
@@ -115,8 +118,8 @@ MonoBehaviour:
   climbGrabAnimScale: 1
   climbMantleAnimScale: 1
   climbApproachScanDist: 2.4
-  climbHangSettleSec: 0.05
-  climbHangAutoClimbHoldSec: 0.12
+  climbHangSettleSec: 0.08
+  climbHangAutoClimbHoldSec: 0.14
   climbShimmySpeed: 1.05
   climbHandHalfSpan: 0.24
   climbMantleMinDy: 0.42
@@ -133,9 +136,30 @@ MonoBehaviour:
   climbHopDur: 0.28
   climbBlendIn: 0.08
   climbBlendOut: 0.12
+  ledgeHangInputDeadzone: 0.2
+  ledgePullUpTowardDot: 0.78
+  ledgeJumpPullUpTowardDot: -0.15
+  ledgePullUpFromShimmyDot: 0.86
+  ledgeShimmySideEnterDot: 0.32
+  ledgeShimmySideExitDot: 0.22
+  ledgeAwayIdleDot: 0.82
+  ledgePullUpHoldSec: 0.14
+  ledgePullUpFromShimmyHoldSec: 0.18
+  ledgeShimmyReleaseGraceSec: 0.08
+  ledgeCornerArcSpeedScale: 0.92
+  ledgeCurveMaxTurnDegPerSec: 200
+  enableLedgeHangHandIK: 1
+  ledgeHandIKWeight: 0.92
+  ledgeHandIKMaxHeightDelta: 0.3
+  ledgeHandIKMaxCorrection: 0.28
+  ledgeHandIKPalmYOffset: 0.012
+  ledgeHandIKLipInset: 0.015
+  ledgeEndpointMinCenterMargin: 0.06
+  ledgeHandEdgeInset: 0.045
+  ledgeHandReleaseThreshold: 0.22
   ledgePushOffOutSpeed: 5.4
   ledgePushOffUpVel: 7.4
-  ledgePushOffOutDot: 0.45
+  ledgePushOffOutDot: 0.6
   bankMaxRad: 0.55
   bankGainBase: 0.095
   bankGainSprint: 0.145

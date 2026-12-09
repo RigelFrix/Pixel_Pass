@@ -47,6 +47,11 @@ namespace Niko.Locomotion
         ClimbShimmyRight = 38,
         LedgePushOff = 39,
         LedgePushOffMirror = 40,
+        ClimbHangOneHandL = 41,
+        ClimbHangOneHandR = 42,
+        RunningFlipKick = 43,
+        FlipKickRecovery = 44,
+        GroundedTornadoKick = 45,
     }
 
     [Serializable]
@@ -157,6 +162,8 @@ namespace Niko.Locomotion
         public AnimationClip climbGrab;
         public AnimationClip climbWallGrab;
         public AnimationClip climbHang;
+        public AnimationClip climbHangOneHandL;
+        public AnimationClip climbHangOneHandR;
         public AnimationClip climbUp;
         public AnimationClip climbVault;
         public AnimationClip climbIdle;
@@ -190,6 +197,39 @@ namespace Niko.Locomotion
         public AnimationClip ledgePushOffMirror;
         public float[] ledgePushOffYawCurve;
         public float ledgePushOffYawDeltaDeg = -180f;
+
+        [Header("Stylized Anime Mid-Air Aerial Bow-Draw Volley + CCW Twist (Evolved Sprint Aerial)")]
+        public AnimationClip runningFlipKick;
+        public int runningFlipKickLastFrame = 44;
+        public int runningFlipKickTakeoffFrame = 4;
+        public int runningFlipKickFlipApexFrame = 11;
+        public int runningFlipKickContactFrame = 18;
+        public int runningFlipKickFollowThroughFrame = 27;
+        public int runningFlipKickLandFrame = 39;
+        public float runningFlipKickAuthoredUpMax = 0.495f;
+        public Vector3 runningFlipKickContactLocalOffset = new(-0.2940f, 2.0489f, 0.8503f);
+        public Vector2[] runningFlipKickRoot;
+        public float[] runningFlipKickUpCurve;
+
+        [Header("Stylized Grounded Pivot Wind-Up CCW Tornado Kick (Evolved Sprint Grounded)")]
+        public AnimationClip groundedTornadoKick;
+        public int groundedTornadoKickLastFrame = 67;
+        public int groundedTornadoKickPivotFrame = 10;
+        public int groundedTornadoKickTakeoffFrame = 28;
+        public int groundedTornadoKickContactFrame = 40;
+        public int groundedTornadoKickFollowThroughFrame = 48;
+        public int groundedTornadoKickLandFrame = 60;
+        public Vector3 groundedTornadoKickContactLocalOffset = new(-0.2940f, 2.0489f, 0.8503f);
+        public Vector2[] groundedTornadoKickRoot;
+
+        [Header("After-Kick Parkour Shoulder-Roll Recovery")]
+        public AnimationClip flipKickRecovery;
+        public int flipKickRecoveryLastFrame = 45;
+        public int flipKickRecoveryRollStartFrame = 7;
+        public int flipKickRecoveryRollApexFrame = 18;
+        public int flipKickRecoveryHandPushFrame = 29;
+        public int flipKickRecoveryCancelFrame = 37;
+        public Vector2[] flipKickRecoveryRoot;
 
         [Header("Pre-Baked Phase Match & End-Pose Tables (Auto-Built by Importer)")]
         public List<NikoClipPoseSamples> poseSamples = new();
@@ -241,6 +281,11 @@ namespace Niko.Locomotion
                 case NikoClipId.ClimbShimmyRight: return climbShimmyRight;
                 case NikoClipId.LedgePushOff: return ledgePushOff;
                 case NikoClipId.LedgePushOffMirror: return ledgePushOffMirror;
+                case NikoClipId.ClimbHangOneHandL: return climbHangOneHandL;
+                case NikoClipId.ClimbHangOneHandR: return climbHangOneHandR;
+                case NikoClipId.RunningFlipKick: return runningFlipKick;
+                case NikoClipId.FlipKickRecovery: return flipKickRecovery;
+                case NikoClipId.GroundedTornadoKick: return groundedTornadoKick;
                 default: return null;
             }
         }

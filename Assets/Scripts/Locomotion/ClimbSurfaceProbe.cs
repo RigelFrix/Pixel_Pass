@@ -154,6 +154,8 @@ namespace Niko.Locomotion
             if (wallIn.x * dx + wallIn.z * dz < 0f) wallIn = -wallIn;
 
             // 2. Lateral lip-edge tangent refinement (Unity LH right = (wallIn.z, 0, -wallIn.x))
+            //    Use two-sided tangent on continuous ledges and a one-sided fallback when one side
+            //    falls off a ledge endpoint/corner so the 8-ray gradient never tilts wallIn inward.
             float tx = wallIn.z;
             float tz = -wallIn.x;
             EdgeSample eL = FindEdgePoint(
@@ -172,14 +174,36 @@ namespace Niko.Locomotion
                 wallIn.z,
                 0.45f,
                 0.95f);
-            if (eL.Found && eR.Found &&
-                Mathf.Abs(eL.TopY - topY) <= 0.30f &&
-                Mathf.Abs(eR.TopY - topY) <= 0.30f)
+            bool validL = eL.Found && Mathf.Abs(eL.TopY - topY) <= 0.30f;
+            bool validR = eR.Found && Mathf.Abs(eR.TopY - topY) <= 0.30f;
+            if (validL && validR)
             {
                 float ex = eR.LipX - eL.LipX;
                 float ez = eR.LipZ - eL.LipZ;
                 float elen = Mathf.Sqrt(ex * ex + ez * ez);
                 if (elen > 0.15f)
+                {
+                    wallIn = new Vector3(-ez / elen, 0f, ex / elen);
+                    if (wallIn.x * dx + wallIn.z * dz < 0f) wallIn = -wallIn;
+                }
+            }
+            else if (validL)
+            {
+                float ex = lipX - eL.LipX;
+                float ez = lipZ - eL.LipZ;
+                float elen = Mathf.Sqrt(ex * ex + ez * ez);
+                if (elen > 0.12f)
+                {
+                    wallIn = new Vector3(-ez / elen, 0f, ex / elen);
+                    if (wallIn.x * dx + wallIn.z * dz < 0f) wallIn = -wallIn;
+                }
+            }
+            else if (validR)
+            {
+                float ex = eR.LipX - lipX;
+                float ez = eR.LipZ - lipZ;
+                float elen = Mathf.Sqrt(ex * ex + ez * ez);
+                if (elen > 0.12f)
                 {
                     wallIn = new Vector3(-ez / elen, 0f, ex / elen);
                     if (wallIn.x * dx + wallIn.z * dz < 0f) wallIn = -wallIn;
@@ -254,6 +278,88 @@ namespace Niko.Locomotion
 
             hit = found;
             return true;
+        }
+
+        /// <summary>
+        /// Measures the usable ledge extent (meters) along horizontal <paramref name="sideDir"/> from
+        /// <paramref name="lipPos"/> before the ledge ends or changes orientation/height significantly.
+        /// Uses coarse forward stepping plus binary refinement for ~5mm accuracy at genuine endpoints.
+        /// </summary>
+        public float MeasureLedgeExtent(
+            Vector3 lipPos,
+            Vector3 wallIn,
+            float topY,
+            float baseY,
+            Vector3 sideDir,
+            float maxScanDist = 0.65f,
+            float minHangHeight = 1.75f)
+        {
+            if (sampleHeightAt == null) return maxScanDist;
+
+            Vector3 wIn = new Vector3(wallIn.x, 0f, wallIn.z);
+            if (wIn.sqrMagnitude < 1e-4f) return maxScanDist;
+            wIn.Normalize();
+
+            Vector3 sDir = new Vector3(sideDir.x, 0f, sideDir.z);
+            if (sDir.sqrMagnitude < 1e-4f) return maxScanDist;
+            sDir.Normalize();
+
+            float inset = Mathf.Clamp(topLandingInset * 0.55f, 0.14f, 0.30f);
+            float outside = Mathf.Max(0.24f, wallStandOff * 0.70f);
+            float refY = Mathf.Min(baseY + 0.10f, topY - 0.65f);
+
+            bool IsUsableAt(float dist)
+            {
+                float px = lipPos.x + sDir.x * dist;
+                float pz = lipPos.z + sDir.z * dist;
+                float topSample = sampleHeightAt(px + wIn.x * inset, pz + wIn.z * inset, Mathf.Max(refY, topY));
+                if (Mathf.Abs(topSample - topY) > 0.35f) return false;
+
+                float lowSample = sampleHeightAt(px - wIn.x * outside, pz - wIn.z * outside, refY);
+                if (topSample - lowSample < minHangHeight) return false;
+
+                // Ensure the lip itself still lies close to the current face plane (not fallen off or receded)
+                float edgeSample = sampleHeightAt(px + wIn.x * 0.05f, pz + wIn.z * 0.05f, Mathf.Max(refY, topY));
+                return Mathf.Abs(edgeSample - topY) <= 0.38f;
+            }
+
+            if (!IsUsableAt(0.02f))
+            {
+                return 0f;
+            }
+
+            const float step = 0.08f;
+            float lastGood = 0.02f;
+            float firstBad = -1f;
+            for (float d = step; d <= maxScanDist + 1e-4f; d += step)
+            {
+                float probeD = Mathf.Min(d, maxScanDist);
+                if (IsUsableAt(probeD))
+                {
+                    lastGood = probeD;
+                }
+                else
+                {
+                    firstBad = probeD;
+                    break;
+                }
+            }
+
+            if (firstBad < 0f)
+            {
+                return maxScanDist;
+            }
+
+            float lo = lastGood;
+            float hi = firstBad;
+            for (int i = 0; i < 4; i++)
+            {
+                float mid = (lo + hi) * 0.5f;
+                if (IsUsableAt(mid)) lo = mid;
+                else hi = mid;
+            }
+
+            return lo;
         }
 
         /// <summary>

@@ -148,6 +148,7 @@ namespace Niko.Locomotion
         {
             if (library.GetClip(NikoClipId.Jump) == null) return "no-clip";
             if (state.Jumping) return "busy-jump";
+            if (state.Attacking) return "busy-attack";
             bool inCoyote = state.Falling && !state.Jumping && state.FallTimer <= cfg.coyoteSec;
             if ((state.Falling || state.Airborne) && !inCoyote) return "airborne";
             if (state.Rolling) return "busy-roll";

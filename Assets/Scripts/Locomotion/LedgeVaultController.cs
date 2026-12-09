@@ -70,7 +70,7 @@ namespace Niko.Locomotion
                 return false;
             }
 
-            if (state.Rolling || state.Turning180 || state.HardLanding || state.MediumLanding)
+            if (state.Attacking || state.Rolling || state.Turning180 || state.HardLanding || state.MediumLanding)
             {
                 return false;
             }

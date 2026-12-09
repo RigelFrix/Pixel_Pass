@@ -35,6 +35,7 @@ namespace Niko.Locomotion
 
             // Active traversal owns head pose; approach head-aim runs while walking, jumping, or falling toward a ledge
             bool wantAim = !state.IsInTraversal &&
+                           !state.Attacking &&
                            !state.Rolling &&
                            !state.HardLanding &&
                            !state.MediumLanding &&

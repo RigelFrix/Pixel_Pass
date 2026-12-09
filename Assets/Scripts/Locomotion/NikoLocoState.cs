@@ -42,6 +42,15 @@ namespace Niko.Locomotion
         PushOff = 4,
     }
 
+    public enum NikoLedgeHangIntent
+    {
+        Idle = 0,
+        ShimmyLeft = 1,
+        ShimmyRight = 2,
+        PullUp = 3,
+        Away = 4,
+    }
+
     public enum NikoClimbMode
     {
         None = 0,
@@ -202,7 +211,9 @@ namespace Niko.Locomotion
         // Ledge Hanging & Lateral Shimmy (owned solely by LedgeHangController)
         public bool LedgeHanging;
         public NikoLedgeHangStage LedgeHangStage = NikoLedgeHangStage.None;
+        public NikoLedgeHangIntent LedgeHangIntent = NikoLedgeHangIntent.Idle;
         public NikoClipId LedgeHangMotion = NikoClipId.ClimbHang;
+        public NikoClipId LedgeHangShimmyClip = NikoClipId.ClimbShimmyRight;
         public float LedgeHangTimer;
         public float LedgeHangDur;
         public float LedgeHangWeight;
@@ -211,6 +222,17 @@ namespace Niko.Locomotion
         public float LedgeHangIdleTime;
         public float LedgeHangShimmyPhase;
         public float LedgeHangShimmyBlend;
+        public bool LedgeCornerTransitioning;
+        public float LedgeCornerProgress;
+        public bool LedgeCornerIsInner;
+        public Vector3 LedgeCornerVertex;
+        public Vector3 LedgeCornerNextWallIn = Vector3.forward;
+        public float LedgeLeftExtent = 1f;
+        public float LedgeRightExtent = 1f;
+        public bool LedgeLeftHasCorner;
+        public bool LedgeRightHasCorner;
+        public float LedgeLeftReleaseWeight;
+        public float LedgeRightReleaseWeight;
         public float LedgeHangCooldownT;
         public float LedgePullUpStartTime;
         public bool LedgePushOffMirror;
@@ -260,6 +282,21 @@ namespace Niko.Locomotion
         public float ClimbBaseY;
         public Vector3 ClimbStartPos;
 
+        // Attack / Combat Action (owned solely by Niko.Combat.NikoAttackController)
+        public bool Attacking;
+        public NikoClipId AttackClip = NikoClipId.RunningFlipKick;
+        public float AttackTimer;
+        public float AttackDur = 1.00f;
+        public float AttackWeight;
+        public Vector3 AttackDir = Vector3.forward;
+        public bool AttackImpactFired;
+        public bool AttackTakeoffFired;
+        public bool AttackLandFired;
+        public bool AttackAirUsed;
+        public float AttackHitstopT;
+        public int AttackFromGait;
+        public bool AttackInRecovery;
+
         // Approach ledge head-aim target (read by NikoHeadAim)
         public Vector3 ClimbLookTarget;
         public float ClimbLookWeight;
@@ -269,10 +306,10 @@ namespace Niko.Locomotion
         public bool IsLedgePushingOff => LedgeHanging && LedgeHangStage == NikoLedgeHangStage.PushOff;
         public bool IsInTraversal => LedgeHanging || Vaulting || Climbing;
 
-        public bool IsInSpecialMove => Jumping || Rolling || HardLanding || MediumLanding || IsInTraversal;
+        public bool IsInSpecialMove => Jumping || Rolling || HardLanding || MediumLanding || IsInTraversal || Attacking;
 
         public bool IsBusyForAim =>
-            Jumping || Rolling || Turning180 || Stopping || Falling || HardLanding || MediumLanding || IsInTraversal;
+            Jumping || Rolling || Turning180 || Stopping || Falling || HardLanding || MediumLanding || IsInTraversal || Attacking;
 
         public static float WrapYawRad(float yaw) => Mathf.Atan2(Mathf.Sin(yaw), Mathf.Cos(yaw));
 

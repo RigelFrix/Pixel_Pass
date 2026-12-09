@@ -21,8 +21,9 @@ namespace Niko.Locomotion
     {
         private const int MaxOverlaps = 32;
         private const int MaxCeilingHits = 8;
-        private const float MaxHorizontalSubstep = 0.16f;
-        private const float WalkableSlopeNormalY = 0.52f;
+        private const float MaxHorizontalSubstep = 0.14f;
+        private const float MaxVerticalSubstep = 0.24f;
+        private const float WalkableSlopeNormalY = 0.64f;
 
         [Header("Cylinder Dimensions (world-loco.js)")]
         [SerializeField] private float bodyRadius = 0.36f;
@@ -33,6 +34,7 @@ namespace Niko.Locomotion
 
         private readonly Collider[] overlapBuffer = new Collider[MaxOverlaps];
         private readonly RaycastHit[] ceilingHits = new RaycastHit[MaxCeilingHits];
+        private readonly RaycastHit[] floorSweepHits = new RaycastHit[MaxCeilingHits];
 
         // Trigger-only probe capsule used strictly for Physics.ComputePenetration on ramps / MeshColliders
         private GameObject probeGo;
@@ -99,44 +101,69 @@ namespace Niko.Locomotion
             Vector3 pos = transform.position;
             CollisionFlags flags = CollisionFlags.None;
 
-            // 1. Upward ceiling guard (prevents jumping through low ceilings)
             float dy = delta.y;
-            if (dy > 1e-4f)
-            {
-                if (CheckCeiling(pos, dy, out float clampedDy))
-                {
-                    dy = clampedDy;
-                    flags |= CollisionFlags.Above;
-                }
-            }
-
-            pos.y += dy;
-
-            // 2. Sub-stepped horizontal move + 2-pass flat-bottom cylinder pushout
             Vector2 horiz = new Vector2(delta.x, delta.z);
             float dist = horiz.magnitude;
             float stepUp = (airborne && velY <= 2.0f) ? airStepUp : groundStepUp;
 
-            if (dist > 1e-5f)
+            // Coupled diagonal substepping: resolve walls at each horizontal step BEFORE dropping
+            // vertically, and guard downward steps with a center-ray floor sweep so fast falls
+            // never tunnel beneath terrains, ramps, or platforms (while never snagging cliff edges).
+            int horizSteps = dist > 1e-5f ? Mathf.CeilToInt(dist / MaxHorizontalSubstep) : 0;
+            int vertSteps = Mathf.Abs(dy) > 1e-5f ? Mathf.CeilToInt(Mathf.Abs(dy) / MaxVerticalSubstep) : 0;
+            int steps = Mathf.Clamp(Mathf.Max(horizSteps, vertSteps), 1, 8);
+
+            Vector2 subHoriz = horiz / steps;
+            float subY = dy / steps;
+            bool landedOnFloor = false;
+
+            for (int s = 0; s < steps; s++)
             {
-                int steps = Mathf.Clamp(Mathf.CeilToInt(dist / MaxHorizontalSubstep), 1, 8);
-                Vector2 sub = horiz / steps;
-                for (int s = 0; s < steps; s++)
+                if (dist > 1e-5f)
                 {
-                    pos.x += sub.x;
-                    pos.z += sub.y;
+                    pos.x += subHoriz.x;
+                    pos.z += subHoriz.y;
                     if (ResolveHorizontal(ref pos, stepUp))
                     {
                         flags |= CollisionFlags.Sides;
                     }
                 }
-            }
-            else if (Mathf.Abs(dy) > 1e-5f)
-            {
-                // Even during pure vertical drops, ensure body stays clear of vertical faces below pos.y + stepUp
-                if (ResolveHorizontal(ref pos, stepUp))
+
+                if (!landedOnFloor && Mathf.Abs(subY) > 1e-5f)
                 {
-                    flags |= CollisionFlags.Sides;
+                    if (subY > 0f)
+                    {
+                        if (CheckCeiling(pos, subY, out float clampedDy))
+                        {
+                            pos.y += clampedDy;
+                            flags |= CollisionFlags.Above;
+                            subY = 0f;
+                        }
+                        else
+                        {
+                            pos.y += subY;
+                        }
+                    }
+                    else
+                    {
+                        float nextY = pos.y + subY;
+                        if (CheckFloorSweep(pos, nextY, out float floorY))
+                        {
+                            pos.y = floorY;
+                            flags |= CollisionFlags.Below;
+                            landedOnFloor = true;
+                        }
+                        else
+                        {
+                            pos.y = nextY;
+                        }
+
+                        // Ensure descending past a wall/cliff face pushes body cleanly clear of vertical faces
+                        if (ResolveHorizontal(ref pos, stepUp))
+                        {
+                            flags |= CollisionFlags.Sides;
+                        }
+                    }
                 }
             }
 
@@ -406,6 +433,48 @@ namespace Niko.Locomotion
 
             clampedDy = bestDist;
             return hitCeiling;
+        }
+
+        private bool CheckFloorSweep(Vector3 prevPos, float nextY, out float floorY)
+        {
+            floorY = nextY;
+            float drop = prevPos.y - nextY;
+            if (drop <= 1e-4f) return false;
+
+            const float headStart = 0.08f;
+            Vector3 origin = new Vector3(prevPos.x, prevPos.y + headStart, prevPos.z);
+            float rayDist = headStart + drop + 0.02f;
+            int hits = Physics.RaycastNonAlloc(
+                origin,
+                Vector3.down,
+                floorSweepHits,
+                rayDist,
+                collisionLayers,
+                QueryTriggerInteraction.Ignore);
+
+            bool hitFloor = false;
+            float bestY = float.NegativeInfinity;
+            for (int i = 0; i < hits; i++)
+            {
+                RaycastHit h = floorSweepHits[i];
+                if (h.collider == null || h.collider.isTrigger) continue;
+                Transform ht = h.collider.transform;
+                if (ht == transform || ht.IsChildOf(transform)) continue;
+                if (h.normal.y < 0.55f) continue;
+                if (h.point.y > prevPos.y + 0.06f) continue;
+                if (h.point.y < nextY - 0.005f) continue;
+                if (h.point.y > bestY)
+                {
+                    bestY = h.point.y;
+                    hitFloor = true;
+                }
+            }
+
+            if (hitFloor)
+            {
+                floorY = bestY;
+            }
+            return hitFloor;
         }
 
         private void EnsureProbeCapsule()

@@ -42,6 +42,7 @@ namespace Niko.Locomotion
         {
             if (library.GetClip(NikoClipId.Roll) == null) return "no-clip";
             if (state.Rolling) return "busy-roll";
+            if (state.Attacking) return "busy-attack";
             if (state.Jumping || state.Falling || state.Airborne) return "busy-air";
             if (state.Turning180 && !turnLoco.CanCancel()) return "busy-180";
             if (landingLoco.IsActive && !landingLoco.CanCancel()) return "busy-hardland";

@@ -8,6 +8,8 @@ namespace Stylized.Vfx
         Both = 0,
         Right = 1,
         Left = -1,
+        RightLeg = 2,
+        LeftLeg = -2,
     }
 
     /// <summary>
@@ -40,8 +42,11 @@ namespace Stylized.Vfx
             public Transform Bone;
             public string CleanName;
             public float LagWeight;
+            public float LegLagWeight;
             public bool IsRightArm;
             public bool IsLeftArm;
+            public bool IsRightLeg;
+            public bool IsLeftLeg;
             public Vector3 CurrPos;
             public Quaternion CurrRot;
             public Vector3 CurrScale;
@@ -60,6 +65,8 @@ namespace Stylized.Vfx
             public float[] ArmWeightsRight;
             public float[] ArmWeightsLeft;
             public float[] ArmWeightsBoth;
+            public float[] LegWeightsRight;
+            public float[] LegWeightsLeft;
             public Texture2D MidTex;
             public Texture2D LagTex;
             public Color[] MidPixels;
@@ -80,6 +87,8 @@ namespace Stylized.Vfx
 
         private Transform rightHandBone;
         private Transform leftHandBone;
+        private Transform rightFootBone;
+        private Transform leftFootBone;
         private Vector3 lastCurrHandWS;
         private Vector3 lastLagHandWS;
         private float lastLagDistance;
@@ -174,7 +183,9 @@ namespace Stylized.Vfx
                 float[] wRight = new float[MaxBones];
                 float[] wLeft = new float[MaxBones];
                 float[] wBoth = new float[MaxBones];
-                bool hasAnyArmBone = false;
+                float[] wRightLeg = new float[MaxBones];
+                float[] wLeftLeg = new float[MaxBones];
+                bool hasAnyLimbBone = false;
 
                 int boneCount = Mathf.Min(smrBones.Length, MaxBones);
                 for (int i = 0; i < boneCount; i++)
@@ -185,15 +196,23 @@ namespace Stylized.Vfx
                     float armW = ClassifyArmMaskWeight(clean, out bool isRight, out bool isLeft);
                     if (armW > 0f)
                     {
-                        hasAnyArmBone = true;
+                        hasAnyLimbBone = true;
                         if (isRight) wRight[i] = armW;
                         if (isLeft) wLeft[i] = armW;
                         wBoth[i] = armW;
                     }
+
+                    float legW = ClassifyLegMaskWeight(clean, out bool isRightLeg, out bool isLeftLeg);
+                    if (legW > 0f)
+                    {
+                        hasAnyLimbBone = true;
+                        if (isRightLeg) wRightLeg[i] = legW;
+                        if (isLeftLeg) wLeftLeg[i] = legW;
+                    }
                 }
 
-                // Skip meshes with zero arm influence (e.g. eye decals, boots, pants, cape)
-                if (!hasAnyArmBone)
+                // Skip meshes with zero arm or leg influence (e.g. eye decals, hair, cape)
+                if (!hasAnyLimbBone)
                 {
                     continue;
                 }
@@ -206,7 +225,9 @@ namespace Stylized.Vfx
 
                     string clean = StripMixamo(b.name);
                     ClassifyArmMaskWeight(clean, out bool isRight, out bool isLeft);
+                    ClassifyLegMaskWeight(clean, out bool isRightLeg, out bool isLeftLeg);
                     float lagW = ClassifyBoneLagWeight(clean);
+                    float legLagW = ClassifyLegBoneLagWeight(clean);
 
                     boneToIndex[b] = skeletonBones.Count;
                     skeletonBones.Add(new SkeletonBoneState
@@ -214,8 +235,11 @@ namespace Stylized.Vfx
                         Bone = b,
                         CleanName = clean,
                         LagWeight = lagW,
+                        LegLagWeight = legLagW,
                         IsRightArm = isRight,
                         IsLeftArm = isLeft,
+                        IsRightLeg = isRightLeg,
+                        IsLeftLeg = isLeftLeg,
                         CurrPos = b.localPosition,
                         CurrRot = b.localRotation,
                         CurrScale = b.localScale,
@@ -226,6 +250,8 @@ namespace Stylized.Vfx
 
                     if (clean == "RightHand") rightHandBone = b;
                     else if (clean == "LeftHand") leftHandBone = b;
+                    else if (clean == "RightFoot") rightFootBone = b;
+                    else if (clean == "LeftFoot") leftFootBone = b;
                 }
 
                 // Bake bind-pose restPos + BoneWeights into TEXCOORD1/2/3 on a lightweight runtime mesh clone
@@ -245,6 +271,8 @@ namespace Stylized.Vfx
                     ArmWeightsRight = wRight,
                     ArmWeightsLeft = wLeft,
                     ArmWeightsBoth = wBoth,
+                    LegWeightsRight = wRightLeg,
+                    LegWeightsLeft = wLeftLeg,
                     MidTex = midTex,
                     LagTex = lagTex,
                     MidPixels = new Color[4 * MaxBones],
@@ -330,6 +358,7 @@ namespace Stylized.Vfx
 
             float baseWeight = weightOverride > 0f ? weightOverride : defaultWeight;
             float safeDt = Mathf.Max(dt, 0f);
+            bool legMode = armSide == SmearArmSide.RightLeg || armSide == SmearArmSide.LeftLeg;
 
             // 1. Capture current local pose and damp lagging pose per bone
             for (int i = 0; i < skeletonBones.Count; i++)
@@ -341,10 +370,12 @@ namespace Stylized.Vfx
                 sb.CurrRot = sb.Bone.localRotation;
                 sb.CurrScale = sb.Bone.localScale;
 
-                bool isIgnoredArm = (armSide == SmearArmSide.Right && sb.IsLeftArm) ||
-                                    (armSide == SmearArmSide.Left && sb.IsRightArm);
+                float activeLagW = legMode ? sb.LegLagWeight : sb.LagWeight;
+                bool isIgnoredLimb = legMode
+                    ? ((armSide == SmearArmSide.RightLeg && sb.IsLeftLeg) || (armSide == SmearArmSide.LeftLeg && sb.IsRightLeg))
+                    : ((armSide == SmearArmSide.Right && sb.IsLeftArm) || (armSide == SmearArmSide.Left && sb.IsRightArm));
 
-                if (sb.LagWeight <= 0f || safeDt <= 0f || isIgnoredArm)
+                if (activeLagW <= 0f || safeDt <= 0f || isIgnoredLimb)
                 {
                     sb.LagPos = sb.CurrPos;
                     sb.LagRot = sb.CurrRot;
@@ -352,27 +383,32 @@ namespace Stylized.Vfx
                 }
                 else
                 {
-                    float alpha = 1f - Mathf.Exp(-(baseWeight * sb.LagWeight) * safeDt);
+                    float alpha = 1f - Mathf.Exp(-(baseWeight * activeLagW) * safeDt);
                     sb.LagPos = Vector3.Lerp(sb.LagPos, sb.CurrPos, alpha);
                     sb.LagRot = Quaternion.Slerp(sb.LagRot, sb.CurrRot, alpha);
                     sb.LagScale = Vector3.Lerp(sb.LagScale, sb.CurrScale, alpha);
                 }
             }
 
-            Transform activeHand = armSide == SmearArmSide.Left
-                ? (leftHandBone != null ? leftHandBone : rightHandBone)
-                : (rightHandBone != null ? rightHandBone : leftHandBone);
+            Transform activeEnd = armSide == SmearArmSide.RightLeg
+                ? (rightFootBone != null ? rightFootBone : rightHandBone)
+                : (armSide == SmearArmSide.LeftLeg
+                    ? (leftFootBone != null ? leftFootBone : leftHandBone)
+                    : (armSide == SmearArmSide.Left
+                        ? (leftHandBone != null ? leftHandBone : rightHandBone)
+                        : (rightHandBone != null ? rightHandBone : leftHandBone)));
 
-            if (activeHand != null)
+            if (activeEnd != null)
             {
-                lastCurrHandWS = activeHand.position;
+                lastCurrHandWS = activeEnd.position;
             }
 
             // 2. Temporarily apply LAG pose -> snapshot world skinning matrices into lagTex
             for (int i = 0; i < skeletonBones.Count; i++)
             {
                 SkeletonBoneState sb = skeletonBones[i];
-                if (sb.Bone == null || sb.LagWeight <= 0f) continue;
+                float activeLagW = legMode ? sb.LegLagWeight : sb.LagWeight;
+                if (sb.Bone == null || activeLagW <= 0f) continue;
                 sb.Bone.SetLocalPositionAndRotation(sb.LagPos, sb.LagRot);
                 sb.Bone.localScale = sb.LagScale;
             }
@@ -380,9 +416,9 @@ namespace Stylized.Vfx
             {
                 WriteBoneMatrices(boundRenderers[r], boundRenderers[r].LagPixels, boundRenderers[r].LagTex);
             }
-            if (activeHand != null)
+            if (activeEnd != null)
             {
-                lastLagHandWS = activeHand.position;
+                lastLagHandWS = activeEnd.position;
                 lastLagDistance = Vector3.Distance(lastCurrHandWS, lastLagHandWS);
             }
 
@@ -390,7 +426,8 @@ namespace Stylized.Vfx
             for (int i = 0; i < skeletonBones.Count; i++)
             {
                 SkeletonBoneState sb = skeletonBones[i];
-                if (sb.Bone == null || sb.LagWeight <= 0f) continue;
+                float activeLagW = legMode ? sb.LegLagWeight : sb.LagWeight;
+                if (sb.Bone == null || activeLagW <= 0f) continue;
                 sb.Bone.SetLocalPositionAndRotation(
                     Vector3.Lerp(sb.LagPos, sb.CurrPos, 0.5f),
                     Quaternion.Slerp(sb.LagRot, sb.CurrRot, 0.5f));
@@ -405,7 +442,8 @@ namespace Stylized.Vfx
             for (int i = 0; i < skeletonBones.Count; i++)
             {
                 SkeletonBoneState sb = skeletonBones[i];
-                if (sb.Bone == null || sb.LagWeight <= 0f) continue;
+                float activeLagW = legMode ? sb.LegLagWeight : sb.LagWeight;
+                if (sb.Bone == null || activeLagW <= 0f) continue;
                 sb.Bone.SetLocalPositionAndRotation(sb.CurrPos, sb.CurrRot);
                 sb.Bone.localScale = sb.CurrScale;
             }
@@ -417,9 +455,14 @@ namespace Stylized.Vfx
                 BoundRenderer br = boundRenderers[r];
                 if (br.Renderer == null) continue;
 
-                float[] weights = armSide == SmearArmSide.Right
-                    ? br.ArmWeightsRight
-                    : (armSide == SmearArmSide.Left ? br.ArmWeightsLeft : br.ArmWeightsBoth);
+                float[] weights = armSide switch
+                {
+                    SmearArmSide.Right => br.ArmWeightsRight,
+                    SmearArmSide.Left => br.ArmWeightsLeft,
+                    SmearArmSide.RightLeg => br.LegWeightsRight,
+                    SmearArmSide.LeftLeg => br.LegWeightsLeft,
+                    _ => br.ArmWeightsBoth,
+                };
 
                 br.Mpb.SetTexture(MidBoneTexId, br.MidTex);
                 br.Mpb.SetTexture(LagBoneTexId, br.LagTex);
@@ -528,6 +571,8 @@ namespace Stylized.Vfx
             boneToIndex.Clear();
             rightHandBone = null;
             leftHandBone = null;
+            rightFootBone = null;
+            leftFootBone = null;
             isBound = false;
             lagInitialized = false;
             smearCurrentlyActive = false;
@@ -560,6 +605,26 @@ namespace Stylized.Vfx
             if (cleanBoneName == "Spine1" || cleanBoneName == "Spine2") return 1.85f;
             float armW = ClassifyArmMaskWeight(cleanBoneName, out _, out _);
             return armW > 0f ? 1.0f : 0f;
+        }
+
+        public static float ClassifyLegMaskWeight(string cleanBoneName, out bool isRight, out bool isLeft)
+        {
+            isRight = cleanBoneName.StartsWith("Right");
+            isLeft = cleanBoneName.StartsWith("Left");
+            if (!isRight && !isLeft) return 0f;
+
+            // Focus leg smear on the whipping distal foot/shin so shorts & upper thigh stay razor-crisp (no fleshy blob)
+            if (cleanBoneName.Contains("Toe") || cleanBoneName.Contains("Foot")) return 1.00f;
+            if (cleanBoneName.EndsWith("Leg") && !cleanBoneName.Contains("UpLeg")) return 0.68f;
+            if (cleanBoneName.Contains("UpLeg")) return 0.14f;
+            return 0f;
+        }
+
+        public static float ClassifyLegBoneLagWeight(string cleanBoneName)
+        {
+            // Never lag Hips during a 360-deg aerial spin — only the kicking leg's own joint swing should smear!
+            float legW = ClassifyLegMaskWeight(cleanBoneName, out _, out _);
+            return legW > 0f ? 1.0f : 0f;
         }
 
         private static string StripMixamo(string name)

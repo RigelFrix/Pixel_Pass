@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Niko.Character;
+using Niko.Combat;
 using Stylized.Vfx;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -39,6 +40,12 @@ namespace Niko.Locomotion
         [SerializeField] private float floorProbeDown = 12.0f;
         [SerializeField] private float maxStepUpHeight = 0.50f;
 
+        [Header("Attack Mechanic Test (Decoupled Combat Module)")]
+        [Tooltip("Key to trigger the Running Flip-Kick attack mechanic test (separate from core locomotion).")]
+        [SerializeField] private Key testAttackKey = Key.K;
+        [Tooltip("When enabled, spawns an incoming test ball that launches back on contactFrame for Play Mode validation.")]
+        [SerializeField] private bool enableTestAttackBall = true;
+
         private InputSystem_Actions inputActions;
         private CharacterController characterController;
         private NikoMoveCollider moveCollider;
@@ -55,12 +62,15 @@ namespace Niko.Locomotion
         private MoveLandingController landingLoco;
         private MoveJumpController jumpLoco;
         private MoveRollController rollLoco;
+        private NikoAttackController attackLoco;
+        private AttackTestBallPreview activeTestBall;
         private ClimbSurfaceProbe climbProbe;
         private LedgeHangController ledgeHangLoco;
         private LedgeVaultController ledgeVaultLoco;
         private ClimbTraversalController climbLoco;
         private NikoGravityPhysics gravityPhysics;
         private NikoHeadAim headAim;
+        private NikoLedgeHandIK ledgeHandIK;
         private NikoFootIK footIK;
 
         private readonly RaycastHit[] floorHits = new RaycastHit[16];
@@ -98,6 +108,12 @@ namespace Niko.Locomotion
         public bool IsReady => initialized && animDriver != null && animDriver.IsReady;
         public bool IsBusyForAim => state != null && state.IsBusyForAim;
         public bool IsGrounded => state != null && !state.Airborne && !state.Falling && !state.JumpAirborne;
+
+        /// <summary>
+        /// Gameplay impact event forwarded from <see cref="NikoAttackController"/> at the exact
+        /// contact frame of an attack (worldImpactPos, worldKickDir).
+        /// </summary>
+        public event Action<Vector3, Vector3> OnAttackImpact;
 
         public void Configure(
             NikoLocoConfig locoConfig,
@@ -155,6 +171,12 @@ namespace Niko.Locomotion
             {
                 hitboxes.MoveRadius = moveCollider.BodyRadius;
             }
+        }
+
+        private void Start()
+        {
+            // Re-bind smear skeleton after NikoWardrobe attaches boots/shorts/sleeves in Awake/Start
+            armSmear?.BindSkeleton();
         }
 
         private void OnEnable()
@@ -257,6 +279,9 @@ namespace Niko.Locomotion
             landingLoco = new MoveLandingController(state, config, animationLibrary, poseInertia, strideClock);
             jumpLoco = new MoveJumpController(state, config, animationLibrary, poseInertia, strideClock, stopLoco, turnLoco, landingLoco);
             rollLoco = new MoveRollController(state, config, animationLibrary, poseInertia, strideClock, stopLoco, turnLoco, landingLoco);
+            attackLoco = new NikoAttackController(state, config, animationLibrary, poseInertia, strideClock);
+            attackLoco.OnAttackStarted += HandleAttackStarted;
+            attackLoco.OnAttackImpact += HandleAttackImpact;
             float landingInset = animationLibrary.climbTopLandingInset > 0.05f ? animationLibrary.climbTopLandingInset : 0.4527f;
             float wallStandOff = animationLibrary.climbWallStandOff > 0.05f ? animationLibrary.climbWallStandOff : 0.40f;
             climbProbe = new ClimbSurfaceProbe(SampleClimbSurfaceHeight, landingInset, wallStandOff);
@@ -266,6 +291,7 @@ namespace Niko.Locomotion
             gravityPhysics = new NikoGravityPhysics(state, config);
             gravityPhysics.RecordSafeGround(transform.position, transform.eulerAngles.y);
             headAim = new NikoHeadAim();
+            ledgeHandIK = new NikoLedgeHandIK();
             footIK = new NikoFootIK();
 
             animDriver?.Dispose();
@@ -361,12 +387,22 @@ namespace Niko.Locomotion
             state.RollWeight = 0f;
             state.LedgeHanging = false;
             state.LedgeHangStage = NikoLedgeHangStage.None;
+            state.LedgeHangIntent = NikoLedgeHangIntent.Idle;
             state.LedgeHangWeight = 0f;
             state.LedgeHangTimer = 0f;
             state.LedgeHangT = 0f;
             state.LedgeHangHoldFwdT = 0f;
             state.LedgeHangIdleTime = 0f;
             state.LedgeHangShimmyBlend = 0f;
+            state.LedgeCornerTransitioning = false;
+            state.LedgeCornerProgress = 0f;
+            state.LedgeCornerIsInner = false;
+            state.LedgeLeftExtent = 1f;
+            state.LedgeRightExtent = 1f;
+            state.LedgeLeftHasCorner = false;
+            state.LedgeRightHasCorner = false;
+            state.LedgeLeftReleaseWeight = 0f;
+            state.LedgeRightReleaseWeight = 0f;
             state.LedgeHangCooldownT = 0f;
             state.LedgePullUpStartTime = 0f;
             state.Vaulting = false;
@@ -381,12 +417,20 @@ namespace Niko.Locomotion
             state.ClimbHopT = 0f;
             state.ClimbCooldownT = 0f;
             state.ClimbMoveBlend = 0f;
+            attackLoco?.Cancel(rigController, armSmear);
+            state.AttackAirUsed = false;
+            if (activeTestBall != null)
+            {
+                Destroy(activeTestBall.gameObject);
+                activeTestBall = null;
+            }
             state.AirVel = Vector3.zero;
             state.Bank = 0f;
             state.TurnLead = 0f;
             state.ChestTwist = 0f;
             state.PathOmega = 0f;
             headAim?.Reset();
+            ledgeHandIK?.Reset();
             footIK?.ResetLocks();
             poseInertia?.Cancel();
             direction?.ClearCommit();
@@ -420,9 +464,12 @@ namespace Niko.Locomotion
 
             bool jumpPressed = inputActions.Player.Jump.WasPressedThisFrame() ||
                                (Keyboard.current != null && Keyboard.current.spaceKey.wasPressedThisFrame);
+            bool jumpHeld = inputActions.Player.Jump.IsPressed() ||
+                            (Keyboard.current != null && Keyboard.current.spaceKey.isPressed);
             bool rollPressed = (Keyboard.current != null && rollKey != Key.None && Keyboard.current[rollKey].wasPressedThisFrame) ||
                                (Gamepad.current != null && Gamepad.current.buttonEast.wasPressedThisFrame);
             bool dropClimbPressed = Keyboard.current != null && dropClimbKey != Key.None && Keyboard.current[dropClimbKey].wasPressedThisFrame;
+            bool attackPressed = Keyboard.current != null && testAttackKey != Key.None && Keyboard.current[testAttackKey].wasPressedThisFrame;
 
             bool hasLockTarget = TryGetLockTargetFocus(out Vector3 targetFocus);
             lastFrameHasLock = hasLockTarget;
@@ -432,6 +479,12 @@ namespace Niko.Locomotion
             climbLoco.TickCooldown(dt);
 
             // Immediate action dispatch — never buffered across states
+            // Refresh one-per-airtime aerial attack charge whenever solidly grounded or grabbing a ledge
+            if ((!state.Airborne && !state.Falling && !state.JumpAirborne && !state.Attacking) || state.LedgeHanging)
+            {
+                state.AttackAirUsed = false;
+            }
+
             if (state.LedgeHanging)
             {
                 if (jumpPressed)
@@ -458,6 +511,10 @@ namespace Niko.Locomotion
                     climbLoco.DropOff(rigController, transform, SampleFloor, SetRootPositionForClimb);
                 }
             }
+            else if (state.Attacking)
+            {
+                // Committed attack & fall-recovery stagger lock: ignore jump, roll, attack, and traversal presses.
+            }
             else if (jumpPressed)
             {
                 jumpLoco.Request(rigController, transform, liveInput, hasLockTarget);
@@ -465,6 +522,10 @@ namespace Niko.Locomotion
             else if (rollPressed)
             {
                 rollLoco.Request(rigController, transform, liveInput, hasLockTarget);
+            }
+            else if (attackPressed)
+            {
+                attackLoco?.RequestFlipKick(rigController, transform, liveInput, hasLockTarget);
             }
 
             float stopNorm = state.Stopping
@@ -504,6 +565,7 @@ namespace Niko.Locomotion
 
             bool moving;
             bool startedStopFromMove = false;
+            bool steppedTraversalThisFrame = state.IsInTraversal;
 
             if (state.LedgeHanging)
             {
@@ -517,7 +579,8 @@ namespace Niko.Locomotion
                     ProbeFloor,
                     MoveRootDelta,
                     SetRootPositionForClimb,
-                    SetRootY);
+                    SetRootY,
+                    jumpHeld);
                 moving = stillHanging || (!state.Falling && !landingLoco.IsActive && liveInput.sqrMagnitude > 0.0001f);
                 direction.ClearCommit();
                 if (!stillHanging)
@@ -627,6 +690,37 @@ namespace Niko.Locomotion
                     moving = true;
                 }
             }
+            else if (state.Attacking)
+            {
+                bool stillAttacking = attackLoco.StepAirborne(
+                    rigController,
+                    transform,
+                    cameraImpulse,
+                    footDustVfx,
+                    dt,
+                    liveInput,
+                    ProbeFloor,
+                    MoveRootDelta,
+                    SetRootY,
+                    out float atkFloorY);
+                lastFloorY = atkFloorY;
+
+                // Void-fall rescue if an aerial flip-kick carries Niko off the island edge into the sky abyss
+                if (stillAttacking)
+                {
+                    bool hasFloorBelow = ProbeFloor(transform.position, out _);
+                    if (gravityPhysics.ShouldRescueFromVoid(transform.position.y, hasFloorBelow))
+                    {
+                        DevLog.Action("Gravity", "VoidRescue", $"fromY={transform.position.y:F2} attack=True");
+                        TeleportTo(gravityPhysics.LastSafeGroundPos, gravityPhysics.LastSafeGroundYawDeg);
+                        return;
+                    }
+                }
+
+                moving = stillAttacking || liveInput.sqrMagnitude > 0.0001f;
+                direction.ClearCommit();
+                if (!stillAttacking) direction.SyncTravel(state.MoveDir);
+            }
             else if (state.Rolling)
             {
                 Vector3 rollDelta = rollLoco.StepHorizontalDelta(rigController, transform, dt, liveInput, hasLockTarget, out bool stillRolling);
@@ -700,18 +794,20 @@ namespace Niko.Locomotion
                 if (stopDelta.sqrMagnitude > 1e-10f) MoveRootHorizontal(stopDelta);
             }
 
-            // Grounding & airborne ledge-drop gravity loop (bypassed during traversal)
-            if (!state.IsInTraversal)
+            // Grounding & airborne ledge-drop gravity loop (bypassed during traversal, mid-air attack,
+            // and on the exact handoff frame where traversal already integrated vertical physics & motion for dt).
+            if (!state.IsInTraversal && !steppedTraversalThisFrame && !state.Attacking)
             {
                 StepVerticalAndFalling(dt, liveInput, moving, hasLockTarget);
             }
 
             // Approach ledge head-aim scan while moving, jumping, or falling toward a traversable ledge
-            if (!state.IsInTraversal)
+            if (!state.IsInTraversal && !steppedTraversalThisFrame)
             {
                 bool anyTraversalEnabled = config.enableLedgeHang || config.enableLedgeVault || config.enableClimbing;
                 bool canScanApproach = anyTraversalEnabled &&
                                        !hasLockTarget &&
+                                       !state.Attacking &&
                                        !state.Turning180 &&
                                        !state.Rolling &&
                                        !state.HardLanding &&
@@ -767,6 +863,7 @@ namespace Niko.Locomotion
             animDriver.EvaluatePose();
             jumpLoco.StripBakedLift(rigController, transform);
             poseInertia.Apply(rigController, lastFrameDt);
+            attackLoco?.ApplyPostPoseVfx(rigController, armSmear, lastFrameDt);
 
             if (lastFrameHasLock && !state.IsInSpecialMove && Mathf.Abs(lockBackYaw) > 0.02f)
             {
@@ -776,6 +873,7 @@ namespace Niko.Locomotion
             NikoProceduralPose.ApplySprintArcPose(rigController, transform, state, lastFrameHasLock, config, animationLibrary.modelToWorldScale);
             NikoProceduralPose.ApplyLandCushion(rigController, transform, state, animationLibrary.modelToWorldScale, lastFrameDt);
             headAim?.Apply(rigController, transform, state, lastFrameDt);
+            ledgeHandIK?.Apply(rigController, transform, state, config, poseInertia, climbProbe, lastFrameDt);
             footIK?.Apply(
                 rigController,
                 transform,
@@ -813,15 +911,16 @@ namespace Niko.Locomotion
 
             if (windTearVfx != null)
             {
+                bool suppressAttackWind = state.Attacking;
                 windTearVfx.StepAndRender(
                     rigController,
                     transform,
                     state.MoveDir,
                     state.YawRad,
-                    state.Sprint,
-                    state.SpeedMeter,
-                    state.VelY,
-                    state.Airborne || state.Falling,
+                    suppressAttackWind ? 0f : state.Sprint,
+                    suppressAttackWind ? 0f : state.SpeedMeter,
+                    suppressAttackWind ? 0f : state.VelY,
+                    !suppressAttackWind && (state.Airborne || state.Falling),
                     lastFrameDt);
             }
         }
@@ -1017,6 +1116,11 @@ namespace Niko.Locomotion
 
         private bool TryAttachTraversal(Vector3 approachDir, bool fromJump, bool fromFall, bool fromGround)
         {
+            if (state.Attacking || state.HardLanding || state.MediumLanding)
+            {
+                return false;
+            }
+
             if (ledgeVaultLoco.TryAttach(rigController, transform, footDustVfx, approachDir, fromJump, fromFall, fromGround))
             {
                 return true;
@@ -1040,7 +1144,7 @@ namespace Niko.Locomotion
         {
             bool hasFloor = ProbeFloor(transform.position, out float floor);
             lastFloorY = floor;
-            if (state.Jumping || state.IsInTraversal) return;
+            if (state.Jumping || state.IsInTraversal || state.Attacking) return;
 
             if (state.Falling)
             {
@@ -1229,7 +1333,7 @@ namespace Niko.Locomotion
 
             if (!hasLockTarget)
             {
-                bool exitFacingLock = state.Turning180 || state.IsLedgePushingOff || state.Rolling || landingLoco.IsActive ||
+                bool exitFacingLock = state.Turning180 || state.IsLedgePushingOff || state.Rolling || state.Attacking || landingLoco.IsActive ||
                                       (poseInertia.Active && poseInertia.Kind == "out");
                 if (exitFacingLock)
                 {
@@ -1319,6 +1423,10 @@ namespace Niko.Locomotion
             else if (state.RollWeight > 0f) state.RollWeight = NikoLocoState.Damp(state.RollWeight, 0f, 24f, dt);
             if (!state.Rolling && state.RollWeight < 0.005f) state.RollWeight = 0f;
 
+            if (state.Attacking) state.AttackWeight = 1f;
+            else if (state.AttackWeight > 0f) state.AttackWeight = NikoLocoState.Damp(state.AttackWeight, 0f, 24f, dt);
+            if (!state.Attacking && state.AttackWeight < 0.005f) state.AttackWeight = 0f;
+
             if (state.HardLanding) state.HardLandWeight = 1f;
             else if (state.HardLandWeight > 0f) state.HardLandWeight = NikoLocoState.Damp(state.HardLandWeight, 0f, 24f, dt);
             if (!state.HardLanding && state.HardLandWeight < 0.005f) state.HardLandWeight = 0f;
@@ -1403,6 +1511,7 @@ namespace Niko.Locomotion
             float effFallW = (animDriver.HasClip(NikoClipId.FallIdle) || animDriver.HasClip(NikoClipId.FallRun)) ? state.FallWeight : 0f;
             float effJumpW = state.JumpWeight * (1f - effFallW);
             float effRollW = state.RollWeight;
+            float effAttackW = state.AttackWeight;
             float effHardLandW = state.HardLandWeight;
             float effMedLandW = state.MediumLandWeight;
             float effLedgeHangW = state.LedgeHangWeight;
@@ -1416,7 +1525,7 @@ namespace Niko.Locomotion
                     effTurn180W,
                     Mathf.Max(
                         effJumpW + effFallW,
-                        Mathf.Max(effRollW, Mathf.Max(effHardLandW, Mathf.Max(effMedLandW, effTraversalW))))));
+                        Mathf.Max(effRollW, Mathf.Max(effAttackW, Mathf.Max(effHardLandW, Mathf.Max(effMedLandW, effTraversalW)))))));
             float gaitWeight = state.Walk * (1f - motionSuppress);
             bool liveGait = (!state.Stopping || holdSprintInStop) && !inSpecialMove;
 
@@ -1482,7 +1591,7 @@ namespace Niko.Locomotion
                 float wantFastFall = (
                     state.Jumping
                         ? (state.JumpFromGait >= 1 || state.JumpVariant == NikoJumpVariant.Run || state.JumpVariant == NikoJumpVariant.Big || state.SpeedMeter >= config.RunGaitEnter)
-                        : (state.GaitLevel >= 0.5f || state.GaitEvolved || state.SpeedMeter >= config.RunGaitEnter)
+                        : (state.FallFromGait >= 1 || state.GaitLevel >= 0.5f || state.GaitEvolved || state.SpeedMeter >= config.RunGaitEnter)
                 ) ? 1f : 0f;
                 state.FallFastMix = state.FallWeight < 0.05f
                     ? wantFastFall
@@ -1529,6 +1638,12 @@ namespace Niko.Locomotion
                 animDriver.SetClip(NikoClipId.HardLand, effHardLandW, hlNorm * hlDur, loop: false);
             }
 
+            // Decoupled Combat / Attack clip owner
+            if (effAttackW > 0.001f)
+            {
+                attackLoco?.ApplyAnimation(animDriver, effAttackW);
+            }
+
             // Independent traversal clip owners: Ledge Hanging, Low Vault, and Recoverable Vertical Climbing
             if (effLedgeHangW > 0.001f)
             {
@@ -1544,6 +1659,27 @@ namespace Niko.Locomotion
             {
                 climbLoco.ApplyAnimation(animDriver, effClimbW);
             }
+        }
+
+        private void HandleAttackStarted(Vector3 startPos, Vector3 dir, float timeToImpact, Vector3 predictedImpactPos)
+        {
+            if (!enableTestAttackBall) return;
+            if (activeTestBall != null)
+            {
+                Destroy(activeTestBall.gameObject);
+                activeTestBall = null;
+            }
+            activeTestBall = AttackTestBallPreview.SpawnIncoming(startPos, dir, timeToImpact, predictedImpactPos);
+        }
+
+        private void HandleAttackImpact(Vector3 worldImpactPos, Vector3 kickDir)
+        {
+            if (activeTestBall != null)
+            {
+                activeTestBall.LaunchReturn(worldImpactPos, kickDir);
+                activeTestBall = null;
+            }
+            OnAttackImpact?.Invoke(worldImpactPos, kickDir);
         }
 
         private void StepLockOnMixer(float dt, Vector3 worldInput)
@@ -1804,9 +1940,9 @@ namespace Niko.Locomotion
         {
             if (moveCollider != null && moveCollider.enabled)
             {
-                bool airborne = state != null && (state.Jumping || state.Falling || state.Airborne);
-                float velY = state != null ? state.VelY : 0f;
-                return moveCollider.Move(delta, airborne, velY);
+                bool useTightStepUp = state != null && (state.Jumping || state.Falling || state.Airborne || state.AttackInRecovery);
+                float velY = state != null ? (state.AttackInRecovery ? 0f : state.VelY) : 0f;
+                return moveCollider.Move(delta, useTightStepUp, velY);
             }
 
             if (characterController != null && characterController.enabled)
@@ -1827,6 +1963,10 @@ namespace Niko.Locomotion
             {
                 Vector3 p = transform.position;
                 p.y = targetY;
+                float stepUp = (state != null && (state.Airborne || state.Falling || state.AttackInRecovery))
+                    ? moveCollider.AirStepUp
+                    : moveCollider.GroundStepUp;
+                moveCollider.ResolveHorizontal(ref p, stepUp);
                 transform.position = p;
                 return;
             }

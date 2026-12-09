@@ -190,7 +190,7 @@ namespace Niko.Locomotion
             }
 
             if (state.Jumping || state.Airborne || state.Falling || state.IsInTraversal ||
-                state.HardLanding || state.MediumLanding || state.Rolling || hasLockTarget)
+                state.HardLanding || state.MediumLanding || state.Rolling || state.Attacking || hasLockTarget)
             {
                 activity = 0f;
                 ResetLocks();

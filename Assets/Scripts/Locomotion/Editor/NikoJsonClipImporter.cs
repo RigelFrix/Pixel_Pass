@@ -74,6 +74,16 @@ namespace Niko.Locomotion.Editor
             public float yawDeltaDeg;
             public float authoredUpMax;
             public int contactFrame;
+            public int pivotFrame;
+            public int takeoffFrame;
+            public int flipApexFrame;
+            public int followThroughFrame;
+            public int landFrame;
+            public int rollStartFrame;
+            public int rollApexFrame;
+            public int handPushFrame;
+            public string contactFoot;
+            public float[] contactLocalOffset;
             public float lipOffsetOut;
             public float lipOffsetY;
             public float topLandingInset;
@@ -144,22 +154,59 @@ namespace Niko.Locomotion.Editor
 
         #endregion
 
-        private const string SessionVerifiedKey = "NikoJsonClipImporter.VerifiedV10";
+        private const string SessionVerifiedKey = "NikoJsonClipImporter.VerifiedV28";
+        private static bool bootstrapScheduled;
+
+        private static bool HasSmoothPushOffYawCurve(float[] yawCurve)
+        {
+            if (yawCurve == null || yawCurve.Length < 40) return false;
+            for (int i = 1; i < yawCurve.Length; i++)
+            {
+                if (yawCurve[i] - yawCurve[i - 1] > 0.055f) return false;
+            }
+            return true;
+        }
 
         static NikoJsonClipImporter()
         {
+            EditorApplication.playModeStateChanged += OnPlayModeStateChanged;
             if (SessionState.GetBool(SessionVerifiedKey, false) && File.Exists(LibraryAssetPath))
             {
                 return;
             }
+            ScheduleAutoBootstrap();
+        }
+
+        private static void OnPlayModeStateChanged(PlayModeStateChange change)
+        {
+            if (change == PlayModeStateChange.EnteredEditMode &&
+                (!SessionState.GetBool(SessionVerifiedKey, false) || !File.Exists(LibraryAssetPath)))
+            {
+                ScheduleAutoBootstrap();
+            }
+        }
+
+        private static void ScheduleAutoBootstrap()
+        {
+            if (bootstrapScheduled) return;
+            bootstrapScheduled = true;
             EditorApplication.delayCall += TryAutoBootstrapOnce;
         }
 
         private static void TryAutoBootstrapOnce()
         {
-            if (Application.isPlaying || EditorApplication.isPlayingOrWillChangePlaymode ||
-                EditorApplication.isCompiling || EditorApplication.isUpdating)
+            bootstrapScheduled = false;
+
+            if (Application.isPlaying || EditorApplication.isPlayingOrWillChangePlaymode)
             {
+                // Will automatically re-trigger in OnPlayModeStateChanged(EnteredEditMode).
+                return;
+            }
+
+            if (EditorApplication.isCompiling || EditorApplication.isUpdating)
+            {
+                // Never drop an import when Unity is still compiling/refreshing on focus — retry next editor tick.
+                ScheduleAutoBootstrap();
                 return;
             }
 
@@ -177,14 +224,39 @@ namespace Niko.Locomotion.Editor
             {
                 NikoAnimationLibrary existingLib = AssetDatabase.LoadAssetAtPath<NikoAnimationLibrary>(LibraryAssetPath);
                 if (existingLib != null &&
+                    existingLib.climbHang != null &&
+                    Mathf.Abs(existingLib.climbHang.length - 2.4f) < 0.05f &&
+                    existingLib.climbHangOneHandL != null &&
+                    existingLib.climbHangOneHandR != null &&
                     existingLib.climbUp != null &&
+                    Mathf.Abs(existingLib.climbUp.length - 1.35f) < 0.05f &&
                     existingLib.climbVault != null &&
                     existingLib.climbWall != null &&
                     existingLib.climbShimmyLeft != null &&
                     existingLib.ledgePushOff != null &&
                     existingLib.ledgePushOffMirror != null &&
+                    HasSmoothPushOffYawCurve(existingLib.ledgePushOffYawCurve) &&
+                    existingLib.runningFlipKick != null &&
+                    existingLib.runningFlipKickLastFrame == 44 &&
+                    existingLib.runningFlipKickTakeoffFrame == 4 &&
+                    existingLib.runningFlipKickContactFrame == 18 &&
+                    existingLib.runningFlipKickContactLocalOffset.z > 0.80f &&
+                    Mathf.Abs(existingLib.runningFlipKickContactLocalOffset.y - 2.0489f) < 0.05f &&
+                    Mathf.Abs(existingLib.runningFlipKickContactLocalOffset.x) < 0.35f &&
+                    Mathf.Abs(existingLib.runningFlipKick.length - 0.7333f) < 0.05f &&
+                    existingLib.groundedTornadoKick != null &&
+                    existingLib.groundedTornadoKickLastFrame == 67 &&
+                    existingLib.groundedTornadoKickTakeoffFrame == 28 &&
+                    existingLib.groundedTornadoKickContactFrame == 40 &&
+                    Mathf.Abs(existingLib.groundedTornadoKick.length - 1.1167f) < 0.05f &&
+                    existingLib.flipKickRecovery != null &&
+                    existingLib.flipKickRecoveryLastFrame == 45 &&
+                    existingLib.flipKickRecoveryRollStartFrame == 7 &&
+                    existingLib.flipKickRecoveryRollApexFrame == 18 &&
+                    existingLib.flipKickRecoveryHandPushFrame == 29 &&
+                    existingLib.flipKickRecoveryCancelFrame == 37 &&
                     existingLib.poseSamples != null &&
-                    existingLib.poseSamples.Count == 41)
+                    existingLib.poseSamples.Count >= 45)
                 {
                     SessionState.SetBool(SessionVerifiedKey, true);
                     return;
@@ -347,10 +419,13 @@ namespace Niko.Locomotion.Editor
             ClipFileDto lockRunRDto = FindLockClip(lockOnFile, "runR");
 
             // 12 authored RigelFrix climbing, hanging, shimmy & vault clips
+            // (with local refined derivatives for climb-hang & climb-up preserving original assets)
+            string localDataDir = Path.Combine(Application.dataPath, "Characters", "Niko", "Data");
             ClipFileDto climbGrabDto = LoadClipDto(sourceDir, "climb-grab.json");
             ClipFileDto climbWallGrabDto = LoadClipDto(sourceDir, "climb-wall-grab.json");
-            ClipFileDto climbHangDto = LoadClipDto(sourceDir, "climb-hang.json");
-            ClipFileDto climbUpDto = LoadClipDto(sourceDir, "climb-up.json");
+            ClipFileDto climbHangDto = LoadClipDto(localDataDir, "climb-hang-refined.json") ?? LoadClipDto(sourceDir, "climb-hang.json");
+            ClipFileDto climbHangOneHandLDto = LoadClipDto(localDataDir, "climb-hang-onehand-left.json");
+            ClipFileDto climbUpDto = LoadClipDto(localDataDir, "climb-up-refined.json") ?? LoadClipDto(sourceDir, "climb-up.json");
             ClipFileDto climbVaultDto = LoadClipDto(sourceDir, "climb-vault.json");
             ClipFileDto climbIdleDto = LoadClipDto(sourceDir, "climb-idle.json");
             ClipFileDto climbWallDto = LoadClipDto(sourceDir, "climb-wall.json");
@@ -359,8 +434,10 @@ namespace Niko.Locomotion.Editor
             ClipFileDto climbWallRightDto = LoadClipDto(sourceDir, "climb-wall-right.json");
             ClipFileDto climbShimmyLeftDto = LoadClipDto(sourceDir, "climb-shimmy-left.json");
             ClipFileDto climbShimmyRightDto = LoadClipDto(sourceDir, "climb-shimmy-right.json");
-            string localDataDir = Path.Combine(Application.dataPath, "Characters", "Niko", "Data");
             ClipFileDto ledgePushOffDto = LoadClipDto(localDataDir, "ledge-push-off.json");
+            ClipFileDto runningFlipKickDto = LoadClipDto(localDataDir, "running-flip-kick.json");
+            ClipFileDto groundedTornadoKickDto = LoadClipDto(localDataDir, "grounded-tornado-kick.json");
+            ClipFileDto flipKickRecoveryDto = LoadClipDto(localDataDir, "flip-kick-recovery.json");
 
             // 4. Convert all 41 clips (33 authored + 8 sagittal mirrors) in memory
             Dictionary<NikoClipId, ConvertedClipData> converted = new();
@@ -414,6 +491,8 @@ namespace Niko.Locomotion.Editor
             AddClip(NikoClipId.ClimbGrab, "Niko_ClimbGrab", climbGrabDto, loop: false, mirror: false);
             AddClip(NikoClipId.ClimbWallGrab, "Niko_ClimbWallGrab", climbWallGrabDto, loop: false, mirror: false);
             AddClip(NikoClipId.ClimbHang, "Niko_ClimbHang", climbHangDto, loop: true, mirror: false);
+            AddClip(NikoClipId.ClimbHangOneHandL, "Niko_ClimbHangOneHandL", climbHangOneHandLDto, loop: true, mirror: false);
+            AddClip(NikoClipId.ClimbHangOneHandR, "Niko_ClimbHangOneHandR", climbHangOneHandLDto, loop: true, mirror: true);
             AddClip(NikoClipId.ClimbUp, "Niko_ClimbUp", climbUpDto, loop: false, mirror: false);
             AddClip(NikoClipId.ClimbVault, "Niko_ClimbVault", climbVaultDto, loop: false, mirror: false);
             AddClip(NikoClipId.ClimbIdle, "Niko_ClimbIdle", climbIdleDto, loop: true, mirror: false);
@@ -425,6 +504,9 @@ namespace Niko.Locomotion.Editor
             AddClip(NikoClipId.ClimbShimmyRight, "Niko_ClimbShimmyRight", climbShimmyRightDto, loop: true, mirror: false);
             AddClip(NikoClipId.LedgePushOff, "Niko_LedgePushOff", ledgePushOffDto, loop: false, mirror: false);
             AddClip(NikoClipId.LedgePushOffMirror, "Niko_LedgePushOffMirror", ledgePushOffDto, loop: false, mirror: true);
+            AddClip(NikoClipId.RunningFlipKick, "Niko_RunningFlipKick", runningFlipKickDto, loop: false, mirror: false);
+            AddClip(NikoClipId.GroundedTornadoKick, "Niko_GroundedTornadoKick", groundedTornadoKickDto, loop: false, mirror: false);
+            AddClip(NikoClipId.FlipKickRecovery, "Niko_FlipKickRecovery", flipKickRecoveryDto, loop: false, mirror: false);
 
             // 5. Cross-clip quaternion hemisphere matching (1:1 with world-niko.js lines 1805-1865)
             MatchHemispherePair(converted, NikoClipId.Jog, NikoClipId.Idle);
@@ -465,10 +547,15 @@ namespace Niko.Locomotion.Editor
             MatchHemispherePair(converted, NikoClipId.ClimbWallDown, NikoClipId.ClimbWall);
             MatchHemispherePair(converted, NikoClipId.ClimbWallLeft, NikoClipId.ClimbWall);
             MatchHemispherePair(converted, NikoClipId.ClimbWallRight, NikoClipId.ClimbWall);
-            MatchHemispherePair(converted, NikoClipId.ClimbShimmyLeft, NikoClipId.ClimbWall);
-            MatchHemispherePair(converted, NikoClipId.ClimbShimmyRight, NikoClipId.ClimbWall);
+            MatchHemispherePair(converted, NikoClipId.ClimbShimmyLeft, NikoClipId.ClimbHang);
+            MatchHemispherePair(converted, NikoClipId.ClimbShimmyRight, NikoClipId.ClimbHang);
+            MatchHemispherePair(converted, NikoClipId.ClimbHangOneHandL, NikoClipId.ClimbHang);
+            MatchHemispherePair(converted, NikoClipId.ClimbHangOneHandR, NikoClipId.ClimbHang);
             MatchHemispherePair(converted, NikoClipId.LedgePushOff, NikoClipId.ClimbHang);
             MatchHemispherePair(converted, NikoClipId.LedgePushOffMirror, NikoClipId.ClimbHang);
+            MatchHemispherePair(converted, NikoClipId.RunningFlipKick, NikoClipId.Run);
+            MatchHemispherePair(converted, NikoClipId.GroundedTornadoKick, NikoClipId.Sprint);
+            MatchHemispherePair(converted, NikoClipId.FlipKickRecovery, NikoClipId.RunningFlipKick);
 
             // 6. Write all 27 native Unity .anim assets and bake pose-match tables
             Dictionary<NikoClipId, AnimationClip> savedClips = new();
@@ -551,6 +638,8 @@ namespace Niko.Locomotion.Editor
             library.climbGrab = GetSaved(savedClips, NikoClipId.ClimbGrab);
             library.climbWallGrab = GetSaved(savedClips, NikoClipId.ClimbWallGrab);
             library.climbHang = GetSaved(savedClips, NikoClipId.ClimbHang);
+            library.climbHangOneHandL = GetSaved(savedClips, NikoClipId.ClimbHangOneHandL);
+            library.climbHangOneHandR = GetSaved(savedClips, NikoClipId.ClimbHangOneHandR);
             library.climbUp = GetSaved(savedClips, NikoClipId.ClimbUp);
             library.climbVault = GetSaved(savedClips, NikoClipId.ClimbVault);
             library.climbIdle = GetSaved(savedClips, NikoClipId.ClimbIdle);
@@ -587,6 +676,40 @@ namespace Niko.Locomotion.Editor
             library.ledgePushOffYawDeltaDeg = ledgePushOffDto != null && Mathf.Abs(ledgePushOffDto.yawDeltaDeg) > 1f
                 ? ledgePushOffDto.yawDeltaDeg
                 : -180f;
+
+            library.runningFlipKick = GetSaved(savedClips, NikoClipId.RunningFlipKick);
+            library.runningFlipKickLastFrame = runningFlipKickDto != null && runningFlipKickDto.lastFrame > 0 ? runningFlipKickDto.lastFrame : 47;
+            library.runningFlipKickTakeoffFrame = runningFlipKickDto != null && runningFlipKickDto.takeoffFrame > 0 ? runningFlipKickDto.takeoffFrame : 4;
+            library.runningFlipKickFlipApexFrame = runningFlipKickDto != null && runningFlipKickDto.flipApexFrame > 0 ? runningFlipKickDto.flipApexFrame : 14;
+            library.runningFlipKickContactFrame = runningFlipKickDto != null && runningFlipKickDto.contactFrame > 0 ? runningFlipKickDto.contactFrame : 23;
+            library.runningFlipKickFollowThroughFrame = runningFlipKickDto != null && runningFlipKickDto.followThroughFrame > 0 ? runningFlipKickDto.followThroughFrame : 31;
+            library.runningFlipKickLandFrame = runningFlipKickDto != null && runningFlipKickDto.landFrame > 0 ? runningFlipKickDto.landFrame : 42;
+            library.runningFlipKickAuthoredUpMax = runningFlipKickDto != null && runningFlipKickDto.authoredUpMax > 0.05f ? runningFlipKickDto.authoredUpMax : 0.495f;
+            library.runningFlipKickContactLocalOffset = (runningFlipKickDto?.contactLocalOffset != null && runningFlipKickDto.contactLocalOffset.Length >= 3)
+                ? new Vector3(runningFlipKickDto.contactLocalOffset[0], runningFlipKickDto.contactLocalOffset[1], runningFlipKickDto.contactLocalOffset[2])
+                : new Vector3(-0.1809f, 1.9119f, 0.9659f);
+            library.runningFlipKickRoot = ExtractRoot2D(runningFlipKickDto?.root);
+            library.runningFlipKickUpCurve = runningFlipKickDto?.upCurve ?? Array.Empty<float>();
+
+            library.groundedTornadoKick = GetSaved(savedClips, NikoClipId.GroundedTornadoKick);
+            library.groundedTornadoKickLastFrame = groundedTornadoKickDto != null && groundedTornadoKickDto.lastFrame > 0 ? groundedTornadoKickDto.lastFrame : 57;
+            library.groundedTornadoKickPivotFrame = groundedTornadoKickDto != null && groundedTornadoKickDto.pivotFrame > 0 ? groundedTornadoKickDto.pivotFrame : 7;
+            library.groundedTornadoKickTakeoffFrame = groundedTornadoKickDto != null && groundedTornadoKickDto.takeoffFrame > 0 ? groundedTornadoKickDto.takeoffFrame : 18;
+            library.groundedTornadoKickContactFrame = groundedTornadoKickDto != null && groundedTornadoKickDto.contactFrame > 0 ? groundedTornadoKickDto.contactFrame : 30;
+            library.groundedTornadoKickFollowThroughFrame = groundedTornadoKickDto != null && groundedTornadoKickDto.followThroughFrame > 0 ? groundedTornadoKickDto.followThroughFrame : 38;
+            library.groundedTornadoKickLandFrame = groundedTornadoKickDto != null && groundedTornadoKickDto.landFrame > 0 ? groundedTornadoKickDto.landFrame : 50;
+            library.groundedTornadoKickContactLocalOffset = (groundedTornadoKickDto?.contactLocalOffset != null && groundedTornadoKickDto.contactLocalOffset.Length >= 3)
+                ? new Vector3(groundedTornadoKickDto.contactLocalOffset[0], groundedTornadoKickDto.contactLocalOffset[1], groundedTornadoKickDto.contactLocalOffset[2])
+                : new Vector3(-0.1809f, 1.9119f, 0.9659f);
+            library.groundedTornadoKickRoot = ExtractRoot2D(groundedTornadoKickDto?.root);
+
+            library.flipKickRecovery = GetSaved(savedClips, NikoClipId.FlipKickRecovery);
+            library.flipKickRecoveryLastFrame = flipKickRecoveryDto != null && flipKickRecoveryDto.lastFrame > 0 ? flipKickRecoveryDto.lastFrame : 55;
+            library.flipKickRecoveryRollStartFrame = flipKickRecoveryDto != null && flipKickRecoveryDto.rollStartFrame > 0 ? flipKickRecoveryDto.rollStartFrame : 9;
+            library.flipKickRecoveryRollApexFrame = flipKickRecoveryDto != null && flipKickRecoveryDto.rollApexFrame > 0 ? flipKickRecoveryDto.rollApexFrame : 19;
+            library.flipKickRecoveryHandPushFrame = flipKickRecoveryDto != null && flipKickRecoveryDto.handPushFrame > 0 ? flipKickRecoveryDto.handPushFrame : 35;
+            library.flipKickRecoveryCancelFrame = flipKickRecoveryDto != null && flipKickRecoveryDto.cancelFrame > 0 ? flipKickRecoveryDto.cancelFrame : 44;
+            library.flipKickRecoveryRoot = ExtractRoot2D(flipKickRecoveryDto?.root);
 
             library.poseSamples = poseTables;
             library.InvalidateCache();
