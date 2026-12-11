@@ -144,6 +144,7 @@ namespace Niko.Locomotion.Editor
             public NikoClipId ClipId;
             public string AssetFileName;
             public float Duration;
+            public float FrameRate;
             public bool Loop;
             public readonly List<ConvertedTrack> BoneTracks = new();
             public readonly Dictionary<string, ConvertedTrack> TrackMap = new();
@@ -154,8 +155,26 @@ namespace Niko.Locomotion.Editor
 
         #endregion
 
-        private const string SessionVerifiedKey = "NikoJsonClipImporter.VerifiedV28";
+        private const string SessionVerifiedKey = "NikoJsonClipImporter.VerifiedV56";
         private static bool bootstrapScheduled;
+
+        private static bool IsLibraryNewerThanLocalJsonData()
+        {
+            if (!File.Exists(LibraryAssetPath)) return false;
+            string localDataDir = NikoRoot + "/Data";
+            if (!Directory.Exists(localDataDir)) return true;
+
+            DateTime libWriteUtc = File.GetLastWriteTimeUtc(LibraryAssetPath);
+            string[] jsonFiles = Directory.GetFiles(localDataDir, "*.json", SearchOption.TopDirectoryOnly);
+            for (int i = 0; i < jsonFiles.Length; i++)
+            {
+                if (File.GetLastWriteTimeUtc(jsonFiles[i]) > libWriteUtc)
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
 
         private static bool HasSmoothPushOffYawCurve(float[] yawCurve)
         {
@@ -237,26 +256,59 @@ namespace Niko.Locomotion.Editor
                     existingLib.ledgePushOffMirror != null &&
                     HasSmoothPushOffYawCurve(existingLib.ledgePushOffYawCurve) &&
                     existingLib.runningFlipKick != null &&
+                    existingLib.runningFlipKickAlt != null &&
                     existingLib.runningFlipKickLastFrame == 44 &&
                     existingLib.runningFlipKickTakeoffFrame == 4 &&
                     existingLib.runningFlipKickContactFrame == 18 &&
-                    existingLib.runningFlipKickContactLocalOffset.z > 0.80f &&
-                    Mathf.Abs(existingLib.runningFlipKickContactLocalOffset.y - 2.0489f) < 0.05f &&
+                    existingLib.runningFlipKickContactLocalOffset.z > 0.88f &&
+                    Mathf.Abs(existingLib.runningFlipKickContactLocalOffset.y - 2.1172f) < 0.05f &&
                     Mathf.Abs(existingLib.runningFlipKickContactLocalOffset.x) < 0.35f &&
                     Mathf.Abs(existingLib.runningFlipKick.length - 0.7333f) < 0.05f &&
+                    Mathf.Abs(existingLib.runningFlipKickAlt.length - 0.7333f) < 0.05f &&
                     existingLib.groundedTornadoKick != null &&
+                    existingLib.groundedTornadoKickAlt != null &&
                     existingLib.groundedTornadoKickLastFrame == 67 &&
                     existingLib.groundedTornadoKickTakeoffFrame == 28 &&
                     existingLib.groundedTornadoKickContactFrame == 40 &&
+                    existingLib.groundedTornadoKickContactLocalOffset.z > 0.88f &&
+                    Mathf.Abs(existingLib.groundedTornadoKickContactLocalOffset.y - 2.1172f) < 0.05f &&
                     Mathf.Abs(existingLib.groundedTornadoKick.length - 1.1167f) < 0.05f &&
+                    Mathf.Abs(existingLib.groundedTornadoKickAlt.length - 1.1167f) < 0.05f &&
                     existingLib.flipKickRecovery != null &&
                     existingLib.flipKickRecoveryLastFrame == 45 &&
                     existingLib.flipKickRecoveryRollStartFrame == 7 &&
                     existingLib.flipKickRecoveryRollApexFrame == 18 &&
                     existingLib.flipKickRecoveryHandPushFrame == 29 &&
                     existingLib.flipKickRecoveryCancelFrame == 37 &&
+                    existingLib.dekuSmashPunch != null &&
+                    existingLib.dekuSmashPunchLastFrame == 83 &&
+                    existingLib.dekuSmashPunchTakeoffFrame == 18 &&
+                    existingLib.dekuSmashPunchContactFrame == 48 &&
+                    existingLib.dekuSmashPunchContactLocalOffset.z > 0.95f &&
+                    Mathf.Abs(existingLib.dekuSmashPunchContactLocalOffset.y - 1.2054f) < 0.08f &&
+                    Mathf.Abs(existingLib.dekuSmashPunch.length - 1.3833f) < 0.05f &&
+                    existingLib.GetClip(NikoClipId.LowKick) != null &&
+                    Mathf.Abs(existingLib.lowKick.clip.length - 0.9500f) < 0.04f &&
+                    existingLib.lowKick.chainTime > 0.48f &&
+                    existingLib.lowKick.contactLocalOffset.z > 1.05f &&
+                    existingLib.lowKick.contactLocalOffset.y < 0.85f &&
+                    existingLib.GetClip(NikoClipId.HighKick) != null &&
+                    Mathf.Abs(existingLib.highKick.clip.length - 0.9333f) < 0.04f &&
+                    existingLib.highKick.chainTime > 0.55f &&
+                    existingLib.highKick.contactLocalOffset.y > 1.65f &&
+                    existingLib.highKick.contactLocalOffset.y < 1.85f &&
+                    existingLib.highKick.contactLocalOffset.z > 0.95f &&
+                    existingLib.lowKick.root?.Length > 1 &&
+                    existingLib.highKick.root?.Length > 1 &&
+                    existingLib.comboTornadoKick != null &&
+                    existingLib.comboTornadoKickLastFrame == 81 &&
+                    existingLib.comboTornadoKickTakeoffFrame == 18 &&
+                    existingLib.comboTornadoKickContactFrame == 29 &&
+                    existingLib.comboTornadoKickLandFrame == 47 &&
+                    Mathf.Abs(existingLib.comboTornadoKick.length - 1.3500f) < 0.05f &&
                     existingLib.poseSamples != null &&
-                    existingLib.poseSamples.Count >= 45)
+                    existingLib.poseSamples.Count >= 52 &&
+                    IsLibraryNewerThanLocalJsonData())
                 {
                     SessionState.SetBool(SessionVerifiedKey, true);
                     return;
@@ -436,8 +488,14 @@ namespace Niko.Locomotion.Editor
             ClipFileDto climbShimmyRightDto = LoadClipDto(sourceDir, "climb-shimmy-right.json");
             ClipFileDto ledgePushOffDto = LoadClipDto(localDataDir, "ledge-push-off.json");
             ClipFileDto runningFlipKickDto = LoadClipDto(localDataDir, "running-flip-kick.json");
+            ClipFileDto runningFlipKickAltDto = LoadClipDto(localDataDir, "running-flip-kick-alt.json");
             ClipFileDto groundedTornadoKickDto = LoadClipDto(localDataDir, "grounded-tornado-kick.json");
+            ClipFileDto groundedTornadoKickAltDto = LoadClipDto(localDataDir, "grounded-tornado-kick-alt.json");
             ClipFileDto flipKickRecoveryDto = LoadClipDto(localDataDir, "flip-kick-recovery.json");
+            ClipFileDto dekuSmashPunchDto = LoadClipDto(localDataDir, "deku-smash-punch.json");
+            ClipFileDto lowKickDto = LoadClipDto(localDataDir, "low-kick.json");
+            ClipFileDto highKickDto = LoadClipDto(localDataDir, "high-kick.json");
+            ClipFileDto comboTornadoKickDto = LoadClipDto(localDataDir, "combo-tornado-kick.json");
 
             // 4. Convert all 41 clips (33 authored + 8 sagittal mirrors) in memory
             Dictionary<NikoClipId, ConvertedClipData> converted = new();
@@ -505,8 +563,14 @@ namespace Niko.Locomotion.Editor
             AddClip(NikoClipId.LedgePushOff, "Niko_LedgePushOff", ledgePushOffDto, loop: false, mirror: false);
             AddClip(NikoClipId.LedgePushOffMirror, "Niko_LedgePushOffMirror", ledgePushOffDto, loop: false, mirror: true);
             AddClip(NikoClipId.RunningFlipKick, "Niko_RunningFlipKick", runningFlipKickDto, loop: false, mirror: false);
+            AddClip(NikoClipId.RunningFlipKickAlt, "Niko_RunningFlipKickAlt", runningFlipKickAltDto, loop: false, mirror: false);
             AddClip(NikoClipId.GroundedTornadoKick, "Niko_GroundedTornadoKick", groundedTornadoKickDto, loop: false, mirror: false);
+            AddClip(NikoClipId.GroundedTornadoKickAlt, "Niko_GroundedTornadoKickAlt", groundedTornadoKickAltDto, loop: false, mirror: false);
             AddClip(NikoClipId.FlipKickRecovery, "Niko_FlipKickRecovery", flipKickRecoveryDto, loop: false, mirror: false);
+            AddClip(NikoClipId.DekuSmashPunch, "Niko_DekuSmashPunch", dekuSmashPunchDto, loop: false, mirror: false);
+            AddClip(NikoClipId.LowKick, "Niko_LowKick", lowKickDto, loop: false, mirror: false);
+            AddClip(NikoClipId.HighKick, "Niko_HighKick", highKickDto, loop: false, mirror: false);
+            AddClip(NikoClipId.ComboTornadoKick, "Niko_ComboTornadoKick", comboTornadoKickDto, loop: false, mirror: false);
 
             // 5. Cross-clip quaternion hemisphere matching (1:1 with world-niko.js lines 1805-1865)
             MatchHemispherePair(converted, NikoClipId.Jog, NikoClipId.Idle);
@@ -554,8 +618,14 @@ namespace Niko.Locomotion.Editor
             MatchHemispherePair(converted, NikoClipId.LedgePushOff, NikoClipId.ClimbHang);
             MatchHemispherePair(converted, NikoClipId.LedgePushOffMirror, NikoClipId.ClimbHang);
             MatchHemispherePair(converted, NikoClipId.RunningFlipKick, NikoClipId.Run);
+            MatchHemispherePair(converted, NikoClipId.RunningFlipKickAlt, NikoClipId.Run);
             MatchHemispherePair(converted, NikoClipId.GroundedTornadoKick, NikoClipId.Sprint);
+            MatchHemispherePair(converted, NikoClipId.GroundedTornadoKickAlt, NikoClipId.Sprint);
             MatchHemispherePair(converted, NikoClipId.FlipKickRecovery, NikoClipId.RunningFlipKick);
+            MatchHemispherePair(converted, NikoClipId.DekuSmashPunch, NikoClipId.Idle);
+            MatchHemispherePair(converted, NikoClipId.LowKick, NikoClipId.Idle);
+            MatchHemispherePair(converted, NikoClipId.HighKick, NikoClipId.LowKick);
+            MatchHemispherePair(converted, NikoClipId.ComboTornadoKick, NikoClipId.HighKick);
 
             // 6. Write all 27 native Unity .anim assets and bake pose-match tables
             Dictionary<NikoClipId, AnimationClip> savedClips = new();
@@ -678,30 +748,40 @@ namespace Niko.Locomotion.Editor
                 : -180f;
 
             library.runningFlipKick = GetSaved(savedClips, NikoClipId.RunningFlipKick);
-            library.runningFlipKickLastFrame = runningFlipKickDto != null && runningFlipKickDto.lastFrame > 0 ? runningFlipKickDto.lastFrame : 47;
+            library.runningFlipKickAlt = GetSaved(savedClips, NikoClipId.RunningFlipKickAlt);
+            library.runningFlipKickLastFrame = runningFlipKickDto != null && runningFlipKickDto.lastFrame > 0 ? runningFlipKickDto.lastFrame : 44;
             library.runningFlipKickTakeoffFrame = runningFlipKickDto != null && runningFlipKickDto.takeoffFrame > 0 ? runningFlipKickDto.takeoffFrame : 4;
-            library.runningFlipKickFlipApexFrame = runningFlipKickDto != null && runningFlipKickDto.flipApexFrame > 0 ? runningFlipKickDto.flipApexFrame : 14;
-            library.runningFlipKickContactFrame = runningFlipKickDto != null && runningFlipKickDto.contactFrame > 0 ? runningFlipKickDto.contactFrame : 23;
-            library.runningFlipKickFollowThroughFrame = runningFlipKickDto != null && runningFlipKickDto.followThroughFrame > 0 ? runningFlipKickDto.followThroughFrame : 31;
-            library.runningFlipKickLandFrame = runningFlipKickDto != null && runningFlipKickDto.landFrame > 0 ? runningFlipKickDto.landFrame : 42;
+            library.runningFlipKickFlipApexFrame = runningFlipKickDto != null && runningFlipKickDto.flipApexFrame > 0 ? runningFlipKickDto.flipApexFrame : 11;
+            library.runningFlipKickContactFrame = runningFlipKickDto != null && runningFlipKickDto.contactFrame > 0 ? runningFlipKickDto.contactFrame : 18;
+            library.runningFlipKickFollowThroughFrame = runningFlipKickDto != null && runningFlipKickDto.followThroughFrame > 0 ? runningFlipKickDto.followThroughFrame : 27;
+            library.runningFlipKickLandFrame = runningFlipKickDto != null && runningFlipKickDto.landFrame > 0 ? runningFlipKickDto.landFrame : 39;
             library.runningFlipKickAuthoredUpMax = runningFlipKickDto != null && runningFlipKickDto.authoredUpMax > 0.05f ? runningFlipKickDto.authoredUpMax : 0.495f;
             library.runningFlipKickContactLocalOffset = (runningFlipKickDto?.contactLocalOffset != null && runningFlipKickDto.contactLocalOffset.Length >= 3)
                 ? new Vector3(runningFlipKickDto.contactLocalOffset[0], runningFlipKickDto.contactLocalOffset[1], runningFlipKickDto.contactLocalOffset[2])
-                : new Vector3(-0.1809f, 1.9119f, 0.9659f);
+                : new Vector3(-0.2184f, 2.1172f, 0.9143f);
+            library.runningFlipKickAltContactLocalOffset = (runningFlipKickAltDto?.contactLocalOffset != null && runningFlipKickAltDto.contactLocalOffset.Length >= 3)
+                ? new Vector3(runningFlipKickAltDto.contactLocalOffset[0], runningFlipKickAltDto.contactLocalOffset[1], runningFlipKickAltDto.contactLocalOffset[2])
+                : new Vector3(-0.2940f, 2.0489f, 0.8503f);
             library.runningFlipKickRoot = ExtractRoot2D(runningFlipKickDto?.root);
+            library.runningFlipKickAltRoot = ExtractRoot2D(runningFlipKickAltDto?.root);
             library.runningFlipKickUpCurve = runningFlipKickDto?.upCurve ?? Array.Empty<float>();
 
             library.groundedTornadoKick = GetSaved(savedClips, NikoClipId.GroundedTornadoKick);
-            library.groundedTornadoKickLastFrame = groundedTornadoKickDto != null && groundedTornadoKickDto.lastFrame > 0 ? groundedTornadoKickDto.lastFrame : 57;
-            library.groundedTornadoKickPivotFrame = groundedTornadoKickDto != null && groundedTornadoKickDto.pivotFrame > 0 ? groundedTornadoKickDto.pivotFrame : 7;
-            library.groundedTornadoKickTakeoffFrame = groundedTornadoKickDto != null && groundedTornadoKickDto.takeoffFrame > 0 ? groundedTornadoKickDto.takeoffFrame : 18;
-            library.groundedTornadoKickContactFrame = groundedTornadoKickDto != null && groundedTornadoKickDto.contactFrame > 0 ? groundedTornadoKickDto.contactFrame : 30;
-            library.groundedTornadoKickFollowThroughFrame = groundedTornadoKickDto != null && groundedTornadoKickDto.followThroughFrame > 0 ? groundedTornadoKickDto.followThroughFrame : 38;
-            library.groundedTornadoKickLandFrame = groundedTornadoKickDto != null && groundedTornadoKickDto.landFrame > 0 ? groundedTornadoKickDto.landFrame : 50;
+            library.groundedTornadoKickAlt = GetSaved(savedClips, NikoClipId.GroundedTornadoKickAlt);
+            library.groundedTornadoKickLastFrame = groundedTornadoKickDto != null && groundedTornadoKickDto.lastFrame > 0 ? groundedTornadoKickDto.lastFrame : 67;
+            library.groundedTornadoKickPivotFrame = groundedTornadoKickDto != null && groundedTornadoKickDto.pivotFrame > 0 ? groundedTornadoKickDto.pivotFrame : 10;
+            library.groundedTornadoKickTakeoffFrame = groundedTornadoKickDto != null && groundedTornadoKickDto.takeoffFrame > 0 ? groundedTornadoKickDto.takeoffFrame : 28;
+            library.groundedTornadoKickContactFrame = groundedTornadoKickDto != null && groundedTornadoKickDto.contactFrame > 0 ? groundedTornadoKickDto.contactFrame : 40;
+            library.groundedTornadoKickFollowThroughFrame = groundedTornadoKickDto != null && groundedTornadoKickDto.followThroughFrame > 0 ? groundedTornadoKickDto.followThroughFrame : 48;
+            library.groundedTornadoKickLandFrame = groundedTornadoKickDto != null && groundedTornadoKickDto.landFrame > 0 ? groundedTornadoKickDto.landFrame : 60;
             library.groundedTornadoKickContactLocalOffset = (groundedTornadoKickDto?.contactLocalOffset != null && groundedTornadoKickDto.contactLocalOffset.Length >= 3)
                 ? new Vector3(groundedTornadoKickDto.contactLocalOffset[0], groundedTornadoKickDto.contactLocalOffset[1], groundedTornadoKickDto.contactLocalOffset[2])
-                : new Vector3(-0.1809f, 1.9119f, 0.9659f);
+                : new Vector3(-0.2184f, 2.1172f, 0.9143f);
+            library.groundedTornadoKickAltContactLocalOffset = (groundedTornadoKickAltDto?.contactLocalOffset != null && groundedTornadoKickAltDto.contactLocalOffset.Length >= 3)
+                ? new Vector3(groundedTornadoKickAltDto.contactLocalOffset[0], groundedTornadoKickAltDto.contactLocalOffset[1], groundedTornadoKickAltDto.contactLocalOffset[2])
+                : new Vector3(-0.2940f, 2.0489f, 0.8503f);
             library.groundedTornadoKickRoot = ExtractRoot2D(groundedTornadoKickDto?.root);
+            library.groundedTornadoKickAltRoot = ExtractRoot2D(groundedTornadoKickAltDto?.root);
 
             library.flipKickRecovery = GetSaved(savedClips, NikoClipId.FlipKickRecovery);
             library.flipKickRecoveryLastFrame = flipKickRecoveryDto != null && flipKickRecoveryDto.lastFrame > 0 ? flipKickRecoveryDto.lastFrame : 55;
@@ -710,6 +790,32 @@ namespace Niko.Locomotion.Editor
             library.flipKickRecoveryHandPushFrame = flipKickRecoveryDto != null && flipKickRecoveryDto.handPushFrame > 0 ? flipKickRecoveryDto.handPushFrame : 35;
             library.flipKickRecoveryCancelFrame = flipKickRecoveryDto != null && flipKickRecoveryDto.cancelFrame > 0 ? flipKickRecoveryDto.cancelFrame : 44;
             library.flipKickRecoveryRoot = ExtractRoot2D(flipKickRecoveryDto?.root);
+
+            library.dekuSmashPunch = GetSaved(savedClips, NikoClipId.DekuSmashPunch);
+            library.dekuSmashPunchLastFrame = dekuSmashPunchDto != null && dekuSmashPunchDto.lastFrame > 0 ? dekuSmashPunchDto.lastFrame : 83;
+            library.dekuSmashPunchCrouchFrame = dekuSmashPunchDto != null && dekuSmashPunchDto.pivotFrame > 0 ? dekuSmashPunchDto.pivotFrame : 11;
+            library.dekuSmashPunchTakeoffFrame = dekuSmashPunchDto != null && dekuSmashPunchDto.takeoffFrame > 0 ? dekuSmashPunchDto.takeoffFrame : 18;
+            library.dekuSmashPunchWindupApexFrame = dekuSmashPunchDto != null && dekuSmashPunchDto.flipApexFrame > 0 ? dekuSmashPunchDto.flipApexFrame : 40;
+            library.dekuSmashPunchContactFrame = dekuSmashPunchDto != null && dekuSmashPunchDto.contactFrame > 0 ? dekuSmashPunchDto.contactFrame : 48;
+            library.dekuSmashPunchFollowThroughFrame = dekuSmashPunchDto != null && dekuSmashPunchDto.followThroughFrame > 0 ? dekuSmashPunchDto.followThroughFrame : 56;
+            library.dekuSmashPunchLandFrame = dekuSmashPunchDto != null && dekuSmashPunchDto.landFrame > 0 ? dekuSmashPunchDto.landFrame : 74;
+            library.dekuSmashPunchContactLocalOffset = (dekuSmashPunchDto?.contactLocalOffset != null && dekuSmashPunchDto.contactLocalOffset.Length >= 3)
+                ? new Vector3(dekuSmashPunchDto.contactLocalOffset[0], dekuSmashPunchDto.contactLocalOffset[1], dekuSmashPunchDto.contactLocalOffset[2])
+                : new Vector3(0.0313f, 1.2042f, 1.0098f);
+            library.dekuSmashPunchRoot = ExtractRoot2D(dekuSmashPunchDto?.root);
+            library.lowKick = BuildGroundKick(GetSaved(savedClips, NikoClipId.LowKick), lowKickDto);
+            library.highKick = BuildGroundKick(GetSaved(savedClips, NikoClipId.HighKick), highKickDto);
+            library.comboTornadoKick = GetSaved(savedClips, NikoClipId.ComboTornadoKick);
+            library.comboTornadoKickLastFrame = comboTornadoKickDto != null && comboTornadoKickDto.lastFrame > 0 ? comboTornadoKickDto.lastFrame : 81;
+            library.comboTornadoKickPivotFrame = comboTornadoKickDto != null && comboTornadoKickDto.pivotFrame > 0 ? comboTornadoKickDto.pivotFrame : 6;
+            library.comboTornadoKickTakeoffFrame = comboTornadoKickDto != null && comboTornadoKickDto.takeoffFrame > 0 ? comboTornadoKickDto.takeoffFrame : 18;
+            library.comboTornadoKickContactFrame = comboTornadoKickDto != null && comboTornadoKickDto.contactFrame > 0 ? comboTornadoKickDto.contactFrame : 29;
+            library.comboTornadoKickFollowThroughFrame = comboTornadoKickDto != null && comboTornadoKickDto.followThroughFrame > 0 ? comboTornadoKickDto.followThroughFrame : 37;
+            library.comboTornadoKickLandFrame = comboTornadoKickDto != null && comboTornadoKickDto.landFrame > 0 ? comboTornadoKickDto.landFrame : 47;
+            library.comboTornadoKickContactLocalOffset = (comboTornadoKickDto?.contactLocalOffset != null && comboTornadoKickDto.contactLocalOffset.Length >= 3)
+                ? new Vector3(comboTornadoKickDto.contactLocalOffset[0], comboTornadoKickDto.contactLocalOffset[1], comboTornadoKickDto.contactLocalOffset[2])
+                : new Vector3(-0.3351f, 2.1419f, 0.8501f);
+            library.comboTornadoKickRoot = ExtractRoot2D(comboTornadoKickDto?.root);
 
             library.poseSamples = poseTables;
             library.InvalidateCache();
@@ -863,6 +969,7 @@ namespace Niko.Locomotion.Editor
                 ClipId = clipId,
                 AssetFileName = assetFileName,
                 Duration = dto.duration > 1e-4f ? dto.duration : 1f,
+                FrameRate = (clipId == NikoClipId.LowKick || clipId == NikoClipId.HighKick) && dto.fps > 0f ? dto.fps : 60f,
                 Loop = loop,
             };
 
@@ -1073,7 +1180,7 @@ namespace Niko.Locomotion.Editor
             AnimationClip tempClip = new()
             {
                 name = data.AssetFileName,
-                frameRate = 60f,
+                frameRate = data.FrameRate,
                 legacy = false,
             };
 
@@ -1310,6 +1417,29 @@ namespace Niko.Locomotion.Editor
         private static AnimationClip GetSaved(Dictionary<NikoClipId, AnimationClip> map, NikoClipId id)
         {
             return map.TryGetValue(id, out AnimationClip clip) ? clip : null;
+        }
+
+        private static NikoGroundKickClip BuildGroundKick(AnimationClip clip, ClipFileDto dto)
+        {
+            if (clip == null || dto?.times == null || dto.contactFrame < 0 ||
+                dto.contactFrame >= dto.times.Length || dto.contactLocalOffset?.Length != 3)
+            {
+                return new NikoGroundKickClip();
+            }
+
+            float chainTime = dto.cancelFrame > 0 && dto.cancelFrame < dto.times.Length
+                ? dto.times[dto.cancelFrame]
+                : clip.length;
+
+            return new NikoGroundKickClip
+            {
+                clip = clip,
+                contactTime = dto.times[dto.contactFrame],
+                chainTime = chainTime,
+                contactLocalOffset = new Vector3(
+                    dto.contactLocalOffset[0], dto.contactLocalOffset[1], dto.contactLocalOffset[2]),
+                root = ExtractRoot2D(dto.root),
+            };
         }
 
         private static Vector2[] ExtractRoot2D(float[] raw)

@@ -29,7 +29,9 @@ SRC_SPRINT_JSON = os.path.join(RF_DIR, "sprint.json")
 SRC_ROLL_JSON = os.path.join(RF_DIR, "roll.json")
 SRC_IDLE_JSON = os.path.join(RF_DIR, "idle.json")
 OUT_JSON = os.path.join(LOCAL_DATA, "running-flip-kick.json")
+OUT_ALT_JSON = os.path.join(LOCAL_DATA, "running-flip-kick-alt.json")
 OUT_GROUNDED_JSON = os.path.join(LOCAL_DATA, "grounded-tornado-kick.json")
+OUT_GROUNDED_ALT_JSON = os.path.join(LOCAL_DATA, "grounded-tornado-kick-alt.json")
 OUT_RECOVERY_JSON = os.path.join(LOCAL_DATA, "flip-kick-recovery.json")
 
 # Authoring timing (60 fps, 0.733s Mid-Air Aerial Bow-Draw / Scissor-Cock Volley + CCW Twist = 45 samples / lastFrame = 44)
@@ -193,6 +195,33 @@ def build_neutral_standing_base(idle_q0, rest_local, order):
     return base
 
 
+def build_symmetric_athletic_base(idle_q0, rest_local, rest_world, order, parents):
+    """
+    True 100%-symmetric neutral athletic standing base for biomechanically accurate authoring:
+    - Uses symmetric T-pose `rest_local` for Hips, Spine, Neck, Head, Shoulders, Arms, Legs, Feet
+      (so 0 deg knee = truly straight leg, 0 deg elbow = truly straight arm, zero asymmetric idle bend!).
+    - Drops LeftArm (-76 deg AX_ROLL) and RightArm (+76 deg AX_ROLL) cleanly to neutral relaxed sides
+      with palms facing inward so +AX_PITCH bends BOTH elbows along their exact anatomical hinge axis!
+    - Preserves `idle_q0` curled finger poses (`Thumb/Index/Middle/Ring/Pinky`) for natural athletic hands.
+    """
+    base_local = {}
+    for name in order:
+        if any(tok in name for tok in ("Thumb", "Index", "Middle", "Ring", "Pinky")):
+            base_local[name] = idle_q0[name].copy() if name in idle_q0 else rest_local[name].copy()
+        else:
+            base_local[name] = rest_local[name].copy()
+
+    # Drop T-pose arms cleanly down to relaxed athletic sides (palms inward -> natural +AX_PITCH elbow hinge)
+    arm_drop_deltas = {
+        "LeftShoulder": make_euler_gltf(roll_deg=-4.0),
+        "RightShoulder": make_euler_gltf(roll_deg=4.0),
+        "LeftArm": make_euler_gltf(roll_deg=-74.0),
+        "RightArm": make_euler_gltf(roll_deg=74.0),
+    }
+    identity = Quaternion((1.0, 0.0, 0.0, 0.0))
+    return build_pose_from_deltas(base_local, rest_world, order, parents, arm_drop_deltas, identity)
+
+
 def make_euler_gltf(pitch_deg=0.0, yaw_deg=0.0, roll_deg=0.0):
     """Builds a glTF world-space delta quaternion: Yaw * Roll * Pitch (clean athletic order)."""
     qp = Quaternion(AX_PITCH, math.radians(pitch_deg))
@@ -270,15 +299,235 @@ def build_channel_deltas(ch):
 
 def sample_flip_kick_channels(f):
     """
-    Returns exaggerated, orthographic-readable acrobatic pose curves at frame f in [0..44] (60fps, 0.733s)
-    for the MID-AIR AERIAL BOW-DRAW / SCISSOR-COCK VOLLEY + CCW TWIST:
-      - Phase 1 (f00..f14): AERIAL BOW-DRAW / SCISSOR-COCK (ZERO pre-spin!):
-        * Pelvis & chest arch dramatically backward (+32/+44 deg) with a subtle -20 deg CW counter-load
-        * Left leg pumps high & forward (+84 deg scissor-lift), right kicking leg draws far behind (-68 deg, heel tucked -132 deg)
-        * Left lead arm reaches high forward-out aiming at the ball, right arm flings wide back like an eagle wing!
-      - Phase 2 (f14..f18): Explosive scissor-switch whip -> 180-deg banana-arch dead-center volley impact (f18 @ +94 deg CCW)
-      - Phase 3 (f18..f34): Continuous unbroken CCW rotational leg sweep + dramatic nose-down aerial cartwheel windmill (+94 -> +350 deg)
-      - Phase 4 (f34..f44): Smooth 65-bone slerp straight into roll.json f4.5 dive-brace (+360 deg == 0 deg, 0.056 deg seam)
+    Biomechanically realistic + orthographically readable athletic curves at frame f in [0..44] (60fps, 0.733s)
+    for the refined MID-AIR AERIAL BOW-DRAW / SCISSOR-COCK VOLLEY + CCW TWIST (authored on
+    `build_symmetric_athletic_base` where 0 deg = truly straight leg/arm and every joint respects natural
+    human anatomical ranges!):
+      - Phase 1 (f00..f12): CONTINUOUS ELASTIC AERIAL BOW-DRAW / SCISSOR-COCK (ZERO pre-spin, ZERO plateau!):
+        * Pelvis & chest arch elastically backward (+16/+24 deg) with a subtle -22 deg CW counter-load
+        * Left leg pumps smoothly up & forward (+74 deg scissor-lift, natural ~90 deg knee)
+        * Right kicking leg draws elastically back (-64 deg, natural ~109 deg knee, NEVER hyper-folded into thigh!)
+        * Left aiming arm extends forward-out & right wing sweeps wide back with truly straight athletic elbows (~20 deg!)
+      - Phase 2 (f12..f18): Smooth 5-frame scissor-switch whip (max knee step <= 28 deg/f, human neck yaw <= 40 deg) ->
+                            dead-center forward horizontal volley impact (f18 @ +86 deg CCW, R knee truly straight ~9 deg!)
+      - Phase 3 (f18..f32): Continuous unbroken CCW rotational leg sweep + athletic aerial twist-dive (hips -44, spine -22)
+                            with wide spotting/balance arms (ZERO fist-in-chin/chest clipping!)
+      - Phase 4 (f32..f44): Smooth 65-bone slerp straight into roll.json f4.5 dive-brace (+360 deg == 0 deg, <0.1 deg seam)
+                            with continuous floor clearance across all frames (ZERO landing pop!).
+    """
+    # --- PELVIS ORIENTATION ---
+    hips_pitch = eval_pchip([
+        (0, -10.0), (4, 2.0), (8, 12.0), (12, 16.0),          # Continuous elastic rise into proud open aerial bow-draw
+        (15, 14.0), (18, 16.0),                               # Heroic athletic volley arch at impact!
+        (22, -14.0), (26, -40.0), (30, -44.0),                # Athletic aerial twist-dive (never upside-down!)
+        (36, -36.0), (44, -32.0),
+    ], f)
+
+    hips_roll = eval_pchip([
+        (0, 0.0), (5, -8.0), (9, -14.0), (12, -26.0),         # Stays proud & readable in bow-draw, begins smooth roll-in
+        (15, -52.0), (18, -72.0),                             # Clean horizontal volley lay-out at impact!
+        (22, -76.0), (26, -54.0), (30, -26.0),
+        (36, -8.0), (44, 0.0),
+    ], f)
+
+    # ZERO PRE-SPIN! Smooth elastic -22 deg CW counter-load -> crisp CCW whip through dead-center impact (+86) -> +360 deg!
+    hips_yaw = eval_pchip([
+        (0, 0.0), (4, -10.0), (8, -18.0), (11, -22.0),        # Elastic counter-load right during bow-draw (NO pre-spin!)
+        (13, -6.0), (15, 28.0), (17, 66.0), (18, 86.0),       # Smooth explosive scissor-whip straight into dead-center impact!
+        (21, 136.0), (24, 196.0), (27, 258.0), (31, 314.0),   # Continuous unbroken CCW leg & hip follow-through!
+        (35, 344.0), (39, 356.0), (44, 360.0),                # Exact +360 deg (== 0 deg) aligned with roll.json f4.5!
+    ], f)
+
+    # --- SPINE & HEAD (Natural human thoracic & cervical ranges!) ---
+    spine_pitch = eval_pchip([
+        (0, -6.0), (4, 8.0), (8, 18.0), (12, 24.0),           # Proud elastic chest-open bow-draw arch!
+        (15, 20.0), (18, 24.0),                               # Athletic volley arch at impact!
+        (22, -4.0), (27, -22.0), (33, -22.0), (44, -18.0),    # Clean tuck toward parkour dive-brace
+    ], f)
+
+    spine_yaw = eval_pchip([
+        (0, -4.0), (4, -16.0), (8, -28.0), (12, -32.0),       # Ribcage loads real rotational torque in bow-draw!
+        (15, -24.0), (18, -22.0),                             # Counter-twists cleanly open on impact
+        (22, 14.0), (27, 26.0), (34, 10.0), (44, 0.0),
+    ], f)
+
+    spine_roll = eval_pchip([
+        (0, 0.0), (6, -6.0), (11, -8.0), (15, 10.0),          # Opens ribcage away in bow-draw, arches cleanly at impact
+        (18, 22.0), (23, 16.0), (29, 8.0), (36, 2.0), (44, 0.0),
+    ], f)
+
+    head_pitch = eval_pchip([
+        (0, 6.0), (5, -4.0), (11, -12.0), (15, -10.0),        # Eyes stay level & locked straight ahead onto the ball!
+        (18, -10.0), (23, 12.0), (29, 22.0), (37, 16.0), (44, 14.0),
+    ], f)
+
+    head_yaw = eval_pchip([
+        (0, 4.0), (5, 22.0), (11, 34.0), (14, 10.0),          # Human cervical tracking (<= 40 deg!) locked on target
+        (16, -24.0), (18, -40.0), (23, -12.0), (29, 12.0), (37, 4.0), (44, 0.0),
+    ], f)
+
+    # --- RIGHT LEG (Elastic bowstring pull -> smooth 5-frame whip unfold -> TRULY STRAIGHT dead-center volley!) ---
+    r_hip_pitch = eval_pchip([
+        (0, -14.0), (4, -36.0), (8, -56.0), (12, -64.0),      # Smooth elastic pull behind arched torso (NO flat stall!)
+        (14, -44.0), (16, -16.0), (18, 6.0),                  # Whips cleanly to dead-center forward (+Z) impact!
+        (21, 42.0), (24, 56.0), (27, 38.0),                   # Continuous unbroken CCW follow-through sweep!
+        (31, 8.0), (37, 14.0), (44, 18.0),
+    ], f)
+
+    r_hip_roll = eval_pchip([
+        (0, -4.0), (6, -10.0), (11, -16.0), (14, -30.0),      # Clean hip abduction sweep into horizontal volley!
+        (16, -46.0), (18, -58.0),
+        (21, -56.0), (24, -46.0), (28, -24.0),
+        (33, -8.0), (39, -2.0), (44, 0.0),
+    ], f)
+
+    # True anatomical knee angles on symmetric base (0 = ~7 deg straight, -102 = ~109 deg athletic tuck; max step <= 28 deg/f!)
+    r_knee_pitch = eval_pchip([
+        (0, -56.0), (4, -78.0), (8, -94.0), (12, -102.0),     # Natural athletic heel-draw (never clips thigh!)
+        (13, -98.0), (14, -82.0), (15, -58.0), (16, -30.0),   # Smooth 5-frame whip unfold (zero knee snap!)
+        (17, -8.0), (18, -2.0), (21, -2.0), (24, -8.0), (27, -20.0),  # TRULY STRAIGHT KICKING LEG (~9 deg!)
+        (31, -44.0), (37, -62.0), (44, -64.0),
+    ], f)
+
+    r_foot_pitch = eval_pchip([
+        (0, -20.0), (6, -34.0), (12, -44.0), (16, -46.0),     # Clean athletic instep point through whip & impact!
+        (18, -48.0), (22, -44.0), (27, -30.0),
+        (33, -16.0), (39, -10.0), (44, -8.0),
+    ], f)
+
+    # --- LEFT LEG (Smooth high scissor-pump during bow-draw -> athletic scissor-switch counterbalance at impact!) ---
+    l_hip_pitch = eval_pchip([
+        (0, 34.0), (4, 52.0), (8, 66.0), (12, 74.0),          # Smooth athletic scissor-lift knee (clear below chest)
+        (14, 50.0), (16, 12.0), (18, -18.0),                  # Powerful scissor-switch down-back into volley split!
+        (22, -26.0), (27, -16.0), (32, 18.0), (38, 38.0), (44, 42.0),
+    ], f)
+
+    l_hip_roll = eval_pchip([
+        (0, 4.0), (6, 8.0), (11, 12.0), (14, 28.0),
+        (16, 44.0), (18, 52.0),
+        (22, 38.0), (27, 20.0), (34, 8.0), (44, 4.0),
+    ], f)
+
+    l_knee_pitch = eval_pchip([
+        (0, -64.0), (4, -74.0), (8, -82.0), (12, -84.0),      # Crisp athletic scissor tuck (~91 deg true knee bend)
+        (15, -52.0), (18, -22.0),
+        (23, -44.0), (28, -60.0), (35, -64.0), (44, -64.0),
+    ], f)
+
+    l_foot_pitch = eval_pchip([
+        (0, -20.0), (11, -34.0), (18, -38.0), (23, -28.0), (31, -14.0), (44, -8.0),
+    ], f)
+
+    # --- LEFT ARM + SHOULDER + HAND (Long extended forward-out aiming arm -> smooth wide counter-fling -> wide floor spot!) ---
+    l_sh_pitch = eval_pchip([
+        (0, 4.0), (6, 12.0), (12, 16.0), (15, 6.0), (18, -10.0), (24, 14.0), (32, 10.0), (44, 6.0),
+    ], f)
+    l_sh_roll = eval_pchip([
+        (0, 4.0), (6, 12.0), (12, 14.0), (15, 14.0), (18, 18.0), (25, 14.0), (34, 6.0), (44, 0.0),
+    ], f)
+    l_arm_pitch = eval_pchip([
+        (0, 38.0), (5, 52.0), (10, 62.0), (12, 64.0),         # Long clean forward-out aiming arm (front of bow!)
+        (14, 34.0), (16, -8.0), (18, -46.0),                  # Smooth explosive wide counter-fling on impact!
+        (20, -24.0), (22, 8.0), (25, 48.0), (28, 68.0),       # Wide athletic spotting arm toward landing (NO chin clip!)
+        (33, 76.0), (39, 68.0), (44, 62.0),
+    ], f)
+    l_arm_yaw = eval_pchip([
+        (0, 4.0), (6, 10.0), (12, 14.0), (15, 0.0), (18, -24.0), (24, -14.0), (31, 10.0), (39, 4.0), (44, 0.0),
+    ], f)
+    l_arm_roll = eval_pchip([
+        (0, 22.0), (6, 32.0), (12, 38.0), (15, 54.0),         # Open silhouette completely clear of head & chest!
+        (18, 74.0), (23, 66.0), (29, 46.0), (37, 24.0), (44, 16.0),
+    ], f)
+    l_forearm_pitch = eval_pchip([
+        (0, 36.0), (6, 24.0), (12, 18.0), (15, 24.0),         # True extended athletic arm (~19..37 deg, ZERO T-Rex bend!)
+        (18, 16.0), (23, 20.0), (29, 28.0), (37, 32.0), (44, 30.0),
+    ], f)
+    l_forearm_roll = eval_pchip([
+        (0, 0.0), (12, 12.0), (18, -14.0), (27, -10.0), (39, 0.0), (44, 0.0),
+    ], f)
+    l_hand_pitch = eval_pchip([
+        (0, -8.0), (12, -20.0), (18, -22.0), (24, -16.0), (30, 18.0), (38, 10.0), (44, 0.0),
+    ], f)
+    l_hand_roll = eval_pchip([
+        (0, 0.0), (12, 10.0), (18, -12.0), (28, 10.0), (44, 0.0),
+    ], f)
+
+    # --- RIGHT ARM + SHOULDER + HAND (Wide swept-back eagle wing -> opposing impact wing -> smooth balance windmill!) ---
+    r_sh_pitch = eval_pchip([
+        (0, -4.0), (6, -10.0), (12, -14.0), (15, -10.0), (18, -10.0), (24, 12.0), (32, 8.0), (44, 6.0),
+    ], f)
+    r_sh_roll = eval_pchip([
+        (0, -6.0), (6, -14.0), (12, -18.0), (15, -16.0), (18, -18.0), (25, -14.0), (34, -6.0), (44, 0.0),
+    ], f)
+    r_arm_pitch = eval_pchip([
+        (0, -20.0), (5, -40.0), (10, -52.0), (12, -54.0),     # Swept wide back behind torso like a drawn bow wing!
+        (15, -48.0), (18, -42.0),                             # Wide opposing wing at impact!
+        (22, -74.0), (27, -26.0), (33, 34.0), (39, 56.0), (44, 58.0),  # Smooth balance windmill -> dive-brace!
+    ], f)
+    r_arm_yaw = eval_pchip([
+        (0, 8.0), (6, 20.0), (12, 28.0), (15, 26.0), (18, 26.0), (24, 20.0), (31, -8.0), (39, -4.0), (44, 0.0),
+    ], f)
+    r_arm_roll = eval_pchip([
+        (0, -28.0), (6, -54.0), (12, -72.0), (15, -74.0),     # Wide crisp eagle-wing span in orthographic view!
+        (18, -76.0), (23, -72.0), (29, -48.0), (37, -24.0), (44, -14.0),
+    ], f)
+    r_forearm_pitch = eval_pchip([
+        (0, 38.0), (6, 26.0), (12, 20.0), (15, 24.0),         # Long clean extension (true ~20..39 deg elbow!)
+        (18, 20.0), (22, 16.0), (28, 24.0), (37, 32.0), (44, 30.0),
+    ], f)
+    r_forearm_roll = eval_pchip([
+        (0, 0.0), (12, -12.0), (18, 14.0), (27, 10.0), (39, 0.0), (44, 0.0),
+    ], f)
+    r_hand_pitch = eval_pchip([
+        (0, -8.0), (12, -22.0), (18, -22.0), (23, -18.0), (30, 16.0), (39, 10.0), (44, 0.0),
+    ], f)
+    r_hand_roll = eval_pchip([
+        (0, 0.0), (12, -10.0), (18, 12.0), (28, -10.0), (44, 0.0),
+    ], f)
+
+    # Smooth natural aerial pelvis arc -> monotonic descent into dive-brace (zero floor-clamp bounce!)
+    hips_y = eval_pchip([
+        (0, 0.560), (6, 0.585), (12, 0.605), (18, 0.610),
+        (23, 0.585), (28, 0.545), (33, 0.508), (37, 0.478), (41, 0.425), (44, 0.385),
+    ], f)
+
+    hips_x = eval_pchip([
+        (0, 0.006), (12, -0.024), (18, 0.028), (23, 0.018), (31, 0.004), (44, -0.0012),
+    ], f)
+
+    hips_z = eval_pchip([
+        (0, 0.0), (12, 0.020), (18, -0.024), (30, -0.008), (44, 0.0),
+    ], f)
+
+    # Exact same root forward curve as alt variant so gameplay carry & timing match 1:1!
+    root_fwd = eval_pchip([
+        (0, 0.0), (7, 0.44), (11, 0.68), (18, 1.08), (25, 1.40), (34, 1.76), (44, 2.08),
+    ], f)
+
+    return {
+        "hips_pitch": hips_pitch, "hips_roll": hips_roll, "hips_yaw": hips_yaw,
+        "spine_pitch": spine_pitch, "spine_yaw": spine_yaw, "spine_roll": spine_roll,
+        "head_pitch": head_pitch, "head_yaw": head_yaw,
+        "r_hip_pitch": r_hip_pitch, "r_hip_roll": r_hip_roll, "r_knee_pitch": r_knee_pitch, "r_foot_pitch": r_foot_pitch,
+        "l_hip_pitch": l_hip_pitch, "l_hip_roll": l_hip_roll, "l_knee_pitch": l_knee_pitch, "l_foot_pitch": l_foot_pitch,
+        "l_sh_pitch": l_sh_pitch, "l_sh_roll": l_sh_roll,
+        "r_sh_pitch": r_sh_pitch, "r_sh_roll": r_sh_roll,
+        "l_arm_pitch": l_arm_pitch, "l_arm_yaw": l_arm_yaw, "l_arm_roll": l_arm_roll,
+        "l_forearm_pitch": l_forearm_pitch, "l_forearm_roll": l_forearm_roll,
+        "l_hand_pitch": l_hand_pitch, "l_hand_roll": l_hand_roll,
+        "r_arm_pitch": r_arm_pitch, "r_arm_yaw": r_arm_yaw, "r_arm_roll": r_arm_roll,
+        "r_forearm_pitch": r_forearm_pitch, "r_forearm_roll": r_forearm_roll,
+        "r_hand_pitch": r_hand_pitch, "r_hand_roll": r_hand_roll,
+        "hips_x": hips_x, "hips_y": hips_y, "hips_z": hips_z,
+        "root_fwd": root_fwd,
+    }
+
+
+def sample_flip_kick_alt_channels(f):
+    """
+    Previous Mid-Air Aerial Bow-Draw / Scissor-Cock Volley variant (preserved verbatim as a second peer
+    variant for 50/50 randomized Mid-Air Tornado Kick playback with identical length, beats, and output).
+    Authored on `build_neutral_standing_base`.
     """
     hips_pitch = eval_pchip([
         (0, -8.0), (5, 10.0), (11, 18.0), (14, 16.0),         # HEROIC AERIAL BOW-DRAW ARCH (open & zero foreshortening in ortho!)
@@ -486,50 +735,287 @@ def sample_flip_kick_channels(f):
 
 def sample_grounded_tornado_channels(f):
     """
-    Returns exaggerated, ultra-readable orthographic acrobatic pose curves at frame f in [0..67] (60fps, 1.117s)
-    for the GROUNDED EVOLVED-SPRINT CCW TORNADO KICK (@jankyanims f08..f38):
-      - Extended, ultra-readable 28-frame (0.467s) GROUNDED PIVOT WIND-UP (f00..f28):
-        * f00..f10: Sprint drops visibly into a deep low tiger-crouch step-plant (0 -> +115 deg) with wide horizontal torque arms
-        * f10..f20: Readable coiled back-turn pivot on planted left foot (+115 -> +270 deg), back to target, eyes locked over shoulder,
-                    wide sweeping windmill arms clearly readable from the orthographic camera!
-        * f20..f28: Explosive skyward takeoff launch (+270 -> +352 deg) — left leg snaps straight off floor, right knee drives sky-high,
-                    BOTH arms pump straight overhead + torso arches skyward!
-      - Aerial chamber (f28..f37) -> EXPLOSIVE 180-deg banana-arch impact volley (f40 @ +454 deg) with opposing flung arms!
-      - Continuous unbroken CCW rotational leg follow-through + nose-down acrobatic windmill cartwheel (f40..f55)
-      - Clean 65-bone slerp into roll.json f4.5 dive-brace (f56..f67, 0.056 deg seam)
+    Biomechanically realistic + orthographically readable athletic curves at frame f in [0..67] (60fps, 1.117s)
+    for the GROUNDED EVOLVED-SPRINT CCW TORNADO KICK (authored on `build_symmetric_athletic_base` where
+    0 deg = truly straight leg/arm and every joint respects natural human anatomical limits!):
+
+      - Phase 1 (f00..f10): Sprint entry -> RIGHT-foot check-step plant (RFoot grounded f02..f10) with athletic
+                            forward lean (-16/-14 deg, NEVER faceplant!), initiating smooth CCW turn (0 -> +95 deg)
+                            while Left leg swings cleanly forward around the outside to plant.
+      - Phase 2 (f10..f21): LEFT-foot pivot plant (LFoot solidly grounded f10..f28) -> coiled athletic spring crouch
+                            (L knee 68 deg, hipY ~0.82m) turning back to target (+95 -> +256 deg) while spotting
+                            target cleanly over left shoulder (human cervical yaw <= 42 deg) and sweeping Right leg
+                            upward into a crisp driving knee. Arms counter-rotate at chest/shoulder height!
+      - Phase 3 (f21..f28): Explosive single-leg tornado takeoff off planted Left foot (L knee extends 68 -> 12 deg,
+                            toe-off -36 deg) while Right knee drives high (+82 deg, natural 92 deg bend) and both arms
+                            pump up into a wide athletic V-guard completely clear of the head/face!
+      - Phase 4 (f28..f40): Smooth airborne hip lay-out & realistic chamber (R knee <= 106 deg, NEVER clipping thigh!)
+                            -> smooth 4-frame whip extension into dead-center forward horizontal volley impact at f40
+                            (+454 deg CCW, R knee truly straight ~8 deg, proud athletic arch, BOTH arms flung wide!).
+      - Phase 5 (f40..f55): Unbroken CCW rotational leg sweep + athletic nose-down aerial twist (hips -42 deg, spine -20 deg)
+                            with wide spotting/balance arms (ZERO fist-in-chin/chest clipping!).
+      - Phase 6 (f55..f67): Smooth 65-bone slerp into authentic roll.json f4.5 dive-brace (+720 deg == 0 deg, <0.1 deg seam).
+    """
+    # --- PELVIS ORIENTATION ---
+    hips_pitch = eval_pchip([
+        (0, -14.0), (5, -18.0), (10, -21.0), (16, -22.0), (21, -14.0),   # Athletic sprint-to-pivot lean (no frog crawl!)
+        (25, 0.0), (28, 8.0), (33, 6.0), (37, 12.0), (40, 16.0),         # Proud takeoff rise -> heroic volley arch!
+        (44, -14.0), (48, -40.0), (52, -44.0),                           # Athletic aerial twist-dive (never upside-down!)
+        (58, -36.0), (67, -32.0),
+    ], f)
+
+    hips_roll = eval_pchip([
+        (0, 2.0), (6, 10.0), (13, 14.0), (20, 10.0), (24, 2.0),          # Natural athletic inward lean into CCW pivot
+        (28, -8.0), (33, -40.0), (37, -64.0), (40, -72.0),               # Clean horizontal volley lay-out
+        (44, -76.0), (48, -54.0), (52, -26.0),
+        (58, -8.0), (67, 0.0),
+    ], f)
+
+    # Smooth monotonic CCW (+yaw) spin with natural human pivot pacing (max ~15 deg/frame, dead-center impact @ +446 deg!)
+    hips_yaw = eval_pchip([
+        (0, 0.0), (5, 42.0), (10, 95.0), (16, 178.0), (21, 256.0),       # Right-step check -> Left-foot CCW pivot
+        (25, 312.0), (28, 350.0), (32, 388.0), (36, 420.0), (38, 435.0), (40, 446.0),  # Launch -> dead-center impact!
+        (43, 492.0), (46, 550.0), (49, 614.0), (53, 668.0),              # Continuous unbroken CCW follow-through!
+        (58, 704.0), (63, 716.0), (67, 720.0),                           # Exact +720 deg == 0 deg into roll.json f4.5!
+    ], f)
+
+    # --- SPINE & HEAD (Human lumbar/thoracic & cervical ranges!) ---
+    spine_pitch = eval_pchip([
+        (0, -14.0), (6, -16.0), (13, -18.0), (19, -14.0), (24, 2.0),     # Athletic forward coil, readable & human
+        (28, 12.0), (34, 10.0), (38, 20.0), (40, 24.0),                  # Proud athletic chest-open arch at impact!
+        (44, -4.0), (49, -22.0), (55, -22.0), (67, -18.0),               # Smooth tuck toward dive-brace
+    ], f)
+
+    spine_yaw = eval_pchip([
+        (0, 8.0), (6, 22.0), (13, 34.0), (18, 38.0), (24, 26.0),         # Natural torso CCW lead spotting over shoulder
+        (28, 16.0), (34, 4.0), (38, -16.0), (40, -22.0),                 # Counter-twists open on impact
+        (44, 14.0), (49, 26.0), (56, 10.0), (67, 0.0),
+    ], f)
+
+    spine_roll = eval_pchip([
+        (0, 0.0), (12, -10.0), (22, 2.0), (33, 14.0),
+        (40, 22.0), (45, 16.0), (51, 8.0), (58, 2.0), (67, 0.0),
+    ], f)
+
+    head_pitch = eval_pchip([
+        (0, 14.0), (10, 18.0), (18, 16.0), (24, 6.0), (28, -4.0),        # Eyes stay level looking toward target!
+        (35, -8.0), (40, -10.0),
+        (45, 12.0), (51, 22.0), (59, 16.0), (67, 14.0),
+    ], f)
+
+    head_yaw = eval_pchip([
+        (0, 6.0), (8, 32.0), (16, 42.0), (22, 30.0), (28, 10.0),         # Realistic over-shoulder spotting (<=42 deg!)
+        (34, -18.0), (38, -36.0), (40, -42.0),                           # Eyes locked squarely on ball at impact!
+        (45, -12.0), (51, 12.0), (59, 4.0), (67, 0.0),
+    ], f)
+
+    # --- RIGHT LEG (Check-plant f00..f10 -> clean high driving knee f13..f28 [always above L!] -> smooth whip -> STRAIGHT volley!) ---
+    r_hip_pitch = eval_pchip([
+        (0, 40.0), (5, 28.0), (10, 14.0), (13, -10.0),                   # Solid check-step plant -> clean lift-off as L plants
+        (16, 20.0), (19, 52.0), (23, 76.0), (28, 86.0),                  # Unbroken upward tornado knee drive (NEVER dips below L!)
+        (32, 32.0), (35, -24.0), (37, -14.0),                            # Smooth hip chamber out to right-side
+        (39, 1.0), (40, 6.0),                                            # Dead-center forward volley impact!
+        (43, 42.0), (46, 56.0), (49, 38.0),                              # Continuous unbroken CCW leg sweep!
+        (53, 8.0), (59, 14.0), (67, 18.0),
+    ], f)
+
+    r_hip_roll = eval_pchip([
+        (0, -2.0), (10, -8.0), (18, -12.0), (24, -14.0), (28, -18.0),
+        (33, -26.0), (36, -38.0), (39, -54.0), (40, -58.0),              # Clean hip abduction into horizontal volley
+        (43, -56.0), (46, -46.0), (50, -24.0),
+        (55, -8.0), (61, -2.0), (67, 0.0),
+    ], f)
+
+    # True anatomical knee angles on symmetric base (0 = ~7 deg straight, -95 = ~102 deg athletic bend; max step <= 32 deg/f!)
+    r_knee_pitch = eval_pchip([
+        (0, -38.0), (5, -42.0), (10, -52.0), (14, -76.0),                # Smooth check-step cushion -> crisp knee-lift flex
+        (19, -92.0), (24, -96.0), (28, -96.0),                           # Clean driving knee (always high clear of floor!)
+        (33, -102.0), (35, -102.0), (36, -84.0), (37, -56.0), (38, -26.0),  # Smooth 5-frame whip unfold (zero snap!)
+        (39, -6.0), (40, -2.0), (43, -2.0), (46, -8.0), (49, -20.0),     # TRULY STRAIGHT EXTENDED KICKING LEG (~9 deg!)
+        (53, -44.0), (59, -62.0), (67, -64.0),
+    ], f)
+
+    r_foot_pitch = eval_pchip([
+        (0, -6.0), (5, 10.0), (10, 14.0), (16, -22.0), (24, -26.0), (28, -30.0),
+        (35, -36.0), (39, -46.0), (40, -48.0), (44, -44.0), (49, -30.0),
+        (55, -16.0), (61, -10.0), (67, -8.0),
+    ], f)
+
+    # --- LEFT LEG (Swings cleanly around f00..f10 -> SOLID CONTINUOUS PIVOT PLANT f10..f28 -> explosive push-off -> split!) ---
+    l_hip_pitch = eval_pchip([
+        (0, -26.0), (5, 14.0), (10, 38.0), (16, 48.0), (21, 38.0),       # Smooth step-through -> solid spring-crouch plant
+        (25, 4.0), (28, -22.0),                                          # POWERFUL FULL-EXTENSION PUSH-OFF!
+        (32, 34.0), (36, 18.0), (39, -12.0), (40, -18.0),                # Athletic airborne counterbalance tuck -> split
+        (44, -26.0), (49, -16.0), (54, 18.0), (60, 38.0), (67, 42.0),
+    ], f)
+
+    l_hip_roll = eval_pchip([
+        (0, 2.0), (10, 8.0), (18, 10.0), (24, 6.0), (28, 4.0),
+        (34, 24.0), (39, 46.0), (40, 50.0), (44, 38.0), (49, 20.0), (56, 8.0), (67, 4.0),
+    ], f)
+
+    l_knee_pitch = eval_pchip([
+        (0, -58.0), (5, -50.0), (10, -46.0), (16, -68.0), (21, -60.0),   # Smooth continuous cushion into spring crouch
+        (25, -28.0), (28, -6.0),                                         # Clean straight leg push-off at takeoff!
+        (32, -68.0), (36, -54.0), (39, -24.0), (40, -22.0),
+        (45, -44.0), (50, -60.0), (57, -64.0), (67, -64.0),
+    ], f)
+
+    l_foot_pitch = eval_pchip([
+        (0, -18.0), (5, -4.0), (10, 12.0), (17, 18.0), (22, 10.0),
+        (28, -36.0),                                                     # Crisp explosive toe-off!
+        (34, -24.0), (40, -38.0), (45, -28.0), (53, -14.0), (67, -8.0),
+    ], f)
+
+    # --- LEFT ARM + SHOULDER + HAND (Authentic asymmetric martial-arts torque: pulls back-low at ribs during launch,
+    #     tucks tight during aerial spin chamber, then FLINGS WIDE STRAIGHT OUT at impact -> wide floor spot!) ---
+    l_sh_pitch = eval_pchip([
+        (0, -4.0), (10, -8.0), (19, -6.0), (28, 2.0), (35, 8.0), (40, -10.0), (47, 14.0), (56, 10.0), (67, 6.0),
+    ], f)
+    l_sh_roll = eval_pchip([
+        (0, 4.0), (10, 12.0), (19, 10.0), (28, 10.0), (35, 8.0), (40, 18.0), (48, 12.0), (58, 6.0), (67, 0.0),
+    ], f)
+    l_arm_pitch = eval_pchip([
+        (0, -32.0), (8, -36.0), (16, -24.0), (22, -10.0), (28, 14.0),    # Asymmetric martial-arts counter-pull at rib/guard height!
+        (33, 28.0), (36, 8.0), (40, -46.0),                              # Tight spin-tuck -> CLEAN WIDE COUNTER-FLING ON IMPACT!
+        (44, 10.0), (48, 62.0), (53, 76.0),                              # Wide athletic spotting arm toward landing (NO chin clip!)
+        (60, 68.0), (67, 62.0),
+    ], f)
+    l_arm_yaw = eval_pchip([
+        (0, -4.0), (10, -18.0), (19, 10.0), (28, 20.0),
+        (35, 24.0), (40, -24.0), (46, -14.0), (53, 10.0), (67, 0.0),
+    ], f)
+    l_arm_roll = eval_pchip([
+        (0, 16.0), (10, 44.0), (18, 48.0), (24, 42.0), (28, 38.0),       # Compact athletic guard (no "hands up!" silhouette!)
+        (35, 34.0), (40, 74.0), (45, 66.0), (51, 44.0), (59, 24.0), (67, 16.0),
+    ], f)
+    l_forearm_pitch = eval_pchip([
+        (0, 68.0), (10, 52.0), (18, 66.0), (24, 82.0), (28, 86.0),       # Fierce bent martial-arts guard elbow powering CCW spin!
+        (35, 84.0), (40, 14.0), (45, 20.0), (51, 28.0), (59, 32.0), (67, 30.0),
+    ], f)
+    l_forearm_roll = eval_pchip([
+        (0, 0.0), (12, -12.0), (28, 12.0), (35, 16.0), (40, -14.0), (49, -10.0), (67, 0.0),
+    ], f)
+    l_hand_pitch = eval_pchip([
+        (0, -6.0), (10, -16.0), (20, 10.0), (28, 8.0),
+        (35, 14.0), (40, -22.0), (45, -16.0), (52, 18.0), (60, 10.0), (67, 0.0),
+    ], f)
+    l_hand_roll = eval_pchip([
+        (0, 0.0), (12, -10.0), (28, 10.0), (40, -12.0), (50, 10.0), (67, 0.0),
+    ], f)
+
+    # --- RIGHT ARM + SHOULDER + HAND (Leads CCW torque whip UP-AND-ACROSS at cheek/chest height during launch ->
+    #     tight spin chamber -> CLEAN WIDE OPPOSING FLING at impact -> athletic balance windmill!) ---
+    r_sh_pitch = eval_pchip([
+        (0, 4.0), (10, 12.0), (19, 14.0), (28, 16.0), (35, 10.0), (40, -10.0), (47, 12.0), (56, 8.0), (67, 6.0),
+    ], f)
+    r_sh_roll = eval_pchip([
+        (0, -4.0), (10, -12.0), (19, -10.0), (28, -14.0), (35, -8.0), (40, -18.0), (48, -14.0), (58, -6.0), (67, 0.0),
+    ], f)
+    r_arm_pitch = eval_pchip([
+        (0, 44.0), (9, 58.0), (18, 46.0), (23, 62.0), (28, 68.0),        # Asymmetric lead guard arm driving CCW lift & spin!
+        (33, 44.0), (36, 26.0), (40, -42.0),                             # Tight spin-tuck -> CLEAN WIDE COUNTER-FLING ON IMPACT!
+        (44, -74.0), (49, -26.0), (55, 34.0), (61, 56.0), (67, 58.0),    # Natural balance arc into dive-brace
+    ], f)
+    r_arm_yaw = eval_pchip([
+        (0, 4.0), (10, -24.0), (19, -24.0), (28, -22.0),
+        (35, -28.0), (40, 26.0), (46, 20.0), (53, -8.0), (67, 0.0),
+    ], f)
+    r_arm_roll = eval_pchip([
+        (0, -16.0), (10, -36.0), (18, -40.0), (24, -38.0), (28, -36.0),  # Athletic martial-arts lead guard (clear of head/face!)
+        (35, -34.0), (40, -76.0), (45, -72.0), (51, -48.0), (59, -24.0), (67, -14.0),
+    ], f)
+    r_forearm_pitch = eval_pchip([
+        (0, 74.0), (10, 62.0), (18, 72.0), (24, 76.0), (28, 72.0),       # Strong bent lead guard arm powering spin!
+        (35, 84.0), (40, 20.0), (44, 16.0), (50, 24.0), (59, 32.0), (67, 30.0),
+    ], f)
+    r_forearm_roll = eval_pchip([
+        (0, 0.0), (12, 12.0), (28, -12.0), (35, -16.0), (40, 14.0), (49, 10.0), (67, 0.0),
+    ], f)
+    r_hand_pitch = eval_pchip([
+        (0, -6.0), (10, 14.0), (20, 16.0), (28, 10.0),
+        (35, 14.0), (40, -22.0), (45, -18.0), (52, 16.0), (61, 10.0), (67, 0.0),
+    ], f)
+    r_hand_roll = eval_pchip([
+        (0, 0.0), (12, 10.0), (28, -10.0), (40, 12.0), (50, -10.0), (67, 0.0),
+    ], f)
+
+    # Smooth natural pelvis height arc matching takeoff height (~1.29m) so hipY NEVER dips right after launch!
+    hips_y = eval_pchip([
+        (0, 0.510), (10, 0.480), (17, 0.440), (23, 0.525), (28, 0.600),
+        (34, 0.608), (40, 0.610), (45, 0.580), (50, 0.520),
+        (56, 0.455), (62, 0.410), (67, 0.385),
+    ], f)
+
+    hips_x = eval_pchip([
+        (0, 0.008), (15, 0.006), (28, 0.010), (36, -0.028),
+        (40, 0.028), (45, 0.018), (53, 0.004), (67, -0.0012),
+    ], f)
+
+    hips_z = eval_pchip([
+        (0, 0.0), (15, 0.014), (28, 0.0), (36, -0.020), (40, -0.024), (52, -0.008), (67, 0.0),
+    ], f)
+
+    # Smooth sprint deceleration across the 0.467s grounded pivot -> explosive aerial carry!
+    root_fwd = eval_pchip([
+        (0, 0.0), (9, 0.56), (18, 1.02), (28, 1.44),
+        (34, 1.84), (40, 2.26), (46, 2.56), (54, 2.90), (67, 3.42),
+    ], f)
+
+    return {
+        "hips_pitch": hips_pitch, "hips_roll": hips_roll, "hips_yaw": hips_yaw,
+        "spine_pitch": spine_pitch, "spine_yaw": spine_yaw, "spine_roll": spine_roll,
+        "head_pitch": head_pitch, "head_yaw": head_yaw,
+        "r_hip_pitch": r_hip_pitch, "r_hip_roll": r_hip_roll, "r_knee_pitch": r_knee_pitch, "r_foot_pitch": r_foot_pitch,
+        "l_hip_pitch": l_hip_pitch, "l_hip_roll": l_hip_roll, "l_knee_pitch": l_knee_pitch, "l_foot_pitch": l_foot_pitch,
+        "l_sh_pitch": l_sh_pitch, "l_sh_roll": l_sh_roll,
+        "r_sh_pitch": r_sh_pitch, "r_sh_roll": r_sh_roll,
+        "l_arm_pitch": l_arm_pitch, "l_arm_yaw": l_arm_yaw, "l_arm_roll": l_arm_roll,
+        "l_forearm_pitch": l_forearm_pitch, "l_forearm_roll": l_forearm_roll,
+        "l_hand_pitch": l_hand_pitch, "l_hand_roll": l_hand_roll,
+        "r_arm_pitch": r_arm_pitch, "r_arm_yaw": r_arm_yaw, "r_arm_roll": r_arm_roll,
+        "r_forearm_pitch": r_forearm_pitch, "r_forearm_roll": r_forearm_roll,
+        "r_hand_pitch": r_hand_pitch, "r_hand_roll": r_hand_roll,
+        "hips_x": hips_x, "hips_y": hips_y, "hips_z": hips_z,
+        "root_fwd": root_fwd,
+    }
+
+
+def sample_grounded_tornado_alt_channels(f):
+    """
+    Previous dramatic low tiger-crouch Grounded Tornado Kick variant (exact same 68 frames / 1.117s /
+    beats pivot=f10, takeoff=f28, contact=f40, followThrough=f48, land=f60, exported alongside the
+    refined realistic variant for 50/50 random variation on Grounded Evolved Sprint Key.K!).
     """
     hips_pitch = eval_pchip([
-        (0, -28.0), (8, -44.0), (16, -42.0), (22, -24.0),     # ULTRA-READABLE DEEP LOW TIGER-CROUCH PIVOT!
-        (28, 14.0), (33, 6.0), (37, 14.0), (40, 20.0),        # EXPLOSIVE SKYWARD LAUNCH ARCH -> HEROIC BANANA-ARCH IMPACT!
-        (44, -28.0), (48, -68.0), (52, -58.0),                # Deep nose-down / belly-down aerial cartwheel whip!
+        (0, -28.0), (8, -44.0), (16, -42.0), (22, -24.0),
+        (28, 14.0), (33, 6.0), (37, 14.0), (40, 20.0),
+        (44, -28.0), (48, -68.0), (52, -58.0),
         (58, -42.0), (67, -34.0),
     ], f)
 
     hips_roll = eval_pchip([
-        (0, 0.0), (9, 18.0), (18, 20.0), (24, 8.0),           # Exaggerated readable lean into grounded CCW pivot!
-        (28, -8.0), (33, -38.0), (37, -66.0), (40, -76.0),    # Full exaggerated horizontal aerial volley lay-out!
+        (0, 0.0), (9, 18.0), (18, 20.0), (24, 8.0),
+        (28, -8.0), (33, -38.0), (37, -66.0), (40, -76.0),
         (44, -86.0), (48, -64.0), (52, -30.0),
         (58, -10.0), (67, 0.0),
     ], f)
 
-    # STRICTLY MONOTONIC CCW (+yaw) SPIN with readable grounded jo-ha-kyu pacing:
-    #   f00..f28 GROUNDED PIVOT (0 -> +352 deg across 0.467s!) -> f28..f40 AERIAL STRIKE (+352 -> +454 deg)
-    #   -> f40..f67 CONTINUOUS CCW FOLLOW-THROUGH (+454 -> +720 deg == 0 deg!)
     hips_yaw = eval_pchip([
-        (0, 0.0), (6, 62.0), (12, 142.0), (18, 228.0), (23, 294.0),  # Readable, deliberate grounded CCW pivot wind-up!
-        (28, 352.0), (32, 394.0), (36, 426.0), (39, 444.0), (40, 454.0),  # Takeoff launch -> dead-center forward impact!
-        (43, 502.0), (46, 560.0), (49, 626.0), (53, 678.0),   # Continuous unbroken CCW follow-through!
-        (58, 710.0), (63, 718.0), (67, 720.0),                # Exact +720 deg == 0 deg into roll.json f4.5!
+        (0, 0.0), (6, 62.0), (12, 142.0), (18, 228.0), (23, 294.0),
+        (28, 352.0), (32, 394.0), (36, 426.0), (39, 444.0), (40, 454.0),
+        (43, 502.0), (46, 560.0), (49, 626.0), (53, 678.0),
+        (58, 710.0), (63, 718.0), (67, 720.0),
     ], f)
 
     spine_pitch = eval_pchip([
-        (0, -22.0), (9, -40.0), (18, -38.0), (23, -16.0),     # DEEP READABLE COIL COMPRESSION INTO FLOOR!
-        (28, 20.0), (34, 12.0), (38, 26.0), (40, 32.0),       # EXPLOSIVE SKYWARD LAUNCH -> PROUD BANANA-ARCH IMPACT!
+        (0, -22.0), (9, -40.0), (18, -38.0), (23, -16.0),
+        (28, 20.0), (34, 12.0), (38, 26.0), (40, 32.0),
         (44, -14.0), (49, -36.0), (56, -30.0), (67, -22.0),
     ], f)
 
     spine_yaw = eval_pchip([
-        (0, 10.0), (9, 42.0), (18, 52.0), (25, 36.0),         # Big unmistakable upper-body CCW torque lead in pivot!
+        (0, 10.0), (9, 42.0), (18, 52.0), (25, 36.0),
         (32, 18.0), (39, -22.0), (40, -28.0),
         (44, 24.0), (49, 36.0), (56, 12.0), (67, 0.0),
     ], f)
@@ -546,15 +1032,14 @@ def sample_grounded_tornado_channels(f):
     ], f)
 
     head_yaw = eval_pchip([
-        (0, 8.0), (9, 48.0), (18, 60.0), (25, 26.0),          # Clear over-the-shoulder spotting during ground pivot!
+        (0, 8.0), (9, 48.0), (18, 60.0), (25, 26.0),
         (34, -22.0), (39, -52.0), (40, -56.0),
         (45, -14.0), (51, 16.0), (59, 6.0), (67, 0.0),
     ], f)
 
-    # --- RIGHT LEG ---
     r_hip_pitch = eval_pchip([
-        (0, 56.0), (8, 40.0), (14, -24.0),                    # Deliberate wide pivot step -> trails as left foot plants
-        (22, 84.0), (28, 96.0),                               # HUGE SKY-HIGH DRIVING KNEE pumping upward into launch!
+        (0, 56.0), (8, 40.0), (14, -24.0),
+        (22, 84.0), (28, 96.0),
         (32, 26.0), (35, -44.0), (37, -36.0),
         (39, -4.0), (40, 6.0),
         (43, 40.0), (46, 56.0), (49, 36.0),
@@ -582,10 +1067,9 @@ def sample_grounded_tornado_channels(f):
         (55, -16.0), (61, -10.0), (67, -8.0),
     ], f)
 
-    # --- LEFT LEG (Planted spring-pivot leg f08..f28 -> explosive straight launch at f28!) ---
     l_hip_pitch = eval_pchip([
-        (0, -38.0), (8, 32.0), (16, 62.0), (22, 46.0),        # Deep unmistakable coiled ground pivot plant!
-        (28, -34.0),                                          # POWERFUL FULL-EXTENSION LAUNCH PUSH-OFF!
+        (0, -38.0), (8, 32.0), (16, 62.0), (22, 46.0),
+        (28, -34.0),
         (32, 52.0), (36, 22.0), (39, -14.0), (40, -18.0),
         (44, -30.0), (49, -20.0), (54, 20.0), (60, 42.0), (67, 46.0),
     ], f)
@@ -596,19 +1080,18 @@ def sample_grounded_tornado_channels(f):
     ], f)
 
     l_knee_pitch = eval_pchip([
-        (0, -60.0), (8, -58.0), (16, -92.0), (22, -82.0),     # Deep spring crouch holding low before exploding up!
-        (28, -4.0),                                           # SNAPS RAZOR STRAIGHT OFF FLOOR AT TAKEOFF!
+        (0, -60.0), (8, -58.0), (16, -92.0), (22, -82.0),
+        (28, -4.0),
         (32, -84.0), (36, -68.0), (39, -24.0), (40, -20.0),
         (45, -50.0), (50, -66.0), (57, -64.0), (67, -64.0),
     ], f)
 
     l_foot_pitch = eval_pchip([
         (0, -16.0), (9, 8.0), (18, 24.0), (23, 10.0),
-        (28, -46.0),                                          # Full explosive toe-off!
+        (28, -46.0),
         (34, -26.0), (40, -44.0), (45, -32.0), (53, -14.0), (67, -8.0),
     ], f)
 
-    # --- LEFT ARM + SHOULDER + HAND (WIDE READABLE GROUND TORQUE SWEEP -> SKYWARD LAUNCH PUMP -> IMPACT FLING -> CARTWHEEL!) ---
     l_sh_pitch = eval_pchip([
         (0, 4.0), (12, -14.0), (21, 18.0), (28, 24.0), (36, 12.0), (40, -14.0), (47, 20.0), (55, 14.0), (67, 6.0),
     ], f)
@@ -616,10 +1099,10 @@ def sample_grounded_tornado_channels(f):
         (0, 4.0), (12, 22.0), (22, 16.0), (28, 20.0), (36, 8.0), (40, 22.0), (48, 18.0), (58, 6.0), (67, 0.0),
     ], f)
     l_arm_pitch = eval_pchip([
-        (0, -46.0), (9, -74.0), (18, -32.0),                  # Wide sweeping horizontal torque wing clearly visible on ground!
-        (23, 92.0), (28, 128.0),                              # PUMPS STRAIGHT SKYWARD OVERHEAD ON TAKEOFF LAUNCH!
-        (33, 56.0), (36, -12.0), (40, -58.0),                 # EXPLOSIVE OPPOSING STRAIGHT-BACK FLING ON IMPACT!
-        (44, 48.0), (48, 118.0), (53, 108.0),                 # HUGE CARTWHEEL REACH STRAIGHT DOWN TOWARD GROUND!
+        (0, -46.0), (9, -74.0), (18, -32.0),
+        (23, 92.0), (28, 128.0),
+        (33, 56.0), (36, -12.0), (40, -58.0),
+        (44, 48.0), (48, 118.0), (53, 108.0),
         (60, 82.0), (67, 68.0),
     ], f)
     l_arm_yaw = eval_pchip([
@@ -645,7 +1128,6 @@ def sample_grounded_tornado_channels(f):
         (0, 0.0), (12, -18.0), (28, 16.0), (40, -18.0), (50, 16.0), (67, 0.0),
     ], f)
 
-    # --- RIGHT ARM + SHOULDER + HAND (CROSS-CHEST TORQUE WHIP -> SKYWARD LAUNCH PUMP -> IMPACT FLING -> OVERHEAD WINDMILL!) ---
     r_sh_pitch = eval_pchip([
         (0, 4.0), (12, 18.0), (21, 20.0), (28, 24.0), (36, 14.0), (40, -12.0), (47, 22.0), (56, 12.0), (67, 6.0),
     ], f)
@@ -653,9 +1135,9 @@ def sample_grounded_tornado_channels(f):
         (0, -4.0), (12, -20.0), (22, -16.0), (28, -20.0), (36, -8.0), (40, -22.0), (48, -18.0), (58, -6.0), (67, 0.0),
     ], f)
     r_arm_pitch = eval_pchip([
-        (0, 56.0), (10, 92.0), (19, 36.0),                    # Huge visible cross-chest torque whip in grounded pivot!
-        (24, 114.0), (28, 132.0),                             # PUMPS STRAIGHT SKYWARD OVERHEAD ON LAUNCH!
-        (33, 52.0), (36, 54.0), (40, -44.0),                  # Coils -> EXPLOSIVE OPPOSING FLING ON IMPACT!
+        (0, 56.0), (10, 92.0), (19, 36.0),
+        (24, 114.0), (28, 132.0),
+        (33, 52.0), (36, 54.0), (40, -44.0),
         (44, -96.0), (49, -42.0), (55, 38.0), (61, 64.0), (67, 62.0),
     ], f)
     r_arm_yaw = eval_pchip([
@@ -696,7 +1178,6 @@ def sample_grounded_tornado_channels(f):
         (0, 0.0), (15, 0.016), (28, 0.0), (36, -0.024), (40, -0.028), (52, -0.010), (67, 0.0),
     ], f)
 
-    # Smooth sprint deceleration across the 0.467s grounded pivot (~3.0m world glide) -> explosive aerial carry!
     root_fwd = eval_pchip([
         (0, 0.0), (9, 0.56), (18, 1.02), (28, 1.44),
         (34, 1.84), (40, 2.26), (46, 2.56), (54, 2.90), (67, 3.42),
@@ -772,12 +1253,29 @@ def apply_pose_to_niko(arm, local_q, hips_pos_gltf, root_world_bl, order, parent
     hips_pb.location = rest_m.inverted() @ hips_local_delta
 
 
-def generate_flip_kick():
+def generate_flip_kick(
+    out_path=OUT_JSON,
+    clip_name="runningFlipKick",
+    channel_fn=sample_flip_kick_channels,
+    use_symmetric_base=True,
+    tail_blend_start=32.0,
+):
+    """
+    Exports a 45-frame (0.7333s @ 60fps) Mid-Air Evolved-Sprint Tornado Kick clip:
+      - Primary variant (`running-flip-kick.json`): refined realistic human biomechanics on symmetric base.
+      - Alternate variant (`running-flip-kick-alt.json`): previous dramatic aerial bow-draw variant.
+    Both share exact duration, frame beats (takeoff=f4, flipApex=f11, contact=f18, followThrough=f27, land=f39),
+    root forward curve, and 0.056-deg bone seam into flip-kick-recovery.json!
+    """
     order, parents, rest_local, rest_world, rest_pos, scale_factor = load_rest_pose()
     idle_q0, idle_hips0 = load_clip_pose(SRC_IDLE_JSON, 0)
     roll_frames_q, roll_frames_hips = load_clip_all_frames(SRC_ROLL_JSON)
     entry_roll_q, entry_roll_hp = sample_clip_at_float(roll_frames_q, roll_frames_hips, ROLL_ENTRY_FRAME, order)
-    base_local = build_neutral_standing_base(idle_q0, rest_local, order)
+    base_local = (
+        build_symmetric_athletic_base(idle_q0, rest_local, rest_world, order, parents)
+        if use_symmetric_base
+        else build_neutral_standing_base(idle_q0, rest_local, order)
+    )
 
     arm, deform_map, arm_rest_world_bl = setup_niko_armature()
     deps = bpy.context.evaluated_depsgraph_get()
@@ -792,13 +1290,13 @@ def generate_flip_kick():
     contact_foot_world_bl = None
     min_grounded_foot_z = 999.0
 
-    # Blend the post-spin recovery tail (f36..f47) smoothly into Niko's authentic falling-recovery /
-    # parkour dive-brace pose (roll.json f4.5) so f47 is 100% anatomically natural AND 0.000-deg matched to recovery f00!
-    TAIL_BLEND_START = 34.0
+    # Blend the post-spin recovery tail smoothly into Niko's authentic falling-recovery /
+    # parkour dive-brace pose (roll.json f4.5) so f44 is 100% anatomically natural AND 0.056-deg matched to recovery f00!
+    TAIL_BLEND_START = tail_blend_start
     TAIL_BLEND_END = float(LAST_FRAME)
 
     for i in range(NUM_SAMPLES):
-        ch = sample_flip_kick_channels(float(i))
+        ch = channel_fn(float(i))
 
         # Whole-body continuous flip + oblique corkscrew quaternion applied at Hips
         hips_world_delta = make_euler_gltf(
@@ -822,7 +1320,7 @@ def generate_flip_kick():
                 q_local[name] = qa.slerp(qb, tail_w).normalized()
             hp = hp.lerp(entry_roll_hp, tail_w)
 
-        # Evaluate on Niko's exact FBX armature to enforce ground clearance on grounded frames
+        # Evaluate on Niko's exact FBX armature to enforce ground clearance on recovery frames
         # and measure exact foot-to-ball contact position at CONTACT_FRAME!
         apply_pose_to_niko(arm, q_local, hp, Vector((0, 0, 0)), order, parents, rest_world, rest_pos, scale_factor, deform_map, arm_rest_world_bl)
         deps.update()
@@ -835,21 +1333,23 @@ def generate_flip_kick():
             foot_zs.append((M @ pb.tail).z)
         low_z = min(foot_zs)
 
-        # Mid-air clip: keep end recovery frames strictly above local root floor (Z >= 0.015m) so touchdown never clips
-        if i >= LAND_FRAME:
+        # Refined variant: continuously enforce floor clearance (Z >= 0.015m) across ALL frames (ZERO pop at f39!).
+        # Alt variant: preserve original f39..f44 landing clearance verbatim.
+        if use_symmetric_base or i >= LAND_FRAME:
             if low_z < 0.015:
                 lift_model = (0.015 - low_z) / scale_factor
                 hp.y += lift_model
                 apply_pose_to_niko(arm, q_local, hp, Vector((0, 0, 0)), order, parents, rest_world, rest_pos, scale_factor, deform_map, arm_rest_world_bl)
                 deps.update()
                 low_z = 0.015
-            min_grounded_foot_z = min(min_grounded_foot_z, low_z)
+            if i >= LAND_FRAME:
+                min_grounded_foot_z = min(min_grounded_foot_z, low_z)
 
         if i in (0, 5, 11, 14, 16, 18, 21, 24, 28, 34):
             r_foot_pb = arm.pose.bones[deform_map["RightFoot"]]
             r_toe_pb = arm.pose.bones[deform_map["RightToeBase"]]
             p_bl = ((M @ r_foot_pb.head) + (M @ r_toe_pb.head)) * 0.5
-            print(f"  FOOT_ARC f{i:02d} (Unity X=right,Y=up,Z=fwd): ({-p_bl.x:+.3f}, {p_bl.z:+.3f}, {-p_bl.y:+.3f})")
+            print(f"  FOOT_ARC[{clip_name}] f{i:02d} (Unity X=right,Y=up,Z=fwd): ({-p_bl.x:+.3f}, {p_bl.z:+.3f}, {-p_bl.y:+.3f})")
 
         if i == CONTACT_FRAME:
             r_foot_pb = arm.pose.bones[deform_map["RightFoot"]]
@@ -890,7 +1390,7 @@ def generate_flip_kick():
         bones_out.append(entry)
 
     clip_json = {
-        "name": "runningFlipKick",
+        "name": clip_name,
         "duration": round(DURATION, 4),
         "fps": FPS,
         "lastFrame": LAST_FRAME,
@@ -908,28 +1408,39 @@ def generate_flip_kick():
         "bones": bones_out,
     }
 
-    os.makedirs(os.path.dirname(OUT_JSON), exist_ok=True)
-    with open(OUT_JSON, "w", encoding="utf-8") as f:
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    with open(out_path, "w", encoding="utf-8") as f:
         json.dump(clip_json, f, separators=(",", ":"))
 
-    print(f"EXPORTED {OUT_JSON} ({os.path.getsize(OUT_JSON)} bytes, dur={DURATION:.2f}s, frames={NUM_SAMPLES})")
+    print(f"EXPORTED {out_path} ({os.path.getsize(out_path)} bytes, dur={DURATION:.2f}s, frames={NUM_SAMPLES})")
     print(f"  takeoff=f{TAKEOFF_FRAME} flipApex=f{FLIP_APEX_FRAME} contact=f{CONTACT_FRAME} followThrough=f{FOLLOW_THROUGH_FRAME} land=f{LAND_FRAME}")
     print(f"  contactLocalOffset (Unity X,Y,Z)={contact_unity}  minGroundedFootZ={min_grounded_foot_z:.4f}m")
     return clip_json, order, parents, rest_world, rest_pos, scale_factor, contact_foot_world_bl
 
 
-def generate_grounded_tornado_kick():
+def generate_grounded_tornado_kick(
+    out_path=OUT_GROUNDED_JSON,
+    clip_name="groundedTornadoKick",
+    channel_fn=sample_grounded_tornado_channels,
+    use_symmetric_base=True,
+    tail_blend_start=54.0,
+):
     """
-    Exports Assets/Characters/Niko/Data/grounded-tornado-kick.json (58 frames @ 60fps, 0.950s):
-    @jankyanims f08..f38 1:1 — grounded sprint CCW pivot wind-up (f00..f18 with planted-foot floor pinning)
-    -> explosive grounded takeoff (f18) -> dead-center forward volley kick (f30) -> continuous CCW rotational
-    leg follow-through (f30..f45) -> authentic roll.json f4.5 dive-brace (f45..f57, <0.1 deg seam!).
+    Exports a 68-frame (1.1167s @ 60fps) Grounded Evolved-Sprint CCW Tornado Kick clip:
+      - Primary variant (`grounded-tornado-kick.json`): refined realistic human biomechanics on symmetric base.
+      - Alternate variant (`grounded-tornado-kick-alt.json`): previous dramatic low tiger-crouch variant.
+    Both share exact duration, frame beats (pivot=f10, takeoff=f28, contact=f40, followThrough=f48, land=f60),
+    root forward curve, and 0.056-deg bone seam into flip-kick-recovery.json!
     """
     order, parents, rest_local, rest_world, rest_pos, scale_factor = load_rest_pose()
     idle_q0, _ = load_clip_pose(SRC_IDLE_JSON, 0)
     roll_frames_q, roll_frames_hips = load_clip_all_frames(SRC_ROLL_JSON)
     entry_roll_q, entry_roll_hp = sample_clip_at_float(roll_frames_q, roll_frames_hips, ROLL_ENTRY_FRAME, order)
-    base_local = build_neutral_standing_base(idle_q0, rest_local, order)
+    base_local = (
+        build_symmetric_athletic_base(idle_q0, rest_local, rest_world, order, parents)
+        if use_symmetric_base
+        else build_neutral_standing_base(idle_q0, rest_local, order)
+    )
 
     arm, deform_map, arm_rest_world_bl = setup_niko_armature()
     deps = bpy.context.evaluated_depsgraph_get()
@@ -943,12 +1454,13 @@ def generate_grounded_tornado_kick():
     max_hip_y = 0.590
     contact_foot_world_bl = None
     min_grounded_foot_z = 999.0
+    takeoff_pin_offset = 0.0
 
-    TAIL_BLEND_START = 56.0
+    TAIL_BLEND_START = tail_blend_start
     TAIL_BLEND_END = float(GND_LAST_FRAME)
 
     for i in range(GND_NUM_SAMPLES):
-        ch = sample_grounded_tornado_channels(float(i))
+        ch = channel_fn(float(i))
         hips_world_delta = make_euler_gltf(
             pitch_deg=ch["hips_pitch"],
             yaw_deg=ch["hips_yaw"],
@@ -980,20 +1492,38 @@ def generate_grounded_tornado_kick():
             foot_zs.append((M @ pb.tail).z)
         low_z = min(foot_zs)
 
-        # Grounded wind-up phase (f00..f18): pin lowest planted foot solidly onto floor (Z = 0.006m) so pivot never floats or clips!
+        # Grounded wind-up phase (f00..f28): pin lowest planted foot solidly onto floor (Z = 0.006m),
+        # then smoothly decay the takeoff pin offset across f28..f33 so hipY has ZERO abrupt pop at f29,
+        # and continuously enforce floor clearance (Z >= 0.015m) on all airborne/landing frames (ZERO pop at f60!).
         if i <= GND_TAKEOFF_FRAME:
-            hp.y += (0.006 - low_z) / scale_factor
+            pin_delta = (0.006 - low_z) / scale_factor
+            hp.y += pin_delta
+            if i == GND_TAKEOFF_FRAME:
+                takeoff_pin_offset = pin_delta
             apply_pose_to_niko(arm, q_local, hp, Vector((0, 0, 0)), order, parents, rest_world, rest_pos, scale_factor, deform_map, arm_rest_world_bl)
             deps.update()
             low_z = 0.006
             min_grounded_foot_z = min(min_grounded_foot_z, low_z)
-        elif i >= GND_LAND_FRAME:
+        else:
+            if i <= GND_TAKEOFF_FRAME + 5:
+                decay = 1.0 - smoothstep(float(GND_TAKEOFF_FRAME), float(GND_TAKEOFF_FRAME + 5), float(i))
+                hp.y += takeoff_pin_offset * decay
+                apply_pose_to_niko(arm, q_local, hp, Vector((0, 0, 0)), order, parents, rest_world, rest_pos, scale_factor, deform_map, arm_rest_world_bl)
+                deps.update()
+                foot_zs = []
+                for fn in ("LeftFoot", "RightFoot", "LeftToeBase", "RightToeBase"):
+                    pb = arm.pose.bones[deform_map[fn]]
+                    foot_zs.append((M @ pb.head).z)
+                    foot_zs.append((M @ pb.tail).z)
+                low_z = min(foot_zs)
+
             if low_z < 0.015:
                 hp.y += (0.015 - low_z) / scale_factor
                 apply_pose_to_niko(arm, q_local, hp, Vector((0, 0, 0)), order, parents, rest_world, rest_pos, scale_factor, deform_map, arm_rest_world_bl)
                 deps.update()
                 low_z = 0.015
-            min_grounded_foot_z = min(min_grounded_foot_z, low_z)
+            if i >= GND_LAND_FRAME:
+                min_grounded_foot_z = min(min_grounded_foot_z, low_z)
 
         if i in (35, 37, 39, 40, 42, 44, 46, 49, 53):
             r_foot_pb = arm.pose.bones[deform_map["RightFoot"]]
@@ -1039,7 +1569,7 @@ def generate_grounded_tornado_kick():
         bones_out.append(entry)
 
     clip_json = {
-        "name": "groundedTornadoKick",
+        "name": clip_name,
         "duration": round(GND_DURATION, 4),
         "fps": FPS,
         "lastFrame": GND_LAST_FRAME,
@@ -1057,10 +1587,10 @@ def generate_grounded_tornado_kick():
         "bones": bones_out,
     }
 
-    with open(OUT_GROUNDED_JSON, "w", encoding="utf-8") as f:
+    with open(out_path, "w", encoding="utf-8") as f:
         json.dump(clip_json, f, separators=(",", ":"))
 
-    print(f"EXPORTED {OUT_GROUNDED_JSON} ({os.path.getsize(OUT_GROUNDED_JSON)} bytes, dur={GND_DURATION:.2f}s, frames={GND_NUM_SAMPLES})")
+    print(f"EXPORTED {out_path} ({os.path.getsize(out_path)} bytes, dur={GND_DURATION:.2f}s, frames={GND_NUM_SAMPLES})")
     print(f"  pivot=f{GND_PIVOT_FRAME} takeoff=f{GND_TAKEOFF_FRAME} contact=f{GND_CONTACT_FRAME} followThrough=f{GND_FOLLOW_FRAME} land=f{GND_LAND_FRAME}")
     print(f"  contactLocalOffset (Unity X,Y,Z)={contact_unity}  minGroundedFootZ={min_grounded_foot_z:.4f}m")
     return clip_json, order, parents, rest_world, rest_pos, scale_factor, contact_foot_world_bl
@@ -1099,9 +1629,14 @@ def render_preview(clip_json, order, parents, rest_world, rest_pos, scale_factor
 
     if key_frames is None:
         key_frames = [8, 18, 21, 23, 26, 29, 32, 35, 39, 47]
+    # Row 1: Level Side Profile (anatomy & line of action)
+    # Row 2: Exact Pixel_Pass 45.71 deg Orthographic Gameplay Camera (initialYaw=225 deg front-right diagonal)
+    # Row 3: Low 3/4 Perspective Hero View (depth overlap & rotational continuity)
+    iso_target = Vector((0.0, -0.10, 1.05))
+    iso_offset = Vector((-7.900, -7.900, 11.453))  # 16 m @ 45.710593 deg pitch, 45 deg front-right
     views = [
         ("side", Vector((-4.2, 0.0, 1.20)), Vector((0.0, -0.08, 1.10))),
-        ("iso", Vector((-3.2, 2.2, 3.60)), Vector((0.0, -0.25, 1.05))),
+        ("iso", iso_target + iso_offset, iso_target),
         ("hero", Vector((-2.8, -3.3, 1.55)), Vector((0.0, -0.10, 1.15))),
     ]
 
@@ -1544,7 +2079,21 @@ def render_recovery_preview(rec_json, order, parents, rest_world, rest_pos, scal
 
 if __name__ == "__main__":
     clip_json, order, parents, rest_world, rest_pos, scale_factor, contact_bl = generate_flip_kick()
+    clip_alt_json, _, _, _, _, _, _ = generate_flip_kick(
+        out_path=OUT_ALT_JSON,
+        clip_name="runningFlipKickAlt",
+        channel_fn=sample_flip_kick_alt_channels,
+        use_symmetric_base=False,
+        tail_blend_start=34.0,
+    )
     gnd_json, g_order, g_parents, g_rest_w, g_rest_p, g_scale, g_contact_bl = generate_grounded_tornado_kick()
+    gnd_alt_json, _, _, _, _, _, _ = generate_grounded_tornado_kick(
+        out_path=OUT_GROUNDED_ALT_JSON,
+        clip_name="groundedTornadoKickAlt",
+        channel_fn=sample_grounded_tornado_alt_channels,
+        use_symmetric_base=False,
+        tail_blend_start=56.0,
+    )
     rec_json, r_order, r_parents, r_rest_w, r_rest_p, r_scale = generate_flip_kick_recovery()
 
     def check_seam(label, src_json, end_f):
@@ -1562,7 +2111,9 @@ if __name__ == "__main__":
         print(f"SEAM_CHECK ({label} f{end_f} -> Recovery f0): MAX_BONE_ERR={max_e:.3f} deg (worst={wb})")
 
     check_seam("MidAirKick", clip_json, LAST_FRAME)
+    check_seam("MidAirKickAlt", clip_alt_json, LAST_FRAME)
     check_seam("GroundedKick", gnd_json, GND_LAST_FRAME)
+    check_seam("GroundedKickAlt", gnd_alt_json, GND_LAST_FRAME)
 
     argv = sys.argv
     if "--preview" in argv:

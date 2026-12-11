@@ -45,3 +45,7 @@ Assets/_Recovery.meta
 # Large reference archives (keep local only; GitHub 100MB limit)
 Dylearn-3D-Pixel-Art-Grass-Demo-main.zip
 3DPixelArt_Tutorial_Vegetation.7z
+
+# Python bytecode cache
+__pycache__/
+*.pyc

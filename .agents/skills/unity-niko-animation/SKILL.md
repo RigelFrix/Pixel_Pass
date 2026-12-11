@@ -60,10 +60,11 @@ Check `Docs/migration-reference.md` (§2.2) first so you pick the right source:
 
 ## Pose Authoring & Visual Polish Discipline
 
-When refining poses or creating new anticipation/recovery frames in Unity or offline scripts:
-1. Never edit bone quaternions blind — inspect side profile + 3/4 front contact frames in Play Mode / Scene View or contact sheets.
-2. Check floor contact numerically (`minFootY > 0.04`, `minToeY >= 0.005` in model units; zero knee pop or ground sink).
-3. Respect real anticipation principles: continuous spine line of action, counter-pitched head gaze toward target, asymmetric natural arms, and `C1` handoff into takeoff/landing.
+Follow `Docs/animation-direction.md` for all newly authored or refined poses (**Believable Mechanics, Exaggerated Expression — Gameplay-Camera-First Choreography**):
+1. **Choreograph for the `45.71°` orthographic gameplay camera from frame 0** (not merely as a final check). Design unmistakable silhouettes, radial limb projection, and distinct movement identity per attack (varying height plane, spin direction, weight level, and rhythm) — treat our original dramatic Grounded Tornado Kick as a benchmark for bold exaggeration, never as a one-size-fits-all template.
+2. **Give every body part a deliberate martial role (zero flapping limbs):** Assign each arm a clear physical job (tight clenched-fist *hikite* torque pull, grounded open-palm tripod floor brace, compact bent-elbow counterweight guard, or earned trailing wing) and match finger poses to intent — never fling both arms straight out symmetrically to the sides.
+3. **Achieve fluidity through timing contrast & staggered overlap, not slower playback:** Pair compact living anticipation with sharp 3–6 frame explosive snaps, staggered hip → torso → shoulder → weapon-limb overlap, and natural follow-through into `< 0.1°` bone-matched combo plants or poised recovery stances, while keeping runtime Squash & Stretch restrained (`0.94–1.06` body, `<= 1.12` peak whip limb, hard clamp `[0.90, 1.13]`).
+4. **Never edit bone quaternions blind:** Audit every sequence with `Tools/niko_anim_camera_preview.py` across `game_front45`, `game_rear45`, `game_side90`, and `--gameplay-scale` (`1.0×` zoom) first, plus `anat_side`, `anat_front`, and `hero_3q`. Verify breakage guardrails numerically (grounded plants `Z ≈ 0.006 m` with no floating rear feet, airborne clearance `Z >= 0.015 m`, no backward knees/elbows, no fist-in-chin clipping, smooth `hipY` with zero floor-clamp pops).
 
 ## Symptom to Cause
 

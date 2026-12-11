@@ -3,6 +3,7 @@ using Niko.Combat;
 using Niko.DevGym.Editor;
 using NUnit.Framework;
 using Stylized.Vfx;
+using UnityEditor;
 using UnityEngine;
 
 namespace Niko.Locomotion.Editor
@@ -2280,15 +2281,21 @@ namespace Niko.Locomotion.Editor
         public void RunningFlipKick_JsonAndLibraryMetadata_AreValidAndOrdered()
         {
             string jsonPath = System.IO.Path.Combine(Application.dataPath, "Characters", "Niko", "Data", "running-flip-kick.json");
+            string altJsonPath = System.IO.Path.Combine(Application.dataPath, "Characters", "Niko", "Data", "running-flip-kick-alt.json");
             Assert.IsTrue(System.IO.File.Exists(jsonPath), "running-flip-kick.json must exist in Assets/Characters/Niko/Data.");
+            Assert.IsTrue(System.IO.File.Exists(altJsonPath), "running-flip-kick-alt.json must exist in Assets/Characters/Niko/Data.");
 
             NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
             AnimationClip dummy = new();
+            AnimationClip dummyAlt = new();
             try
             {
                 lib.runningFlipKick = dummy;
+                lib.runningFlipKickAlt = dummyAlt;
                 Assert.AreSame(dummy, lib.GetClip(NikoClipId.RunningFlipKick),
                     "NikoAnimationLibrary.GetClip must resolve NikoClipId.RunningFlipKick.");
+                Assert.AreSame(dummyAlt, lib.GetClip(NikoClipId.RunningFlipKickAlt),
+                    "NikoAnimationLibrary.GetClip must resolve NikoClipId.RunningFlipKickAlt.");
                 Assert.Less(lib.runningFlipKickTakeoffFrame, lib.runningFlipKickFlipApexFrame);
                 Assert.Less(lib.runningFlipKickFlipApexFrame, lib.runningFlipKickContactFrame);
                 Assert.Less(lib.runningFlipKickContactFrame, lib.runningFlipKickFollowThroughFrame);
@@ -2296,10 +2303,13 @@ namespace Niko.Locomotion.Editor
                 Assert.Less(lib.runningFlipKickLandFrame, lib.runningFlipKickLastFrame);
                 Assert.Greater(lib.runningFlipKickContactLocalOffset.z, 0.5f,
                     "Striking foot contact offset must project clearly forward along the ball-return trajectory.");
+                Assert.Greater(lib.runningFlipKickAltContactLocalOffset.z, 0.5f,
+                    "Alt mid-air striking foot contact offset must project clearly forward along the ball-return trajectory.");
             }
             finally
             {
                 Object.DestroyImmediate(dummy);
+                Object.DestroyImmediate(dummyAlt);
                 Object.DestroyImmediate(lib);
             }
         }
@@ -2373,42 +2383,124 @@ namespace Niko.Locomotion.Editor
             }
         }
 
+        [TestCase(1)]
+        [TestCase(2)]
+        [TestCase(3)]
+        public void KickCombo_ConsumesOneGroundedAttackPerClick(int clickCount)
+        {
+            NikoAnimationLibrary library = AssetDatabase.LoadAssetAtPath<NikoAnimationLibrary>(
+                "Assets/Characters/Niko/NikoAnimationLibrary.asset");
+            Assert.IsNotNull(library.GetClip(NikoClipId.LowKick));
+            Assert.IsNotNull(library.GetClip(NikoClipId.HighKick));
+
+            GameObject player = new("KickComboTest");
+            try
+            {
+                Transform root = player.transform;
+                NikoLocoState state = new();
+                NikoAttackController attack = new(state, null, library, null, null);
+                var started = new System.Collections.Generic.List<NikoClipId>();
+                var impacts = new System.Collections.Generic.List<NikoClipId>();
+                Vector3 predictedImpact = Vector3.zero;
+                attack.OnAttackStarted += (_, _, _, contact) =>
+                {
+                    started.Add(state.AttackClip);
+                    predictedImpact = contact;
+                };
+                attack.OnAttackImpact += (contact, _) =>
+                {
+                    impacts.Add(state.AttackClip);
+                    if (!NikoAttackController.IsGroundedAttackClip(state.AttackClip))
+                    {
+                        Assert.Less(Vector3.Distance(predictedImpact, contact), 0.001f);
+                    }
+                };
+                bool ProbeFloor(Vector3 _, out float y) { y = 0f; return true; }
+                CollisionFlags MoveRoot(Vector3 delta) { root.position += delta; return CollisionFlags.None; }
+                void SnapRoot(float y) { root.position = new Vector3(root.position.x, y, root.position.z); }
+
+                state.Airborne = true;
+                Assert.IsFalse(attack.RequestKickCombo(null, root, Vector3.right));
+                state.Airborne = false;
+                for (int i = 0; i < clickCount; i++)
+                {
+                    Assert.IsTrue(attack.RequestKickCombo(null, root, Vector3.right));
+                }
+                if (clickCount == 3) Assert.IsFalse(attack.RequestKickCombo(null, root, Vector3.right));
+
+                bool sawRecovery = false;
+                for (int i = 0; i < 480 && state.Attacking; i++)
+                {
+                    attack.StepAirborne(null, root, null, null, 1f / 60f, Vector3.zero,
+                        ProbeFloor, MoveRoot, SnapRoot, out _);
+                    if (state.AttackInRecovery)
+                    {
+                        sawRecovery = true;
+                        Assert.IsFalse(attack.RequestKickCombo(null, root, Vector3.right));
+                    }
+                }
+
+                Assert.IsFalse(state.Attacking);
+                Assert.AreEqual(clickCount, started.Count);
+                CollectionAssert.AreEqual(started, impacts);
+                Assert.AreEqual(NikoClipId.LowKick, started[0]);
+                if (clickCount >= 2) Assert.AreEqual(NikoClipId.HighKick, started[1]);
+                if (clickCount == 3) Assert.IsTrue(NikoAttackController.IsGroundedAttackClip(started[2]));
+                Assert.AreEqual(clickCount == 3, sawRecovery);
+                Assert.IsTrue(attack.RequestKickCombo(null, root, Vector3.right));
+                Assert.AreEqual(NikoClipId.LowKick, state.AttackClip);
+            }
+            finally
+            {
+                Object.DestroyImmediate(player);
+            }
+        }
+
         [Test]
         public void AttackController_RunningFlipKick_StartsStepsFiresImpactOnceAndHandsOffCleanly()
         {
             NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
             NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
             AnimationClip dummyKick = new();
+            AnimationClip dummyKickAlt = new();
             AnimationClip dummyGroundedKick = new();
+            AnimationClip dummyGroundedKickAlt = new();
             AnimationClip dummyRecovery = new();
             GameObject rootGo = new("TestAttackRoot");
             try
             {
                 dummyKick.SetCurve("", typeof(Transform), "m_LocalPosition.x", AnimationCurve.Linear(0f, 0f, 0.7333f, 0f));
+                dummyKickAlt.SetCurve("", typeof(Transform), "m_LocalPosition.x", AnimationCurve.Linear(0f, 0f, 0.7333f, 0f));
                 dummyGroundedKick.SetCurve("", typeof(Transform), "m_LocalPosition.x", AnimationCurve.Linear(0f, 0f, 1.1167f, 0f));
+                dummyGroundedKickAlt.SetCurve("", typeof(Transform), "m_LocalPosition.x", AnimationCurve.Linear(0f, 0f, 1.1167f, 0f));
                 dummyRecovery.SetCurve("", typeof(Transform), "m_LocalPosition.x", AnimationCurve.Linear(0f, 0f, 0.75f, 0f));
                 lib.runningFlipKick = dummyKick;
+                lib.runningFlipKickAlt = dummyKickAlt;
                 lib.runningFlipKickLastFrame = 44;
                 lib.runningFlipKickTakeoffFrame = 4;
                 lib.runningFlipKickFlipApexFrame = 11;
                 lib.runningFlipKickContactFrame = 18;
                 lib.runningFlipKickFollowThroughFrame = 27;
                 lib.runningFlipKickLandFrame = 39;
-                lib.runningFlipKickContactLocalOffset = new Vector3(-0.29f, 2.05f, 0.85f);
+                lib.runningFlipKickContactLocalOffset = new Vector3(-0.22f, 2.12f, 0.91f);
+                lib.runningFlipKickAltContactLocalOffset = new Vector3(-0.29f, 2.05f, 0.85f);
                 lib.groundedTornadoKick = dummyGroundedKick;
+                lib.groundedTornadoKickAlt = dummyGroundedKickAlt;
                 lib.groundedTornadoKickLastFrame = 67;
                 lib.groundedTornadoKickPivotFrame = 10;
                 lib.groundedTornadoKickTakeoffFrame = 28;
                 lib.groundedTornadoKickContactFrame = 40;
                 lib.groundedTornadoKickFollowThroughFrame = 48;
                 lib.groundedTornadoKickLandFrame = 60;
-                lib.groundedTornadoKickContactLocalOffset = new Vector3(-0.29f, 2.05f, 0.85f);
+                lib.groundedTornadoKickContactLocalOffset = new Vector3(-0.22f, 2.12f, 0.91f);
+                lib.groundedTornadoKickAltContactLocalOffset = new Vector3(-0.29f, 2.05f, 0.85f);
                 lib.groundedTornadoKickRoot = new[]
                 {
                     new Vector2(0f, 0f),
                     new Vector2(1.44f, 0f),
                     new Vector2(3.42f, 0f),
                 };
+                lib.groundedTornadoKickAltRoot = lib.groundedTornadoKickRoot;
                 lib.flipKickRecovery = dummyRecovery;
                 lib.flipKickRecoveryLastFrame = 45;
                 lib.flipKickRecoveryRollStartFrame = 7;
@@ -2440,14 +2532,33 @@ namespace Niko.Locomotion.Editor
                 Assert.IsFalse(attack.RequestFlipKick(null, rootGo.transform, Vector3.forward, false));
                 Assert.IsFalse(state.Attacking);
 
-                // 1b. Grounded Evolved Sprint triggers GroundedTornadoKick (grounded wind-up -> takeoff launch -> impact -> roll-out!)
+                // 1b. Grounded Evolved Sprint randomly selects between GroundedTornadoKick & GroundedTornadoKickAlt
+                //     with identical length, launch, impact, and recovery-stagger output!
                 state.GaitEvolved = true;
                 state.ShiftHeld = true;
                 state.SpeedMeter = cfg.sprintSpeed;
                 rootGo.transform.position = Vector3.zero;
+                bool sawPrimaryGnd = false;
+                bool sawAltGnd = false;
+                Random.State savedRng = Random.state;
+                Random.InitState(12345);
+                for (int trial = 0; trial < 24; trial++)
+                {
+                    Assert.IsTrue(attack.RequestFlipKick(null, rootGo.transform, Vector3.forward, false));
+                    Assert.IsTrue(NikoAttackController.IsGroundedAttackClip(state.AttackClip));
+                    Assert.AreEqual(1.1167f, state.AttackDur, 0.01f, "Both grounded variants must share identical duration.");
+                    if (state.AttackClip == NikoClipId.GroundedTornadoKick) sawPrimaryGnd = true;
+                    if (state.AttackClip == NikoClipId.GroundedTornadoKickAlt) sawAltGnd = true;
+                    attack.Cancel(null, null);
+                }
+                Random.state = savedRng;
+                Assert.IsTrue(sawPrimaryGnd && sawAltGnd, "Grounded Evolved Sprint must randomly trigger both grounded variants.");
+                startedCount = 0;
+                impactCount = 0;
+
                 Assert.IsTrue(attack.RequestFlipKick(null, rootGo.transform, Vector3.forward, false));
                 Assert.IsTrue(state.Attacking);
-                Assert.AreEqual(NikoClipId.GroundedTornadoKick, state.AttackClip);
+                Assert.IsTrue(NikoAttackController.IsGroundedAttackClip(state.AttackClip));
                 Assert.IsFalse(state.Airborne, "Grounded Tornado Kick must start grounded during pivot wind-up.");
 
                 bool gndSawLaunch = false;
@@ -2493,14 +2604,47 @@ namespace Niko.Locomotion.Editor
                 Assert.AreEqual("requires-evolved-sprint", attack.RejectReason(false));
                 Assert.IsFalse(attack.RequestFlipKick(null, rootGo.transform, Vector3.forward, false));
 
-                // 3. Mid-air Evolved Sprint jump (JumpFromGait = 2) succeeds, pops upward, fires impact once + hitstop, lands cleanly
+                // 3a. Mid-air Evolved Sprint randomly selects between RunningFlipKick & RunningFlipKickAlt
+                //     with identical duration (0.7333s) and gameplay output!
                 state.JumpFromGait = 2;
                 state.SpeedMeter = cfg.sprintSpeed;
                 state.ShiftHeld = true;
                 rootGo.transform.position = new Vector3(0f, 1.25f, 0f);
                 Vector3 launchDir = new Vector3(1f, 0f, 1f).normalized;
 
+                bool sawPrimaryMid = false;
+                bool sawAltMid = false;
+                Random.State savedMidRng = Random.state;
+                Random.InitState(54321);
+                for (int trial = 0; trial < 24; trial++)
+                {
+                    state.Jumping = true;
+                    state.JumpAirborne = true;
+                    state.JumpLanded = false;
+                    state.Airborne = true;
+                    state.JumpFromGait = 2;
+                    state.AttackAirUsed = false;
+                    Assert.IsTrue(attack.RequestFlipKick(null, rootGo.transform, launchDir, false));
+                    Assert.IsTrue(NikoAttackController.IsMidAirAttackClip(state.AttackClip));
+                    Assert.AreEqual(0.7333f, state.AttackDur, 0.01f, "Both mid-air variants must share identical duration.");
+                    if (state.AttackClip == NikoClipId.RunningFlipKick) sawPrimaryMid = true;
+                    if (state.AttackClip == NikoClipId.RunningFlipKickAlt) sawAltMid = true;
+                    attack.Cancel(null, null);
+                }
+                Random.state = savedMidRng;
+                Assert.IsTrue(sawPrimaryMid && sawAltMid, "Mid-air Evolved Sprint must randomly trigger both mid-air variants.");
+                startedCount = 0;
+                impactCount = 0;
+
+                // 3b. Mid-air Evolved Sprint jump (JumpFromGait = 2) succeeds, pops upward, fires impact once + hitstop, lands cleanly
+                state.Jumping = true;
+                state.JumpAirborne = true;
+                state.JumpLanded = false;
+                state.Airborne = true;
+                state.JumpFromGait = 2;
+                state.AttackAirUsed = false;
                 Assert.IsTrue(attack.RequestFlipKick(null, rootGo.transform, launchDir, false));
+                Assert.IsTrue(NikoAttackController.IsMidAirAttackClip(state.AttackClip));
                 Assert.IsTrue(state.Attacking);
                 Assert.IsTrue(state.AttackAirUsed);
                 Assert.IsTrue(state.IsInSpecialMove);
@@ -2598,20 +2742,23 @@ namespace Niko.Locomotion.Editor
                 Assert.IsTrue(state.AttackAirUsed, "Airborne finish must keep AttackAirUsed locked until landing.");
                 Assert.AreEqual("air-used", attack.RejectReason(false), "Second mid-air flip-kick before landing must be rejected.");
 
-                // 5. Verify segmented per-body-part Squash & Stretch curves (settles to 1.0 before TouchdownEnableNorm) and leg smear weights
+                // 5. Verify restrained solid-body Squash & Stretch curves (<= 12% peak limb, <= 6% spine, settles to 1.0 before TouchdownEnableNorm)
                 NikoAttackController.SegmentedSquashStretch midBow = NikoAttackController.EvaluateMidAirSegmentedSquashStretch(11f / 44f);
                 NikoAttackController.EvaluateAnimeSquashStretch(0.44f, out float whipSy, out float whipLeg);
                 NikoAttackController.EvaluateAnimeSquashStretch(0.84f, out float seamSy, out float seamLeg);
                 NikoAttackController.SegmentedSquashStretch gndTakeoff = NikoAttackController.EvaluateGroundedSegmentedSquashStretch(28f / 67f, 28f / 67f, 40f / 67f);
                 NikoAttackController.SegmentedSquashStretch midImpact = NikoAttackController.EvaluateMidAirSegmentedSquashStretch(0.44f);
-                Assert.Greater(midBow.SpineSy, 1.08f, "Aerial bow-draw must open and stretch the chest/spine proudly.");
-                Assert.Greater(midBow.ArmsSy, 1.12f, "Aerial bow-draw eagle-wing arms must elongate wide.");
-                Assert.Less(midBow.RightLegSy, 0.88f, "Cocked right kicking leg must coil tightly behind during bow-draw.");
-                Assert.Greater(whipSy, 1.25f, "Horizontal volley snap must stretch dramatically.");
-                Assert.GreaterOrEqual(whipLeg, 1.25f, "Kicking leg must receive Sakuga whip elongation.");
-                Assert.Greater(gndTakeoff.LeftLegSy, 1.15f, "Grounded takeoff push-off leg must elongate independently.");
-                Assert.Greater(midImpact.SpineSy, 1.18f, "Torso spine chain must elongate independently on impact arch.");
-                Assert.Greater(midImpact.ArmsSy, 1.15f, "Windmill arms must elongate independently on opposing fling.");
+                Assert.Greater(midBow.SpineSy, 1.02f, "Aerial bow-draw should subtly open torso.");
+                Assert.Greater(midBow.ArmsSy, 1.03f, "Aerial bow-draw should subtly extend arms.");
+                Assert.Less(midBow.RightLegSy, 0.96f, "Cocked right kicking leg should subtly compress during bow-draw.");
+                Assert.Greater(whipSy, 1.06f, "Horizontal volley snap should add subtle impact stretch.");
+                Assert.LessOrEqual(whipSy, 1.12f, "Body stretch must stay restrained (no rubbery mesh distortion).");
+                Assert.GreaterOrEqual(whipLeg, 1.09f, "Kicking leg should receive subtle peak whip emphasis.");
+                Assert.LessOrEqual(whipLeg, 1.13f, "Kicking leg stretch must stay <= 13% solid-body clamp.");
+                Assert.Greater(gndTakeoff.LeftLegSy, 1.05f, "Grounded takeoff push-off leg should subtly elongate.");
+                Assert.Greater(midImpact.SpineSy, 1.04f, "Torso spine chain should subtly elongate on impact arch.");
+                Assert.LessOrEqual(midImpact.SpineSy, 1.08f, "Torso stretch must stay restrained.");
+                Assert.Greater(midImpact.ArmsSy, 1.04f, "Windmill arms should subtly extend on opposing fling.");
                 Assert.AreEqual(1.0f, seamSy, 1e-4f, "Body scale must settle to 1.0 before TouchdownEnableNorm for a zero-pop seam.");
                 Assert.AreEqual(1.0f, seamLeg, 1e-4f);
 
@@ -2710,8 +2857,371 @@ namespace Niko.Locomotion.Editor
             {
                 Object.DestroyImmediate(rootGo);
                 Object.DestroyImmediate(dummyKick);
+                Object.DestroyImmediate(dummyKickAlt);
                 Object.DestroyImmediate(dummyGroundedKick);
+                Object.DestroyImmediate(dummyGroundedKickAlt);
                 Object.DestroyImmediate(dummyRecovery);
+                Object.DestroyImmediate(cfg);
+                Object.DestroyImmediate(lib);
+            }
+        }
+
+        [Test]
+        public void DekuSmashPunch_JsonLibraryAndController_LaunchesImpactsAndRecoversCleanly()
+        {
+            string jsonPath = System.IO.Path.Combine(Application.dataPath, "Characters", "Niko", "Data", "deku-smash-punch.json");
+            Assert.IsTrue(System.IO.File.Exists(jsonPath), "deku-smash-punch.json must exist in Assets/Characters/Niko/Data.");
+
+            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
+            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            AnimationClip dummyPunch = new();
+            AnimationClip dummyRecovery = new();
+            GameObject rootGo = new("TestDekuPunchRoot");
+            try
+            {
+                dummyPunch.SetCurve("", typeof(Transform), "m_LocalPosition.x", AnimationCurve.Linear(0f, 0f, 1.3833f, 0f));
+                dummyRecovery.SetCurve("", typeof(Transform), "m_LocalPosition.x", AnimationCurve.Linear(0f, 0f, 0.7500f, 0f));
+                lib.dekuSmashPunch = dummyPunch;
+                lib.flipKickRecovery = dummyRecovery;
+                lib.dekuSmashPunchLastFrame = 83;
+                lib.dekuSmashPunchCrouchFrame = 11;
+                lib.dekuSmashPunchTakeoffFrame = 18;
+                lib.dekuSmashPunchWindupApexFrame = 40;
+                lib.dekuSmashPunchContactFrame = 48;
+                lib.dekuSmashPunchFollowThroughFrame = 56;
+                lib.dekuSmashPunchLandFrame = 74;
+                lib.dekuSmashPunchContactLocalOffset = new Vector3(0.0313f, 1.2042f, 1.0098f);
+                lib.dekuSmashPunchRoot = new[] { new Vector2(0f, 0f), new Vector2(0.42f, 0f), new Vector2(1.90f, 0f) };
+                lib.flipKickRecoveryLastFrame = 45;
+                lib.flipKickRecoveryRoot = new[] { new Vector2(0f, 0f), new Vector2(1.40f, 0f), new Vector2(2.60f, 0f) };
+
+                Assert.AreSame(dummyPunch, lib.GetClip(NikoClipId.DekuSmashPunch),
+                    "NikoAnimationLibrary.GetClip must resolve NikoClipId.DekuSmashPunch.");
+                Assert.Less(lib.dekuSmashPunchCrouchFrame, lib.dekuSmashPunchTakeoffFrame);
+                Assert.Less(lib.dekuSmashPunchTakeoffFrame, lib.dekuSmashPunchWindupApexFrame);
+                Assert.Less(lib.dekuSmashPunchWindupApexFrame, lib.dekuSmashPunchContactFrame);
+                Assert.Less(lib.dekuSmashPunchContactFrame, lib.dekuSmashPunchLandFrame);
+                Assert.Greater(lib.dekuSmashPunchContactLocalOffset.z, 0.82f);
+
+                NikoLocoState state = new();
+                PoseInertiaBridge inertia = new();
+                NikoStrideClock clock = new(inertia, state, lib);
+                NikoAttackController attack = new(state, cfg, lib, inertia, clock);
+
+                int impactCount = 0;
+                attack.OnAttackImpact += (_, _) => impactCount++;
+
+                // Grounded idle (no evolved sprint required!) must succeed cleanly
+                state.GaitEvolved = false;
+                state.Airborne = false;
+                rootGo.transform.position = Vector3.zero;
+                Assert.IsNull(attack.RejectPunchReason(false));
+                Assert.IsTrue(attack.RequestSmashPunch(null, rootGo.transform, Vector3.forward, false));
+                Assert.IsTrue(state.Attacking);
+                Assert.AreEqual(NikoClipId.DekuSmashPunch, state.AttackClip);
+                Assert.IsFalse(state.Airborne, "Deku Smash Punch must begin grounded in deep tiger crouch.");
+
+                bool sawLaunch = false;
+                bool sawHitstop = false;
+                bool sawRecovery = false;
+                bool finished = false;
+                for (int i = 0; i < 240; i++)
+                {
+                    bool still = attack.StepAirborne(
+                        null,
+                        rootGo.transform,
+                        null,
+                        null,
+                        1f / 60f,
+                        Vector3.forward,
+                        (Vector3 _, out float floorY) => { floorY = 0f; return true; },
+                        delta =>
+                        {
+                            Vector3 next = rootGo.transform.position + delta;
+                            CollisionFlags flags = CollisionFlags.None;
+                            if (next.y <= 0f && delta.y < 0f) { next.y = 0f; flags |= CollisionFlags.Below; }
+                            rootGo.transform.position = next;
+                            return flags;
+                        },
+                        y => { Vector3 p = rootGo.transform.position; p.y = y; rootGo.transform.position = p; },
+                        out _);
+                    if (state.Airborne && state.VelY > 5.0f) sawLaunch = true;
+                    if (state.AttackHitstopT > 0f) sawHitstop = true;
+                    if (state.AttackInRecovery && state.AttackClip == NikoClipId.FlipKickRecovery) sawRecovery = true;
+                    if (!still) { finished = true; break; }
+                }
+
+                Assert.IsTrue(sawLaunch, "Deku Smash Punch must launch into mid-air at takeoffFrame.");
+                Assert.IsTrue(sawHitstop, "Deku Smash Punch must trigger impact hitstop at contactFrame.");
+                Assert.IsTrue(sawRecovery, "Deku Smash Punch touchdown must chain into FlipKickRecovery parkour shoulder roll.");
+                Assert.IsTrue(finished, "Deku Smash Punch + landing recovery must complete cleanly and restore grounded control.");
+                Assert.AreEqual(1, impactCount, "Deku Smash Punch must fire OnAttackImpact exactly once.");
+                Assert.IsFalse(state.Attacking);
+                Assert.IsFalse(state.AttackInRecovery);
+                Assert.IsFalse(state.Airborne);
+
+                NikoAttackController.SegmentedSquashStretch crouchSeg = NikoAttackController.EvaluateDekuSmashSegmentedSquashStretch(11f / 83f);
+                NikoAttackController.SegmentedSquashStretch smashSeg = NikoAttackController.EvaluateDekuSmashSegmentedSquashStretch(51f / 83f);
+                NikoAttackController.SegmentedSquashStretch seamSeg = NikoAttackController.EvaluateDekuSmashSegmentedSquashStretch(0.89f);
+                Assert.Less(crouchSeg.SpineSy, 0.96f, "Crouch anticipation should subtly compress torso.");
+                Assert.GreaterOrEqual(crouchSeg.SpineSy, 0.90f, "Crouch compression must stay within restrained solid-body bounds.");
+                Assert.Greater(smashSeg.ArmsSy, 1.08f, "Detroit Smash impact should subtly accentuate punching arm.");
+                Assert.LessOrEqual(smashSeg.ArmsSy, 1.13f, "Detroit Smash stretch must stay <= 13% solid-body clamp.");
+                Assert.AreEqual(1.0f, seamSeg.PelvisSy, 1e-4f, "Body scale must settle to 1.0 before touchdown seam.");
+                Assert.AreEqual(1.0f, seamSeg.ArmsSy, 1e-4f);
+            }
+            finally
+            {
+                Object.DestroyImmediate(rootGo);
+                Object.DestroyImmediate(dummyPunch);
+                Object.DestroyImmediate(dummyRecovery);
+                Object.DestroyImmediate(cfg);
+                Object.DestroyImmediate(lib);
+            }
+        }
+
+        [Test]
+        public void KickCombo_ThreeHitLmbChain_TransitionsAtChainTimeThroughHeroicTornadoLanding()
+        {
+            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
+            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            AnimationClip lowClip = new() { name = "Niko_LowKick_Test" };
+            lowClip.SetCurve("", typeof(Transform), "localPosition.x", AnimationCurve.Linear(0f, 0f, 0.9500f, 0f));
+            AnimationClip highClip = new() { name = "Niko_HighKick_Test" };
+            highClip.SetCurve("", typeof(Transform), "localPosition.x", AnimationCurve.Linear(0f, 0f, 0.9333f, 0f));
+            AnimationClip torClip = new() { name = "Niko_ComboTornadoKick_Test" };
+            torClip.SetCurve("", typeof(Transform), "localPosition.x", AnimationCurve.Linear(0f, 0f, 1.3500f, 0f));
+
+            lib.lowKick = new NikoGroundKickClip
+            {
+                clip = lowClip,
+                contactTime = 16f / 60f,
+                chainTime = 32f / 60f,
+                contactLocalOffset = new Vector3(-0.09f, 0.75f, 1.10f),
+                root = new[] { Vector2.zero, new Vector2(0.43f, -0.14f) },
+            };
+            lib.highKick = new NikoGroundKickClip
+            {
+                clip = highClip,
+                contactTime = 16f / 60f,
+                chainTime = 36f / 60f,
+                contactLocalOffset = new Vector3(-0.16f, 1.72f, 1.01f),
+                root = new[] { Vector2.zero, new Vector2(0.24f, 0.02f) },
+            };
+            lib.comboTornadoKick = torClip;
+            lib.comboTornadoKickLastFrame = 81;
+            lib.comboTornadoKickPivotFrame = 6;
+            lib.comboTornadoKickTakeoffFrame = 18;
+            lib.comboTornadoKickContactFrame = 29;
+            lib.comboTornadoKickFollowThroughFrame = 37;
+            lib.comboTornadoKickLandFrame = 47;
+            lib.comboTornadoKickContactLocalOffset = new Vector3(-0.34f, 2.14f, 0.85f);
+            lib.comboTornadoKickRoot = new[] { Vector2.zero, new Vector2(1.49f, 0f) };
+
+            GameObject rootGo = new("NikoComboTestRoot");
+            try
+            {
+                NikoLocoState state = new();
+                NikoStrideClock clock = new(null, state, lib);
+                NikoAttackController attack = new(state, cfg, lib, null, clock);
+
+                int impactCount = 0;
+                attack.OnAttackImpact += (_, _) => impactCount++;
+
+                // 3 rapid LMB clicks -> full Low -> High -> ComboTornadoKick chain
+                Assert.IsTrue(attack.RequestKickCombo(null, rootGo.transform, Vector3.forward));
+                Assert.AreEqual(NikoClipId.LowKick, state.AttackClip);
+                Assert.IsTrue(attack.RequestKickCombo(null, rootGo.transform, Vector3.forward));
+                Assert.IsTrue(attack.RequestKickCombo(null, rootGo.transform, Vector3.forward));
+                Assert.IsFalse(attack.RequestKickCombo(null, rootGo.transform, Vector3.forward), "Combo caps cleanly at 3 hits.");
+
+                bool sawHigh = false;
+                bool sawTornado = false;
+                bool sawTornadoAirborne = false;
+                bool sawTornadoLand = false;
+                bool finished = false;
+                const float dt = 1f / 60f;
+
+                for (int step = 0; step < 260; step++)
+                {
+                    bool active = attack.StepAirborne(
+                        null,
+                        rootGo.transform,
+                        null,
+                        null,
+                        dt,
+                        Vector3.zero,
+                        (Vector3 _, out float fy) => { fy = 0f; return true; },
+                        delta =>
+                        {
+                            rootGo.transform.position += delta;
+                            return rootGo.transform.position.y <= 0.001f ? CollisionFlags.Below : CollisionFlags.None;
+                        },
+                        y =>
+                        {
+                            Vector3 p = rootGo.transform.position;
+                            p.y = y;
+                            rootGo.transform.position = p;
+                        },
+                        out _);
+
+                    if (state.AttackClip == NikoClipId.HighKick) sawHigh = true;
+                    if (state.AttackClip == NikoClipId.ComboTornadoKick)
+                    {
+                        sawTornado = true;
+                        if (state.Airborne && rootGo.transform.position.y > 0.25f) sawTornadoAirborne = true;
+                        if (state.AttackLandFired) sawTornadoLand = true;
+                    }
+                    if (!active)
+                    {
+                        finished = true;
+                        break;
+                    }
+                }
+
+                Assert.IsTrue(sawHigh, "Second click must chain into HighKick.");
+                Assert.IsTrue(sawTornado, "Third click must chain into ComboTornadoKick.");
+                Assert.IsTrue(sawTornadoAirborne, "ComboTornadoKick must achieve real aerial vertical lift.");
+                Assert.IsTrue(sawTornadoLand, "ComboTornadoKick must complete its grounded heroic landing phase.");
+                Assert.IsTrue(finished, "Full 3-hit LMB combo must complete cleanly.");
+                Assert.AreEqual(3, impactCount, "All 3 combo hits must fire OnAttackImpact exactly once each.");
+                Assert.IsFalse(state.Attacking);
+                Assert.IsFalse(state.Airborne);
+
+                // Solid-body Squash & Stretch bounds verification for all 3 combo hits (and 1.00 supporting leg + idle recovery)
+                NikoAttackController.SegmentedSquashStretch lowPeak = NikoAttackController.EvaluateComboKickSegmentedSquashStretch(16f / 57f, 16f / 57f, false);
+                NikoAttackController.SegmentedSquashStretch highPeak = NikoAttackController.EvaluateComboKickSegmentedSquashStretch(16f / 56f, 16f / 56f, true);
+                NikoAttackController.SegmentedSquashStretch lowRec = NikoAttackController.EvaluateComboKickSegmentedSquashStretch(0.85f, 16f / 57f, false);
+                NikoAttackController.SegmentedSquashStretch torPeak = NikoAttackController.EvaluateComboTornadoSegmentedSquashStretch(29f / 81f);
+                NikoAttackController.SegmentedSquashStretch torLand = NikoAttackController.EvaluateComboTornadoSegmentedSquashStretch(54f / 81f);
+                Assert.Greater(lowPeak.RightLegSy, 1.07f);
+                Assert.LessOrEqual(lowPeak.RightLegSy, 1.13f);
+                Assert.AreEqual(1.0f, lowPeak.PelvisSy, 1e-4f, "Grounded kick must never scale pelvis off supporting foot.");
+                Assert.AreEqual(1.0f, lowPeak.LeftLegSy, 1e-4f, "Grounded LowKick must never scale planted Left supporting leg.");
+                Assert.Greater(highPeak.RightLegSy, 1.09f);
+                Assert.LessOrEqual(highPeak.RightLegSy, 1.13f);
+                Assert.AreEqual(1.0f, highPeak.PelvisSy, 1e-4f, "Grounded 360-spin HighKick must never scale pelvis off supporting foot.");
+                Assert.AreEqual(1.0f, highPeak.LeftLegSy, 1e-4f, "Grounded 360-spin HighKick must never scale planted Left supporting leg.");
+                Assert.AreEqual(1.0f, lowRec.RightLegSy, 1e-4f, "Idle recovery tail must keep solid 1.00 proportions.");
+                Assert.Greater(torPeak.RightLegSy, 1.09f);
+                Assert.LessOrEqual(torPeak.RightLegSy, 1.13f);
+                Assert.AreEqual(1.0f, torLand.PelvisSy, 1e-4f, "Grounded 3-point tripod landing must preserve exact 1.00 pelvis scale.");
+                Assert.AreEqual(1.0f, torLand.RightLegSy, 1e-4f, "Grounded 3-point tripod landing must preserve exact 1.00 RightLeg scale.");
+                Assert.AreEqual(1.0f, torLand.LeftLegSy, 1e-4f, "Grounded 3-point tripod landing must preserve exact 1.00 LeftLeg scale.");
+                Assert.AreEqual(1.0f, torLand.ArmsSy, 1e-4f, "Grounded 3-point tripod landing must preserve exact 1.00 Arms scale for floor fingertip contact.");
+            }
+            finally
+            {
+                Object.DestroyImmediate(rootGo);
+                Object.DestroyImmediate(lowClip);
+                Object.DestroyImmediate(highClip);
+                Object.DestroyImmediate(torClip);
+                Object.DestroyImmediate(cfg);
+                Object.DestroyImmediate(lib);
+            }
+        }
+
+        [Test]
+        public void KickCombo_StopsOrLateChains_PlaysIdleRecoveryWhenStoppedAndChainsWithoutDelay()
+        {
+            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
+            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            AnimationClip lowClip = new() { name = "Niko_LowKick_RecTest" };
+            lowClip.SetCurve("", typeof(Transform), "localPosition.x", AnimationCurve.Linear(0f, 0f, 0.9500f, 0f));
+            AnimationClip highClip = new() { name = "Niko_HighKick_RecTest" };
+            highClip.SetCurve("", typeof(Transform), "localPosition.x", AnimationCurve.Linear(0f, 0f, 0.9333f, 0f));
+            AnimationClip torClip = new() { name = "Niko_ComboTornadoKick_RecTest" };
+            torClip.SetCurve("", typeof(Transform), "localPosition.x", AnimationCurve.Linear(0f, 0f, 1.3500f, 0f));
+
+            lib.lowKick = new NikoGroundKickClip
+            {
+                clip = lowClip,
+                contactTime = 16f / 60f,
+                chainTime = 32f / 60f,
+                contactLocalOffset = new Vector3(-0.09f, 0.75f, 1.10f),
+                root = new[] { Vector2.zero, new Vector2(0.43f, -0.14f) },
+            };
+            lib.highKick = new NikoGroundKickClip
+            {
+                clip = highClip,
+                contactTime = 16f / 60f,
+                chainTime = 36f / 60f,
+                contactLocalOffset = new Vector3(-0.16f, 1.72f, 1.01f),
+                root = new[] { Vector2.zero, new Vector2(0.24f, 0.02f) },
+            };
+            lib.comboTornadoKick = torClip;
+            lib.comboTornadoKickLastFrame = 81;
+            lib.comboTornadoKickTakeoffFrame = 18;
+            lib.comboTornadoKickContactFrame = 29;
+            lib.comboTornadoKickLandFrame = 47;
+            lib.comboTornadoKickRoot = new[] { Vector2.zero, new Vector2(1.49f, 0f) };
+
+            GameObject rootGo = new("NikoComboRecTestRoot");
+            try
+            {
+                NikoLocoState state = new();
+                NikoStrideClock clock = new(null, state, lib);
+                NikoAttackController attack = new(state, cfg, lib, null, clock);
+                const float dt = 1f / 60f;
+
+                bool StepOne() => attack.StepAirborne(
+                    null, rootGo.transform, null, null, dt, Vector3.zero,
+                    (Vector3 _, out float fy) => { fy = 0f; return true; },
+                    delta => { rootGo.transform.position += delta; return CollisionFlags.Below; },
+                    y => { Vector3 p = rootGo.transform.position; p.y = y; rootGo.transform.position = p; },
+                    out _);
+
+                // Outcome A: Single LMB click -> plays LowKick + full idle recovery (to ~0.950s) without chaining into HighKick
+                Assert.IsTrue(attack.RequestKickCombo(null, rootGo.transform, Vector3.forward));
+                int lowSteps = 0;
+                while (StepOne() && lowSteps < 120)
+                {
+                    Assert.AreEqual(NikoClipId.LowKick, state.AttackClip, "Single click must stay in LowKick through its idle recovery.");
+                    lowSteps++;
+                }
+                Assert.Greater(lowSteps, 52, "Single LowKick must play its dedicated idle recovery tail to completion.");
+                Assert.IsFalse(state.Attacking);
+
+                // Outcome B: 2 LMB clicks -> skips LowKick idle recovery at chainTime (~0.533s), plays HighKick + full idle recovery
+                Assert.IsTrue(attack.RequestKickCombo(null, rootGo.transform, Vector3.forward));
+                Assert.IsTrue(attack.RequestKickCombo(null, rootGo.transform, Vector3.forward));
+                int stepsBeforeHigh = 0;
+                int highSteps = 0;
+                bool enteredHigh = false;
+                for (int i = 0; i < 140; i++)
+                {
+                    bool active = StepOne();
+                    if (!enteredHigh && state.AttackClip == NikoClipId.HighKick)
+                    {
+                        enteredHigh = true;
+                        stepsBeforeHigh = i;
+                    }
+                    else if (enteredHigh && active)
+                    {
+                        Assert.AreEqual(NikoClipId.HighKick, state.AttackClip, "2-hit combo must play HighKick idle recovery without Tornado.");
+                        highSteps++;
+                    }
+                    if (!active) break;
+                }
+                Assert.IsTrue(enteredHigh);
+                Assert.Less(stepsBeforeHigh, 40, "Continuing to HighKick must transition at chainTime instead of playing LowKick idle recovery.");
+                Assert.Greater(highSteps, 48, "Stopping after HighKick must play its dedicated idle recovery to completion.");
+                Assert.IsFalse(state.Attacking);
+
+                // Outcome C: Late click deep in idle settle restarts fresh LowKick immediately without waiting
+                Assert.IsTrue(attack.RequestKickCombo(null, rootGo.transform, Vector3.forward));
+                for (int i = 0; i < 50; i++) StepOne();
+                Assert.IsTrue(state.Attacking && state.AttackTimer > lib.lowKick.chainTime + 0.22f);
+                Assert.IsTrue(attack.RequestKickCombo(null, rootGo.transform, Vector3.right), "Click deep in idle settle must restart Hit 1 immediately.");
+                Assert.AreEqual(NikoClipId.LowKick, state.AttackClip);
+                Assert.AreEqual(0f, state.AttackTimer, 1e-4f);
+            }
+            finally
+            {
+                Object.DestroyImmediate(rootGo);
+                Object.DestroyImmediate(lowClip);
+                Object.DestroyImmediate(highClip);
+                Object.DestroyImmediate(torClip);
                 Object.DestroyImmediate(cfg);
                 Object.DestroyImmediate(lib);
             }

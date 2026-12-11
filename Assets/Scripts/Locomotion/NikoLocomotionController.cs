@@ -4,6 +4,7 @@ using Niko.Character;
 using Niko.Combat;
 using Stylized.Vfx;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 
 namespace Niko.Locomotion
@@ -41,10 +42,10 @@ namespace Niko.Locomotion
         [SerializeField] private float maxStepUpHeight = 0.50f;
 
         [Header("Attack Mechanic Test (Decoupled Combat Module)")]
-        [Tooltip("Key to trigger the Running Flip-Kick attack mechanic test (separate from core locomotion).")]
+        [Tooltip("Key to trigger the Running Flip-Kick / Grounded Tornado Kick attack mechanic test (separate from core locomotion).")]
         [SerializeField] private Key testAttackKey = Key.K;
-        [Tooltip("When enabled, spawns an incoming test ball that launches back on contactFrame for Play Mode validation.")]
-        [SerializeField] private bool enableTestAttackBall = true;
+        [Tooltip("Key to trigger the Deku Smash Leap Punch attack mechanic test (separate from core locomotion).")]
+        [SerializeField] private Key testPunchKey = Key.J;
 
         private InputSystem_Actions inputActions;
         private CharacterController characterController;
@@ -63,7 +64,6 @@ namespace Niko.Locomotion
         private MoveJumpController jumpLoco;
         private MoveRollController rollLoco;
         private NikoAttackController attackLoco;
-        private AttackTestBallPreview activeTestBall;
         private ClimbSurfaceProbe climbProbe;
         private LedgeHangController ledgeHangLoco;
         private LedgeVaultController ledgeVaultLoco;
@@ -280,7 +280,6 @@ namespace Niko.Locomotion
             jumpLoco = new MoveJumpController(state, config, animationLibrary, poseInertia, strideClock, stopLoco, turnLoco, landingLoco);
             rollLoco = new MoveRollController(state, config, animationLibrary, poseInertia, strideClock, stopLoco, turnLoco, landingLoco);
             attackLoco = new NikoAttackController(state, config, animationLibrary, poseInertia, strideClock);
-            attackLoco.OnAttackStarted += HandleAttackStarted;
             attackLoco.OnAttackImpact += HandleAttackImpact;
             float landingInset = animationLibrary.climbTopLandingInset > 0.05f ? animationLibrary.climbTopLandingInset : 0.4527f;
             float wallStandOff = animationLibrary.climbWallStandOff > 0.05f ? animationLibrary.climbWallStandOff : 0.40f;
@@ -419,11 +418,6 @@ namespace Niko.Locomotion
             state.ClimbMoveBlend = 0f;
             attackLoco?.Cancel(rigController, armSmear);
             state.AttackAirUsed = false;
-            if (activeTestBall != null)
-            {
-                Destroy(activeTestBall.gameObject);
-                activeTestBall = null;
-            }
             state.AirVel = Vector3.zero;
             state.Bank = 0f;
             state.TurnLead = 0f;
@@ -454,7 +448,7 @@ namespace Niko.Locomotion
             if (cameraImpulse == null) cameraImpulse = CameraImpulseFeedback.Active;
             if (movementCamera == null && Camera.main != null) movementCamera = Camera.main.transform;
 
-            // Read live inputs (zero delayed input queues!)
+            // Read live inputs. Only an active kick combo can accept follow-up clicks.
             Vector2 move2D = inputActions.Player.Move.ReadValue<Vector2>();
             Vector3 liveInput = GetCameraRelativeInput(move2D);
 
@@ -470,15 +464,19 @@ namespace Niko.Locomotion
                                (Gamepad.current != null && Gamepad.current.buttonEast.wasPressedThisFrame);
             bool dropClimbPressed = Keyboard.current != null && dropClimbKey != Key.None && Keyboard.current[dropClimbKey].wasPressedThisFrame;
             bool attackPressed = Keyboard.current != null && testAttackKey != Key.None && Keyboard.current[testAttackKey].wasPressedThisFrame;
+            bool punchPressed = Keyboard.current != null && testPunchKey != Key.None && Keyboard.current[testPunchKey].wasPressedThisFrame;
+            bool comboPressed = Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame &&
+                                !(EventSystem.current?.IsPointerOverGameObject() ?? false);
 
             bool hasLockTarget = TryGetLockTargetFocus(out Vector3 targetFocus);
             lastFrameHasLock = hasLockTarget;
+            Vector3 comboAim = hasLockTarget ? targetFocus - transform.position : liveInput;
 
             ledgeHangLoco.TickCooldown(dt);
             ledgeVaultLoco.TickCooldown(dt);
             climbLoco.TickCooldown(dt);
 
-            // Immediate action dispatch — never buffered across states
+            // Immediate action dispatch. Follow-ups are scoped to the active combo.
             // Refresh one-per-airtime aerial attack charge whenever solidly grounded or grabbing a ledge
             if ((!state.Airborne && !state.Falling && !state.JumpAirborne && !state.Attacking) || state.LedgeHanging)
             {
@@ -513,7 +511,7 @@ namespace Niko.Locomotion
             }
             else if (state.Attacking)
             {
-                // Committed attack & fall-recovery stagger lock: ignore jump, roll, attack, and traversal presses.
+                if (comboPressed) attackLoco?.RequestKickCombo(rigController, transform, comboAim);
             }
             else if (jumpPressed)
             {
@@ -523,9 +521,17 @@ namespace Niko.Locomotion
             {
                 rollLoco.Request(rigController, transform, liveInput, hasLockTarget);
             }
+            else if (comboPressed)
+            {
+                attackLoco?.RequestKickCombo(rigController, transform, comboAim);
+            }
             else if (attackPressed)
             {
                 attackLoco?.RequestFlipKick(rigController, transform, liveInput, hasLockTarget);
+            }
+            else if (punchPressed)
+            {
+                attackLoco?.RequestSmashPunch(rigController, transform, liveInput, hasLockTarget);
             }
 
             float stopNorm = state.Stopping
@@ -1661,24 +1667,8 @@ namespace Niko.Locomotion
             }
         }
 
-        private void HandleAttackStarted(Vector3 startPos, Vector3 dir, float timeToImpact, Vector3 predictedImpactPos)
-        {
-            if (!enableTestAttackBall) return;
-            if (activeTestBall != null)
-            {
-                Destroy(activeTestBall.gameObject);
-                activeTestBall = null;
-            }
-            activeTestBall = AttackTestBallPreview.SpawnIncoming(startPos, dir, timeToImpact, predictedImpactPos);
-        }
-
         private void HandleAttackImpact(Vector3 worldImpactPos, Vector3 kickDir)
         {
-            if (activeTestBall != null)
-            {
-                activeTestBall.LaunchReturn(worldImpactPos, kickDir);
-                activeTestBall = null;
-            }
             OnAttackImpact?.Invoke(worldImpactPos, kickDir);
         }
 

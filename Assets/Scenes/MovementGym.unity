@@ -8952,6 +8952,8 @@ MonoBehaviour:
   floorProbeUp: 1
   floorProbeDown: 12
   maxStepUpHeight: 0.5
+  testAttackKey: 25
+  testPunchKey: 24
 --- !u!114 &987799863
 MonoBehaviour:
   m_ObjectHideFlags: 0

@@ -24,11 +24,23 @@ namespace Niko.Combat
     public sealed class NikoAttackController
     {
         private const float EntryBlendSec = 0.065f;
+        private const float ComboChainBlendSec = 0.040f;
+        private const float ComboLateChainBlendSec = 0.095f;
+        private const float ComboLateChainGraceSec = 0.22f;
+        private const float ComboRecoveryMoveCancelSec = 0.18f;
+        private const float ComboIdleExitBlendSec = 0.055f;
         private const float ExitBlendSec = 0.12f;
         private const float ImpactHitstopSec = 0.045f;
+        private const float LowKickHitstopSec = 0.038f;
+        private const float HighKickHitstopSec = 0.048f;
+        private const float ComboTornadoHitstopSec = 0.068f;
+        private const float DekuImpactHitstopSec = 0.072f;
         private const float LaunchUpPopMinVy = 4.6f;
         private const float LaunchUpPopCarry = 0.32f;
         private const float GroundedLaunchUpVy = 8.4f;
+        private const float ComboTornadoLaunchUpVy = 6.8f;
+        private const float ComboTornadoHorizSpeed = 3.6f;
+        private const float DekuLaunchUpVy = 8.4f;
         private const float MinLaunchHorizSpeed = 8.4f;
         private const float MaxLaunchHorizSpeed = 11.2f;
         private const float TouchdownEnableNorm = 0.84f;
@@ -61,6 +73,7 @@ namespace Niko.Combat
         };
 
         private static readonly Color StrikeSmearSheen = new(0.32f, 0.24f, 0.16f, 1f);
+        private static readonly Color DekuSmearSheen = new(0.95f, 0.36f, 0.24f, 1f);
 
         private readonly NikoLocoState state;
         private readonly NikoLocoConfig cfg;
@@ -80,16 +93,16 @@ namespace Niko.Combat
         private bool recApexDustFired;
         private bool recHandPushFired;
         private bool recoveryWallBlocked;
+        private int comboClicks;
 
         /// <summary>
-        /// Fired once per attack at the clip's authored contact frame (worldImpactPos, worldKickDir).
-        /// Gameplay systems (ball return physics, hit detection, hitstop) subscribe here independently.
+        /// Fired once per attack at the clip's authored contact frame (worldImpactPos, worldAttackDir).
+        /// Gameplay systems (hit detection, hitstop, damage, VFX) subscribe here independently.
         /// </summary>
         public event Action<Vector3, Vector3> OnAttackImpact;
 
         /// <summary>
         /// Fired when an attack starts (worldStartPos, worldDir, timeToImpactSec, predictedImpactWorldPos).
-        /// Used by optional test visualizers such as <see cref="AttackTestBallPreview"/>.
         /// </summary>
         public event Action<Vector3, Vector3, float, Vector3> OnAttackStarted;
 
@@ -107,6 +120,52 @@ namespace Niko.Combat
             strideClock = clock;
         }
 
+        public static bool IsGroundedAttackClip(NikoClipId clip)
+        {
+            return clip == NikoClipId.GroundedTornadoKick || clip == NikoClipId.GroundedTornadoKickAlt;
+        }
+
+        public static bool IsMidAirAttackClip(NikoClipId clip)
+        {
+            return clip == NikoClipId.RunningFlipKick || clip == NikoClipId.RunningFlipKickAlt;
+        }
+
+        public static bool IsSmashPunchClip(NikoClipId clip)
+        {
+            return clip == NikoClipId.DekuSmashPunch;
+        }
+
+        public static bool IsComboTornadoClip(NikoClipId clip)
+        {
+            return clip == NikoClipId.ComboTornadoKick;
+        }
+
+        private NikoClipId ChooseGroundedClip()
+        {
+            bool hasPrimary = library != null && library.GetClip(NikoClipId.GroundedTornadoKick) != null;
+            bool hasAlt = library != null && library.GetClip(NikoClipId.GroundedTornadoKickAlt) != null;
+            if (hasPrimary && hasAlt)
+            {
+                return UnityEngine.Random.value < 0.5f
+                    ? NikoClipId.GroundedTornadoKick
+                    : NikoClipId.GroundedTornadoKickAlt;
+            }
+            return hasPrimary ? NikoClipId.GroundedTornadoKick : NikoClipId.GroundedTornadoKickAlt;
+        }
+
+        private NikoClipId ChooseMidAirClip()
+        {
+            bool hasPrimary = library != null && library.GetClip(NikoClipId.RunningFlipKick) != null;
+            bool hasAlt = library != null && library.GetClip(NikoClipId.RunningFlipKickAlt) != null;
+            if (hasPrimary && hasAlt)
+            {
+                return UnityEngine.Random.value < 0.5f
+                    ? NikoClipId.RunningFlipKick
+                    : NikoClipId.RunningFlipKickAlt;
+            }
+            return hasPrimary ? NikoClipId.RunningFlipKick : NikoClipId.RunningFlipKickAlt;
+        }
+
         public string RejectReason(bool hasLockTarget)
         {
             if (library == null) return "no-clip";
@@ -118,13 +177,21 @@ namespace Niko.Combat
             bool isGroundedFree = !state.Airborne && !state.Jumping && !state.Falling;
             if (isGroundedFree)
             {
-                if (library.GetClip(NikoClipId.GroundedTornadoKick) == null) return "no-clip";
+                if (library.GetClip(NikoClipId.GroundedTornadoKick) == null &&
+                    library.GetClip(NikoClipId.GroundedTornadoKickAlt) == null)
+                {
+                    return "no-clip";
+                }
                 bool groundedEvolved = state.GaitEvolved || state.EvolvedGraceT > 0f;
                 if (!groundedEvolved) return "requires-evolved-sprint";
                 return null;
             }
 
-            if (library.GetClip(NikoClipId.RunningFlipKick) == null) return "no-clip";
+            if (library.GetClip(NikoClipId.RunningFlipKick) == null &&
+                library.GetClip(NikoClipId.RunningFlipKickAlt) == null)
+            {
+                return "no-clip";
+            }
             if (state.AttackAirUsed) return "air-used";
 
             bool inMidAirJump = state.Jumping && state.JumpAirborne && !state.JumpLanded;
@@ -151,8 +218,6 @@ namespace Niko.Combat
                 return false;
             }
 
-            bool groundedVariant = !state.Airborne && !state.Jumping && !state.Falling;
-
             Vector3 dir;
             if (liveInput.sqrMagnitude > 0.04f)
             {
@@ -174,6 +239,18 @@ namespace Niko.Combat
                     : Vector3.forward;
             }
 
+            bool groundedVariant = !state.Airborne && !state.Jumping && !state.Falling;
+            StartFlipKick(rig, root, dir, groundedVariant);
+            return true;
+        }
+
+        private void StartFlipKick(
+            NikoRigController rig,
+            Transform root,
+            Vector3 dir,
+            bool groundedVariant,
+            NikoClipId? previousClip = null)
+        {
             float curHorizSpeed = Mathf.Max(
                 state.SpeedMeter,
                 new Vector2(state.AirVel.x, state.AirVel.z).magnitude,
@@ -197,7 +274,7 @@ namespace Niko.Combat
             state.Stopping = false;
             state.StopWeight = 0f;
 
-            NikoClipId chosenClip = groundedVariant ? NikoClipId.GroundedTornadoKick : NikoClipId.RunningFlipKick;
+            NikoClipId chosenClip = groundedVariant ? ChooseGroundedClip() : ChooseMidAirClip();
             float fallbackDur = groundedVariant ? 1.1167f : 0.7333f;
             float clipDur = library.GetDuration(chosenClip, fallbackDur);
 
@@ -245,7 +322,10 @@ namespace Niko.Combat
                 root.rotation = Quaternion.Euler(0f, yaw * Mathf.Rad2Deg, 0f);
             }
 
-            poseInertia?.CaptureLive(rig);
+            if (previousClip == null || poseInertia?.CaptureClipEnd(library, previousClip.Value) != true)
+            {
+                poseInertia?.CaptureLive(rig);
+            }
             poseInertia?.Play(groundedVariant ? "roll-out" : "jump-in", EntryBlendSec);
 
             // Predict exact 3D mid-air impact point at contactFrame so test ball / gameplay hooks align 1:1
@@ -262,6 +342,424 @@ namespace Niko.Combat
 
             OnAttackStarted?.Invoke(startPos, dir, timeToImpact, predictedImpactPos);
             DevLog.Action("Attack", "Start", $"clip={chosenClip} grounded={groundedVariant} dur={state.AttackDur:F2}s vy={startVy:F2} spd={launchHorizSpeed:F2}");
+        }
+
+        private static bool IsComboKick(NikoClipId clip)
+        {
+            return clip == NikoClipId.LowKick || clip == NikoClipId.HighKick;
+        }
+
+        public bool RequestKickCombo(NikoRigController rig, Transform root, Vector3 aim)
+        {
+            if (state.Attacking)
+            {
+                // Only these two kicks accept follow-ups. The finisher and other attacks own their recovery.
+                if (!IsComboKick(state.AttackClip)) return false;
+
+                NikoGroundKickClip activeKick = state.AttackClip == NikoClipId.LowKick ? library?.lowKick : library?.highKick;
+                float chainTime = GetComboChainTime(activeKick, state.AttackDur);
+
+                // If Niko is already deep in the idle recovery settle (past the late-chain window),
+                // allow an immediate fresh Hit 1 restart so idle recovery never delays the player!
+                if (state.AttackTimer > chainTime + ComboLateChainGraceSec && library?.lowKick?.clip != null)
+                {
+                    Vector3 restartDir = ResolveComboAimDir(root, aim);
+                    comboClicks = 1;
+                    StartComboKick(rig, root, NikoClipId.LowKick, library.lowKick, restartDir, isChainTransition: false);
+                    return true;
+                }
+
+                if (comboClicks >= 3) return false;
+                if (comboClicks == 1 && library.highKick?.clip == null) return false;
+                if (comboClicks == 2 && library.comboTornadoKick == null && library.groundedTornadoKick == null && library.groundedTornadoKickAlt == null) return false;
+                comboClicks++;
+                return true;
+            }
+
+            if (library?.lowKick?.clip == null || state.Airborne || state.Falling ||
+                state.Turning180 || state.IsInSpecialMove)
+            {
+                return false;
+            }
+
+            Vector3 dir = ResolveComboAimDir(root, aim);
+            comboClicks = 1;
+            StartComboKick(rig, root, NikoClipId.LowKick, library.lowKick, dir);
+            return true;
+        }
+
+        private Vector3 ResolveComboAimDir(Transform root, Vector3 aim)
+        {
+            aim.y = 0f;
+            if (aim.sqrMagnitude <= 0.04f) aim = root != null ? root.forward : state.MoveDir;
+            aim.y = 0f;
+            return aim.sqrMagnitude > 1e-4f ? aim.normalized : Vector3.forward;
+        }
+
+        private static float GetComboChainTime(NikoGroundKickClip kick, float attackDur)
+        {
+            return kick != null && kick.chainTime > 0.05f && kick.chainTime < attackDur
+                ? kick.chainTime
+                : attackDur;
+        }
+
+        private void StartComboKick(
+            NikoRigController rig,
+            Transform root,
+            NikoClipId clipId,
+            NikoGroundKickClip kick,
+            Vector3 dir,
+            bool isChainTransition = false,
+            float blendOverrideSec = -1f)
+        {
+            state.Attacking = true;
+            state.AttackClip = clipId;
+            state.AttackTimer = 0f;
+            state.AttackDur = kick.clip.length;
+            state.AttackWeight = 1f;
+            state.AttackDir = dir;
+            state.AttackImpactFired = false;
+            state.AttackTakeoffFired = false;
+            state.AttackLandFired = false;
+            state.AttackHitstopT = 0f;
+            state.AttackAirUsed = false;
+            state.AttackInRecovery = false;
+            state.Stopping = false;
+            state.StopWeight = 0f;
+            state.MoveDir = dir;
+            state.YawRad = Mathf.Atan2(dir.x, dir.z);
+            state.SpeedMeter = 0f;
+            state.AirVel = Vector3.zero;
+            state.VelY = 0f;
+            state.PathOmega = 0f;
+            state.Bank = 0f;
+            state.TurnLead = 0f;
+            state.ChestTwist = 0f;
+
+            Quaternion rotation = Quaternion.LookRotation(dir);
+            Vector3 start = root != null ? root.position : Vector3.zero;
+            poseInertia?.CaptureLive(rig);
+            if (root != null) root.rotation = rotation;
+            float blendSec = blendOverrideSec >= 0f
+                ? blendOverrideSec
+                : (isChainTransition ? ComboChainBlendSec : EntryBlendSec);
+            poseInertia?.Play("roll-out", blendSec);
+
+            Vector3 contact = SampleComboRoot(kick, kick.contactTime / Mathf.Max(1e-4f, state.AttackDur)) + kick.contactLocalOffset;
+            OnAttackStarted?.Invoke(start, dir, kick.contactTime, start + rotation * contact);
+            DevLog.Action("Attack", "Start", $"clip={clipId} combo={comboClicks} dur={state.AttackDur:F2}s chain={isChainTransition}");
+        }
+
+        private void StartComboTornadoKick(
+            NikoRigController rig,
+            Transform root,
+            Vector3 dir,
+            float blendOverrideSec = -1f)
+        {
+            float clipDur = library.GetDuration(NikoClipId.ComboTornadoKick, 1.3500f);
+            float yaw = Mathf.Atan2(dir.x, dir.z);
+            float startY = root != null ? root.position.y : 0f;
+
+            launchHorizSpeed = ComboTornadoHorizSpeed;
+
+            state.Jumping = false;
+            state.JumpWeight = 0f;
+            state.JumpAirborne = false;
+            state.JumpFalling = false;
+            state.JumpLanded = false;
+            state.Falling = false;
+            state.FallWeight = 0f;
+            state.Stopping = false;
+            state.StopWeight = 0f;
+
+            state.Airborne = false;
+            state.VelY = 0f;
+            state.FallPeakY = startY;
+            state.FallFromGait = 1;
+            state.FallEntrySpeed = launchHorizSpeed;
+            state.AirVel = Vector3.zero;
+
+            state.Attacking = true;
+            state.AttackAirUsed = false;
+            state.AttackClip = NikoClipId.ComboTornadoKick;
+            state.AttackTimer = 0f;
+            state.AttackDur = Mathf.Max(0.35f, clipDur);
+            state.AttackWeight = 1f;
+            state.AttackDir = dir;
+            state.AttackImpactFired = false;
+            state.AttackTakeoffFired = false;
+            state.AttackLandFired = false;
+            state.AttackHitstopT = 0f;
+            state.AttackFromGait = 1;
+            state.AttackInRecovery = false;
+            state.YawRad = yaw;
+            state.MoveDir = dir;
+            state.SpeedMeter = 0f;
+            state.PathOmega = 0f;
+            state.Bank = 0f;
+            state.TurnLead = 0f;
+            state.ChestTwist = 0f;
+            state.ClimbLookWeight = 0f;
+
+            attackGroundedWindup = true;
+            attackPivotDustFired = false;
+            prevGroundedRootFwd = SampleComboTornadoRootForwardMeters(0f);
+            prevRecoveryRootFwd = 0f;
+            recoveryWallBlocked = false;
+
+            if (root != null)
+            {
+                root.rotation = Quaternion.Euler(0f, yaw * Mathf.Rad2Deg, 0f);
+            }
+
+            // HighKick[chainFrame=35] (post-360-spin) is 0.0000-deg bone-matched to ComboTornadoKick[0]
+            poseInertia?.CaptureLive(rig);
+            poseInertia?.Play("roll-out", blendOverrideSec >= 0f ? blendOverrideSec : ComboChainBlendSec);
+
+            GetActiveKickMetrics(out int lastF, out int takeoffF, out int contactF, out Vector3 contactLocalOffset);
+            float takeoffNorm = takeoffF / (float)lastF;
+            float contactNorm = contactF / (float)lastF;
+            float timeToImpact = contactNorm * state.AttackDur;
+            Vector3 startPos = root != null ? root.position : Vector3.zero;
+            Quaternion launchRot = Quaternion.Euler(0f, yaw * Mathf.Rad2Deg, 0f);
+            Vector3 predictedRootAtContact = SimulateComboTornadoTrajectory(startPos, dir, launchHorizSpeed, state.AttackDur, takeoffNorm, contactNorm);
+            Vector3 predictedImpactPos = predictedRootAtContact + launchRot * contactLocalOffset;
+
+            OnAttackStarted?.Invoke(startPos, dir, timeToImpact, predictedImpactPos);
+            DevLog.Action("Attack", "Start", $"clip=ComboTornadoKick combo=3 dur={state.AttackDur:F2}s spd={launchHorizSpeed:F2}");
+        }
+
+        private Vector3 SampleComboRoot(NikoGroundKickClip kick, float norm)
+        {
+            Vector2 sample = NikoAnimationLibrary.SampleRoot2D(kick.root, norm);
+            return new Vector3(sample.y, 0f, sample.x) * library.modelToWorldScale;
+        }
+
+        private bool StepComboKick(
+            NikoRigController rig,
+            Transform root,
+            CameraImpulseFeedback cameraImpulse,
+            NikoFootDustVfx dustVfx,
+            float dt,
+            Vector3 liveInput,
+            FloorProbeFn probeFloor,
+            Func<Vector3, CollisionFlags> moveRoot,
+            Action<float> snapRootY,
+            out float floorY)
+        {
+            NikoClipId clipId = state.AttackClip;
+            NikoGroundKickClip kick = clipId == NikoClipId.LowKick ? library.lowKick : library.highKick;
+            floorY = root != null ? root.position.y : 0f;
+            if (state.AttackHitstopT > 0f)
+            {
+                state.AttackHitstopT = Mathf.Max(0f, state.AttackHitstopT - dt);
+                return true;
+            }
+
+            float previousTime = state.AttackTimer;
+            state.AttackTimer = Mathf.Min(previousTime + dt, state.AttackDur);
+            bool impact = !state.AttackImpactFired && state.AttackTimer >= kick.contactTime;
+            if (impact) state.AttackTimer = kick.contactTime;
+
+            Quaternion rotation = Quaternion.LookRotation(state.AttackDir);
+            Vector3 previous = SampleComboRoot(kick, previousTime / Mathf.Max(1e-4f, state.AttackDur));
+            Vector3 current = SampleComboRoot(kick, state.AttackTimer / Mathf.Max(1e-4f, state.AttackDur));
+            Vector3 delta = rotation * (current - previous);
+            if (delta.sqrMagnitude > 1e-10f) moveRoot?.Invoke(delta);
+            Vector3 pos = root != null ? root.position : new Vector3(0f, floorY, 0f);
+            if (probeFloor != null &&
+                (!probeFloor(pos, out floorY) || pos.y - floorY > (cfg != null ? cfg.ledgeDropThreshold : 0.35f)))
+            {
+                FinishComboKick(rig, clipId, reachedEnd: false);
+                return false;
+            }
+            snapRootY?.Invoke(floorY);
+
+            if (impact)
+            {
+                bool isHigh = clipId == NikoClipId.HighKick;
+                state.AttackImpactFired = true;
+                state.AttackHitstopT = isHigh ? HighKickHitstopSec : LowKickHitstopSec;
+                if (root != null) pos = root.position;
+                Vector3 contact = pos + rotation * kick.contactLocalOffset;
+                cameraImpulse?.AddShake(isHigh ? 0.22f : 0.14f);
+                cameraImpulse?.AddVerticalImpact(isHigh ? 0.065f : 0.035f);
+                rig?.CloakPhysics?.AddCloakGust(isHigh ? 0.95f : 0.65f);
+                dustVfx?.SpawnBurst(new Vector3(pos.x, floorY, pos.z), NikoDustBurstKind.Takeoff, state.AttackDir, isHigh ? 0.95f : 0.72f);
+                OnAttackImpact?.Invoke(contact, state.AttackDir);
+                DevLog.Event("Attack", "Impact", $"clip={clipId} t={kick.contactTime:F2}s pos={contact}");
+                return true;
+            }
+
+            // Two-outcome branching at chainTime:
+            //   1. Combo continues: transition directly at chainTime (0.0396-deg seam) skipping idle recovery!
+            //      If clicked slightly after chainTime (within ComboLateChainGraceSec), chain immediately with a soft blend.
+            //   2. Combo stops: play out the dedicated authored idle recovery (f21..f49 / f27..f54 -> 0.00-deg idle.json f00).
+            float chainTime = GetComboChainTime(kick, state.AttackDur);
+            float pastChain = Mathf.Max(0f, state.AttackTimer - chainTime);
+            float lateBlend = Mathf.Lerp(
+                ComboChainBlendSec,
+                ComboLateChainBlendSec,
+                Mathf.Clamp01(pastChain / Mathf.Max(1e-4f, ComboLateChainGraceSec)));
+
+            if (clipId == NikoClipId.LowKick && comboClicks >= 2 && state.AttackTimer >= chainTime)
+            {
+                StartComboKick(rig, root, NikoClipId.HighKick, library.highKick, state.AttackDir, isChainTransition: true, blendOverrideSec: lateBlend);
+                return true;
+            }
+
+            if (clipId == NikoClipId.HighKick && comboClicks == 3 && state.AttackTimer >= chainTime)
+            {
+                comboClicks = 0;
+                if (library.comboTornadoKick != null)
+                {
+                    StartComboTornadoKick(rig, root, state.AttackDir, blendOverrideSec: lateBlend);
+                }
+                else
+                {
+                    StartFlipKick(rig, root, state.AttackDir, groundedVariant: true, previousClip: clipId);
+                }
+                return true;
+            }
+
+            // Once clearly into the idle-recovery settle, active movement input exits cleanly into locomotion;
+            // when stationary, Niko finishes the full authored return-to-idle animation seamlessly.
+            if (state.AttackTimer >= chainTime + ComboRecoveryMoveCancelSec && liveInput.sqrMagnitude > 0.04f)
+            {
+                FinishComboKick(rig, clipId, reachedEnd: false);
+                return false;
+            }
+
+            if (state.AttackTimer < state.AttackDur) return true;
+
+            FinishComboKick(rig, clipId, reachedEnd: true);
+            return false;
+        }
+
+        private void FinishComboKick(NikoRigController rig, NikoClipId clipId, bool reachedEnd)
+        {
+            comboClicks = 0;
+            state.Attacking = false;
+            state.AttackWeight = 0f;
+            if (!reachedEnd || poseInertia?.CaptureClipEnd(library, clipId) != true)
+            {
+                poseInertia?.CaptureLive(rig);
+            }
+            poseInertia?.Play("roll-out", reachedEnd ? ComboIdleExitBlendSec : ExitBlendSec);
+            DevLog.Action("Attack", "End", $"clip={clipId} completed={reachedEnd}");
+        }
+
+        public string RejectPunchReason(bool hasLockTarget)
+        {
+            if (library == null || library.GetClip(NikoClipId.DekuSmashPunch) == null) return "no-clip";
+            if (state.Attacking) return "busy-attack";
+            if (state.IsInTraversal) return "busy-traversal";
+            if (state.Rolling || state.Turning180 || state.HardLanding || state.MediumLanding) return "busy-special";
+            if (hasLockTarget) return "lock";
+            if (state.Airborne || state.Jumping || state.Falling) return "requires-grounded";
+            return null;
+        }
+
+        public bool RequestSmashPunch(
+            NikoRigController rig,
+            Transform root,
+            Vector3 liveInput,
+            bool hasLockTarget)
+        {
+            string reason = RejectPunchReason(hasLockTarget);
+            if (reason != null)
+            {
+                DevLog.Event("Attack", "RejectPunch", $"reason={reason} air={state.Airborne}");
+                return false;
+            }
+
+            Vector3 dir;
+            if (liveInput.sqrMagnitude > 0.04f)
+            {
+                dir = new Vector3(liveInput.x, 0f, liveInput.z).normalized;
+            }
+            else if (root != null)
+            {
+                dir = new Vector3(root.forward.x, 0f, root.forward.z);
+                dir = dir.sqrMagnitude > 1e-4f ? dir.normalized : Vector3.forward;
+            }
+            else
+            {
+                dir = state.MoveDir.sqrMagnitude > 1e-4f
+                    ? new Vector3(state.MoveDir.x, 0f, state.MoveDir.z).normalized
+                    : Vector3.forward;
+            }
+
+            float curHorizSpeed = Mathf.Max(state.SpeedMeter, new Vector2(state.AirVel.x, state.AirVel.z).magnitude);
+            launchHorizSpeed = Mathf.Clamp(Mathf.Max(curHorizSpeed, 7.6f), 7.6f, 10.6f);
+
+            float startY = root != null ? root.position.y : 0f;
+            float clipDur = library.GetDuration(NikoClipId.DekuSmashPunch, 1.3833f);
+            float yaw = Mathf.Atan2(dir.x, dir.z);
+
+            state.Jumping = false;
+            state.JumpWeight = 0f;
+            state.JumpAirborne = false;
+            state.JumpFalling = false;
+            state.JumpLanded = false;
+            state.Falling = false;
+            state.FallWeight = 0f;
+            state.Stopping = false;
+            state.StopWeight = 0f;
+
+            state.Airborne = false;
+            state.VelY = 0f;
+            state.FallPeakY = startY;
+            state.FallFromGait = state.GaitEvolved ? 2 : 1;
+            state.FallEntrySpeed = launchHorizSpeed;
+            state.AirVel = Vector3.zero;
+
+            state.Attacking = true;
+            state.AttackAirUsed = false;
+            state.AttackClip = NikoClipId.DekuSmashPunch;
+            state.AttackTimer = 0f;
+            state.AttackDur = Mathf.Max(0.35f, clipDur);
+            state.AttackWeight = 1f;
+            state.AttackDir = dir;
+            state.AttackImpactFired = false;
+            state.AttackTakeoffFired = false;
+            state.AttackLandFired = false;
+            state.AttackHitstopT = 0f;
+            state.AttackFromGait = state.GaitEvolved ? 2 : 1;
+            state.AttackInRecovery = false;
+            state.YawRad = yaw;
+            state.MoveDir = dir;
+            state.PathOmega = 0f;
+            state.Bank = 0f;
+            state.TurnLead = 0f;
+            state.ChestTwist = 0f;
+            state.ClimbLookWeight = 0f;
+
+            attackGroundedWindup = true;
+            attackPivotDustFired = false;
+            prevGroundedRootFwd = SampleDekuSmashRootForwardMeters(0f);
+            prevRecoveryRootFwd = 0f;
+            recoveryWallBlocked = false;
+
+            if (root != null)
+            {
+                root.rotation = Quaternion.Euler(0f, yaw * Mathf.Rad2Deg, 0f);
+            }
+
+            poseInertia?.CaptureLive(rig);
+            poseInertia?.Play("roll-out", EntryBlendSec);
+
+            GetActiveKickMetrics(out int lastF, out int takeoffF, out int contactF, out Vector3 contactLocalOffset);
+            float takeoffNorm = takeoffF / (float)lastF;
+            float contactNorm = contactF / (float)lastF;
+            float timeToImpact = contactNorm * state.AttackDur;
+            Vector3 startPos = root != null ? root.position : Vector3.zero;
+            Quaternion launchRot = Quaternion.Euler(0f, yaw * Mathf.Rad2Deg, 0f);
+            Vector3 predictedRootAtContact = SimulateDekuSmashTrajectory(startPos, dir, launchHorizSpeed, state.AttackDur, takeoffNorm, contactNorm);
+            Vector3 predictedImpactPos = predictedRootAtContact + launchRot * contactLocalOffset;
+
+            OnAttackStarted?.Invoke(startPos, dir, timeToImpact, predictedImpactPos);
+            DevLog.Action("Attack", "Start", $"clip=DekuSmashPunch grounded=True dur={state.AttackDur:F2}s spd={launchHorizSpeed:F2}");
             return true;
         }
 
@@ -282,9 +780,44 @@ namespace Niko.Combat
             sampledFloorY = root != null ? root.position.y : 0f;
             if (!state.Attacking) return false;
 
+            if (IsComboKick(state.AttackClip))
+            {
+                return StepComboKick(rig, root, cameraImpulse, dustVfx, dt, liveInput, probeFloor, moveRoot, snapRootY, out sampledFloorY);
+            }
+
+            if (IsComboTornadoClip(state.AttackClip))
+            {
+                return StepComboTornadoKick(
+                    rig,
+                    root,
+                    cameraImpulse,
+                    dustVfx,
+                    dt,
+                    liveInput,
+                    probeFloor,
+                    moveRoot,
+                    snapRootY,
+                    out sampledFloorY);
+            }
+
             if (state.AttackInRecovery)
             {
                 return StepAfterKickRecovery(
+                    rig,
+                    root,
+                    cameraImpulse,
+                    dustVfx,
+                    dt,
+                    liveInput,
+                    probeFloor,
+                    moveRoot,
+                    snapRootY,
+                    out sampledFloorY);
+            }
+
+            if (IsSmashPunchClip(state.AttackClip))
+            {
+                return StepDekuSmashPunch(
                     rig,
                     root,
                     cameraImpulse,
@@ -319,7 +852,7 @@ namespace Niko.Combat
             GetActiveKickMetrics(out int lastF, out int takeoffF, out int contactF, out Vector3 contactLocalOffset);
             float takeoffNorm = Mathf.Clamp01(takeoffF / (float)lastF);
             float contactNorm = Mathf.Clamp01(contactF / (float)lastF);
-            bool isGroundedClip = state.AttackClip == NikoClipId.GroundedTornadoKick;
+            bool isGroundedClip = IsGroundedAttackClip(state.AttackClip);
 
             Vector3 before = root != null ? root.position : Vector3.zero;
 
@@ -328,7 +861,7 @@ namespace Niko.Combat
             {
                 float curFwd = SampleGroundedKickRootForwardMeters(norm);
                 float deltaFwd;
-                if (library.groundedTornadoKickRoot != null && library.groundedTornadoKickRoot.Length >= 2)
+                if (HasActiveGroundedKickRoot())
                 {
                     deltaFwd = Mathf.Max(0f, curFwd - prevGroundedRootFwd);
                     prevGroundedRootFwd = curFwd;
@@ -747,6 +1280,48 @@ namespace Niko.Combat
 
             float norm = state.AttackDur > 1e-4f ? Mathf.Clamp01(state.AttackTimer / state.AttackDur) : 1f;
 
+            // Grounded LMB Combo Kicks (both LowKick & 360-spin HighKick strike with RightLeg off planted LeftLeg):
+            // Restrained solid-body Squash & Stretch + whip-window distal leg Bezier smear!
+            if (IsComboKick(state.AttackClip))
+            {
+                bool isHigh = state.AttackClip == NikoClipId.HighKick;
+                NikoGroundKickClip kick = isHigh ? library?.highKick : library?.lowKick;
+                float cNorm = kick != null && state.AttackDur > 1e-4f
+                    ? Mathf.Clamp01(kick.contactTime / state.AttackDur)
+                    : (isHigh ? 15f / 56f : 14f / 49f);
+                bool comboHitstop = state.AttackHitstopT > 0f;
+
+                if (rig != null)
+                {
+                    SegmentedSquashStretch comboSeg = EvaluateComboKickSegmentedSquashStretch(norm, cNorm, isHigh);
+                    ApplySegmentedBoneScales(rig, comboSeg);
+                    boneScaleWasDriven = true;
+                }
+
+                if (smear != null)
+                {
+                    float smearStretch = EvaluateSmearStretch(norm, cNorm, out float kickWeight, out Color kickSheen);
+                    if (smearStretch > 0.01f)
+                    {
+                        if (!smearWasDriven)
+                        {
+                            smear.ResetSmear(SmearArmSide.Both);
+                        }
+                        float effWeight = comboHitstop ? 22.0f : kickWeight;
+                        float effStretch = comboHitstop ? smearStretch * 0.45f : smearStretch * (isHigh ? 1.05f : 0.88f);
+                        smear.SheenColor = kickSheen;
+                        smear.StepLag(dt, effWeight, effStretch, SmearArmSide.RightLeg);
+                        smearWasDriven = true;
+                    }
+                    else if (smearWasDriven)
+                    {
+                        smear.ResetSmear(SmearArmSide.Both);
+                        smearWasDriven = false;
+                    }
+                }
+                return;
+            }
+
             if (state.AttackInRecovery)
             {
                 // Clean segmented recovery squash & stretch (dive lunge -> roll tuck -> spring-out into sprint!) and zero kick smear
@@ -765,38 +1340,49 @@ namespace Niko.Combat
             }
 
             bool inHitstop = state.AttackHitstopT > 0f;
-            bool isGroundedClip = state.AttackClip == NikoClipId.GroundedTornadoKick;
+            bool isGroundedClip = IsGroundedAttackClip(state.AttackClip);
+            bool isComboTornado = IsComboTornadoClip(state.AttackClip);
+            bool isSmashPunch = IsSmashPunchClip(state.AttackClip);
             GetActiveKickMetrics(out int lastF, out int takeoffF, out int contactF, out _);
             float takeoffNorm = takeoffF / (float)lastF;
             float contactNorm = contactF / (float)lastF;
+            float landNorm = isSmashPunch
+                ? Mathf.Clamp01(library.dekuSmashPunchLandFrame / (float)lastF)
+                : (isComboTornado
+                    ? Mathf.Clamp01(library.comboTornadoKickLandFrame / (float)lastF)
+                    : 0.86f);
 
-            // 1. Segmented per-body-part volume-preserving Squash & Stretch (torso, kicking leg,
-            //    takeoff/split leg, and windmill arms — with Head counter-scale so the head never distorts!)
+            // 1. Segmented per-body-part volume-preserving Squash & Stretch (torso, kicking/push legs,
+            //    and punching/windmill arms — with Head counter-scale so the head never distorts!)
             if (rig != null)
             {
-                SegmentedSquashStretch seg = isGroundedClip
-                    ? EvaluateGroundedSegmentedSquashStretch(norm, takeoffNorm, contactNorm)
-                    : EvaluateMidAirSegmentedSquashStretch(norm, contactNorm);
+                SegmentedSquashStretch seg = isSmashPunch
+                    ? EvaluateDekuSmashSegmentedSquashStretch(norm, takeoffNorm, contactNorm, landNorm)
+                    : (isComboTornado
+                        ? EvaluateComboTornadoSegmentedSquashStretch(norm, takeoffNorm, contactNorm, landNorm)
+                        : (isGroundedClip
+                            ? EvaluateGroundedSegmentedSquashStretch(norm, takeoffNorm, contactNorm)
+                            : EvaluateMidAirSegmentedSquashStretch(norm, contactNorm)));
                 ApplySegmentedBoneScales(rig, seg);
                 boneScaleWasDriven = true;
             }
 
-            // 2. Crisp anime whip-frame RightLeg smear (strictly around contactNorm chamber->strike snap;
-            //    catches up cleanly on hitstop so the CCW follow-through silhouette stays razor-sharp!)
+            // 2. Crisp anime whip-frame smear (RightArm on DekuSmashPunch, RightLeg on Tornado Kicks)
             if (smear != null)
             {
-                float smearStretch = EvaluateSmearStretch(norm, contactNorm, out float smearWeight, out Color sheen);
+                float smearStretch = isSmashPunch
+                    ? EvaluatePunchSmearStretch(norm, contactNorm, out float punchWeight, out Color punchSheen)
+                    : EvaluateSmearStretch(norm, contactNorm, out punchWeight, out punchSheen);
                 if (smearStretch > 0.01f)
                 {
                     if (!smearWasDriven)
                     {
-                        // Snap lag pose cleanly to the exact chamber frame before opening the whip smear!
                         smear.ResetSmear(SmearArmSide.Both);
                     }
-                    float effWeight = inHitstop ? 22.0f : smearWeight;
-                    float effStretch = inHitstop ? smearStretch * 0.45f : smearStretch;
-                    smear.SheenColor = sheen;
-                    smear.StepLag(dt, effWeight, effStretch, SmearArmSide.RightLeg);
+                    float effWeight = inHitstop ? 22.0f : punchWeight;
+                    float effStretch = inHitstop ? smearStretch * 0.45f : smearStretch * (isComboTornado ? 1.15f : 1.0f);
+                    smear.SheenColor = punchSheen;
+                    smear.StepLag(dt, effWeight, effStretch, isSmashPunch ? SmearArmSide.Right : SmearArmSide.RightLeg);
                     smearWasDriven = true;
                 }
                 else if (smearWasDriven)
@@ -809,6 +1395,7 @@ namespace Niko.Combat
 
         public void Cancel(NikoRigController rig = null, StylizedSkinnedSmear smear = null)
         {
+            comboClicks = 0;
             state.Attacking = false;
             state.AttackTimer = 0f;
             state.AttackWeight = 0f;
@@ -843,9 +1430,9 @@ namespace Niko.Combat
         }
 
         /// <summary>
-        /// Independent per-body-part volume-preserving Squash &amp; Stretch for the Mid-Air Aerial Bow-Draw Volley + CCW Twist:
-        /// bow-draw opens the chest/eagle-wing arms while coiling the cocked kicking leg, then snaps explosively into
-        /// impact elongation and elastic CCW cartwheel follow-through (with Head counter-scale).
+        /// Restrained solid-body per-part volume-preserving Squash &amp; Stretch (Docs/animation-direction.md §4):
+        /// subtle ±4–6% torso/pelvis emphasis and <= 11% striking-limb whip only, keeping Niko's 3D model solid
+        /// while keyframe posing &amp; timing carry the visual impact.
         /// </summary>
         public static SegmentedSquashStretch EvaluateMidAirSegmentedSquashStretch(float norm, float contactNorm = 18f / 44f)
         {
@@ -857,43 +1444,39 @@ namespace Niko.Combat
 
             if (n < bowEnd)
             {
-                // AERIAL BOW-DRAW / SCISSOR-COCK: chest & eagle-wing arms draw open long while kicking leg coils tight behind!
                 float u = Smooth01(n / bowEnd);
-                pelvisSy = Mathf.Lerp(1.00f, 0.95f, u);
-                spineSy = Mathf.Lerp(1.00f, 1.12f, u);
-                rLegSy = Mathf.Lerp(1.00f, 0.84f, u);
-                lLegSy = Mathf.Lerp(1.00f, 1.08f, u);
-                armsSy = Mathf.Lerp(1.00f, 1.16f, u);
+                pelvisSy = Mathf.Lerp(1.00f, 0.97f, u);
+                spineSy = Mathf.Lerp(1.00f, 1.04f, u);
+                rLegSy = Mathf.Lerp(1.00f, 0.94f, u);
+                lLegSy = Mathf.Lerp(1.00f, 1.03f, u);
+                armsSy = Mathf.Lerp(1.00f, 1.05f, u);
             }
             else if (n < impactPeak)
             {
-                // EXPLOSIVE SCISSOR-SWITCH BANANA-ARCH VOLLEY STRETCH: torso + kicking leg + opposing arms all elongate!
                 float u = Smooth01((n - bowEnd) / Mathf.Max(0.05f, impactPeak - bowEnd));
-                pelvisSy = Mathf.Lerp(0.95f, 1.08f, u);
-                spineSy = Mathf.Lerp(1.12f, 1.22f, u);
-                rLegSy = Mathf.Lerp(0.84f, 1.30f, u);
-                lLegSy = Mathf.Lerp(1.08f, 1.16f, u);
-                armsSy = Mathf.Lerp(1.16f, 1.20f, u);
+                pelvisSy = Mathf.Lerp(0.97f, 1.03f, u);
+                spineSy = Mathf.Lerp(1.04f, 1.06f, u);
+                rLegSy = Mathf.Lerp(0.94f, 1.11f, u);
+                lLegSy = Mathf.Lerp(1.03f, 1.04f, u);
+                armsSy = Mathf.Lerp(1.05f, 1.06f, u);
             }
             else if (n < sweepEnd)
             {
-                // Continuous CCW leg sweep + aerial windmill cartwheel (kicking leg & arms stay elastic!)
                 float u = Smooth01((n - impactPeak) / Mathf.Max(0.06f, sweepEnd - impactPeak));
-                pelvisSy = Mathf.Lerp(1.08f, 0.96f, u);
-                spineSy = Mathf.Lerp(1.22f, 0.94f, u);
-                rLegSy = Mathf.Lerp(1.30f, 1.16f, u);
-                lLegSy = Mathf.Lerp(1.16f, 1.04f, u);
-                armsSy = Mathf.Lerp(1.20f, 1.15f, u);
+                pelvisSy = Mathf.Lerp(1.03f, 0.98f, u);
+                spineSy = Mathf.Lerp(1.06f, 0.97f, u);
+                rLegSy = Mathf.Lerp(1.11f, 1.05f, u);
+                lLegSy = Mathf.Lerp(1.04f, 1.02f, u);
+                armsSy = Mathf.Lerp(1.06f, 1.04f, u);
             }
             else
             {
-                // Clean settle to exact 1.0 BEFORE TouchdownEnableNorm (0.84) for a zero-pop seam!
                 float u = Smooth01((n - sweepEnd) / Mathf.Max(0.05f, 0.82f - sweepEnd));
-                pelvisSy = Mathf.Lerp(0.96f, 1.00f, u);
-                spineSy = Mathf.Lerp(0.94f, 1.00f, u);
-                rLegSy = Mathf.Lerp(1.16f, 1.00f, u);
-                lLegSy = Mathf.Lerp(1.04f, 1.00f, u);
-                armsSy = Mathf.Lerp(1.15f, 1.00f, u);
+                pelvisSy = Mathf.Lerp(0.98f, 1.00f, u);
+                spineSy = Mathf.Lerp(0.97f, 1.00f, u);
+                rLegSy = Mathf.Lerp(1.05f, 1.00f, u);
+                lLegSy = Mathf.Lerp(1.02f, 1.00f, u);
+                armsSy = Mathf.Lerp(1.04f, 1.00f, u);
             }
 
             return new SegmentedSquashStretch(pelvisSy, spineSy, rLegSy, lLegSy, armsSy);
@@ -907,66 +1490,60 @@ namespace Niko.Combat
 
             if (n < pivotLow)
             {
-                // Deep low grounded tiger-crouch: torso & planted left leg squash tightly while torque arms stretch wide!
                 float u = Smooth01(n / Mathf.Max(0.05f, pivotLow));
-                pelvisSy = Mathf.Lerp(1.00f, 0.92f, u);
-                spineSy = Mathf.Lerp(1.00f, 0.84f, u);
-                rLegSy = Mathf.Lerp(1.00f, 0.94f, u);
-                lLegSy = Mathf.Lerp(1.00f, 0.86f, u);
-                armsSy = Mathf.Lerp(1.00f, 1.16f, u);
+                pelvisSy = Mathf.Lerp(1.00f, 0.96f, u);
+                spineSy = Mathf.Lerp(1.00f, 0.94f, u);
+                rLegSy = Mathf.Lerp(1.00f, 0.97f, u);
+                lLegSy = Mathf.Lerp(1.00f, 0.95f, u);
+                armsSy = Mathf.Lerp(1.00f, 1.04f, u);
             }
             else if (n < takeoffNorm + 0.05f)
             {
-                // EXPLOSIVE GROUNDED TAKEOFF LAUNCH: torso, push-off left leg, and sky-pumping arms all stretch upward!
                 float u = Smooth01((n - pivotLow) / Mathf.Max(0.05f, (takeoffNorm + 0.05f) - pivotLow));
-                pelvisSy = Mathf.Lerp(0.92f, 1.06f, u);
-                spineSy = Mathf.Lerp(0.84f, 1.18f, u);
-                rLegSy = Mathf.Lerp(0.94f, 0.90f, u);
-                lLegSy = Mathf.Lerp(0.86f, 1.22f, u);
-                armsSy = Mathf.Lerp(1.16f, 1.18f, u);
+                pelvisSy = Mathf.Lerp(0.96f, 1.03f, u);
+                spineSy = Mathf.Lerp(0.94f, 1.05f, u);
+                rLegSy = Mathf.Lerp(0.97f, 0.96f, u);
+                lLegSy = Mathf.Lerp(0.95f, 1.08f, u);
+                armsSy = Mathf.Lerp(1.04f, 1.05f, u);
             }
             else if (n < contactNorm - 0.06f)
             {
-                // Mid-air chamber coil right before horizontal whip
                 float start = takeoffNorm + 0.05f;
                 float end = Mathf.Max(start + 0.04f, contactNorm - 0.06f);
                 float u = Smooth01((n - start) / (end - start));
-                pelvisSy = Mathf.Lerp(1.06f, 0.92f, u);
-                spineSy = Mathf.Lerp(1.18f, 0.88f, u);
-                rLegSy = Mathf.Lerp(0.90f, 0.86f, u);
-                lLegSy = Mathf.Lerp(1.22f, 0.96f, u);
-                armsSy = Mathf.Lerp(1.18f, 0.92f, u);
+                pelvisSy = Mathf.Lerp(1.03f, 0.97f, u);
+                spineSy = Mathf.Lerp(1.05f, 0.96f, u);
+                rLegSy = Mathf.Lerp(0.96f, 0.95f, u);
+                lLegSy = Mathf.Lerp(1.08f, 0.98f, u);
+                armsSy = Mathf.Lerp(1.05f, 0.97f, u);
             }
             else if (n < contactNorm + 0.03f)
             {
-                // EXPLOSIVE HORIZONTAL VOLLEY IMPACT!
                 float u = Smooth01((n - (contactNorm - 0.06f)) / 0.09f);
-                pelvisSy = Mathf.Lerp(0.92f, 1.08f, u);
-                spineSy = Mathf.Lerp(0.88f, 1.22f, u);
-                rLegSy = Mathf.Lerp(0.86f, 1.30f, u);
-                lLegSy = Mathf.Lerp(0.96f, 1.16f, u);
-                armsSy = Mathf.Lerp(0.92f, 1.20f, u);
+                pelvisSy = Mathf.Lerp(0.97f, 1.03f, u);
+                spineSy = Mathf.Lerp(0.96f, 1.06f, u);
+                rLegSy = Mathf.Lerp(0.95f, 1.11f, u);
+                lLegSy = Mathf.Lerp(0.98f, 1.04f, u);
+                armsSy = Mathf.Lerp(0.97f, 1.06f, u);
             }
             else if (n < contactNorm + 0.18f)
             {
-                // Continuous CCW leg rotation + windmill cartwheel
                 float u = Smooth01((n - (contactNorm + 0.03f)) / 0.15f);
-                pelvisSy = Mathf.Lerp(1.08f, 0.96f, u);
-                spineSy = Mathf.Lerp(1.22f, 0.94f, u);
-                rLegSy = Mathf.Lerp(1.30f, 1.16f, u);
-                lLegSy = Mathf.Lerp(1.16f, 1.04f, u);
-                armsSy = Mathf.Lerp(1.20f, 1.15f, u);
+                pelvisSy = Mathf.Lerp(1.03f, 0.98f, u);
+                spineSy = Mathf.Lerp(1.06f, 0.97f, u);
+                rLegSy = Mathf.Lerp(1.11f, 1.05f, u);
+                lLegSy = Mathf.Lerp(1.04f, 1.02f, u);
+                armsSy = Mathf.Lerp(1.06f, 1.04f, u);
             }
             else
             {
-                // Clean settle to exact 1.0 BEFORE grounded touchdown (0.86)!
                 float start = contactNorm + 0.18f;
                 float u = Smooth01((n - start) / Mathf.Max(0.05f, 0.84f - start));
-                pelvisSy = Mathf.Lerp(0.96f, 1.00f, u);
-                spineSy = Mathf.Lerp(0.94f, 1.00f, u);
-                rLegSy = Mathf.Lerp(1.16f, 1.00f, u);
-                lLegSy = Mathf.Lerp(1.04f, 1.00f, u);
-                armsSy = Mathf.Lerp(1.15f, 1.00f, u);
+                pelvisSy = Mathf.Lerp(0.98f, 1.00f, u);
+                spineSy = Mathf.Lerp(0.97f, 1.00f, u);
+                rLegSy = Mathf.Lerp(1.05f, 1.00f, u);
+                lLegSy = Mathf.Lerp(1.02f, 1.00f, u);
+                armsSy = Mathf.Lerp(1.04f, 1.00f, u);
             }
 
             return new SegmentedSquashStretch(pelvisSy, spineSy, rLegSy, lLegSy, armsSy);
@@ -978,51 +1555,221 @@ namespace Niko.Combat
             float pelvisSy, spineSy, legsSy, armsSy;
             if (n < 0.14f)
             {
-                // Stretched dive lunge into the roll
                 float u = Smooth01(n / 0.14f);
-                pelvisSy = Mathf.Lerp(1.00f, 1.04f, u);
-                spineSy = Mathf.Lerp(1.00f, 1.12f, u);
-                legsSy = Mathf.Lerp(1.00f, 1.08f, u);
-                armsSy = Mathf.Lerp(1.00f, 1.14f, u);
+                pelvisSy = Mathf.Lerp(1.00f, 1.02f, u);
+                spineSy = Mathf.Lerp(1.00f, 1.04f, u);
+                legsSy = Mathf.Lerp(1.00f, 1.03f, u);
+                armsSy = Mathf.Lerp(1.00f, 1.04f, u);
             }
             else if (n < 0.30f)
             {
-                // Ground shoulder-roll contact compression
                 float u = Smooth01((n - 0.14f) / 0.16f);
-                pelvisSy = Mathf.Lerp(1.04f, 0.92f, u);
-                spineSy = Mathf.Lerp(1.12f, 0.85f, u);
-                legsSy = Mathf.Lerp(1.08f, 1.12f, u);
-                armsSy = Mathf.Lerp(1.14f, 0.94f, u);
+                pelvisSy = Mathf.Lerp(1.02f, 0.96f, u);
+                spineSy = Mathf.Lerp(1.04f, 0.94f, u);
+                legsSy = Mathf.Lerp(1.03f, 1.04f, u);
+                armsSy = Mathf.Lerp(1.04f, 0.97f, u);
             }
             else if (n < 0.56f)
             {
-                // Rolling momentum coil with stretched staggered legs
                 float u = Smooth01((n - 0.30f) / 0.26f);
-                pelvisSy = Mathf.Lerp(0.92f, 0.95f, u);
-                spineSy = Mathf.Lerp(0.85f, 0.90f, u);
-                legsSy = Mathf.Lerp(1.12f, 1.06f, u);
-                armsSy = Mathf.Lerp(0.94f, 1.00f, u);
+                pelvisSy = Mathf.Lerp(0.96f, 0.97f, u);
+                spineSy = Mathf.Lerp(0.94f, 0.96f, u);
+                legsSy = Mathf.Lerp(1.04f, 1.02f, u);
+                armsSy = Mathf.Lerp(0.97f, 1.00f, u);
             }
             else if (n < 0.78f)
             {
-                // Elastic spring-out elongation directly into standard Sprint!
                 float u = Smooth01((n - 0.56f) / 0.22f);
-                pelvisSy = Mathf.Lerp(0.95f, 1.05f, u);
-                spineSy = Mathf.Lerp(0.90f, 1.15f, u);
-                legsSy = Mathf.Lerp(1.06f, 1.14f, u);
-                armsSy = Mathf.Lerp(1.00f, 1.10f, u);
+                pelvisSy = Mathf.Lerp(0.97f, 1.02f, u);
+                spineSy = Mathf.Lerp(0.96f, 1.05f, u);
+                legsSy = Mathf.Lerp(1.02f, 1.05f, u);
+                armsSy = Mathf.Lerp(1.00f, 1.04f, u);
             }
             else
             {
-                // Smooth settle to exact 1.0
                 float u = Smooth01((n - 0.78f) / 0.22f);
-                pelvisSy = Mathf.Lerp(1.05f, 1.00f, u);
-                spineSy = Mathf.Lerp(1.15f, 1.00f, u);
-                legsSy = Mathf.Lerp(1.14f, 1.00f, u);
-                armsSy = Mathf.Lerp(1.10f, 1.00f, u);
+                pelvisSy = Mathf.Lerp(1.02f, 1.00f, u);
+                spineSy = Mathf.Lerp(1.05f, 1.00f, u);
+                legsSy = Mathf.Lerp(1.05f, 1.00f, u);
+                armsSy = Mathf.Lerp(1.04f, 1.00f, u);
             }
 
             return new SegmentedSquashStretch(pelvisSy, spineSy, legsSy, legsSy, armsSy);
+        }
+
+        public static SegmentedSquashStretch EvaluateDekuSmashSegmentedSquashStretch(
+            float norm,
+            float takeoffNorm = 18f / 83f,
+            float contactNorm = 48f / 83f,
+            float landNorm = 74f / 83f)
+        {
+            float n = Mathf.Clamp01(norm);
+            float crouchPeak = takeoffNorm * 0.61f;
+            float coilEnd = contactNorm - 0.07f;
+            float carryEnd = contactNorm + 0.08f;
+            float settleEnd = Mathf.Min(0.86f, Mathf.Max(carryEnd + 0.10f, landNorm - 0.04f));
+            float pelvisSy, spineSy, rLegSy, lLegSy, armsSy;
+
+            if (n < crouchPeak)
+            {
+                // Heavy GroundedTornadoKickAlt-style predator crouch compression (keyframe pose carries the deep crouch)
+                float u = Smooth01(n / Mathf.Max(0.04f, crouchPeak));
+                pelvisSy = Mathf.Lerp(1.00f, 0.94f, u);
+                spineSy = Mathf.Lerp(1.00f, 0.93f, u);
+                rLegSy = Mathf.Lerp(1.00f, 0.94f, u);
+                lLegSy = Mathf.Lerp(1.00f, 0.94f, u);
+                armsSy = Mathf.Lerp(1.00f, 0.97f, u);
+            }
+            else if (n < takeoffNorm + 0.05f)
+            {
+                // Explosive catapult launch impulse
+                float u = Smooth01((n - crouchPeak) / Mathf.Max(0.04f, (takeoffNorm + 0.05f) - crouchPeak));
+                pelvisSy = Mathf.Lerp(0.94f, 1.04f, u);
+                spineSy = Mathf.Lerp(0.93f, 1.05f, u);
+                rLegSy = Mathf.Lerp(0.94f, 1.09f, u);
+                lLegSy = Mathf.Lerp(0.94f, 1.04f, u);
+                armsSy = Mathf.Lerp(0.97f, 1.04f, u);
+            }
+            else if (n < coilEnd)
+            {
+                // Flying Knee -> taut rubber-band coil tension (compresses slightly right before 4-frame detonation!)
+                float start = takeoffNorm + 0.05f;
+                float u = Smooth01((n - start) / Mathf.Max(0.05f, coilEnd - start));
+                pelvisSy = Mathf.Lerp(1.04f, 0.95f, u);
+                spineSy = Mathf.Lerp(1.05f, 0.96f, u);
+                rLegSy = Mathf.Lerp(1.09f, 0.98f, u);
+                lLegSy = Mathf.Lerp(1.04f, 0.98f, u);
+                armsSy = Mathf.Lerp(1.04f, 0.97f, u);
+            }
+            else if (n < carryEnd)
+            {
+                // Violent 4-frame Detroit Smash detonation + locked impact carry (<= +12% arm, <= +6% spine — solid-body clamped!)
+                float u = Smooth01((n - coilEnd) / Mathf.Max(0.04f, carryEnd - coilEnd));
+                pelvisSy = Mathf.Lerp(0.95f, 1.04f, u);
+                spineSy = Mathf.Lerp(0.96f, 1.06f, u);
+                rLegSy = Mathf.Lerp(0.98f, 1.06f, u);
+                lLegSy = Mathf.Lerp(0.98f, 1.04f, u);
+                armsSy = Mathf.Lerp(0.97f, 1.12f, u);
+            }
+            else
+            {
+                // Smooth settle back to exact 1.00 before touchdown seam (0.86) into FlipKickRecovery!
+                float u = Smooth01((n - carryEnd) / Mathf.Max(0.04f, settleEnd - carryEnd));
+                pelvisSy = Mathf.Lerp(1.04f, 1.00f, u);
+                spineSy = Mathf.Lerp(1.06f, 1.00f, u);
+                rLegSy = Mathf.Lerp(1.06f, 1.00f, u);
+                lLegSy = Mathf.Lerp(1.04f, 1.00f, u);
+                armsSy = Mathf.Lerp(1.12f, 1.00f, u);
+            }
+
+            return new SegmentedSquashStretch(pelvisSy, spineSy, rLegSy, lLegSy, armsSy);
+        }
+
+        public static SegmentedSquashStretch EvaluateComboKickSegmentedSquashStretch(float norm, float contactNorm, bool isHighKick)
+        {
+            float n = Mathf.Clamp01(norm);
+            float coilEnd = Mathf.Max(0.08f, contactNorm - 0.11f);
+            float strikePeak = Mathf.Min(0.55f, contactNorm + 0.03f);
+            float followEnd = Mathf.Min(0.68f, strikePeak + 0.15f);
+            float settleEnd = Mathf.Min(0.84f, followEnd + 0.14f);
+            // Keep pelvis & planted supporting leg at exact 1.00 during grounded kicks so runtime
+            // Squash & Stretch NEVER lifts or slides the weight-bearing foot off the floor!
+            const float pelvisSy = 1.00f;
+            const float plantLegSy = 1.00f;
+            float spineSy, strikeLegSy, armsSy;
+
+            if (n < coilEnd)
+            {
+                float u = Smooth01(n / coilEnd);
+                spineSy = Mathf.Lerp(1.00f, 0.96f, u);
+                strikeLegSy = Mathf.Lerp(1.00f, 0.96f, u);
+                armsSy = Mathf.Lerp(1.00f, 1.03f, u);
+            }
+            else if (n < strikePeak)
+            {
+                float u = Smooth01((n - coilEnd) / Mathf.Max(0.05f, strikePeak - coilEnd));
+                spineSy = Mathf.Lerp(0.96f, isHighKick ? 1.05f : 1.04f, u);
+                strikeLegSy = Mathf.Lerp(0.96f, isHighKick ? 1.12f : 1.10f, u);
+                armsSy = Mathf.Lerp(1.03f, 1.06f, u);
+            }
+            else if (n < followEnd)
+            {
+                float u = Smooth01((n - strikePeak) / Mathf.Max(0.06f, followEnd - strikePeak));
+                spineSy = Mathf.Lerp(isHighKick ? 1.05f : 1.04f, 0.99f, u);
+                strikeLegSy = Mathf.Lerp(isHighKick ? 1.12f : 1.10f, 1.00f, u);
+                armsSy = Mathf.Lerp(1.06f, 1.01f, u);
+            }
+            else
+            {
+                // Settle cleanly back to 1.00 so the entire idle recovery plays with undistorted solid proportions!
+                float u = Smooth01((n - followEnd) / Mathf.Max(0.05f, settleEnd - followEnd));
+                spineSy = Mathf.Lerp(0.99f, 1.00f, u);
+                strikeLegSy = 1.00f;
+                armsSy = Mathf.Lerp(1.01f, 1.00f, u);
+            }
+
+            // Both LowKick & 360-spin HighKick strike with RightLeg off planted LeftLeg (locked 1.00f).
+            return new SegmentedSquashStretch(pelvisSy, spineSy, strikeLegSy, plantLegSy, armsSy);
+        }
+
+        public static SegmentedSquashStretch EvaluateComboTornadoSegmentedSquashStretch(
+            float norm,
+            float takeoffNorm = 18f / 81f,
+            float contactNorm = 29f / 81f,
+            float landNorm = 47f / 81f)
+        {
+            float n = Mathf.Clamp01(norm);
+            float crouchPeak = takeoffNorm * 0.45f;
+            float pelvisSy, spineSy, rLegSy, lLegSy, armsSy;
+
+            if (n < crouchPeak)
+            {
+                float u = Smooth01(n / Mathf.Max(0.04f, crouchPeak));
+                pelvisSy = Mathf.Lerp(1.00f, 0.94f, u);
+                spineSy = Mathf.Lerp(1.00f, 0.93f, u);
+                rLegSy = Mathf.Lerp(1.00f, 0.96f, u);
+                lLegSy = Mathf.Lerp(1.00f, 0.94f, u);
+                armsSy = Mathf.Lerp(1.00f, 1.04f, u);
+            }
+            else if (n < takeoffNorm + 0.04f)
+            {
+                float u = Smooth01((n - crouchPeak) / Mathf.Max(0.04f, (takeoffNorm + 0.04f) - crouchPeak));
+                pelvisSy = Mathf.Lerp(0.94f, 1.04f, u);
+                spineSy = Mathf.Lerp(0.93f, 1.05f, u);
+                rLegSy = Mathf.Lerp(0.96f, 0.97f, u);
+                lLegSy = Mathf.Lerp(0.94f, 1.09f, u);
+                armsSy = Mathf.Lerp(1.04f, 1.06f, u);
+            }
+            else if (n < contactNorm + 0.04f)
+            {
+                float u = Smooth01((n - (takeoffNorm + 0.04f)) / Mathf.Max(0.05f, (contactNorm + 0.04f) - (takeoffNorm + 0.04f)));
+                pelvisSy = Mathf.Lerp(1.04f, 1.04f, u);
+                spineSy = Mathf.Lerp(1.05f, 1.06f, u);
+                rLegSy = Mathf.Lerp(0.97f, 1.12f, u);
+                lLegSy = Mathf.Lerp(1.09f, 1.04f, u);
+                armsSy = Mathf.Lerp(1.06f, 1.07f, u);
+            }
+            else if (n < landNorm)
+            {
+                // Return cleanly to exact 1.00 solid proportions right at touchdown so both planted feet
+                // and the grounded Right fingertip tripod maintain exact floor contact with zero float/clip!
+                float u = Smooth01((n - (contactNorm + 0.04f)) / Mathf.Max(0.05f, landNorm - (contactNorm + 0.04f)));
+                pelvisSy = Mathf.Lerp(1.04f, 1.00f, u);
+                spineSy = Mathf.Lerp(1.06f, 1.00f, u);
+                rLegSy = Mathf.Lerp(1.12f, 1.00f, u);
+                lLegSy = Mathf.Lerp(1.04f, 1.00f, u);
+                armsSy = Mathf.Lerp(1.07f, 1.00f, u);
+            }
+            else
+            {
+                pelvisSy = 1.00f;
+                spineSy = 1.00f;
+                rLegSy = 1.00f;
+                lLegSy = 1.00f;
+                armsSy = 1.00f;
+            }
+
+            return new SegmentedSquashStretch(pelvisSy, spineSy, rLegSy, lLegSy, armsSy);
         }
 
         private static void ApplySegmentedBoneScales(NikoRigController rig, in SegmentedSquashStretch seg)
@@ -1030,26 +1777,23 @@ namespace Niko.Combat
             SetVolScale(rig, "Hips", seg.PelvisSy);
 
             // Distribute torso stretch smoothly across Spine / Spine1 / Spine2 (cube root per segment!)
-            float spineSegSy = Mathf.Pow(Mathf.Max(0.5f, seg.SpineSy), 1f / 3f);
+            float spineSegSy = Mathf.Pow(Mathf.Max(0.85f, seg.SpineSy), 1f / 3f);
             SetVolScale(rig, "Spine", spineSegSy);
             SetVolScale(rig, "Spine1", spineSegSy);
             SetVolScale(rig, "Spine2", spineSegSy);
 
-            // Partially counter-scale Head so Niko's head stays clean & recognizable instead of turning into an egg!
-            float headCompSy = 1f / Mathf.Pow(Mathf.Max(0.5f, seg.PelvisSy * seg.SpineSy), 0.72f);
+            // Counter-scale Head nearly 1:1 so Niko's head stays rock-solid and never stretches visibly!
+            float headCompSy = 1f / Mathf.Pow(Mathf.Max(0.85f, seg.PelvisSy * seg.SpineSy), 0.92f);
             SetVolScale(rig, "Head", headCompSy);
 
-            // Kicking Right Leg chain (progressive elongation toward the whipping foot!)
             SetVolScale(rig, "RightUpLeg", 1f + (seg.RightLegSy - 1f) * 0.45f);
             SetVolScale(rig, "RightLeg", seg.RightLegSy);
-            SetVolScale(rig, "RightFoot", 1f + (seg.RightLegSy - 1f) * 0.65f);
+            SetVolScale(rig, "RightFoot", 1f + (seg.RightLegSy - 1f) * 0.55f);
 
-            // Push-off / counterbalance Left Leg chain
             SetVolScale(rig, "LeftUpLeg", 1f + (seg.LeftLegSy - 1f) * 0.45f);
             SetVolScale(rig, "LeftLeg", seg.LeftLegSy);
 
-            // Expressive windmill arm chains
-            float upperArmSy = 1f + (seg.ArmsSy - 1f) * 0.55f;
+            float upperArmSy = 1f + (seg.ArmsSy - 1f) * 0.50f;
             SetVolScale(rig, "LeftArm", upperArmSy);
             SetVolScale(rig, "LeftForeArm", seg.ArmsSy);
             SetVolScale(rig, "RightArm", upperArmSy);
@@ -1059,7 +1803,8 @@ namespace Niko.Combat
         private static void SetVolScale(NikoRigController rig, string boneName, float sy)
         {
             if (!rig.TryGetBone(boneName, out Transform bone) || bone == null) return;
-            float clampedY = Mathf.Clamp(sy, 0.72f, 1.38f);
+            // Hard solid-body clamp (Docs/animation-direction.md §4: <= 13% max per-bone scale!)
+            float clampedY = Mathf.Clamp(sy, 0.90f, 1.13f);
             float sxz = 1f / Mathf.Sqrt(clampedY);
             bone.localScale = new Vector3(sxz, clampedY, sxz);
         }
@@ -1108,37 +1853,679 @@ namespace Niko.Combat
             return launchSpd * Mathf.Lerp(0.64f, 0.78f, Smooth01(r));
         }
 
-        private void GetActiveKickMetrics(out int lastF, out int takeoffF, out int contactF, out Vector3 contactLocalOffset)
+        private static float EvaluatePunchSmearStretch(float norm, float contactNorm, out float weight, out Color sheen)
         {
-            if (state.AttackClip == NikoClipId.GroundedTornadoKick)
+            sheen = DekuSmearSheen;
+            // Tight explosive Sakuga whip window gated strictly to the diagonal downward detonation (f43..f52)
+            float start = contactNorm - 0.065f;
+            float peak = contactNorm - 0.010f;
+            float end = contactNorm + 0.055f;
+
+            if (norm < start || norm > end)
             {
-                lastF = Mathf.Max(1, library.groundedTornadoKickLastFrame);
-                takeoffF = Mathf.Clamp(library.groundedTornadoKickTakeoffFrame, 1, lastF - 2);
-                contactF = Mathf.Clamp(library.groundedTornadoKickContactFrame, takeoffF + 1, lastF - 1);
-                contactLocalOffset = library.groundedTornadoKickContactLocalOffset;
+                weight = 18.0f;
+                return 0f;
+            }
+
+            if (norm < peak)
+            {
+                float rampIn = Smooth01((norm - start) / Mathf.Max(0.015f, peak - start));
+                weight = 10.5f;
+                return 1.38f * rampIn;
+            }
+
+            float fadeOut = 1f - Smooth01((norm - peak) / Mathf.Max(0.015f, end - peak));
+            weight = 20.0f;
+            return 1.38f * fadeOut;
+        }
+
+        private bool StepDekuSmashPunch(
+            NikoRigController rig,
+            Transform root,
+            CameraImpulseFeedback cameraImpulse,
+            NikoFootDustVfx dustVfx,
+            float dt,
+            Vector3 liveInput,
+            FloorProbeFn probeFloor,
+            Func<Vector3, CollisionFlags> moveRoot,
+            Action<float> snapRootY,
+            out float sampledFloorY)
+        {
+            sampledFloorY = root != null ? root.position.y : 0f;
+
+            if (state.AttackHitstopT > 0f)
+            {
+                state.AttackHitstopT = Mathf.Max(0f, state.AttackHitstopT - dt);
+                state.AttackWeight = 1f;
+                if (probeFloor != null && root != null && probeFloor(root.position, out float hsFloor))
+                {
+                    sampledFloorY = hsFloor;
+                    state.JumpLift = Mathf.Max(0f, root.position.y - hsFloor);
+                }
+                return true;
+            }
+
+            float dur = Mathf.Max(1e-4f, state.AttackDur);
+            state.AttackTimer += dt;
+            float rawRatio = state.AttackTimer / dur;
+            float norm = Mathf.Clamp01(rawRatio);
+
+            GetActiveKickMetrics(out int lastF, out int takeoffF, out int contactF, out Vector3 contactLocalOffset);
+            float crouchNorm = Mathf.Clamp01(library.dekuSmashPunchCrouchFrame / (float)lastF);
+            float takeoffNorm = Mathf.Clamp01(takeoffF / (float)lastF);
+            float contactNorm = Mathf.Clamp01(contactF / (float)lastF);
+            float landNorm = Mathf.Clamp01(library.dekuSmashPunchLandFrame / (float)lastF);
+
+            Vector3 before = root != null ? root.position : Vector3.zero;
+
+            // --- PHASE A: Deep grounded power crouch -> explosive super-leap push-off ---
+            if (attackGroundedWindup)
+            {
+                float curFwd = SampleDekuSmashRootForwardMeters(norm);
+                float deltaFwd = HasActiveDekuSmashRoot()
+                    ? Mathf.Max(0f, curFwd - prevGroundedRootFwd)
+                    : (launchHorizSpeed * 0.25f) * dt;
+                prevGroundedRootFwd = curFwd;
+
+                moveRoot?.Invoke(state.AttackDir * deltaFwd);
+                Vector3 gPos = root != null ? root.position : (before + state.AttackDir * deltaFwd);
+
+                float gFloorY = gPos.y - 25f;
+                bool gHasFloor = probeFloor != null && probeFloor(gPos, out gFloorY);
+                float dropThresh = cfg != null ? cfg.ledgeDropThreshold : 0.35f;
+
+                if (!attackPivotDustFired && norm >= crouchNorm)
+                {
+                    attackPivotDustFired = true;
+                    rig?.CloakPhysics?.AddCloakGust(0.45f);
+                    if (dustVfx != null && gHasFloor)
+                    {
+                        dustVfx.SpawnBurst(new Vector3(gPos.x, gFloorY, gPos.z), NikoDustBurstKind.Takeoff, state.AttackDir, 0.75f);
+                    }
+                }
+
+                bool walkedOffEdge = !gHasFloor || gPos.y > gFloorY + dropThresh;
+                if (norm >= takeoffNorm || walkedOffEdge)
+                {
+                    attackGroundedWindup = false;
+                    state.AttackTakeoffFired = true;
+                    state.Airborne = true;
+                    state.AttackAirUsed = true;
+                    state.VelY = DekuLaunchUpVy;
+                    state.AirVel = state.AttackDir * launchHorizSpeed;
+                    state.FallPeakY = gPos.y;
+                    cameraImpulse?.AddVerticalImpact(0.065f);
+                    rig?.CloakPhysics?.AddCloakGust(1.10f);
+                    if (dustVfx != null && gHasFloor)
+                    {
+                        dustVfx.SpawnBurst(new Vector3(gPos.x, gFloorY, gPos.z), NikoDustBurstKind.Takeoff, state.AttackDir, 1.35f);
+                    }
+                }
+                else if (gHasFloor)
+                {
+                    sampledFloorY = gFloorY;
+                    snapRootY?.Invoke(NikoLocoState.Damp(gPos.y, gFloorY, 26f, dt));
+                }
+
+                state.YawRad = Mathf.Atan2(state.AttackDir.x, state.AttackDir.z);
+                state.MoveDir = state.AttackDir;
+                state.SpeedMeter = deltaFwd / Mathf.Max(1e-4f, dt);
+                state.JumpLift = 0f;
+                state.AttackWeight = 1f;
+                return true;
+            }
+
+            // --- PHASE B & C: Flying Knee launch -> 10f high coil -> diagonal downward meteor surge -> continuous roll dive ---
+            float horizSpd = EvaluateDekuHorizSpeed(norm, launchHorizSpeed, takeoffNorm, contactNorm, landNorm);
+            float baseFallG = cfg != null ? cfg.fallGravity : 28f;
+            float termVel = cfg != null ? cfg.terminalVel : -18f;
+            float hangStart = Mathf.Max(takeoffNorm + 0.12f, contactNorm - 0.24f);
+            float hangEnd = Mathf.Min(0.72f, contactNorm + 0.09f);
+            float effGravity;
+
+            if (norm < hangStart)
+            {
+                effGravity = baseFallG * 0.72f;
+            }
+            else if (norm < hangEnd)
+            {
+                // Natural anime apex hang across high-cocked bow coil & diagonal downward Meteor Smash!
+                effGravity = baseFallG * 0.22f;
+                state.VelY = Mathf.Lerp(state.VelY, Mathf.Clamp(state.VelY, -0.4f, 0.8f), 1f - Mathf.Exp(-11f * dt));
             }
             else
             {
-                lastF = Mathf.Max(1, library.runningFlipKickLastFrame);
-                takeoffF = Mathf.Clamp(library.runningFlipKickTakeoffFrame, 1, lastF - 2);
-                contactF = Mathf.Clamp(library.runningFlipKickContactFrame, 1, lastF - 1);
-                contactLocalOffset = library.runningFlipKickContactLocalOffset;
+                // Weighted diagonal post-smash dive carrying seamlessly into FlipKickRecovery roll!
+                effGravity = baseFallG * 1.38f;
             }
+
+            float dy = NikoGravityPhysics.IntegrateVertical(state.VelY, effGravity, termVel, dt, out float nextVy);
+            state.VelY = nextVy;
+
+            state.AirVel = state.AttackDir * horizSpd;
+            Vector3 motion = new(state.AirVel.x * dt, dy, state.AirVel.z * dt);
+            CollisionFlags moveFlags = moveRoot != null ? moveRoot(motion) : CollisionFlags.None;
+            if ((moveFlags & CollisionFlags.Above) != 0 && state.VelY > 0f)
+            {
+                state.VelY = 0f;
+            }
+            if ((moveFlags & CollisionFlags.Sides) != 0)
+            {
+                launchHorizSpeed = Mathf.Min(launchHorizSpeed, 1.2f);
+                state.AirVel = state.AttackDir * launchHorizSpeed;
+            }
+
+            Vector3 rootPos = root != null ? root.position : (before + motion);
+            Quaternion rootRot = root != null ? root.rotation : Quaternion.Euler(0f, state.YawRad * Mathf.Rad2Deg, 0f);
+            state.FallPeakY = Mathf.Max(state.FallPeakY, rootPos.y);
+
+            // Detroit Smash impact beat (fires once on contactFrame = 40 with heavy 72ms hitstop & punchy shockwave shake!)
+            if (!state.AttackImpactFired && norm >= contactNorm)
+            {
+                state.AttackImpactFired = true;
+                state.AttackHitstopT = DekuImpactHitstopSec;
+
+                Vector3 impactWorld = rootPos + rootRot * contactLocalOffset;
+                cameraImpulse?.AddShake(0.46f);
+                cameraImpulse?.AddVerticalImpact(0.145f);
+                rig?.CloakPhysics?.AddCloakGust(1.65f);
+
+                OnAttackImpact?.Invoke(impactWorld, state.AttackDir);
+                DevLog.Event("Attack", "Impact", $"clip=DekuSmashPunch frame={contactF} pos=({impactWorld.x:F2},{impactWorld.y:F2},{impactWorld.z:F2})");
+            }
+
+            state.YawRad = Mathf.Atan2(state.AttackDir.x, state.AttackDir.z);
+            state.MoveDir = state.AttackDir;
+            state.SpeedMeter = horizSpd;
+            state.Airborne = true;
+            state.AttackWeight = 1f;
+
+            // Real swept floor check on descent: touchdown chains straight into FlipKickRecovery (0.056-deg bone-matched parkour roll!)
+            float tdNorm = Mathf.Min(0.89f, landNorm);
+            Vector3 probeOrigin = dy <= 0f
+                ? new Vector3(rootPos.x, Mathf.Max(before.y, rootPos.y), rootPos.z)
+                : rootPos;
+            float floorY = rootPos.y - 25f;
+            bool hasFloor = probeFloor != null && probeFloor(probeOrigin, out floorY);
+            if (hasFloor)
+            {
+                sampledFloorY = floorY;
+                state.JumpLift = Mathf.Max(0f, rootPos.y - floorY);
+
+                if (rootPos.y < floorY)
+                {
+                    snapRootY?.Invoke(floorY);
+                    rootPos = root != null ? root.position : new Vector3(rootPos.x, floorY, rootPos.z);
+                    if (norm < tdNorm && state.VelY < 0f) state.VelY = 0f;
+                    state.JumpLift = 0f;
+                }
+
+                bool touchedGround = norm >= tdNorm &&
+                    (NikoGravityPhysics.HasTouchedFloor(before.y, rootPos.y, state.VelY, true, floorY) ||
+                     ((moveFlags & CollisionFlags.Below) != 0 && state.VelY <= 0f && rootPos.y <= floorY + 0.08f) ||
+                     rootPos.y <= floorY + 0.06f);
+                if (touchedGround)
+                {
+                    snapRootY?.Invoke(floorY);
+                    if (TryStartAfterKickRecovery(rig, root, cameraImpulse, dustVfx, floorY))
+                    {
+                        return true;
+                    }
+                    FinishAttackToGround(rig, root, cameraImpulse, dustVfx, liveInput, floorY, alreadyLandedVfx: false);
+                    return false;
+                }
+            }
+            else
+            {
+                state.JumpLift = 0f;
+            }
+
+            // Hold clean f79 dive-brace pose briefly (up to 0.28s) if nearing ground so higher leaps still shoulder-roll seamlessly!
+            float waitPastEnd = state.AttackTimer - dur;
+            if (rawRatio < 1f || (hasFloor && (rootPos.y - floorY) < 2.2f && waitPastEnd < MaxLandingWaitSec))
+            {
+                return true;
+            }
+
+            if (hasFloor && rootPos.y <= floorY + 0.16f)
+            {
+                snapRootY?.Invoke(floorY);
+                if (TryStartAfterKickRecovery(rig, root, cameraImpulse, dustVfx, floorY))
+                {
+                    return true;
+                }
+                FinishAttackToGround(rig, root, cameraImpulse, dustVfx, liveInput, floorY, alreadyLandedVfx: false);
+                return false;
+            }
+
+            FinishAttackToAirborne(rig, rootPos);
+            return false;
         }
 
-        private float SampleGroundedKickRootForwardMeters(float norm)
+        private static float EvaluateDekuHorizSpeed(float norm, float launchSpd, float takeoffNorm, float contactNorm, float landNorm)
         {
-            Vector2[] rootPts = library != null ? library.groundedTornadoKickRoot : null;
+            float coilEnd = contactNorm - 0.07f;
+            float carryEnd = contactNorm + 0.08f;
+            if (norm < coilEnd)
+            {
+                // Taut rubber-band anticipation deceleration during Flying Knee -> 10f high-cocked bow coil!
+                float u = Smooth01((norm - takeoffNorm) / Mathf.Max(0.05f, coilEnd - takeoffNorm));
+                return launchSpd * Mathf.Lerp(1.04f, 0.56f, u);
+            }
+            if (norm < carryEnd)
+            {
+                // Explosive diagonal forward-downward lunge surge through contact & heavy impact carry!
+                float u = Smooth01((norm - coilEnd) / Mathf.Max(0.04f, carryEnd - coilEnd));
+                return launchSpd * Mathf.Lerp(0.56f, 1.32f, u);
+            }
+            // Smoothly velocity-match FlipKickRecovery f00's exact authored entry root speed (~7.46 m/s) for zero slide/hitch!
+            float r = Smooth01((norm - carryEnd) / Mathf.Max(0.04f, 1f - carryEnd));
+            return Mathf.Lerp(launchSpd * 1.32f, 7.46f, r);
+        }
+
+        private float SampleDekuSmashRootForwardMeters(float norm)
+        {
+            Vector2[] rootPts = library?.dekuSmashPunchRoot;
             if (rootPts == null || rootPts.Length == 0) return 0f;
             Vector2 r = NikoAnimationLibrary.SampleRoot2D(rootPts, norm);
             float scale = library.modelToWorldScale > 0.1f ? library.modelToWorldScale : 2.15501f;
             return r.x * scale;
         }
 
+        private bool HasActiveDekuSmashRoot()
+        {
+            return library != null && library.dekuSmashPunchRoot != null && library.dekuSmashPunchRoot.Length >= 2;
+        }
+
+        private bool StepComboTornadoKick(
+            NikoRigController rig,
+            Transform root,
+            CameraImpulseFeedback cameraImpulse,
+            NikoFootDustVfx dustVfx,
+            float dt,
+            Vector3 liveInput,
+            FloorProbeFn probeFloor,
+            Func<Vector3, CollisionFlags> moveRoot,
+            Action<float> snapRootY,
+            out float sampledFloorY)
+        {
+            sampledFloorY = root != null ? root.position.y : 0f;
+
+            if (state.AttackHitstopT > 0f)
+            {
+                state.AttackHitstopT = Mathf.Max(0f, state.AttackHitstopT - dt);
+                state.AttackWeight = 1f;
+                if (probeFloor != null && root != null && probeFloor(root.position, out float hsFloor))
+                {
+                    sampledFloorY = hsFloor;
+                    state.JumpLift = Mathf.Max(0f, root.position.y - hsFloor);
+                }
+                return true;
+            }
+
+            float dur = Mathf.Max(1e-4f, state.AttackDur);
+            state.AttackTimer += dt;
+            float rawRatio = state.AttackTimer / dur;
+            float norm = Mathf.Clamp01(rawRatio);
+
+            GetActiveKickMetrics(out int lastF, out int takeoffF, out int contactF, out Vector3 contactLocalOffset);
+            float pivotNorm = Mathf.Clamp01(library.comboTornadoKickPivotFrame / (float)lastF);
+            float takeoffNorm = Mathf.Clamp01(takeoffF / (float)lastF);
+            float contactNorm = Mathf.Clamp01(contactF / (float)lastF);
+            float landNorm = Mathf.Clamp01(library.comboTornadoKickLandFrame / (float)lastF);
+
+            Vector3 before = root != null ? root.position : Vector3.zero;
+
+            // --- PHASE A (f00..f18): Deep predatory tiger-crouch CCW pivot -> explosive skyward catapult ---
+            if (attackGroundedWindup)
+            {
+                float curFwd = SampleComboTornadoRootForwardMeters(norm);
+                float deltaFwd = HasActiveComboTornadoRoot()
+                    ? Mathf.Max(0f, curFwd - prevGroundedRootFwd)
+                    : (launchHorizSpeed * 0.55f) * dt;
+                prevGroundedRootFwd = curFwd;
+
+                if (deltaFwd > 1e-5f) moveRoot?.Invoke(state.AttackDir * deltaFwd);
+                Vector3 gPos = root != null ? root.position : (before + state.AttackDir * deltaFwd);
+
+                float gFloorY = gPos.y - 25f;
+                bool gHasFloor = probeFloor != null && probeFloor(gPos, out gFloorY);
+                float dropThresh = cfg != null ? cfg.ledgeDropThreshold : 0.35f;
+
+                if (!attackPivotDustFired && norm >= pivotNorm)
+                {
+                    attackPivotDustFired = true;
+                    rig?.CloakPhysics?.AddCloakGust(0.75f);
+                    if (dustVfx != null && gHasFloor)
+                    {
+                        dustVfx.SpawnBurst(new Vector3(gPos.x, gFloorY, gPos.z), NikoDustBurstKind.Takeoff, state.AttackDir, 0.90f);
+                    }
+                }
+
+                bool walkedOffEdge = !gHasFloor || gPos.y > gFloorY + dropThresh;
+                if (norm >= takeoffNorm || walkedOffEdge)
+                {
+                    attackGroundedWindup = false;
+                    state.AttackTakeoffFired = true;
+                    state.Airborne = true;
+                    state.AttackAirUsed = true;
+                    state.VelY = ComboTornadoLaunchUpVy;
+                    state.AirVel = state.AttackDir * launchHorizSpeed;
+                    state.FallPeakY = gPos.y;
+                    cameraImpulse?.AddVerticalImpact(0.055f);
+                    rig?.CloakPhysics?.AddCloakGust(1.05f);
+                    if (dustVfx != null && gHasFloor)
+                    {
+                        dustVfx.SpawnBurst(new Vector3(gPos.x, gFloorY, gPos.z), NikoDustBurstKind.Takeoff, state.AttackDir, 1.25f);
+                    }
+                }
+                else if (gHasFloor)
+                {
+                    sampledFloorY = gFloorY;
+                    snapRootY?.Invoke(NikoLocoState.Damp(gPos.y, gFloorY, 26f, dt));
+                }
+
+                state.YawRad = Mathf.Atan2(state.AttackDir.x, state.AttackDir.z);
+                state.MoveDir = state.AttackDir;
+                state.SpeedMeter = deltaFwd / Mathf.Max(1e-4f, dt);
+                state.JumpLift = 0f;
+                state.AttackWeight = 1f;
+                return true;
+            }
+
+            // --- PHASE C (f47..f81): Iconic 3-point wide-lunge fingertip-tripod superhero landing & rise to idle ---
+            if (state.AttackLandFired)
+            {
+                float curFwd = SampleComboTornadoRootForwardMeters(norm);
+                float deltaFwd = HasActiveComboTornadoRoot() && !recoveryWallBlocked
+                    ? Mathf.Max(0f, curFwd - prevGroundedRootFwd)
+                    : 0f;
+                prevGroundedRootFwd = curFwd;
+
+                if (deltaFwd > 1e-5f)
+                {
+                    CollisionFlags landMoveFlags = moveRoot != null ? moveRoot(state.AttackDir * deltaFwd) : CollisionFlags.None;
+                    if ((landMoveFlags & CollisionFlags.Sides) != 0)
+                    {
+                        recoveryWallBlocked = true;
+                    }
+                }
+
+                Vector3 lPos = root != null ? root.position : (before + state.AttackDir * deltaFwd);
+                float lFloorY = lPos.y - 25f;
+                bool lHasFloor = probeFloor != null && probeFloor(lPos, out lFloorY);
+                float dropThresh = cfg != null ? cfg.ledgeDropThreshold : 0.35f;
+
+                if (!lHasFloor || lPos.y > lFloorY + dropThresh)
+                {
+                    FinishAttackToAirborne(rig, lPos);
+                    return false;
+                }
+
+                sampledFloorY = lFloorY;
+                snapRootY?.Invoke(lFloorY > lPos.y ? lFloorY : NikoLocoState.Damp(lPos.y, lFloorY, 24f, dt));
+                state.YawRad = Mathf.Atan2(state.AttackDir.x, state.AttackDir.z);
+                state.MoveDir = state.AttackDir;
+                state.SpeedMeter = deltaFwd / Mathf.Max(1e-4f, dt);
+                state.Airborne = false;
+                state.JumpLift = 0f;
+                state.AttackWeight = 1f;
+
+                if (rawRatio < 1f) return true;
+
+                FinishAttackToGround(rig, root, cameraImpulse, dustVfx, liveInput, lFloorY, alreadyLandedVfx: true);
+                return false;
+            }
+
+            // --- PHASE B (f18..f47): Aerial CCW Tornado Finisher volley & unbroken rotational follow-through ---
+            float horizSpd = EvaluateHorizSpeed(norm, launchHorizSpeed, contactNorm);
+            float baseFallG = cfg != null ? cfg.fallGravity : 28f;
+            float termVel = cfg != null ? cfg.terminalVel : -18f;
+            float hangStart = Mathf.Max(takeoffNorm + 0.04f, contactNorm - 0.07f);
+            float hangEnd = Mathf.Min(landNorm - 0.04f, contactNorm + 0.10f);
+            float effGravity;
+
+            if (norm < hangStart)
+            {
+                effGravity = baseFallG * 0.86f;
+            }
+            else if (norm < hangEnd)
+            {
+                effGravity = baseFallG * 0.22f;
+                state.VelY = Mathf.Lerp(state.VelY, Mathf.Clamp(state.VelY, -0.6f, 0.9f), 1f - Mathf.Exp(-12f * dt));
+            }
+            else
+            {
+                effGravity = baseFallG * 1.24f;
+            }
+
+            float dy = NikoGravityPhysics.IntegrateVertical(state.VelY, effGravity, termVel, dt, out float nextVy);
+            state.VelY = nextVy;
+            state.AirVel = state.AttackDir * horizSpd;
+
+            Vector3 motion = new(state.AirVel.x * dt, dy, state.AirVel.z * dt);
+            CollisionFlags moveFlags = moveRoot != null ? moveRoot(motion) : CollisionFlags.None;
+            if ((moveFlags & CollisionFlags.Above) != 0 && state.VelY > 0f)
+            {
+                state.VelY = 0f;
+            }
+            if ((moveFlags & CollisionFlags.Sides) != 0)
+            {
+                launchHorizSpeed = Mathf.Min(launchHorizSpeed, 1.0f);
+                state.AirVel = state.AttackDir * launchHorizSpeed;
+                recoveryWallBlocked = true;
+            }
+
+            Vector3 rootPos = root != null ? root.position : (before + motion);
+            Quaternion rootRot = root != null ? root.rotation : Quaternion.Euler(0f, state.YawRad * Mathf.Rad2Deg, 0f);
+            state.FallPeakY = Mathf.Max(state.FallPeakY, rootPos.y);
+
+            if (!state.AttackImpactFired && norm >= contactNorm)
+            {
+                state.AttackImpactFired = true;
+                state.AttackHitstopT = ComboTornadoHitstopSec;
+
+                Vector3 impactWorld = rootPos + rootRot * contactLocalOffset;
+                cameraImpulse?.AddShake(0.38f);
+                cameraImpulse?.AddVerticalImpact(0.12f);
+                rig?.CloakPhysics?.AddCloakGust(1.45f);
+
+                OnAttackImpact?.Invoke(impactWorld, state.AttackDir);
+                DevLog.Event("Attack", "Impact", $"clip=ComboTornadoKick frame={contactF} pos=({impactWorld.x:F2},{impactWorld.y:F2},{impactWorld.z:F2})");
+            }
+
+            state.YawRad = Mathf.Atan2(state.AttackDir.x, state.AttackDir.z);
+            state.MoveDir = state.AttackDir;
+            state.SpeedMeter = horizSpd;
+            state.Airborne = true;
+            state.AttackWeight = 1f;
+
+            Vector3 probeOrigin = dy <= 0f
+                ? new Vector3(rootPos.x, Mathf.Max(before.y, rootPos.y), rootPos.z)
+                : rootPos;
+            float floorY = rootPos.y - 25f;
+            bool hasFloor = probeFloor != null && probeFloor(probeOrigin, out floorY);
+            if (hasFloor)
+            {
+                sampledFloorY = floorY;
+                state.JumpLift = Mathf.Max(0f, rootPos.y - floorY);
+
+                if (rootPos.y < floorY)
+                {
+                    snapRootY?.Invoke(floorY);
+                    rootPos = root != null ? root.position : new Vector3(rootPos.x, floorY, rootPos.z);
+                    if (norm < landNorm - 0.04f && state.VelY < 0f) state.VelY = 0f;
+                    state.JumpLift = 0f;
+                }
+
+                bool touchedGround = norm >= landNorm - 0.04f &&
+                    (NikoGravityPhysics.HasTouchedFloor(before.y, rootPos.y, state.VelY, true, floorY) ||
+                     ((moveFlags & CollisionFlags.Below) != 0 && state.VelY <= 0f && rootPos.y <= floorY + 0.08f) ||
+                     rootPos.y <= floorY + 0.08f);
+
+                if (touchedGround)
+                {
+                    snapRootY?.Invoke(floorY);
+                    state.AttackLandFired = true;
+                    state.Airborne = false;
+                    state.VelY = 0f;
+                    state.AirVel = Vector3.zero;
+                    state.JumpLift = 0f;
+                    if (norm < landNorm)
+                    {
+                        state.AttackTimer = landNorm * dur;
+                        norm = landNorm;
+                    }
+                    prevGroundedRootFwd = SampleComboTornadoRootForwardMeters(norm);
+
+                    cameraImpulse?.AddVerticalImpact(0.085f);
+                    rig?.CloakPhysics?.AddCloakGust(0.90f);
+                    dustVfx?.SpawnBurst(new Vector3(rootPos.x, floorY, rootPos.z), NikoDustBurstKind.Land, state.AttackDir, 1.30f);
+                    DevLog.Event("Attack", "ComboTornadoLand", $"norm={norm:F2}");
+                    return true;
+                }
+            }
+            else
+            {
+                state.JumpLift = 0f;
+            }
+
+            if (rawRatio < 1f) return true;
+
+            if (hasFloor && rootPos.y <= floorY + 0.16f)
+            {
+                snapRootY?.Invoke(floorY);
+                FinishAttackToGround(rig, root, cameraImpulse, dustVfx, liveInput, floorY, alreadyLandedVfx: false);
+                return false;
+            }
+
+            FinishAttackToAirborne(rig, rootPos);
+            return false;
+        }
+
+        private float SampleComboTornadoRootForwardMeters(float norm)
+        {
+            Vector2[] rootPts = library?.comboTornadoKickRoot;
+            if (rootPts == null || rootPts.Length == 0) return 0f;
+            Vector2 r = NikoAnimationLibrary.SampleRoot2D(rootPts, norm);
+            float scale = library.modelToWorldScale > 0.1f ? library.modelToWorldScale : 2.15501f;
+            return r.x * scale;
+        }
+
+        private bool HasActiveComboTornadoRoot()
+        {
+            return library != null && library.comboTornadoKickRoot != null && library.comboTornadoKickRoot.Length >= 2;
+        }
+
+        private Vector3 SimulateComboTornadoTrajectory(Vector3 startPos, Vector3 dir, float launchSpd, float dur, float takeoffNorm, float contactNorm)
+        {
+            float groundFwd = HasActiveComboTornadoRoot()
+                ? Mathf.Max(0f, SampleComboTornadoRootForwardMeters(takeoffNorm) - SampleComboTornadoRootForwardMeters(0f))
+                : launchSpd * 0.55f * (takeoffNorm * dur);
+            Vector3 takeoffPos = startPos + dir * groundFwd;
+            return SimulateAirTrajectoryToNorm(takeoffPos, dir, ComboTornadoLaunchUpVy, launchSpd, dur, takeoffNorm, contactNorm, contactNorm);
+        }
+
+        private Vector3 SimulateDekuSmashTrajectory(Vector3 startPos, Vector3 dir, float launchSpd, float dur, float takeoffNorm, float contactNorm)
+        {
+            float groundFwd = HasActiveDekuSmashRoot()
+                ? Mathf.Max(0f, SampleDekuSmashRootForwardMeters(takeoffNorm) - SampleDekuSmashRootForwardMeters(0f))
+                : launchSpd * 0.25f * (takeoffNorm * dur);
+            Vector3 pos = startPos + dir * groundFwd;
+
+            const int steps = 28;
+            float spanNorm = Mathf.Max(1e-4f, contactNorm - takeoffNorm);
+            float dtStep = (spanNorm * dur) / steps;
+            float baseFallG = cfg != null ? cfg.fallGravity : 28f;
+            float termVel = cfg != null ? cfg.terminalVel : -18f;
+            float hangStart = Mathf.Max(takeoffNorm + 0.12f, contactNorm - 0.24f);
+            float landNorm = library != null && library.dekuSmashPunchLastFrame > 0
+                ? Mathf.Clamp01(library.dekuSmashPunchLandFrame / (float)library.dekuSmashPunchLastFrame)
+                : 74f / 83f;
+
+            float vy = DekuLaunchUpVy;
+            for (int i = 0; i < steps; i++)
+            {
+                float norm = takeoffNorm + ((i + 0.5f) / steps) * spanNorm;
+                float hSpd = EvaluateDekuHorizSpeed(norm, launchSpd, takeoffNorm, contactNorm, landNorm);
+                float g = norm < hangStart ? baseFallG * 0.72f : baseFallG * 0.22f;
+                if (norm >= hangStart)
+                {
+                    vy = Mathf.Lerp(vy, Mathf.Clamp(vy, -0.4f, 0.8f), 1f - Mathf.Exp(-11f * dtStep));
+                }
+                float dy = NikoGravityPhysics.IntegrateVertical(vy, g, termVel, dtStep, out float nextVy);
+                vy = nextVy;
+                pos += dir * (hSpd * dtStep);
+                pos.y += dy;
+            }
+            return pos;
+        }
+
+        private void GetActiveKickMetrics(out int lastF, out int takeoffF, out int contactF, out Vector3 contactLocalOffset)
+        {
+            if (IsSmashPunchClip(state.AttackClip))
+            {
+                lastF = Mathf.Max(1, library.dekuSmashPunchLastFrame);
+                takeoffF = Mathf.Clamp(library.dekuSmashPunchTakeoffFrame, 1, lastF - 2);
+                contactF = Mathf.Clamp(library.dekuSmashPunchContactFrame, takeoffF + 1, lastF - 1);
+                contactLocalOffset = library.dekuSmashPunchContactLocalOffset;
+            }
+            else if (IsComboTornadoClip(state.AttackClip))
+            {
+                lastF = Mathf.Max(1, library.comboTornadoKickLastFrame);
+                takeoffF = Mathf.Clamp(library.comboTornadoKickTakeoffFrame, 1, lastF - 2);
+                contactF = Mathf.Clamp(library.comboTornadoKickContactFrame, takeoffF + 1, lastF - 1);
+                contactLocalOffset = library.comboTornadoKickContactLocalOffset;
+            }
+            else if (IsGroundedAttackClip(state.AttackClip))
+            {
+                lastF = Mathf.Max(1, library.groundedTornadoKickLastFrame);
+                takeoffF = Mathf.Clamp(library.groundedTornadoKickTakeoffFrame, 1, lastF - 2);
+                contactF = Mathf.Clamp(library.groundedTornadoKickContactFrame, takeoffF + 1, lastF - 1);
+                contactLocalOffset = state.AttackClip == NikoClipId.GroundedTornadoKickAlt
+                    ? library.groundedTornadoKickAltContactLocalOffset
+                    : library.groundedTornadoKickContactLocalOffset;
+            }
+            else
+            {
+                lastF = Mathf.Max(1, library.runningFlipKickLastFrame);
+                takeoffF = Mathf.Clamp(library.runningFlipKickTakeoffFrame, 1, lastF - 2);
+                contactF = Mathf.Clamp(library.runningFlipKickContactFrame, 1, lastF - 1);
+                contactLocalOffset = state.AttackClip == NikoClipId.RunningFlipKickAlt
+                    ? library.runningFlipKickAltContactLocalOffset
+                    : library.runningFlipKickContactLocalOffset;
+            }
+        }
+
+        private float SampleGroundedKickRootForwardMeters(float norm)
+        {
+            Vector2[] rootPts = library == null
+                ? null
+                : (state.AttackClip == NikoClipId.GroundedTornadoKickAlt && library.groundedTornadoKickAltRoot != null && library.groundedTornadoKickAltRoot.Length >= 2
+                    ? library.groundedTornadoKickAltRoot
+                    : library.groundedTornadoKickRoot);
+            if (rootPts == null || rootPts.Length == 0) return 0f;
+            Vector2 r = NikoAnimationLibrary.SampleRoot2D(rootPts, norm);
+            float scale = library.modelToWorldScale > 0.1f ? library.modelToWorldScale : 2.15501f;
+            return r.x * scale;
+        }
+
+        private bool HasActiveGroundedKickRoot()
+        {
+            if (library == null) return false;
+            if (state.AttackClip == NikoClipId.GroundedTornadoKickAlt &&
+                library.groundedTornadoKickAltRoot != null &&
+                library.groundedTornadoKickAltRoot.Length >= 2)
+            {
+                return true;
+            }
+            return library.groundedTornadoKickRoot != null && library.groundedTornadoKickRoot.Length >= 2;
+        }
+
         private Vector3 SimulateGroundedToAirTrajectory(Vector3 startPos, Vector3 dir, float launchSpd, float dur, float takeoffNorm, float contactNorm)
         {
             float groundFwd;
-            if (library != null && library.groundedTornadoKickRoot != null && library.groundedTornadoKickRoot.Length >= 2)
+            if (HasActiveGroundedKickRoot())
             {
                 groundFwd = Mathf.Max(0f, SampleGroundedKickRootForwardMeters(takeoffNorm) - SampleGroundedKickRootForwardMeters(0f));
             }
@@ -1275,7 +2662,7 @@ namespace Niko.Combat
                 poseInertia.Play("jump-out", ExitBlendSec);
             }
 
-            DevLog.Action("Attack", "Land", $"clip=RunningFlipKick evolvedKeep={state.GaitEvolved}");
+            DevLog.Action("Attack", "Land", $"clip={state.AttackClip} evolvedKeep={state.GaitEvolved}");
         }
 
         private void FinishAttackToAirborne(NikoRigController rig, Vector3 rootPos)
@@ -1309,7 +2696,7 @@ namespace Niko.Combat
                 poseInertia.Play("jump-out", ExitBlendSec);
             }
 
-            DevLog.Action("Attack", "ExitAirborne", $"clip=RunningFlipKick vy={state.VelY:F2}");
+            DevLog.Action("Attack", "ExitAirborne", $"clip={state.AttackClip} vy={state.VelY:F2}");
         }
 
         private static void ResetAnimeBoneScales(NikoRigController rig)
