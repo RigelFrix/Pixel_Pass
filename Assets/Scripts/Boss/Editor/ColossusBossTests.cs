@@ -115,5 +115,63 @@ namespace Niko.Boss.Editor
             Assert.AreEqual(1.00f, StylizedSkinnedSmear.ClassifyBoneLagWeight("RightHand"), 1e-4f);
             Assert.AreEqual(0.00f, StylizedSkinnedSmear.ClassifyBoneLagWeight("Head"), 1e-4f);
         }
+
+        [Test]
+        public void BossController_GiantScale_PlantsFeetDuringAttackAndTurnsHeavilyLikeEldenRingGiant()
+        {
+            GameObject bossGo = new("TestGiantBoss");
+            GameObject playerGo = new("TestPlayer");
+            ColossusBossConfig cfg = ScriptableObject.CreateInstance<ColossusBossConfig>();
+            try
+            {
+                GameObject hips = new("Hips");
+                hips.transform.SetParent(bossGo.transform, false);
+
+                // Match MovementGym giant scale (1.95x)
+                bossGo.transform.localScale = Vector3.one * 1.95f;
+                bossGo.transform.position = Vector3.zero;
+                bossGo.transform.rotation = Quaternion.identity; // facing +Z
+
+                // Player starts BEHIND the giant (-Z) inside giant melee distance (5.0m)
+                playerGo.transform.position = new Vector3(0f, 0f, -5.0f);
+
+                ColossusBossController ctrl = bossGo.AddComponent<ColossusBossController>();
+                ctrl.Configure(cfg, null, null);
+                UnityEditor.SerializedObject so = new(ctrl);
+                so.FindProperty("playerTarget").objectReferenceValue = playerGo.transform;
+                so.ApplyModifiedPropertiesWithoutUndo();
+
+                // 1. Player behind giant -> must NOT immediately start Punch; must pivot heavily in place at capped giant angular speed
+                for (int i = 0; i < 15; i++) ctrl.StepBoss(0.02f, i * 0.02f); // 0.30s
+                Assert.AreEqual(ColossusBossState.Idle, ctrl.ActiveState, "Giant must pivot toward flanking player before swinging.");
+                float turnedIn300ms = Mathf.Abs(Mathf.DeltaAngle(0f, ctrl.CurrentYawDeg));
+                Assert.Greater(turnedIn300ms, 3f, "Giant must actively pivot toward player behind it.");
+                Assert.Less(turnedIn300ms, 28f, "Giant rotation must feel heavy/capped rather than snapping instantly.");
+
+                // 2. Place player directly in front (+Z) at 5.5m (inside 1.95x scaled attackRange ~6.35m) -> starts planted combo
+                playerGo.transform.position = new Vector3(0f, 0f, 5.5f);
+                for (int i = 0; i < 40 && ctrl.ActiveState != ColossusBossState.Punch; i++)
+                {
+                    ctrl.StepBoss(0.02f, 0.40f + i * 0.02f);
+                }
+                Assert.AreEqual(ColossusBossState.Punch, ctrl.ActiveState, "Giant at 1.95x scale must attack inside scaled claw reach (5.5m).");
+
+                Vector3 plantedPos = bossGo.transform.position;
+                // Advance across Hit 1 wind-up + swing + Hit 2 wind-up while player sidesteps: giant MUST NOT slide horizontally!
+                playerGo.transform.position = new Vector3(4.5f, 0f, 4.0f);
+                for (int i = 0; i < 45; i++)
+                {
+                    ctrl.StepBoss(0.02f, 1.20f + i * 0.02f);
+                }
+                Vector2 flatDrift = new(bossGo.transform.position.x - plantedPos.x, bossGo.transform.position.z - plantedPos.z);
+                Assert.Less(flatDrift.magnitude, 0.01f, "Giant boss must keep its feet planted with zero horizontal sliding while attacking.");
+            }
+            finally
+            {
+                Object.DestroyImmediate(bossGo);
+                Object.DestroyImmediate(playerGo);
+                Object.DestroyImmediate(cfg);
+            }
+        }
     }
 }

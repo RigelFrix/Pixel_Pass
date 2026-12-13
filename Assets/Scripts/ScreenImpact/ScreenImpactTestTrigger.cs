@@ -17,7 +17,7 @@ public sealed class ScreenImpactTestTrigger : MonoBehaviour
     [Tooltip("Local-space offset from Impact Center (raise Y to move epicenter from feet toward chest).")]
     [SerializeField] private Vector3 impactCenterLocalOffset;
 
-    [SerializeField] private Key fireKey = Key.F;
+    [SerializeField] private Key fireKey = Key.G;
 
     [Tooltip("Dumps a pasteable state report to Console + Dev Log. None to disable.")]
     [SerializeField] private Key diagnosticsKey = Key.H;

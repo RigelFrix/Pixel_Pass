@@ -79,6 +79,7 @@ namespace Niko.Locomotion.Editor
             public int flipApexFrame;
             public int followThroughFrame;
             public int landFrame;
+            public int touchdownFrame;
             public int rollStartFrame;
             public int rollApexFrame;
             public int handPushFrame;
@@ -155,7 +156,7 @@ namespace Niko.Locomotion.Editor
 
         #endregion
 
-        private const string SessionVerifiedKey = "NikoJsonClipImporter.VerifiedV56";
+        private const string SessionVerifiedKey = "NikoJsonClipImporter.VerifiedV91";
         private static bool bootstrapScheduled;
 
         private static bool IsLibraryNewerThanLocalJsonData()
@@ -306,8 +307,93 @@ namespace Niko.Locomotion.Editor
                     existingLib.comboTornadoKickContactFrame == 29 &&
                     existingLib.comboTornadoKickLandFrame == 47 &&
                     Mathf.Abs(existingLib.comboTornadoKick.length - 1.3500f) < 0.05f &&
+                    existingLib.backflip360 != null &&
+                    Mathf.Abs(existingLib.backflip360.length - 1.8333f) < 0.05f &&
+                    existingLib.dodgeDuck != null &&
+                    existingLib.dodgeDuckMirror != null &&
+                    Mathf.Abs(existingLib.dodgeDuck.length - 1.3000f) < 0.05f &&
+                    existingLib.dodgeDuckLastFrame == 78 &&
+                    existingLib.dodgeDuckCancelFrame == 10 &&
+                    existingLib.dodgeDuckRoot?.Length > 1 &&
+                    existingLib.dodgeDuckAlt != null &&
+                    existingLib.dodgeDuckAltMirror != null &&
+                    Mathf.Abs(existingLib.dodgeDuckAlt.length - 1.3000f) < 0.05f &&
+                    existingLib.dodgeDuckAltLastFrame == 78 &&
+                    existingLib.dodgeDuckAltCancelFrame == 10 &&
+                    existingLib.dodgeDuckAltRoot?.Length > 1 &&
+                    existingLib.dodgeSkid != null &&
+                    existingLib.dodgeSkidMirror != null &&
+                    Mathf.Abs(existingLib.dodgeSkid.length - 1.3000f) < 0.05f &&
+                    existingLib.dodgeSkidLastFrame == 78 &&
+                    existingLib.dodgeSkidCancelFrame == 10 &&
+                    existingLib.dodgeSkidRoot?.Length > 1 &&
+                    existingLib.lockDiveRoll != null &&
+                    Mathf.Abs(existingLib.lockDiveRoll.length - 1.0500f) < 0.05f &&
+                    existingLib.lockDiveRollLastFrame == 63 &&
+                    existingLib.lockDiveRollCancelFrame == 50 &&
+                    existingLib.lockDiveRollRoot?.Length > 1 &&
+                    existingLib.lockDiveTwistFlip != null &&
+                    Mathf.Abs(existingLib.lockDiveTwistFlip.length - 0.8833f) < 0.05f &&
+                    existingLib.lockDiveTwistFlipLastFrame == 53 &&
+                    existingLib.lockDiveTwistFlipCancelFrame == 39 &&
+                    existingLib.lockDiveTwistFlipRoot?.Length > 1 &&
+                    existingLib.lockPerfectJump != null &&
+                    Mathf.Abs(existingLib.lockPerfectJump.length - 0.8500f) < 0.05f &&
+                    existingLib.lockPerfectJumpLastFrame == 51 &&
+                    existingLib.lockPerfectJumpCancelFrame == 37 &&
+                    existingLib.lockAirCorkscrewStart != null &&
+                    Mathf.Abs(existingLib.lockAirCorkscrewStart.length - 0.2167f) < 0.04f &&
+                    existingLib.lockAirCorkscrewStartLastFrame == 13 &&
+                    existingLib.lockAirCorkscrew != null &&
+                    Mathf.Abs(existingLib.lockAirCorkscrew.length - 0.2000f) < 0.04f &&
+                    existingLib.lockAirCorkscrewLastFrame == 12 &&
+                    existingLib.lockAirCorkscrew.isLooping &&
+                    existingLib.lockAirCorkscrewLand != null &&
+                    Mathf.Abs(existingLib.lockAirCorkscrewLand.length - 0.5667f) < 0.05f &&
+                    existingLib.lockAirCorkscrewLandLastFrame == 34 &&
+                    existingLib.lockAirCorkscrewLandTouchdownFrame == 14 &&
+                    existingLib.lockAirCorkscrewLandCancelFrame == 23 &&
+                    existingLib.dodgeLimbo != null &&
+                    existingLib.dodgeLimboMirror != null &&
+                    Mathf.Abs(existingLib.dodgeLimbo.length - 1.3000f) < 0.05f &&
+                    existingLib.dodgeLimboLastFrame == 78 &&
+                    existingLib.dodgeLimboCancelFrame == 10 &&
+                    existingLib.dodgeLimboRoot?.Length > 1 &&
+                    existingLib.blockCenter != null &&
+                    Mathf.Abs(existingLib.blockCenter.length - 0.5833f) < 0.04f &&
+                    existingLib.blockCenterLastFrame == 35 &&
+                    existingLib.blockCenterRoot?.Length > 1 &&
+                    existingLib.dodgeStep != null &&
+                    existingLib.dodgeStepMirror != null &&
+                    Mathf.Abs(existingLib.dodgeStep.length - 1.3000f) < 0.05f &&
+                    existingLib.dodgeStepLastFrame == 78 &&
+                    existingLib.dodgeStepCancelFrame == 10 &&
+                    existingLib.dodgeStepRoot?.Length > 1 &&
+                    existingLib.dodgeStepBack != null &&
+                    existingLib.dodgeStepBackMirror != null &&
+                    Mathf.Abs(existingLib.dodgeStepBack.length - 1.3333f) < 0.05f &&
+                    existingLib.dodgeStepBackLastFrame == 80 &&
+                    existingLib.dodgeStepBackCancelFrame == 10 &&
+                    existingLib.dodgeStepBackRoot?.Length > 1 &&
+                    existingLib.dodgeStepFwd != null &&
+                    existingLib.dodgeStepFwdMirror != null &&
+                    Mathf.Abs(existingLib.dodgeStepFwd.length - 0.5833f) < 0.04f &&
+                    existingLib.dodgeStepFwdLastFrame == 35 &&
+                    existingLib.dodgeStepFwdRoot?.Length > 1 &&
+                    existingLib.lockIdle != null &&
+                    Mathf.Abs(existingLib.lockIdle.length - 2.0000f) < 0.05f &&
+                    existingLib.lockJogB != null &&
+                    existingLib.lockJogL != null &&
+                    existingLib.lockJogR != null &&
+                    existingLib.lockJogFL != null &&
+                    existingLib.lockJogFR != null &&
+                    existingLib.lockJogBL != null &&
+                    existingLib.lockJogBR != null &&
+                    existingLib.lockRunL != null &&
+                    existingLib.lockRunR != null &&
+                    existingLib.lockRunB != null &&
                     existingLib.poseSamples != null &&
-                    existingLib.poseSamples.Count >= 52 &&
+                    existingLib.poseSamples.Count >= 74 &&
                     IsLibraryNewerThanLocalJsonData())
                 {
                     SessionState.SetBool(SessionVerifiedKey, true);
@@ -464,15 +550,23 @@ namespace Niko.Locomotion.Editor
             ClipFileDto hardLandDto = LoadClipDto(sourceDir, "hard-land.json");
             ClipFileDto rollDto = LoadClipDto(sourceDir, "roll.json");
 
+            string localDataDir = Path.Combine(Application.dataPath, "Characters", "Niko", "Data");
             LockOnFileDto lockOnFile = JsonUtility.FromJson<LockOnFileDto>(File.ReadAllText(Path.Combine(sourceDir, "lockon.json")));
-            ClipFileDto lockRunFDto = FindLockClip(lockOnFile, "runF");
-            ClipFileDto lockRunBDto = FindLockClip(lockOnFile, "runB");
-            ClipFileDto lockRunLDto = FindLockClip(lockOnFile, "runL");
-            ClipFileDto lockRunRDto = FindLockClip(lockOnFile, "runR");
+            ClipFileDto lockIdleDto = LoadClipDto(localDataDir, "lock-idle.json") ?? idleDto;
+            ClipFileDto lockJogBDto = LoadClipDto(localDataDir, "lock-jog-b.json") ?? FindLockClip(lockOnFile, "runB");
+            ClipFileDto lockJogLDto = LoadClipDto(localDataDir, "lock-jog-l.json") ?? FindLockClip(lockOnFile, "runL");
+            ClipFileDto lockJogRDto = LoadClipDto(localDataDir, "lock-jog-r.json") ?? FindLockClip(lockOnFile, "runR");
+            ClipFileDto lockJogFLDto = LoadClipDto(localDataDir, "lock-jog-fl.json") ?? jogDto;
+            ClipFileDto lockJogFRDto = LoadClipDto(localDataDir, "lock-jog-fr.json") ?? jogDto;
+            ClipFileDto lockJogBLDto = LoadClipDto(localDataDir, "lock-jog-bl.json") ?? lockJogBDto;
+            ClipFileDto lockJogBRDto = LoadClipDto(localDataDir, "lock-jog-br.json") ?? lockJogBDto;
+            ClipFileDto lockRunFDto = runDto ?? FindLockClip(lockOnFile, "runF");
+            ClipFileDto lockRunBDto = LoadClipDto(localDataDir, "lock-run-b.json") ?? FindLockClip(lockOnFile, "runB");
+            ClipFileDto lockRunLDto = LoadClipDto(localDataDir, "lock-run-l.json") ?? FindLockClip(lockOnFile, "runL");
+            ClipFileDto lockRunRDto = LoadClipDto(localDataDir, "lock-run-r.json") ?? FindLockClip(lockOnFile, "runR");
 
             // 12 authored RigelFrix climbing, hanging, shimmy & vault clips
             // (with local refined derivatives for climb-hang & climb-up preserving original assets)
-            string localDataDir = Path.Combine(Application.dataPath, "Characters", "Niko", "Data");
             ClipFileDto climbGrabDto = LoadClipDto(sourceDir, "climb-grab.json");
             ClipFileDto climbWallGrabDto = LoadClipDto(sourceDir, "climb-wall-grab.json");
             ClipFileDto climbHangDto = LoadClipDto(localDataDir, "climb-hang-refined.json") ?? LoadClipDto(sourceDir, "climb-hang.json");
@@ -496,6 +590,21 @@ namespace Niko.Locomotion.Editor
             ClipFileDto lowKickDto = LoadClipDto(localDataDir, "low-kick.json");
             ClipFileDto highKickDto = LoadClipDto(localDataDir, "high-kick.json");
             ClipFileDto comboTornadoKickDto = LoadClipDto(localDataDir, "combo-tornado-kick.json");
+            ClipFileDto backflip360Dto = LoadClipDto(localDataDir, "backflip-360.json");
+            ClipFileDto dodgeDuckDto = LoadClipDto(localDataDir, "dodge-duck.json");
+            ClipFileDto dodgeDuckAltDto = LoadClipDto(localDataDir, "dodge-duck-alt.json");
+            ClipFileDto dodgeSkidDto = LoadClipDto(localDataDir, "dodge-skid.json");
+            ClipFileDto lockDiveRollDto = LoadClipDto(localDataDir, "lock-dive-roll.json");
+            ClipFileDto lockDiveTwistFlipDto = LoadClipDto(localDataDir, "lock-dive-twist-flip.json");
+            ClipFileDto lockPerfectJumpDto = LoadClipDto(localDataDir, "lock-perfect-jump.json");
+            ClipFileDto lockAirCorkscrewStartDto = LoadClipDto(localDataDir, "lock-air-corkscrew-start.json");
+            ClipFileDto lockAirCorkscrewDto = LoadClipDto(localDataDir, "lock-air-corkscrew.json");
+            ClipFileDto lockAirCorkscrewLandDto = LoadClipDto(localDataDir, "lock-air-corkscrew-land.json");
+            ClipFileDto dodgeLimboDto = LoadClipDto(localDataDir, "dodge-limbo.json");
+            ClipFileDto blockCenterDto = LoadClipDto(localDataDir, "block-center.json");
+            ClipFileDto dodgeStepDto = LoadClipDto(localDataDir, "dodge-step.json");
+            ClipFileDto dodgeStepBackDto = LoadClipDto(localDataDir, "dodge-step-back.json");
+            ClipFileDto dodgeStepFwdDto = LoadClipDto(localDataDir, "dodge-step-fwd.json");
 
             // 4. Convert all 41 clips (33 authored + 8 sagittal mirrors) in memory
             Dictionary<NikoClipId, ConvertedClipData> converted = new();
@@ -518,6 +627,14 @@ namespace Niko.Locomotion.Editor
             AddClip(NikoClipId.Run, "Niko_Run", runDto, loop: true);
             AddClip(NikoClipId.Sprint, "Niko_Sprint", sprintDto, loop: true);
 
+            AddClip(NikoClipId.LockIdle, "Niko_LockIdle", lockIdleDto, loop: true);
+            AddClip(NikoClipId.LockJogB, "Niko_LockJogB", lockJogBDto, loop: true);
+            AddClip(NikoClipId.LockJogL, "Niko_LockJogL", lockJogLDto, loop: true);
+            AddClip(NikoClipId.LockJogR, "Niko_LockJogR", lockJogRDto, loop: true);
+            AddClip(NikoClipId.LockJogFL, "Niko_LockJogFL", lockJogFLDto, loop: true);
+            AddClip(NikoClipId.LockJogFR, "Niko_LockJogFR", lockJogFRDto, loop: true);
+            AddClip(NikoClipId.LockJogBL, "Niko_LockJogBL", lockJogBLDto, loop: true);
+            AddClip(NikoClipId.LockJogBR, "Niko_LockJogBR", lockJogBRDto, loop: true);
             AddClip(NikoClipId.LockRunF, "Niko_LockRunF", lockRunFDto, loop: true);
             AddClip(NikoClipId.LockRunB, "Niko_LockRunB", lockRunBDto, loop: true);
             AddClip(NikoClipId.LockRunL, "Niko_LockRunL", lockRunLDto, loop: true);
@@ -571,15 +688,46 @@ namespace Niko.Locomotion.Editor
             AddClip(NikoClipId.LowKick, "Niko_LowKick", lowKickDto, loop: false, mirror: false);
             AddClip(NikoClipId.HighKick, "Niko_HighKick", highKickDto, loop: false, mirror: false);
             AddClip(NikoClipId.ComboTornadoKick, "Niko_ComboTornadoKick", comboTornadoKickDto, loop: false, mirror: false);
+            AddClip(NikoClipId.Backflip360, "Niko_Backflip360", backflip360Dto, loop: false, mirror: false);
+            AddClip(NikoClipId.DodgeDuck, "Niko_DodgeDuck", dodgeDuckDto, loop: false, mirror: false);
+            AddClip(NikoClipId.DodgeDuckMirror, "Niko_DodgeDuckMirror", dodgeDuckDto, loop: false, mirror: true);
+            AddClip(NikoClipId.DodgeDuckAlt, "Niko_DodgeDuckAlt", dodgeDuckAltDto, loop: false, mirror: false);
+            AddClip(NikoClipId.DodgeDuckAltMirror, "Niko_DodgeDuckAltMirror", dodgeDuckAltDto, loop: false, mirror: true);
+            AddClip(NikoClipId.DodgeSkid, "Niko_DodgeSkid", dodgeSkidDto, loop: false, mirror: false);
+            AddClip(NikoClipId.DodgeSkidMirror, "Niko_DodgeSkidMirror", dodgeSkidDto, loop: false, mirror: true);
+            AddClip(NikoClipId.LockDiveRoll, "Niko_LockDiveRoll", lockDiveRollDto, loop: false, mirror: false);
+            AddClip(NikoClipId.LockDiveTwistFlip, "Niko_LockDiveTwistFlip", lockDiveTwistFlipDto, loop: false, mirror: false);
+            AddClip(NikoClipId.LockPerfectJump, "Niko_LockPerfectJump", lockPerfectJumpDto, loop: false, mirror: false);
+            AddClip(NikoClipId.LockAirCorkscrewStart, "Niko_LockAirCorkscrewStart", lockAirCorkscrewStartDto, loop: false, mirror: false);
+            AddClip(NikoClipId.LockAirCorkscrew, "Niko_LockAirCorkscrew", lockAirCorkscrewDto, loop: true, mirror: false);
+            AddClip(NikoClipId.LockAirCorkscrewLand, "Niko_LockAirCorkscrewLand", lockAirCorkscrewLandDto, loop: false, mirror: false);
+            AddClip(NikoClipId.DodgeLimbo, "Niko_DodgeLimbo", dodgeLimboDto, loop: false, mirror: false);
+            AddClip(NikoClipId.DodgeLimboMirror, "Niko_DodgeLimboMirror", dodgeLimboDto, loop: false, mirror: true);
+            AddClip(NikoClipId.BlockCenter, "Niko_BlockCenter", blockCenterDto, loop: false, mirror: false);
+            // step-side.fbx natively steps Right: un-mirrored -> DodgeStepMirror (D+F Right), sagittal mirror -> DodgeStep (A+F Left)
+            AddClip(NikoClipId.DodgeStep, "Niko_DodgeStep", dodgeStepDto, loop: false, mirror: true);
+            AddClip(NikoClipId.DodgeStepMirror, "Niko_DodgeStepMirror", dodgeStepDto, loop: false, mirror: false);
+            AddClip(NikoClipId.DodgeStepBack, "Niko_DodgeStepBack", dodgeStepBackDto, loop: false, mirror: false);
+            AddClip(NikoClipId.DodgeStepBackMirror, "Niko_DodgeStepBackMirror", dodgeStepBackDto, loop: false, mirror: true);
+            AddClip(NikoClipId.DodgeStepFwd, "Niko_DodgeStepFwd", dodgeStepFwdDto, loop: false, mirror: false);
+            AddClip(NikoClipId.DodgeStepFwdMirror, "Niko_DodgeStepFwdMirror", dodgeStepFwdDto, loop: false, mirror: true);
 
             // 5. Cross-clip quaternion hemisphere matching (1:1 with world-niko.js lines 1805-1865)
             MatchHemispherePair(converted, NikoClipId.Jog, NikoClipId.Idle);
             MatchHemispherePair(converted, NikoClipId.Run, NikoClipId.Idle);
             MatchHemispherePair(converted, NikoClipId.Sprint, NikoClipId.Idle);
-            MatchHemispherePair(converted, NikoClipId.LockRunF, NikoClipId.Idle);
-            MatchHemispherePair(converted, NikoClipId.LockRunB, NikoClipId.Idle);
-            MatchHemispherePair(converted, NikoClipId.LockRunL, NikoClipId.Idle);
-            MatchHemispherePair(converted, NikoClipId.LockRunR, NikoClipId.Idle);
+            MatchHemispherePair(converted, NikoClipId.LockIdle, NikoClipId.Idle);
+            MatchHemispherePair(converted, NikoClipId.LockJogB, NikoClipId.Jog);
+            MatchHemispherePair(converted, NikoClipId.LockJogL, NikoClipId.Jog);
+            MatchHemispherePair(converted, NikoClipId.LockJogR, NikoClipId.Jog);
+            MatchHemispherePair(converted, NikoClipId.LockJogFL, NikoClipId.Jog);
+            MatchHemispherePair(converted, NikoClipId.LockJogFR, NikoClipId.Jog);
+            MatchHemispherePair(converted, NikoClipId.LockJogBL, NikoClipId.Jog);
+            MatchHemispherePair(converted, NikoClipId.LockJogBR, NikoClipId.Jog);
+            MatchHemispherePair(converted, NikoClipId.LockRunF, NikoClipId.Run);
+            MatchHemispherePair(converted, NikoClipId.LockRunB, NikoClipId.Run);
+            MatchHemispherePair(converted, NikoClipId.LockRunL, NikoClipId.Run);
+            MatchHemispherePair(converted, NikoClipId.LockRunR, NikoClipId.Run);
             MatchHemispherePair(converted, NikoClipId.Stop, NikoClipId.Idle);
             MatchHemispherePair(converted, NikoClipId.StopMirror, NikoClipId.Idle);
             MatchHemispherePair(converted, NikoClipId.Turn180, NikoClipId.Sprint);
@@ -626,6 +774,28 @@ namespace Niko.Locomotion.Editor
             MatchHemispherePair(converted, NikoClipId.LowKick, NikoClipId.Idle);
             MatchHemispherePair(converted, NikoClipId.HighKick, NikoClipId.LowKick);
             MatchHemispherePair(converted, NikoClipId.ComboTornadoKick, NikoClipId.HighKick);
+            MatchHemispherePair(converted, NikoClipId.Backflip360, NikoClipId.Idle);
+            MatchHemispherePair(converted, NikoClipId.DodgeDuck, NikoClipId.LockIdle);
+            MatchHemispherePair(converted, NikoClipId.DodgeDuckMirror, NikoClipId.LockIdle);
+            MatchHemispherePair(converted, NikoClipId.DodgeDuckAlt, NikoClipId.LockIdle);
+            MatchHemispherePair(converted, NikoClipId.DodgeDuckAltMirror, NikoClipId.LockIdle);
+            MatchHemispherePair(converted, NikoClipId.DodgeSkid, NikoClipId.LockIdle);
+            MatchHemispherePair(converted, NikoClipId.DodgeSkidMirror, NikoClipId.LockIdle);
+            MatchHemispherePair(converted, NikoClipId.LockDiveRoll, NikoClipId.LockIdle);
+            MatchHemispherePair(converted, NikoClipId.LockDiveTwistFlip, NikoClipId.LockIdle);
+            MatchHemispherePair(converted, NikoClipId.LockPerfectJump, NikoClipId.LockIdle);
+            MatchHemispherePair(converted, NikoClipId.LockAirCorkscrewStart, NikoClipId.LockIdle);
+            MatchHemispherePair(converted, NikoClipId.LockAirCorkscrew, NikoClipId.LockIdle);
+            MatchHemispherePair(converted, NikoClipId.LockAirCorkscrewLand, NikoClipId.LockIdle);
+            MatchHemispherePair(converted, NikoClipId.DodgeLimbo, NikoClipId.LockIdle);
+            MatchHemispherePair(converted, NikoClipId.DodgeLimboMirror, NikoClipId.LockIdle);
+            MatchHemispherePair(converted, NikoClipId.BlockCenter, NikoClipId.LockIdle);
+            MatchHemispherePair(converted, NikoClipId.DodgeStep, NikoClipId.LockIdle);
+            MatchHemispherePair(converted, NikoClipId.DodgeStepMirror, NikoClipId.LockIdle);
+            MatchHemispherePair(converted, NikoClipId.DodgeStepBack, NikoClipId.LockIdle);
+            MatchHemispherePair(converted, NikoClipId.DodgeStepBackMirror, NikoClipId.LockIdle);
+            MatchHemispherePair(converted, NikoClipId.DodgeStepFwd, NikoClipId.LockIdle);
+            MatchHemispherePair(converted, NikoClipId.DodgeStepFwdMirror, NikoClipId.LockIdle);
 
             // 6. Write all 27 native Unity .anim assets and bake pose-match tables
             Dictionary<NikoClipId, AnimationClip> savedClips = new();
@@ -646,6 +816,14 @@ namespace Niko.Locomotion.Editor
             library.jog = GetSaved(savedClips, NikoClipId.Jog);
             library.run = GetSaved(savedClips, NikoClipId.Run);
             library.sprint = GetSaved(savedClips, NikoClipId.Sprint);
+            library.lockIdle = GetSaved(savedClips, NikoClipId.LockIdle);
+            library.lockJogB = GetSaved(savedClips, NikoClipId.LockJogB);
+            library.lockJogL = GetSaved(savedClips, NikoClipId.LockJogL);
+            library.lockJogR = GetSaved(savedClips, NikoClipId.LockJogR);
+            library.lockJogFL = GetSaved(savedClips, NikoClipId.LockJogFL);
+            library.lockJogFR = GetSaved(savedClips, NikoClipId.LockJogFR);
+            library.lockJogBL = GetSaved(savedClips, NikoClipId.LockJogBL);
+            library.lockJogBR = GetSaved(savedClips, NikoClipId.LockJogBR);
             library.lockRunF = GetSaved(savedClips, NikoClipId.LockRunF);
             library.lockRunB = GetSaved(savedClips, NikoClipId.LockRunB);
             library.lockRunL = GetSaved(savedClips, NikoClipId.LockRunL);
@@ -816,6 +994,67 @@ namespace Niko.Locomotion.Editor
                 ? new Vector3(comboTornadoKickDto.contactLocalOffset[0], comboTornadoKickDto.contactLocalOffset[1], comboTornadoKickDto.contactLocalOffset[2])
                 : new Vector3(-0.3351f, 2.1419f, 0.8501f);
             library.comboTornadoKickRoot = ExtractRoot2D(comboTornadoKickDto?.root);
+            library.backflip360 = GetSaved(savedClips, NikoClipId.Backflip360);
+            library.dodgeDuck = GetSaved(savedClips, NikoClipId.DodgeDuck);
+            library.dodgeDuckMirror = GetSaved(savedClips, NikoClipId.DodgeDuckMirror);
+            library.dodgeDuckLastFrame = dodgeDuckDto != null && dodgeDuckDto.lastFrame > 0 ? dodgeDuckDto.lastFrame : 78;
+            library.dodgeDuckCancelFrame = dodgeDuckDto != null && dodgeDuckDto.cancelFrame > 0 ? dodgeDuckDto.cancelFrame : 10;
+            library.dodgeDuckRoot = ExtractRoot2D(dodgeDuckDto?.root);
+            library.dodgeDuckAlt = GetSaved(savedClips, NikoClipId.DodgeDuckAlt);
+            library.dodgeDuckAltMirror = GetSaved(savedClips, NikoClipId.DodgeDuckAltMirror);
+            library.dodgeDuckAltLastFrame = dodgeDuckAltDto != null && dodgeDuckAltDto.lastFrame > 0 ? dodgeDuckAltDto.lastFrame : 78;
+            library.dodgeDuckAltCancelFrame = dodgeDuckAltDto != null && dodgeDuckAltDto.cancelFrame > 0 ? dodgeDuckAltDto.cancelFrame : 10;
+            library.dodgeDuckAltRoot = ExtractRoot2D(dodgeDuckAltDto?.root);
+            library.dodgeSkid = GetSaved(savedClips, NikoClipId.DodgeSkid);
+            library.dodgeSkidMirror = GetSaved(savedClips, NikoClipId.DodgeSkidMirror);
+            library.dodgeSkidLastFrame = dodgeSkidDto != null && dodgeSkidDto.lastFrame > 0 ? dodgeSkidDto.lastFrame : 78;
+            library.dodgeSkidCancelFrame = dodgeSkidDto != null && dodgeSkidDto.cancelFrame > 0 ? dodgeSkidDto.cancelFrame : 10;
+            library.dodgeSkidRoot = ExtractRoot2D(dodgeSkidDto?.root);
+            library.lockDiveRoll = GetSaved(savedClips, NikoClipId.LockDiveRoll);
+            library.lockDiveRollLastFrame = lockDiveRollDto != null && lockDiveRollDto.lastFrame > 0 ? lockDiveRollDto.lastFrame : 63;
+            library.lockDiveRollCancelFrame = lockDiveRollDto != null && lockDiveRollDto.cancelFrame > 0 ? lockDiveRollDto.cancelFrame : 50;
+            library.lockDiveRollRoot = ExtractRoot2D(lockDiveRollDto?.root);
+            library.lockDiveTwistFlip = GetSaved(savedClips, NikoClipId.LockDiveTwistFlip);
+            library.lockDiveTwistFlipLastFrame = lockDiveTwistFlipDto != null && lockDiveTwistFlipDto.lastFrame > 0 ? lockDiveTwistFlipDto.lastFrame : 53;
+            library.lockDiveTwistFlipCancelFrame = lockDiveTwistFlipDto != null && lockDiveTwistFlipDto.cancelFrame > 0 ? lockDiveTwistFlipDto.cancelFrame : 39;
+            library.lockDiveTwistFlipRoot = ExtractRoot2D(lockDiveTwistFlipDto?.root);
+            library.lockPerfectJump = GetSaved(savedClips, NikoClipId.LockPerfectJump);
+            library.lockPerfectJumpLastFrame = lockPerfectJumpDto != null && lockPerfectJumpDto.lastFrame > 0 ? lockPerfectJumpDto.lastFrame : 51;
+            library.lockPerfectJumpCancelFrame = lockPerfectJumpDto != null && lockPerfectJumpDto.cancelFrame > 0 ? lockPerfectJumpDto.cancelFrame : 37;
+            library.lockAirCorkscrewStart = GetSaved(savedClips, NikoClipId.LockAirCorkscrewStart);
+            library.lockAirCorkscrewStartLastFrame = lockAirCorkscrewStartDto != null && lockAirCorkscrewStartDto.lastFrame > 0 ? lockAirCorkscrewStartDto.lastFrame : 13;
+            library.lockAirCorkscrew = GetSaved(savedClips, NikoClipId.LockAirCorkscrew);
+            library.lockAirCorkscrewLastFrame = lockAirCorkscrewDto != null && lockAirCorkscrewDto.lastFrame > 0 ? lockAirCorkscrewDto.lastFrame : 12;
+            library.lockAirCorkscrewCancelFrame = 0;
+            library.lockAirCorkscrewRoot = ExtractRoot2D(lockAirCorkscrewDto?.root);
+            library.lockAirCorkscrewLand = GetSaved(savedClips, NikoClipId.LockAirCorkscrewLand);
+            library.lockAirCorkscrewLandLastFrame = lockAirCorkscrewLandDto != null && lockAirCorkscrewLandDto.lastFrame > 0 ? lockAirCorkscrewLandDto.lastFrame : 34;
+            library.lockAirCorkscrewLandTouchdownFrame = lockAirCorkscrewLandDto != null && lockAirCorkscrewLandDto.touchdownFrame > 0 ? lockAirCorkscrewLandDto.touchdownFrame : 14;
+            library.lockAirCorkscrewLandCancelFrame = lockAirCorkscrewLandDto != null && lockAirCorkscrewLandDto.cancelFrame > 0 ? lockAirCorkscrewLandDto.cancelFrame : 23;
+            library.dodgeLimbo = GetSaved(savedClips, NikoClipId.DodgeLimbo);
+            library.dodgeLimboMirror = GetSaved(savedClips, NikoClipId.DodgeLimboMirror);
+            library.dodgeLimboLastFrame = dodgeLimboDto != null && dodgeLimboDto.lastFrame > 0 ? dodgeLimboDto.lastFrame : 78;
+            library.dodgeLimboCancelFrame = dodgeLimboDto != null && dodgeLimboDto.cancelFrame > 0 ? dodgeLimboDto.cancelFrame : 10;
+            library.dodgeLimboRoot = ExtractRoot2D(dodgeLimboDto?.root);
+            library.blockCenter = GetSaved(savedClips, NikoClipId.BlockCenter);
+            library.blockCenterLastFrame = blockCenterDto != null && blockCenterDto.lastFrame > 0 ? blockCenterDto.lastFrame : 35;
+            library.blockCenterCancelFrame = blockCenterDto != null && blockCenterDto.cancelFrame > 0 ? blockCenterDto.cancelFrame : 20;
+            library.blockCenterRoot = ExtractRoot2D(blockCenterDto?.root);
+            library.dodgeStep = GetSaved(savedClips, NikoClipId.DodgeStep);
+            library.dodgeStepMirror = GetSaved(savedClips, NikoClipId.DodgeStepMirror);
+            library.dodgeStepLastFrame = dodgeStepDto != null && dodgeStepDto.lastFrame > 0 ? dodgeStepDto.lastFrame : 78;
+            library.dodgeStepCancelFrame = dodgeStepDto != null && dodgeStepDto.cancelFrame > 0 ? dodgeStepDto.cancelFrame : 10;
+            library.dodgeStepRoot = ExtractRoot2D(dodgeStepDto?.root);
+            library.dodgeStepBack = GetSaved(savedClips, NikoClipId.DodgeStepBack);
+            library.dodgeStepBackMirror = GetSaved(savedClips, NikoClipId.DodgeStepBackMirror);
+            library.dodgeStepBackLastFrame = dodgeStepBackDto != null && dodgeStepBackDto.lastFrame > 0 ? dodgeStepBackDto.lastFrame : 80;
+            library.dodgeStepBackCancelFrame = dodgeStepBackDto != null && dodgeStepBackDto.cancelFrame > 0 ? dodgeStepBackDto.cancelFrame : 10;
+            library.dodgeStepBackRoot = ExtractRoot2D(dodgeStepBackDto?.root);
+            library.dodgeStepFwd = GetSaved(savedClips, NikoClipId.DodgeStepFwd);
+            library.dodgeStepFwdMirror = GetSaved(savedClips, NikoClipId.DodgeStepFwdMirror);
+            library.dodgeStepFwdLastFrame = dodgeStepFwdDto != null && dodgeStepFwdDto.lastFrame > 0 ? dodgeStepFwdDto.lastFrame : 35;
+            library.dodgeStepFwdCancelFrame = dodgeStepFwdDto != null && dodgeStepFwdDto.cancelFrame > 0 ? dodgeStepFwdDto.cancelFrame : 24;
+            library.dodgeStepFwdRoot = ExtractRoot2D(dodgeStepFwdDto?.root);
 
             library.poseSamples = poseTables;
             library.InvalidateCache();

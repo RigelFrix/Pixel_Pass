@@ -58,6 +58,36 @@ namespace Niko.Locomotion
         LowKick = 49,
         HighKick = 50,
         ComboTornadoKick = 51,
+        Backflip360 = 52,
+        LockIdle = 53,
+        LockJogB = 54,
+        LockJogL = 55,
+        LockJogR = 56,
+        LockJogFL = 57,
+        LockJogFR = 58,
+        LockJogBL = 59,
+        LockJogBR = 60,
+        DodgeDuck = 61,
+        DodgeDuckMirror = 62,
+        DodgeLimbo = 63,
+        DodgeLimboMirror = 64,
+        BlockCenter = 65,
+        DodgeStep = 66,
+        DodgeStepMirror = 67,
+        DodgeStepBack = 68,
+        DodgeStepBackMirror = 69,
+        DodgeStepFwd = 70,
+        DodgeStepFwdMirror = 71,
+        DodgeDuckAlt = 72,
+        DodgeDuckAltMirror = 73,
+        DodgeSkid = 74,
+        DodgeSkidMirror = 75,
+        LockDiveRoll = 76,
+        LockDiveTwistFlip = 77,
+        LockPerfectJump = 78,
+        LockAirCorkscrew = 79,
+        LockAirCorkscrewStart = 80,
+        LockAirCorkscrewLand = 81,
     }
 
     [Serializable]
@@ -111,7 +141,15 @@ namespace Niko.Locomotion
         public AnimationClip run;
         public AnimationClip sprint;
 
-        [Header("Lock-On 4-Dir Run Strafes")]
+        [Header("Lock-On 8-Dir Jog & Run Strafes")]
+        public AnimationClip lockIdle;
+        public AnimationClip lockJogB;
+        public AnimationClip lockJogL;
+        public AnimationClip lockJogR;
+        public AnimationClip lockJogFL;
+        public AnimationClip lockJogFR;
+        public AnimationClip lockJogBL;
+        public AnimationClip lockJogBR;
         public AnimationClip lockRunF;
         public AnimationClip lockRunB;
         public AnimationClip lockRunL;
@@ -279,6 +317,71 @@ namespace Niko.Locomotion
         public Vector3 comboTornadoKickContactLocalOffset = new(-0.3351f, 2.1419f, 0.8501f);
         public Vector2[] comboTornadoKickRoot;
 
+        [Header("360 Backflip Stunt Test (Key.B)")]
+        public AnimationClip backflip360;
+
+        [Header("Lock-On Perfect Duck, Limbo, Block & Acrobatic Step (Key.F)")]
+        public AnimationClip dodgeDuck;
+        public AnimationClip dodgeDuckMirror;
+        public int dodgeDuckLastFrame = 78;
+        public int dodgeDuckCancelFrame = 10;
+        public Vector2[] dodgeDuckRoot;
+        public AnimationClip dodgeDuckAlt;
+        public AnimationClip dodgeDuckAltMirror;
+        public int dodgeDuckAltLastFrame = 78;
+        public int dodgeDuckAltCancelFrame = 10;
+        public Vector2[] dodgeDuckAltRoot;
+        public AnimationClip dodgeSkid;
+        public AnimationClip dodgeSkidMirror;
+        public int dodgeSkidLastFrame = 78;
+        public int dodgeSkidCancelFrame = 10;
+        public Vector2[] dodgeSkidRoot;
+        public AnimationClip lockDiveRoll;
+        public int lockDiveRollLastFrame = 63;
+        public int lockDiveRollCancelFrame = 50;
+        public Vector2[] lockDiveRollRoot;
+        public AnimationClip lockDiveTwistFlip;
+        public int lockDiveTwistFlipLastFrame = 53;
+        public int lockDiveTwistFlipCancelFrame = 39;
+        public Vector2[] lockDiveTwistFlipRoot;
+        public AnimationClip lockPerfectJump;
+        public int lockPerfectJumpLastFrame = 51;
+        public int lockPerfectJumpCancelFrame = 37;
+        public AnimationClip lockAirCorkscrewStart;
+        public int lockAirCorkscrewStartLastFrame = 13;
+        public AnimationClip lockAirCorkscrew;
+        public int lockAirCorkscrewLastFrame = 12;
+        public int lockAirCorkscrewCancelFrame = 0;
+        public Vector2[] lockAirCorkscrewRoot;
+        public AnimationClip lockAirCorkscrewLand;
+        public int lockAirCorkscrewLandLastFrame = 34;
+        public int lockAirCorkscrewLandTouchdownFrame = 14;
+        public int lockAirCorkscrewLandCancelFrame = 23;
+        public AnimationClip dodgeLimbo;
+        public AnimationClip dodgeLimboMirror;
+        public int dodgeLimboLastFrame = 78;
+        public int dodgeLimboCancelFrame = 10;
+        public Vector2[] dodgeLimboRoot;
+        public AnimationClip blockCenter;
+        public int blockCenterLastFrame = 35;
+        public int blockCenterCancelFrame = 20;
+        public Vector2[] blockCenterRoot;
+        public AnimationClip dodgeStep;
+        public AnimationClip dodgeStepMirror;
+        public int dodgeStepLastFrame = 78;
+        public int dodgeStepCancelFrame = 10;
+        public Vector2[] dodgeStepRoot;
+        public AnimationClip dodgeStepBack;
+        public AnimationClip dodgeStepBackMirror;
+        public int dodgeStepBackLastFrame = 80;
+        public int dodgeStepBackCancelFrame = 10;
+        public Vector2[] dodgeStepBackRoot;
+        public AnimationClip dodgeStepFwd;
+        public AnimationClip dodgeStepFwdMirror;
+        public int dodgeStepFwdLastFrame = 35;
+        public int dodgeStepFwdCancelFrame = 24;
+        public Vector2[] dodgeStepFwdRoot;
+
         [Header("Pre-Baked Phase Match & End-Pose Tables (Auto-Built by Importer)")]
         public List<NikoClipPoseSamples> poseSamples = new();
 
@@ -315,6 +418,14 @@ namespace Niko.Locomotion
                 case NikoClipId.LockRunB: return lockRunB;
                 case NikoClipId.LockRunL: return lockRunL;
                 case NikoClipId.LockRunR: return lockRunR;
+                case NikoClipId.LockIdle: return lockIdle;
+                case NikoClipId.LockJogB: return lockJogB;
+                case NikoClipId.LockJogL: return lockJogL;
+                case NikoClipId.LockJogR: return lockJogR;
+                case NikoClipId.LockJogFL: return lockJogFL;
+                case NikoClipId.LockJogFR: return lockJogFR;
+                case NikoClipId.LockJogBL: return lockJogBL;
+                case NikoClipId.LockJogBR: return lockJogBR;
                 case NikoClipId.ClimbGrab: return climbGrab;
                 case NikoClipId.ClimbWallGrab: return climbWallGrab;
                 case NikoClipId.ClimbHang: return climbHang;
@@ -340,6 +451,28 @@ namespace Niko.Locomotion
                 case NikoClipId.LowKick: return lowKick?.clip;
                 case NikoClipId.HighKick: return highKick?.clip;
                 case NikoClipId.ComboTornadoKick: return comboTornadoKick;
+                case NikoClipId.Backflip360: return backflip360;
+                case NikoClipId.DodgeDuck: return dodgeDuck;
+                case NikoClipId.DodgeDuckMirror: return dodgeDuckMirror;
+                case NikoClipId.DodgeDuckAlt: return dodgeDuckAlt;
+                case NikoClipId.DodgeDuckAltMirror: return dodgeDuckAltMirror;
+                case NikoClipId.DodgeSkid: return dodgeSkid;
+                case NikoClipId.DodgeSkidMirror: return dodgeSkidMirror;
+                case NikoClipId.LockDiveRoll: return lockDiveRoll;
+                case NikoClipId.LockDiveTwistFlip: return lockDiveTwistFlip;
+                case NikoClipId.LockPerfectJump: return lockPerfectJump;
+                case NikoClipId.LockAirCorkscrew: return lockAirCorkscrew;
+                case NikoClipId.LockAirCorkscrewStart: return lockAirCorkscrewStart;
+                case NikoClipId.LockAirCorkscrewLand: return lockAirCorkscrewLand;
+                case NikoClipId.DodgeLimbo: return dodgeLimbo;
+                case NikoClipId.DodgeLimboMirror: return dodgeLimboMirror;
+                case NikoClipId.BlockCenter: return blockCenter;
+                case NikoClipId.DodgeStep: return dodgeStep;
+                case NikoClipId.DodgeStepMirror: return dodgeStepMirror;
+                case NikoClipId.DodgeStepBack: return dodgeStepBack;
+                case NikoClipId.DodgeStepBackMirror: return dodgeStepBackMirror;
+                case NikoClipId.DodgeStepFwd: return dodgeStepFwd;
+                case NikoClipId.DodgeStepFwdMirror: return dodgeStepFwdMirror;
                 default: return null;
             }
         }

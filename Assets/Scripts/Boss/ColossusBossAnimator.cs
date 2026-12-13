@@ -129,7 +129,9 @@ namespace Niko.Boss
             float time,
             float runPhase,
             float punchTime,
-            bool comboHit2 = true)
+            bool comboHit2 = true,
+            float turnPivotNorm = 0f,
+            float turnStepPhase = 0f)
         {
             ColossusBossPose pose = new ColossusBossPose
             {
@@ -286,20 +288,40 @@ namespace Niko.Boss
                 return pose;
             }
 
-            // DEFAULT: IDLE (slow tectonic heave & ominous head scan)
+            // DEFAULT: IDLE (slow tectonic heave, ominous head scan & optional heavy giant turn-in-place pivot steps)
             float heave = Mathf.Sin(time * 1.25f);
             float scan = Mathf.Sin(time * 0.65f);
-            pose.Spine = new Vector3(0.08f + heave * 0.022f, 0.04f + scan * 0.04f, 0f);
-            pose.Spine1 = new Vector3(0.07f + heave * 0.020f, 0.04f + scan * 0.03f, 0f);
-            pose.Spine2 = new Vector3(0.06f + heave * 0.025f, 0.04f + scan * 0.03f, 0f);
+            float turnAbs = Mathf.Clamp01(Mathf.Abs(turnPivotNorm));
+            float turnSignThree = -Mathf.Clamp(turnPivotNorm, -1f, 1f); // Three.js +Y yaw turns LEFT; Unity +yaw turns RIGHT
+
+            pose.Spine = new Vector3(0.08f + heave * 0.022f, 0.04f + scan * 0.04f + turnSignThree * 0.14f, turnSignThree * 0.05f);
+            pose.Spine1 = new Vector3(0.07f + heave * 0.020f, 0.04f + scan * 0.03f + turnSignThree * 0.16f, turnSignThree * 0.04f);
+            pose.Spine2 = new Vector3(0.06f + heave * 0.025f, 0.04f + scan * 0.03f + turnSignThree * 0.20f, 0f);
             pose.Neck = new Vector3(-0.08f - heave * 0.018f, -0.04f - scan * 0.06f, 0f);
             pose.Head = new Vector3(-0.08f - heave * 0.018f, -0.04f - scan * 0.08f, 0f);
-            pose.LeftShoulder = new Vector3(0f, 0f, 0.04f + heave * 0.015f);
+            pose.LeftShoulder = new Vector3(0f, turnSignThree * 0.06f, 0.04f + heave * 0.015f);
             pose.LeftArm = new Vector3(-0.24f - heave * 0.025f, -0.16f, 0.22f + heave * 0.02f);
             pose.LeftForeArm = new Vector3(-0.42f - heave * 0.03f, 0f, 0.14f);
-            pose.RightShoulder = new Vector3(0f, 0f, -0.04f - heave * 0.015f);
+            pose.RightShoulder = new Vector3(0f, turnSignThree * 0.06f, -0.04f - heave * 0.015f);
             pose.RightArm = new Vector3(-0.20f - heave * 0.025f, 0.14f, -0.22f - heave * 0.02f);
             pose.RightForeArm = new Vector3(-0.46f - heave * 0.03f, 0f, -0.14f);
+
+            if (turnAbs > 0.05f)
+            {
+                // Heavy stomping pivot weight-shift while turning in place so the giant visibly steps around
+                float ps = Mathf.Sin(turnStepPhase);
+                float pc = Mathf.Cos(turnStepPhase);
+                float liftL = Mathf.Max(0f, ps) * turnAbs;
+                float liftR = Mathf.Max(0f, -ps) * turnAbs;
+                pose.HipsPos = new Vector3(pc * 0.020f * turnAbs, PlantedHipsPos.y - 0.016f * turnAbs + Mathf.Abs(ps) * 0.014f * turnAbs, 0f);
+                pose.Hips = new Vector3(PlantedHips.x + 0.04f * turnAbs, PlantedHips.y - turnSignThree * 0.08f, pc * 0.055f * turnAbs);
+                pose.LeftUpLeg = PlantedLeftUpLeg + new Vector3(-liftL * 0.26f, 0f, 0f);
+                pose.LeftLeg = PlantedLeftLeg + new Vector3(liftL * 0.34f, 0f, 0f);
+                pose.LeftFoot = PlantedLeftFoot + new Vector3(-liftL * 0.08f, 0f, 0f);
+                pose.RightUpLeg = PlantedRightUpLeg + new Vector3(-liftR * 0.26f, 0f, 0f);
+                pose.RightLeg = PlantedRightLeg + new Vector3(liftR * 0.34f, 0f, 0f);
+                pose.RightFoot = PlantedRightFoot + new Vector3(-liftR * 0.08f, 0f, 0f);
+            }
             return pose;
         }
 

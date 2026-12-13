@@ -17,9 +17,18 @@ MonoBehaviour:
   pursuitStopDist: 2.65
   engageMaxRange: 14
   homeReturnDist: 0.4
+  allowAttackLungeMovement: 0
   preSwingPushSpeed: 2.6
   preSwingStopDist: 2.05
-  punchDuration: 2.45
+  idleTurnSpeedDeg: 72
+  pursuitTurnSpeedDeg: 82
+  windupTurnSpeedDeg: 38
+  recoveryTurnSpeedDeg: 22
+  yawAccelDegPerSec2: 220
+  attackStartMaxAngleDeg: 42
+  giantAttackSpeedScale: 1.05
+  swingSpeedMultiplier: 1.32
+  punchDuration: 2.35
   comboCooldown: 0.8
   enableSecondHit: 1
   colliderRadius: 0.85

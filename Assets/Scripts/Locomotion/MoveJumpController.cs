@@ -144,7 +144,7 @@ namespace Niko.Locomotion
             hips.position = worldPos;
         }
 
-        public string RejectReason(bool hasLockTarget)
+        public string RejectReason(bool hasLockTarget, bool hasMoveInput = false)
         {
             if (library.GetClip(NikoClipId.Jump) == null) return "no-clip";
             if (state.Jumping) return "busy-jump";
@@ -154,24 +154,26 @@ namespace Niko.Locomotion
             if (state.Rolling) return "busy-roll";
             if (state.Turning180 && !turnLoco.CanCancel()) return "busy-180";
             if (landingLoco.IsActive && !landingLoco.CanCancel()) return "busy-hardland";
-            if (hasLockTarget) return "lock";
+            if (hasLockTarget && hasMoveInput) return "lock-dir";
             if (state.Stopping && !(state.StopHoldSprint || state.StopTimer >= 0.08f)) return "busy-stop";
             return null;
         }
 
         public bool Request(NikoRigController rig, Transform root, Vector3 liveInput, bool hasLockTarget)
         {
+            bool hasMoveInput = new Vector2(liveInput.x, liveInput.z).sqrMagnitude > 0.04f;
             if (state.Jumping && state.JumpLanded)
             {
                 float norm = state.JumpDur > 1e-4f ? Mathf.Clamp01(state.JumpTimer / state.JumpDur) : 1f;
                 if (norm >= LandCancelNorm())
                 {
+                    if (hasLockTarget && hasMoveInput) return false;
                     FinishLanding(rig, root, liveInput, chaining: true, hasLockTarget: hasLockTarget);
                     return Start(rig, root, liveInput, hasLockTarget);
                 }
             }
 
-            string reason = RejectReason(hasLockTarget);
+            string reason = RejectReason(hasLockTarget, hasMoveInput);
             if (reason == null) return Start(rig, root, liveInput, hasLockTarget);
             DevLog.Event("Jump", "Reject", $"reason={reason} speed={state.SpeedMeter:F2}");
             return false;
@@ -184,7 +186,8 @@ namespace Niko.Locomotion
             bool hasLockTarget,
             NikoJumpVariant? variantOverride = null)
         {
-            string reason = RejectReason(hasLockTarget);
+            bool hasMoveInput = new Vector2(liveInput.x, liveInput.z).sqrMagnitude > 0.04f;
+            string reason = RejectReason(hasLockTarget, hasMoveInput);
             if (reason != null) return false;
 
             bool fromCoyote = state.Falling && !state.Jumping;
@@ -357,7 +360,7 @@ namespace Niko.Locomotion
                             (effectiveLandSpeed >= cfg.stopThreshold || preserveStopMomentum) &&
                             !hasLockTarget;
 
-            if (hasMove && state.JumpFromGait >= 2 && state.ShiftHeld && (preserveRunGait || effectiveLandSpeed >= cfg.stopThreshold))
+            if (!hasLockTarget && hasMove && state.JumpFromGait >= 2 && state.ShiftHeld && (preserveRunGait || effectiveLandSpeed >= cfg.stopThreshold))
             {
                 state.GaitEvolved = true;
                 state.EvolvedGraceT = 0.28f;
@@ -372,12 +375,19 @@ namespace Niko.Locomotion
             else if (hasMove && state.ShiftHeld && (preserveRunGait || effectiveLandSpeed >= cfg.RunGaitEnter))
             {
                 state.GaitEvolved = false;
-                state.GaitLevel = Mathf.Max(state.GaitLevel, 1f);
+                state.RunEvolveT = 0f;
+                state.EvolvedGraceT = 0f;
+                state.GaitLevel = hasLockTarget ? 1f : Mathf.Max(state.GaitLevel, 1f);
                 state.GaitTier = NikoGaitTier.Run;
                 state.GaitSprint = false;
                 state.GaitMix = 0.5f;
                 state.JumpLandGraceT = 0.22f;
-                state.SpeedMeter = Mathf.Max(state.SpeedMeter, effectiveLandSpeed, cfg.jogSpeed * 1.15f);
+                float minRunSpeed = hasLockTarget ? cfg.lockJogSpeed * 1.15f : cfg.jogSpeed * 1.15f;
+                state.SpeedMeter = Mathf.Max(state.SpeedMeter, effectiveLandSpeed, minRunSpeed);
+                if (hasLockTarget)
+                {
+                    state.SpeedMeter = Mathf.Min(state.SpeedMeter, cfg.lockRunSpeed);
+                }
             }
             else if (!hasMove && !landStop)
             {

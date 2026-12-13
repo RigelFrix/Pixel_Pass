@@ -41,6 +41,8 @@ namespace Niko.DevGym
         {
             new("Hub",           new Vector3(5.0f,   0.0f,   0.0f), -135f),
             new("Boss Ring",     new Vector3(-21.5f, 0.0f,   0.0f),  -90f),
+            new("Gunner Bot",    new Vector3(62.0f,  0.0f, -20.0f), -135f),
+            new("Dodge Drone",   new Vector3(53.5f,  0.0f,  45.5f), -135f),
             new("8.5m Drop",     new Vector3(-32.0f, 8.5f, -39.0f),  -90f),
             new("5.4m Cliff",    new Vector3(-27.0f, 5.4f, -34.0f),  180f),
             new("Gap Course",    new Vector3(-18.0f, 0.0f,  37.0f),  -90f),
@@ -147,15 +149,15 @@ namespace Niko.DevGym
             NikoLocoState s = locomotion.State;
             NikoLocoConfig cfg = locomotion.Config;
 
-            float maxSpeed = Mathf.Max(0.01f, cfg.sprintSpeed);
+            float maxSpeed = Mathf.Max(0.01f, s.LockTargetActive ? cfg.lockRunSpeed : cfg.sprintSpeed);
             float pct = Mathf.Clamp01(s.SpeedMeter / maxSpeed);
             float markPct = Mathf.Clamp01(cfg.turn180SpeedMin / maxSpeed);
 
-            bool speedReady = s.SpeedMeter >= cfg.turn180SpeedMin || s.Turn180RecoveryT > 0f;
+            bool speedReady = !s.LockTargetActive && (s.SpeedMeter >= cfg.turn180SpeedMin || s.Turn180RecoveryT > 0f);
             bool animReady = s.Walk > 0.45f && (s.GaitEvolved || s.GaitLevel >= 0.45f || (s.ShiftHeld && s.SpeedMeter >= cfg.turn180SpeedMin));
             bool ready180 = speedReady && (animReady || (s.Turn180RecoveryT > 0f && s.ShiftHeld));
 
-            speedReadText.text = $"{s.SpeedMeter:F1} / {cfg.sprintSpeed:F1} m/s";
+            speedReadText.text = $"{s.SpeedMeter:F1} / {maxSpeed:F1} m/s";
 
             speedFillRect.anchorMin = new Vector2(0f, 0f);
             speedFillRect.anchorMax = new Vector2(pct, 1f);
@@ -167,7 +169,37 @@ namespace Niko.DevGym
             speedMarkRect.anchorMax = new Vector2(markPct, 1f);
             speedMarkRect.anchoredPosition = Vector2.zero;
 
-            if (s.Turning180)
+            if (s.HasPerfectDodgeFollowUp && s.LockTargetActive)
+            {
+                armText.text = $"DODGE DRIVE ({s.PerfectDodgeFollowUpT:F1}s) — [SPACE] JUMP / FLIP!";
+                armText.color = GoldAccent;
+                armText.fontStyle = FontStyle.Bold;
+            }
+            else if (s.IsPerfectDodging || s.DodgeFlashTimer > 0f)
+            {
+                armText.text = "DODGE DRIVE!";
+                armText.color = GoldAccent;
+                armText.fontStyle = FontStyle.Bold;
+            }
+            else if (s.IsDirectionalStepping)
+            {
+                armText.text = "ACROBATIC BIG-STEP!";
+                armText.color = GoldAccent;
+                armText.fontStyle = FontStyle.Bold;
+            }
+            else if (s.Dodging && s.DodgeMode == NikoDodgeMode.CenterBlock)
+            {
+                armText.text = "CENTER BLOCK";
+                armText.color = TextMuted;
+                armText.fontStyle = FontStyle.Bold;
+            }
+            else if (locomotion.HasIncomingDodgeWindow)
+            {
+                armText.text = "INCOMING — [F] DODGE DRIVE!";
+                armText.color = TurningRed;
+                armText.fontStyle = FontStyle.Bold;
+            }
+            else if (s.Turning180)
             {
                 armText.text = "180 STAGGER";
                 armText.color = TurningRed;
@@ -178,6 +210,12 @@ namespace Niko.DevGym
                 armText.text = "180 READY (direct reverse)";
                 armText.color = GoldAccent;
                 armText.fontStyle = FontStyle.Bold;
+            }
+            else if (s.LockTargetActive)
+            {
+                armText.text = "LOCKED ON — [F] Block/Dodge · Dir+[F] Step";
+                armText.color = TextMuted;
+                armText.fontStyle = FontStyle.Normal;
             }
             else
             {
@@ -215,12 +253,41 @@ namespace Niko.DevGym
             else if (s.MediumLanding) tag = "MED LAND";
             else if (s.Falling || (s.Jumping && s.JumpFalling)) tag = s.FallFastMix > 0.5f ? "FALL-RUN" : "FALL-IDLE";
             else if (s.Jumping) tag = $"JUMP ({s.JumpVariant.ToString().ToUpperInvariant()})";
-            else if (s.Rolling) tag = "ROLL";
+            else if (s.Dodging)
+            {
+                tag = s.DodgeMode switch
+                {
+                    NikoDodgeMode.CenterBlock => "CENTER BLOCK",
+                    NikoDodgeMode.DirectionalStep => s.DodgeStepKind switch
+                    {
+                        NikoDodgeStepDirKind.Back => "BACKSTEP",
+                        NikoDodgeStepDirKind.Forward => "FLASH STEP (F)",
+                        NikoDodgeStepDirKind.Right => "ACRO STEP (R)",
+                        _ => "ACRO STEP (L)",
+                    },
+                    NikoDodgeMode.PerfectLimbo => s.DodgeMirror ? "DODGE BACK (R)" : "DODGE BACK (L)",
+                    NikoDodgeMode.PerfectDuckAlt => s.DodgeMirror ? "DODGE FRONT-HAND (R)" : "DODGE FRONT-HAND (L)",
+                    _ => s.DodgeMirror ? "DODGE FRONT (R)" : "DODGE FRONT (L)",
+                };
+            }
+            else if (s.Rolling)
+            {
+                tag = s.RollAirCorkscrew
+                    ? "DODGE DRIVE (CORKSCREW)"
+                    : (s.RollPerfectJump
+                        ? "DODGE DRIVE (JUMP)"
+                        : (s.RollBranchedFlip
+                            ? "DODGE DRIVE (FLIP)"
+                            : (s.RollIsPerfectFollowUp ? "DODGE DRIVE (DIVE)" : (s.RollFromLock ? "LOCK-ROLL" : "ROLL"))));
+            }
             else if (s.Stopping) tag = "STOP";
+            else if (s.LockTargetActive) tag = s.GaitTier == NikoGaitTier.Run ? "LOCK-RUN" : "LOCK-JOG";
 
             float evolve = s.GaitEvolved ? cfg.sprintEvolveTime : s.RunEvolveT;
             float posY = locomotion.transform.position.y;
-            phaseText.text = $"{tag} · evolve {evolve:F1} / {cfg.sprintEvolveTime:F1} s · y={posY:F2}m";
+            phaseText.text = s.LockTargetActive
+                ? $"{tag} · targeted (no evolve) · y={posY:F2}m"
+                : $"{tag} · evolve {evolve:F1} / {cfg.sprintEvolveTime:F1} s · y={posY:F2}m";
         }
 
         private void ToggleMinimized()
@@ -511,7 +578,7 @@ namespace Niko.DevGym
             warpsVlg.childForceExpandWidth = true;
             warpsVlg.childForceExpandHeight = false;
 
-            int[] rowCounts = { 5, 4 };
+            int[] rowCounts = { 4, 4, 3 };
             int stationIdx = 0;
             for (int r = 0; r < rowCounts.Length; r++)
             {
@@ -536,7 +603,7 @@ namespace Niko.DevGym
             string shortcuts =
                 "<color=#ffd873><b>[WASD]</b></color> Move / Shimmy · <color=#ffd873><b>Shift</b></color> Run · hold 0.65s → Sprint\n" +
                 "<color=#ffd873><b>[Space]</b></color> Jump / Away+Space Push-Off · <color=#ffd873><b>[R/X]</b></color> Roll / Drop\n" +
-                "<color=#ffd873><b>[T]</b></color> Lock-On · <color=#ffd873><b>[M-Click]</b></color> Face/Lock · <color=#ffd873><b>[R-Drag]</b></color> Orbit · <color=#ffd873><b>[Scroll]</b></color> Zoom";
+                "<color=#ffd873><b>[T]</b></color> Lock-On · <color=#ffd873><b>[B]</b></color> Backflip · <color=#ffd873><b>[F8]</b></color> Drone · <color=#ffd873><b>[Scroll]</b></color> Zoom";
             Text shortcutTxt = CreateText("Shortcuts", detailsContainer.transform, shortcuts, 11, FontStyle.Normal, TextMuted);
             shortcutTxt.supportRichText = true;
             shortcutTxt.lineSpacing = 1.18f;

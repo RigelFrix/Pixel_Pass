@@ -59,10 +59,11 @@ namespace Niko.Locomotion
         public bool ArcActive => arcActive;
 
         /// <summary>
-        /// Arc turns and curvature-limited steering only apply at run/sprint speeds (above walk/jog).
+        /// Arc turns and curvature-limited steering only apply at free-roam run/sprint speeds (never in lock-on mode).
         /// </summary>
         public bool IsArcTurnEligible()
         {
+            if (state.LockTargetActive) return false;
             return state.SpeedMeter > cfg.jogSpeed + cfg.runGaitEnterOffset || state.Sprint > 0.08f;
         }
 

@@ -212,22 +212,387 @@ namespace Niko.Locomotion.Editor
                 MoveLandingController land = new(state, cfg, lib, inertia, clock);
                 MoveRollController roll = new(state, cfg, lib, inertia, clock, stop, turn, land);
 
-                // Jogging -> rejected
+                // Jogging in free-roam -> rejected
                 state.GaitLevel = 0f;
                 state.SpeedMeter = cfg.jogSpeed;
                 Assert.AreEqual("not-running", roll.RejectReason(hasLockTarget: false));
 
-                // Running -> allowed
+                // Running in free-roam -> allowed
                 state.GaitLevel = 1f;
                 state.SpeedMeter = cfg.runSpeed;
                 Assert.IsNull(roll.RejectReason(hasLockTarget: false));
 
-                // Locked on -> rejected
-                Assert.AreEqual("lock", roll.RejectReason(hasLockTarget: true));
+                // Locked on (Space directional roll) -> allowed even from LockIdle / jog without sprinting!
+                state.GaitLevel = 0f;
+                state.SpeedMeter = 0f;
+                state.LockTargetActive = true;
+                state.LockTargetPos = new Vector3(0f, 1.65f, 4.0f);
+                Assert.IsNull(roll.RejectReason(hasLockTarget: true), "Lock-on Space directional roll must be allowed from idle/jog.");
+
+                GameObject rootGo = new("LockRollTestRoot");
+                AnimationClip dummyDiveRoll = new() { name = "Niko_LockDiveRoll" };
+                try
+                {
+                    dummyRoll.SetCurve("Hips", typeof(Transform), "localPosition.y", AnimationCurve.Linear(0f, 0.5f, 1.1667f, 0.5f));
+                    dummyDiveRoll.SetCurve("Hips", typeof(Transform), "localPosition.y", AnimationCurve.Linear(0f, 0.5f, 1.0500f, 0.5f));
+                    lib.lockDiveRoll = dummyDiveRoll;
+                    lib.lockDiveRollLastFrame = 63;
+                    lib.lockDiveRollCancelFrame = 50;
+                    lib.lockDiveRollRoot = new[] { Vector2.zero, new Vector2(1.00f, 0f), new Vector2(2.02f, 0f), new Vector2(2.02f, 0f) };
+
+                    // Standard Lock-On Space roll (no Perfect Dodge) must play standard Roll, NOT Dive-In Roll
+                    Vector3 diagInput = new Vector3(-1f, 0f, -1f).normalized;
+                    Assert.IsTrue(roll.Request(null, rootGo.transform, diagInput, hasLockTarget: true));
+                    Assert.IsTrue(state.Rolling);
+                    Assert.IsTrue(state.RollFromLock);
+                    Assert.IsFalse(state.RollIsPerfectFollowUp, "Standard Lock-On Space roll must not enter Perfect-Dodge Dive-In Follow-Up.");
+                    Assert.AreEqual(NikoClipId.Roll, roll.ActiveClipId(), "Standard Lock-On Space roll must play standard Roll clip.");
+                    Assert.Greater(Vector3.Dot(rootGo.transform.forward, diagInput), 0.99f,
+                        "Lock-on directional roll must face directly into the camera-relative roll direction.");
+
+                    Vector3 totalDelta = Vector3.zero;
+                    bool sawInvuln = false;
+                    bool droppedInvulnBeforeEnd = false;
+                    bool stillRolling = true;
+                    for (int i = 0; i < 80 && stillRolling; i++)
+                    {
+                        totalDelta += roll.StepHorizontalDelta(null, rootGo.transform, 1f / 60f, Vector3.zero, hasLockTarget: true, out stillRolling);
+                        Assert.IsFalse(roll.CanBranchDiveToTwistFlip(), "Standard Lock-On Roll must never branch into Front Twist Flip.");
+                        if (state.RollInvulnerable && state.IsEvadeInvulnerable) sawInvuln = true;
+                        if (stillRolling && sawInvuln && !state.RollInvulnerable) droppedInvulnBeforeEnd = true;
+                    }
+                    Assert.IsFalse(stillRolling);
+                    Assert.IsFalse(state.Rolling);
+                    Assert.IsFalse(state.RollFromLock);
+                    Assert.IsFalse(state.RollInvulnerable);
+                    Assert.IsFalse(state.GaitEvolved, "Lock-on roll must never enter Evolved Sprint.");
+                    Assert.IsTrue(sawInvuln, "Lock-on directional roll must grant evade i-frames during tumble.");
+                    Assert.IsTrue(droppedInvulnBeforeEnd, "Lock-on roll must drop i-frames during stand-up recovery.");
+                    Assert.AreEqual(cfg.lockStandardRollDist, totalDelta.magnitude, 0.20f, "Standard Lock-on directional roll should cover lockStandardRollDist.");
+                    Assert.Greater(Vector3.Dot(totalDelta.normalized, diagInput), 0.99f, "Lock-on roll must travel cleanly along live directional input.");
+
+                    // Brief post-roll cooldown prevents immediate macro spam, then unlocks
+                    Assert.AreEqual("roll-cooldown", roll.RejectReason(hasLockTarget: true));
+                    for (int i = 0; i < 16; i++) roll.TickCooldown(1f / 60f);
+                    Assert.IsNull(roll.RejectReason(hasLockTarget: true));
+                }
+                finally
+                {
+                    Object.DestroyImmediate(dummyDiveRoll);
+                    Object.DestroyImmediate(rootGo);
+                }
             }
             finally
             {
                 Object.DestroyImmediate(dummyRoll);
+                Object.DestroyImmediate(cfg);
+                Object.DestroyImmediate(lib);
+            }
+        }
+
+        [Test]
+        public void LockDiveRoll_BranchesIntoFrontTwistFlipOnSecondSpaceDuringDive()
+        {
+            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
+            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            AnimationClip dummyDiveRoll = new() { name = "Niko_LockDiveRoll" };
+            AnimationClip dummyTwistFlip = new() { name = "Niko_LockDiveTwistFlip" };
+            GameObject rootGo = new("DiveTwistFlipTestRoot");
+            try
+            {
+                dummyDiveRoll.SetCurve("Hips", typeof(Transform), "localPosition.y", AnimationCurve.Linear(0f, 0.5f, 1.0500f, 0.5f));
+                dummyTwistFlip.SetCurve("Hips", typeof(Transform), "localPosition.y", AnimationCurve.Linear(0f, 0.5f, 0.8833f, 0.5f));
+                lib.lockDiveRoll = dummyDiveRoll;
+                lib.lockDiveRollLastFrame = 63;
+                lib.lockDiveRollCancelFrame = 50;
+                lib.lockDiveRollRoot = new[] { Vector2.zero, new Vector2(1.0f, 0f), new Vector2(2.02f, 0f), new Vector2(2.02f, 0f) };
+                lib.lockDiveTwistFlip = dummyTwistFlip;
+                lib.lockDiveTwistFlipLastFrame = 53;
+                lib.lockDiveTwistFlipCancelFrame = 39;
+                lib.lockDiveTwistFlipRoot = new[] { Vector2.zero, new Vector2(0.95f, 0f), new Vector2(1.75f, 0f), new Vector2(1.75f, 0f) };
+
+                NikoLocoState state = new();
+                PoseInertiaBridge inertia = new();
+                NikoStrideClock clock = new(inertia, state, lib);
+                MoveDirectionClassifier dir = new(state, cfg, inertia);
+                MoveStopController stop = new(state, cfg, lib, inertia, clock);
+                MoveTurn180Controller turn = new(state, cfg, lib, inertia, clock, dir);
+                MoveLandingController land = new(state, cfg, lib, inertia, clock);
+                MoveRollController roll = new(state, cfg, lib, inertia, clock, stop, turn, land);
+
+                // 1. Airborne Perfect Dodge variant (timed Space during incoming swing) -> direct directional Front Twist Flip + opens follow-up meter
+                Vector3 flipDir = new Vector3(-1f, 0f, 1f).normalized;
+                Assert.IsTrue(roll.RequestPerfectTwistFlip(null, rootGo.transform, flipDir, airbornePerfectDodge: true, dodgedAttackId: 7));
+                Assert.IsTrue(state.Rolling);
+                Assert.IsTrue(state.RollBranchedFlip);
+                Assert.IsTrue(state.HasPerfectDodgeFollowUp, "Airborne Perfect Dodge Space must open the Perfect Dodge Follow-Up meter.");
+                Assert.AreEqual(NikoClipId.LockDiveTwistFlip, roll.ActiveClipId());
+                Assert.Greater(Vector3.Dot(rootGo.transform.forward, flipDir), 0.99f, "Front Twist Flip must face directly into player movement input.");
+
+                Vector3 flipDelta = Vector3.zero;
+                bool sawInvuln = false;
+                bool droppedInvulnBeforeEnd = false;
+                bool stillRolling = true;
+                for (int i = 0; i < 80 && stillRolling; i++)
+                {
+                    flipDelta += roll.StepHorizontalDelta(null, rootGo.transform, 1f / 60f, Vector3.zero, hasLockTarget: true, out stillRolling);
+                    if (state.RollInvulnerable && state.IsEvadeInvulnerable) sawInvuln = true;
+                    if (stillRolling && sawInvuln && !state.RollInvulnerable) droppedInvulnBeforeEnd = true;
+                }
+                Assert.IsFalse(stillRolling);
+                Assert.IsFalse(state.Rolling);
+                Assert.IsTrue(sawInvuln, "Airborne Front Twist Flip must grant airborne evade i-frames.");
+                Assert.IsTrue(droppedInvulnBeforeEnd, "Front Twist Flip must drop i-frames on superhero crouch touchdown.");
+                Assert.Greater(flipDelta.magnitude, 3.0f, "Stylized Front Twist Flip must carry authored directional root travel.");
+                Assert.Greater(Vector3.Dot(flipDelta.normalized, flipDir), 0.99f);
+
+                // 2. Mid-Flip-Twist Space chain -> 3-Phase Spliced High-Launch Acrobatic Corkscrew Drill
+                //    (Start: Ball -> Corkscrew, Loop: Fast 0.30s/rev spin indefinitely while airborne, Land: Open-out -> Crouch -> Recovery)
+                AnimationClip dummyCorkStart = new() { name = "Niko_LockAirCorkscrewStart" };
+                AnimationClip dummyCorkscrew = new() { name = "Niko_LockAirCorkscrew" };
+                AnimationClip dummyCorkLand = new() { name = "Niko_LockAirCorkscrewLand" };
+                try
+                {
+                    dummyCorkStart.SetCurve("Hips", typeof(Transform), "localPosition.y", AnimationCurve.Linear(0f, 1.12f, 0.2167f, 1.12f));
+                    dummyCorkscrew.SetCurve("Hips", typeof(Transform), "localPosition.y", AnimationCurve.Linear(0f, 1.12f, 0.2000f, 1.12f));
+                    dummyCorkLand.SetCurve("Hips", typeof(Transform), "localPosition.y", AnimationCurve.Linear(0f, 1.12f, 0.5667f, 1.02f));
+                    lib.lockAirCorkscrewStart = dummyCorkStart;
+                    lib.lockAirCorkscrewStartLastFrame = 13;
+                    lib.lockAirCorkscrew = dummyCorkscrew;
+                    lib.lockAirCorkscrewLastFrame = 12;
+                    lib.lockAirCorkscrewCancelFrame = 0;
+                    lib.lockAirCorkscrewRoot = new[] { Vector2.zero, Vector2.zero };
+                    lib.lockAirCorkscrewLand = dummyCorkLand;
+                    lib.lockAirCorkscrewLandLastFrame = 34;
+                    lib.lockAirCorkscrewLandTouchdownFrame = 14;
+                    lib.lockAirCorkscrewLandCancelFrame = 23;
+
+                    rootGo.transform.position = Vector3.zero;
+                    Assert.IsTrue(roll.RequestPerfectTwistFlip(null, rootGo.transform, Vector3.forward, airbornePerfectDodge: true, dodgedAttackId: 10));
+                    Assert.IsFalse(roll.CanChainAirCorkscrew(), "Frame 0 must not immediately double-trigger corkscrew.");
+                    stillRolling = true;
+                    for (int i = 0; i < 12 && stillRolling; i++)
+                    {
+                        roll.StepHorizontalDelta(null, rootGo.transform, 1f / 60f, Vector3.zero, hasLockTarget: true, out stillRolling);
+                    }
+                    Assert.IsTrue(roll.CanChainAirCorkscrew(), "Mid-air Flip Twist must allow Space chain into Chest-Wrap Corkscrew on perfect timing.");
+
+                    Vector3 corkDir = Vector3.right;
+                    Assert.IsTrue(roll.TriggerAirCorkscrewDodge(null, rootGo.transform, corkDir, dodgedAttackId: 11));
+                    Assert.IsTrue(state.RollAirCorkscrew);
+                    Assert.AreEqual(NikoAirCorkscrewStage.Start, state.RollAirCorkscrewStage, "Corkscrew must begin in Ball -> Corkscrew Start stage.");
+                    Assert.AreEqual(NikoClipId.LockAirCorkscrewStart, roll.ActiveClipId());
+                    Assert.IsTrue(state.Airborne, "Corkscrew launch must enter real ballistic airborne state.");
+                    Assert.AreEqual(cfg.corkscrewLaunchVelY, state.VelY, 1e-3f, "Corkscrew launch must shoot Niko upward at corkscrewLaunchVelY.");
+                    Assert.IsFalse(roll.CanChainAirCorkscrew(), "Cannot double-chain corkscrew from itself.");
+
+                    // Flat ground (floorY = 0): Start (Ball -> Cork) -> Fast Loop (multiple spins) -> Pre-Land Open-Out -> Grounded Land Crouch -> Recovery
+                    float peakY = 0f;
+                    float flatAirTime = 0f;
+                    float flatLoopTime = 0f;
+                    bool sawStart = false;
+                    bool sawLoop = false;
+                    bool sawAirOpenOut = false;
+                    bool sawGroundedLand = false;
+                    bool sawRecoveryCancel = false;
+                    bool corkSawInvuln = false;
+                    Vector3 corkHoriz = Vector3.zero;
+                    bool stillCork = true;
+                    for (int i = 0; i < 240 && stillCork; i++)
+                    {
+                        if (state.RollAirCorkscrewStage == NikoAirCorkscrewStage.Start) sawStart = true;
+                        if (state.RollAirCorkscrewStage == NikoAirCorkscrewStage.Loop)
+                        {
+                            sawLoop = true;
+                            Assert.AreEqual(NikoClipId.LockAirCorkscrew, roll.ActiveClipId());
+                        }
+                        if (state.RollAirCorkscrewStage == NikoAirCorkscrewStage.Land)
+                        {
+                            Assert.AreEqual(NikoClipId.LockAirCorkscrewLand, roll.ActiveClipId());
+                            if (!state.RollFlipLandFxFired) sawAirOpenOut = true;
+                            else sawGroundedLand = true;
+                        }
+                        if (roll.CanCancelRecovery()) sawRecoveryCancel = true;
+
+                        stillCork = roll.StepAirCorkscrew(
+                            null,
+                            rootGo.transform,
+                            1f / 60f,
+                            Vector3.zero,
+                            hasLockTarget: true,
+                            _ => 0f,
+                            delta => { corkHoriz += delta; rootGo.transform.position += delta; },
+                            y => { Vector3 p = rootGo.transform.position; p.y = y; rootGo.transform.position = p; });
+                        if (stillCork)
+                        {
+                            if (state.Airborne) flatAirTime += 1f / 60f;
+                            if (state.RollAirCorkscrewStage == NikoAirCorkscrewStage.Loop) flatLoopTime += 1f / 60f;
+                            if (rootGo.transform.position.y > peakY) peakY = rootGo.transform.position.y;
+                            if (state.RollInvulnerable && state.IsEvadeInvulnerable) corkSawInvuln = true;
+                        }
+                    }
+                    Assert.IsFalse(stillCork, "Corkscrew must complete landing crouch & recovery cleanly.");
+                    Assert.IsFalse(state.RollAirCorkscrew);
+                    Assert.AreEqual(NikoAirCorkscrewStage.None, state.RollAirCorkscrewStage);
+                    Assert.IsFalse(state.Airborne);
+                    Assert.AreEqual(0f, rootGo.transform.position.y, 0.02f);
+                    Assert.IsTrue(sawStart, "Must play Ball -> Corkscrew Start clip.");
+                    Assert.IsTrue(sawLoop, "Must transition seamlessly into fast Corkscrew Loop clip.");
+                    Assert.IsTrue(sawAirOpenOut, "Must open out of corkscrew mid-air right before hitting floor.");
+                    Assert.IsTrue(sawGroundedLand, "Must play grounded landing crouch & recovery on floor.");
+                    Assert.IsTrue(sawRecoveryCancel, "Late landing recovery tail must open early cancel.");
+                    Assert.Greater(peakY, 4.5f, "Corkscrew launch must shoot Niko sky-high under full fallGravity.");
+                    Assert.Greater(flatLoopTime, 0.65f, "Fast 0.20s/rev loop must spin 3+ crisp revolutions before pre-land open-out.");
+                    Assert.IsTrue(corkSawInvuln, "Air Corkscrew chain must grant airborne evade i-frames.");
+                    Assert.Greater(corkHoriz.magnitude, 3.5f);
+                    Assert.Greater(Vector3.Dot(corkHoriz.normalized, corkDir), 0.99f);
+
+                    // Elevated drop (floorY = -4.0): Loop spins indefinitely longer until approaching lower ground!
+                    rootGo.transform.position = Vector3.zero;
+                    Assert.IsTrue(roll.RequestPerfectTwistFlip(null, rootGo.transform, Vector3.forward, airbornePerfectDodge: true, dodgedAttackId: 12));
+                    stillRolling = true;
+                    for (int i = 0; i < 12 && stillRolling; i++)
+                    {
+                        roll.StepHorizontalDelta(null, rootGo.transform, 1f / 60f, Vector3.zero, hasLockTarget: true, out stillRolling);
+                    }
+                    Assert.IsTrue(roll.TriggerAirCorkscrewDodge(null, rootGo.transform, corkDir, dodgedAttackId: 13));
+                    float dropLoopTime = 0f;
+                    stillCork = true;
+                    for (int i = 0; i < 300 && stillCork; i++)
+                    {
+                        stillCork = roll.StepAirCorkscrew(
+                            null,
+                            rootGo.transform,
+                            1f / 60f,
+                            Vector3.zero,
+                            hasLockTarget: true,
+                            _ => -4.0f,
+                            delta => rootGo.transform.position += delta,
+                            y => { Vector3 p = rootGo.transform.position; p.y = y; rootGo.transform.position = p; });
+                        if (stillCork && state.RollAirCorkscrewStage == NikoAirCorkscrewStage.Loop) dropLoopTime += 1f / 60f;
+                    }
+                    Assert.IsFalse(stillCork);
+                    Assert.AreEqual(-4.0f, rootGo.transform.position.y, 0.02f);
+                    Assert.Greater(dropLoopTime, flatLoopTime + 0.25f, "Corkscrew Loop must continue spinning indefinitely until approaching lower ground.");
+                    rootGo.transform.position = Vector3.zero;
+                }
+                finally
+                {
+                    Object.DestroyImmediate(dummyCorkStart);
+                    Object.DestroyImmediate(dummyCorkscrew);
+                    Object.DestroyImmediate(dummyCorkLand);
+                }
+
+                // 2b. Mid-Flip-Twist [F] branch -> Perfect Dodge Dive-In Roll (LockDiveRoll) with frame-0 i-frames & Dodge Drive refresh
+                rootGo.transform.position = Vector3.zero;
+                Assert.IsTrue(roll.RequestPerfectTwistFlip(null, rootGo.transform, Vector3.forward, airbornePerfectDodge: true, dodgedAttackId: 14));
+                Assert.IsFalse(roll.CanChainFlipToDiveRoll(), "Frame 0 must not immediately double-trigger Dive-In Roll.");
+                stillRolling = true;
+                for (int i = 0; i < 12 && stillRolling; i++)
+                {
+                    roll.StepHorizontalDelta(null, rootGo.transform, 1f / 60f, Vector3.zero, hasLockTarget: true, out stillRolling);
+                }
+                Assert.IsTrue(roll.CanChainFlipToDiveRoll(), "Mid-air Flip Twist must allow [F] Perfect Dodge branch into LockDiveRoll.");
+
+                Vector3 diveBranchDir = Vector3.left;
+                Assert.IsTrue(roll.TriggerFlipDiveRollDodge(null, rootGo.transform, diveBranchDir, dodgedAttackId: 15));
+                Assert.IsFalse(state.RollBranchedFlip);
+                Assert.AreEqual(NikoClipId.LockDiveRoll, roll.ActiveClipId(), "F branch from Twist Flip must switch cleanly to LockDiveRoll.");
+                Assert.IsTrue(state.RollInvulnerable && state.IsEvadeInvulnerable, "Dive-In Roll Perfect Dodge branch must grant immediate frame-0 i-frames.");
+                Assert.IsTrue(state.HasPerfectDodgeFollowUp, "Dive-In Roll Perfect Dodge branch must refresh Dodge Drive.");
+                Assert.AreEqual(15, state.DodgeLastHitIndex);
+                Assert.IsFalse(roll.CanChainFlipToDiveRoll(), "Cannot re-branch Twist Flip -> Dive Roll once already in Dive Roll.");
+
+                Vector3 diveBranchDelta = Vector3.zero;
+                bool diveDroppedInvuln = false;
+                stillRolling = true;
+                for (int i = 0; i < 80 && stillRolling; i++)
+                {
+                    diveBranchDelta += roll.StepHorizontalDelta(null, rootGo.transform, 1f / 60f, Vector3.zero, hasLockTarget: true, out stillRolling);
+                    if (stillRolling && !state.RollInvulnerable) diveDroppedInvuln = true;
+                }
+                Assert.IsFalse(stillRolling);
+                Assert.IsTrue(diveDroppedInvuln, "Dive-In Roll must drop i-frames during stand-up recovery.");
+                Assert.Greater(diveBranchDelta.magnitude, 2.5f);
+                Assert.Greater(Vector3.Dot(diveBranchDelta.normalized, diveBranchDir), 0.99f);
+
+                // 3. Neutral Perfect Jump Dodge (no directional input, unlocked via F + perfect timing) -> plays LockPerfectJump in-place with airborne i-frames
+                AnimationClip dummyPerfectJump = new() { name = "Niko_LockPerfectJump" };
+                try
+                {
+                    dummyPerfectJump.SetCurve("Hips", typeof(Transform), "localPosition.y", AnimationCurve.Linear(0f, 0.5f, 0.8500f, 0.5f));
+                    lib.lockPerfectJump = dummyPerfectJump;
+                    lib.lockPerfectJumpLastFrame = 51;
+                    lib.lockPerfectJumpCancelFrame = 37;
+
+                    Assert.IsTrue(roll.RequestPerfectJumpDodge(null, rootGo.transform, new Vector3(0f, 1.65f, 5f), dodgedAttackId: 9));
+                    Assert.IsTrue(state.Rolling);
+                    Assert.IsTrue(state.RollPerfectJump);
+                    Assert.AreEqual(NikoClipId.LockPerfectJump, roll.ActiveClipId());
+                    Assert.IsTrue(state.HasPerfectDodgeFollowUp, "Perfect Jump Dodge must refresh the Perfect Dodge unlock timer.");
+
+                    Vector3 jumpDelta = Vector3.zero;
+                    bool jumpSawInvuln = false;
+                    bool jumpDroppedInvuln = false;
+                    stillRolling = true;
+                    for (int i = 0; i < 60 && stillRolling; i++)
+                    {
+                        jumpDelta += roll.StepHorizontalDelta(null, rootGo.transform, 1f / 60f, Vector3.zero, hasLockTarget: true, out stillRolling);
+                        if (state.RollInvulnerable && state.IsEvadeInvulnerable) jumpSawInvuln = true;
+                        if (stillRolling && jumpSawInvuln && !state.RollInvulnerable) jumpDroppedInvuln = true;
+                    }
+                    Assert.IsFalse(stillRolling);
+                    Assert.IsFalse(state.RollPerfectJump);
+                    Assert.IsTrue(jumpSawInvuln, "Neutral Perfect Jump Dodge must grant airborne evade i-frames.");
+                    Assert.IsTrue(jumpDroppedInvuln, "Neutral Perfect Jump Dodge must drop i-frames on landing catch.");
+                    Assert.AreEqual(0f, jumpDelta.magnitude, 1e-4f, "Neutral Perfect Jump Dodge must remain in-place with zero horizontal drift.");
+                }
+                finally
+                {
+                    Object.DestroyImmediate(dummyPerfectJump);
+                }
+
+                // 3. Space while in Perfect Dodge state / active follow-up meter -> drains meter, then consumes into directional Front Twist Flip
+                state.OpenPerfectDodgeFollowUp(cfg.perfectDodgeFollowUpWindow);
+                Assert.AreEqual(1f, state.PerfectDodgeFollowUpNorm, 1e-4f);
+                MoveDodgeController dodge = new(state, cfg, lib, inertia, stop, turn, land);
+                dodge.TickCooldown(0.25f);
+                Assert.IsTrue(state.HasPerfectDodgeFollowUp);
+                Assert.Less(state.PerfectDodgeFollowUpNorm, 0.90f, "Perfect Dodge follow-up meter must drain smoothly over time.");
+
+                Vector3 followDir = new Vector3(1f, 0f, 1f).normalized;
+                Assert.IsTrue(roll.RequestPerfectTwistFlip(null, rootGo.transform, followDir, airbornePerfectDodge: false));
+                Assert.IsFalse(state.HasPerfectDodgeFollowUp, "Triggering Perfect-Dodge Follow-Up Twist Flip must consume the follow-up meter.");
+                Assert.AreEqual(NikoClipId.LockDiveTwistFlip, roll.ActiveClipId());
+                Assert.Greater(Vector3.Dot(rootGo.transform.forward, followDir), 0.99f);
+                roll.CancelForAction(null);
+
+                // 3. Legacy LockDiveRoll anti-spam post-dive branch still rejects mid-dive spam and accepts post-dive window
+                for (int i = 0; i < 20; i++) roll.TickCooldown(1f / 60f);
+                Assert.IsTrue(roll.Request(null, rootGo.transform, Vector3.forward, hasLockTarget: true, isPerfectDodgeFollowUp: true));
+                stillRolling = true;
+                for (int i = 0; i < 10 && stillRolling; i++)
+                {
+                    roll.StepHorizontalDelta(null, rootGo.transform, 1f / 60f, Vector3.zero, hasLockTarget: true, out stillRolling);
+                }
+                Assert.IsFalse(roll.CanBranchDiveToTwistFlip(), "Spamming Space mid-dive must not skip the dive.");
+                for (int i = 0; i < 12 && stillRolling; i++)
+                {
+                    roll.StepHorizontalDelta(null, rootGo.transform, 1f / 60f, Vector3.zero, hasLockTarget: true, out stillRolling);
+                }
+                Assert.IsTrue(roll.CanBranchDiveToTwistFlip(), "Post-dive window accepts branch.");
+                for (int i = 0; i < 16 && stillRolling; i++)
+                {
+                    roll.StepHorizontalDelta(null, rootGo.transform, 1f / 60f, Vector3.zero, hasLockTarget: true, out stillRolling);
+                }
+                Assert.IsFalse(roll.CanBranchDiveToTwistFlip(), "Once Niko enters the ground shoulder roll, Space must not branch to Front Twist Flip.");
+                Assert.IsFalse(roll.TriggerDiveTwistFlip(null, rootGo.transform, Vector3.forward));
+            }
+            finally
+            {
+                Object.DestroyImmediate(rootGo);
+                Object.DestroyImmediate(dummyDiveRoll);
+                Object.DestroyImmediate(dummyTwistFlip);
                 Object.DestroyImmediate(cfg);
                 Object.DestroyImmediate(lib);
             }
@@ -310,6 +675,15 @@ namespace Niko.Locomotion.Editor
                 Assert.IsFalse(state.Jumping, "Jump must finish cleanly after landing recovery.");
                 Assert.IsFalse(state.Airborne, "Airborne flag must clear on landing.");
                 Assert.IsNull(jump.RejectReason(hasLockTarget: false), "Second jump must be immediately eligible.");
+
+                // Lock-On mode: neutral Space (no directional input) allows regular JumpIdle; directional Space rejects for combat roll
+                Assert.AreEqual("lock-dir", jump.RejectReason(hasLockTarget: true, hasMoveInput: true),
+                    "Directional WASD + Space in Lock-On must reject regular jump so combat roll owns it.");
+                Assert.IsNull(jump.RejectReason(hasLockTarget: true, hasMoveInput: false),
+                    "Neutral Space (no directional input) in Lock-On must allow regular Jump.");
+                Assert.IsTrue(jump.Request(null, rootGo.transform, Vector3.zero, hasLockTarget: true));
+                Assert.IsTrue(state.Jumping);
+                Assert.AreEqual(NikoJumpVariant.Idle, state.JumpVariant);
             }
             finally
             {
@@ -3222,6 +3596,678 @@ namespace Niko.Locomotion.Editor
                 Object.DestroyImmediate(lowClip);
                 Object.DestroyImmediate(highClip);
                 Object.DestroyImmediate(torClip);
+                Object.DestroyImmediate(cfg);
+                Object.DestroyImmediate(lib);
+            }
+        }
+
+        [Test]
+        public void LockOnMovement_UsesDistinctTargetedSpeedsAndNeverEvolvesSprint()
+        {
+            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
+            try
+            {
+                // 1. Targeted lock-on speeds must be distinct from free-roam jog/run/evolved speeds
+                float lockJogFwd = cfg.ComputeLockOnTargetSpeed(1f, isSprint: false);
+                float lockJogSide = cfg.ComputeLockOnTargetSpeed(0f, isSprint: false);
+                float lockJogBack = cfg.ComputeLockOnTargetSpeed(-1f, isSprint: false);
+                float lockRunFwd = cfg.ComputeLockOnTargetSpeed(1f, isSprint: true);
+                float lockRunSide = cfg.ComputeLockOnTargetSpeed(0f, isSprint: true);
+                float lockRunBack = cfg.ComputeLockOnTargetSpeed(-1f, isSprint: true);
+
+                Assert.Less(lockJogFwd, cfg.jogSpeed, "Lock-on jog should be distinct from (more controlled than) free-roam jog.");
+                Assert.Less(lockRunFwd, cfg.runSpeed, "Lock-on run must be distinct from free-roam run.");
+                Assert.Less(lockRunFwd, cfg.sprintSpeed, "Lock-on run must stay well below free-roam evolved sprint.");
+                Assert.Greater(lockRunFwd, lockJogFwd, "Shift in lock-on mode must still accelerate from Lock-Jog to Lock-Run.");
+                Assert.Greater(lockJogFwd, lockJogSide, "Forward lock-on movement should be slightly faster than lateral strafe.");
+                Assert.Greater(lockJogSide, lockJogBack, "Lateral strafe should be slightly faster than backpedaling.");
+                Assert.Greater(lockRunFwd, lockRunSide);
+                Assert.Greater(lockRunSide, lockRunBack);
+
+                // 2. Verify jump landing while locked on NEVER restores Evolved Sprint
+                NikoLocoState state = new()
+                {
+                    LockTargetActive = true,
+                    ShiftHeld = true,
+                    Jumping = true,
+                    JumpVariant = NikoJumpVariant.Run,
+                    JumpFromGait = 2,
+                    JumpEntrySpeed = cfg.sprintSpeed,
+                    SpeedMeter = cfg.sprintSpeed,
+                    GaitEvolved = true,
+                    GaitLevel = 2f,
+                    GaitTier = NikoGaitTier.Sprint,
+                    RunEvolveT = cfg.sprintEvolveTime,
+                };
+                NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+                GameObject rootGo = new("LockOnTestRoot");
+                try
+                {
+                    PoseInertiaBridge inertia = new();
+                    NikoStrideClock clock = new(inertia, state, lib);
+                    MoveDirectionClassifier dir = new(state, cfg, inertia);
+                    MoveStopController stop = new(state, cfg, lib, inertia, clock);
+                    MoveTurn180Controller turn = new(state, cfg, lib, inertia, clock, dir);
+                    MoveLandingController land = new(state, cfg, lib, inertia, clock);
+                    MoveJumpController jump = new(state, cfg, lib, inertia, clock, stop, turn, land);
+
+                    jump.FinishLanding(null, rootGo.transform, Vector3.forward, chaining: false, hasLockTarget: true);
+                    Assert.IsFalse(state.GaitEvolved, "Landing while locked on must never enter Evolved Sprint.");
+                    Assert.AreEqual(0f, state.RunEvolveT, 1e-5f, "Lock-on landing must zero RunEvolveT.");
+                    Assert.LessOrEqual(state.SpeedMeter, cfg.lockRunSpeed + 1e-4f, "Lock-on landing speed must cap at lockRunSpeed.");
+                    Assert.AreNotEqual(NikoGaitTier.Sprint, state.GaitTier, "Lock-on landing must not enter Sprint gait tier.");
+
+                    // 3. Verify arc directional input & arc steering are completely disabled in lock-on mode even at lockRunSpeed
+                    state.LockTargetActive = true;
+                    state.SpeedMeter = cfg.lockRunSpeed;
+                    state.WasMoving = true;
+                    state.MoveDir = Vector3.left;
+                    dir.SyncTravel(Vector3.left);
+                    Assert.IsFalse(dir.IsArcTurnEligible(), "Arc turns must never be eligible while locked onto a target.");
+                    DirectionEvalResult stepW = dir.Evaluate(Vector3.forward, 0.05f);
+                    Assert.AreNotEqual(NikoDirectionKind.Arc, stepW.Kind, "Lock-on directional input must not classify as Arc.");
+                    Assert.IsFalse(stepW.ArcActive, "Lock-on directional input must never activate ArcSteering.");
+                    Assert.IsFalse(state.ArcSteering);
+                    dir.StepSteering(Vector3.right, 0.016f, recentMoveGap: false, stepW, currentFaceYawRad: 0f);
+                    Assert.AreEqual(0f, state.PathOmega, 1e-5f, "Lock-on steering must not accumulate arc PathOmega.");
+                    Assert.Greater(Vector3.Dot(state.MoveDir, Vector3.right), 0.999f, "Lock-on steering must track input direction directly.");
+                }
+                finally
+                {
+                    Object.DestroyImmediate(rootGo);
+                    Object.DestroyImmediate(lib);
+                }
+            }
+            finally
+            {
+                Object.DestroyImmediate(cfg);
+            }
+        }
+
+        private sealed class FakeDodgeThreat : IDodgeableThreat
+        {
+            public bool WindowOpen;
+            public int AttackId = 1;
+            public bool PreferMirror;
+            public int LastDodgedAttackId;
+
+            public bool TryQueryPerfectDodgeWindow(Vector3 playerPos, float maxThreatRange, out DodgeThreatInfo threat)
+            {
+                if (!WindowOpen)
+                {
+                    threat = default;
+                    return false;
+                }
+
+                threat = new DodgeThreatInfo
+                {
+                    AttackId = AttackId,
+                    ThreatWorldPos = playerPos + Vector3.forward * 1.2f,
+                    PreferMirrorDodge = PreferMirror,
+                    WindowProgress01 = 0.5f,
+                };
+                return true;
+            }
+
+            public void NotifyAttackDodged(int attackId)
+            {
+                LastDodgedAttackId = attackId;
+                WindowOpen = false;
+            }
+        }
+
+        [Test]
+        public void LockOnPerfectDodge_TriggersOnlyDuringIncomingSwingWindowAndChainsMirroredHit2()
+        {
+            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
+            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            AnimationClip duckClip = new() { name = "Niko_DodgeDuck" };
+            AnimationClip duckMirrorClip = new() { name = "Niko_DodgeDuckMirror" };
+            AnimationClip limboClip = new() { name = "Niko_DodgeLimbo" };
+            AnimationClip limboMirrorClip = new() { name = "Niko_DodgeLimboMirror" };
+            GameObject rootGo = new("DodgeTestRoot");
+            try
+            {
+                duckClip.SetCurve("Hips", typeof(Transform), "localPosition.y", AnimationCurve.Linear(0f, 0.5f, 0.6833f, 0.5f));
+                duckMirrorClip.SetCurve("Hips", typeof(Transform), "localPosition.y", AnimationCurve.Linear(0f, 0.5f, 0.6833f, 0.5f));
+                limboClip.SetCurve("Hips", typeof(Transform), "localPosition.y", AnimationCurve.Linear(0f, 0.5f, 0.6833f, 0.5f));
+                limboMirrorClip.SetCurve("Hips", typeof(Transform), "localPosition.y", AnimationCurve.Linear(0f, 0.5f, 0.6833f, 0.5f));
+                lib.dodgeDuck = duckClip;
+                lib.dodgeDuckMirror = duckMirrorClip;
+                lib.dodgeDuckRoot = new[]
+                {
+                    new Vector2(0f, 0f),
+                    new Vector2(0.062f, -0.225f),
+                    new Vector2(0.075f, -0.260f),
+                };
+                lib.dodgeLimbo = limboClip;
+                lib.dodgeLimboMirror = limboMirrorClip;
+                lib.dodgeLimboRoot = new[]
+                {
+                    new Vector2(0f, 0f),
+                    new Vector2(-0.185f, -0.085f),
+                    new Vector2(-0.145f, -0.095f),
+                };
+
+                NikoLocoState state = new() { LockTargetActive = true };
+                PoseInertiaBridge inertia = new();
+                NikoStrideClock clock = new(inertia, state, lib);
+                MoveDirectionClassifier dir = new(state, cfg, inertia);
+                MoveStopController stop = new(state, cfg, lib, inertia, clock);
+                MoveTurn180Controller turn = new(state, cfg, lib, inertia, clock, dir);
+                MoveLandingController land = new(state, cfg, lib, inertia, clock);
+                MoveDodgeController dodge = new(state, cfg, lib, inertia, stop, turn, land);
+
+                FakeDodgeThreat threat = new() { WindowOpen = false, AttackId = 1, PreferMirror = false };
+                Vector3 bossFocus = new(0f, 1.65f, 3.0f);
+
+                // 1. Rejected outside lock-on even if threat is swinging
+                threat.WindowOpen = true;
+                Assert.IsFalse(dodge.Request(null, rootGo.transform, bossFocus, Vector3.zero, hasLockTarget: false, threat, null, null));
+                Assert.IsFalse(state.Dodging);
+
+                // 2. Rejected in lock-on when enemy is NOT swinging
+                threat.WindowOpen = false;
+                Assert.IsFalse(dodge.Request(null, rootGo.transform, bossFocus, Vector3.zero, hasLockTarget: true, threat, null, null));
+                Assert.IsFalse(state.Dodging);
+
+                // 3. Triggers Hit 1 dodge (either Duck or Limbo, non-mirrored Left slip)
+                threat.WindowOpen = true;
+                threat.AttackId = 1;
+                threat.PreferMirror = false;
+                Assert.IsTrue(dodge.Request(null, rootGo.transform, bossFocus, Vector3.zero, hasLockTarget: true, threat, null, null));
+                Assert.IsTrue(state.Dodging);
+                Assert.IsFalse(state.DodgeMirror);
+                Assert.IsTrue(state.DodgeInvulnerable);
+                Assert.AreEqual(1, threat.LastDodgedAttackId, "Boss swing must be notified as cleanly dodged.");
+                bool hit1WasLimbo = state.DodgeUseLimbo;
+                Assert.AreEqual(hit1WasLimbo ? NikoClipId.DodgeLimbo : NikoClipId.DodgeDuck, dodge.ActiveClipId());
+
+                // Step past dodgeCancelNorm (~0.45s) and verify lateral left slip occurred
+                Vector3 totalDelta = Vector3.zero;
+                for (int i = 0; i < 28; i++)
+                {
+                    totalDelta += dodge.StepHorizontalDelta(null, rootGo.transform, 1f / 60f, Vector3.zero, out _);
+                }
+                Assert.Less(totalDelta.x, -0.10f, "Non-mirrored dodge should slip laterally to Niko's Left (-X).");
+
+                // 4. Hit 2 incoming swing opens -> immediate mirrored chain dodge alternating to the OTHER style (Duck <-> Limbo)!
+                threat.WindowOpen = true;
+                threat.AttackId = 2;
+                threat.PreferMirror = true;
+                Assert.IsTrue(dodge.Request(null, rootGo.transform, bossFocus, Vector3.zero, hasLockTarget: true, threat, null, null));
+                Assert.IsTrue(state.Dodging);
+                Assert.IsTrue(state.DodgeMirror);
+                Assert.AreNotEqual(hit1WasLimbo, state.DodgeUseLimbo, "Chained Hit 2 dodge should alternate between Duck and Limbo styles.");
+                Assert.AreEqual(2, threat.LastDodgedAttackId);
+                Assert.AreEqual(state.DodgeUseLimbo ? NikoClipId.DodgeLimboMirror : NikoClipId.DodgeDuckMirror, dodge.ActiveClipId());
+
+                // Run to completion and verify clean exit
+                Vector3 mirrorDelta = Vector3.zero;
+                bool stillDodging = true;
+                for (int i = 0; i < 60 && stillDodging; i++)
+                {
+                    mirrorDelta += dodge.StepHorizontalDelta(null, rootGo.transform, 1f / 60f, Vector3.zero, out stillDodging);
+                }
+                Assert.IsFalse(stillDodging);
+                Assert.IsFalse(state.Dodging);
+                Assert.IsFalse(state.DodgeInvulnerable);
+                Assert.Greater(mirrorDelta.x, 0.10f, "Mirrored dodge should slip laterally to Niko's Right (+X).");
+            }
+            finally
+            {
+                Object.DestroyImmediate(rootGo);
+                Object.DestroyImmediate(duckClip);
+                Object.DestroyImmediate(duckMirrorClip);
+                Object.DestroyImmediate(limboClip);
+                Object.DestroyImmediate(limboMirrorClip);
+                Object.DestroyImmediate(cfg);
+                Object.DestroyImmediate(lib);
+            }
+        }
+
+        [Test]
+        public void LockOnDefensiveF_TriggersBlockOutsideSwingAndDisablesDirectionalStepDashes()
+        {
+            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
+            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            AnimationClip duckClip = new() { name = "Niko_DodgeDuck" };
+            AnimationClip blockClip = new() { name = "Niko_BlockCenter" };
+            AnimationClip stepClip = new() { name = "Niko_DodgeStep" };
+            AnimationClip stepMirrorClip = new() { name = "Niko_DodgeStepMirror" };
+            AnimationClip stepBackClip = new() { name = "Niko_DodgeStepBack" };
+            AnimationClip stepBackMirrorClip = new() { name = "Niko_DodgeStepBackMirror" };
+            AnimationClip stepFwdClip = new() { name = "Niko_DodgeStepFwd" };
+            AnimationClip stepFwdMirrorClip = new() { name = "Niko_DodgeStepFwdMirror" };
+            GameObject rootGo = new("DefensiveFTestRoot");
+            try
+            {
+                duckClip.SetCurve("Hips", typeof(Transform), "localPosition.y", AnimationCurve.Linear(0f, 0.5f, 0.6833f, 0.5f));
+                blockClip.SetCurve("Hips", typeof(Transform), "localPosition.y", AnimationCurve.Linear(0f, 0.5f, 0.5833f, 0.5f));
+                stepClip.SetCurve("Hips", typeof(Transform), "localPosition.y", AnimationCurve.Linear(0f, 0.5f, 1.3000f, 0.5f));
+                stepMirrorClip.SetCurve("Hips", typeof(Transform), "localPosition.y", AnimationCurve.Linear(0f, 0.5f, 1.3000f, 0.5f));
+                stepBackClip.SetCurve("Hips", typeof(Transform), "localPosition.y", AnimationCurve.Linear(0f, 0.5f, 1.3333f, 0.5f));
+                stepBackMirrorClip.SetCurve("Hips", typeof(Transform), "localPosition.y", AnimationCurve.Linear(0f, 0.5f, 1.3333f, 0.5f));
+                stepFwdClip.SetCurve("Hips", typeof(Transform), "localPosition.y", AnimationCurve.Linear(0f, 0.5f, 0.5833f, 0.5f));
+                stepFwdMirrorClip.SetCurve("Hips", typeof(Transform), "localPosition.y", AnimationCurve.Linear(0f, 0.5f, 0.5833f, 0.5f));
+
+                lib.dodgeDuck = duckClip;
+                lib.dodgeDuckRoot = new[] { Vector2.zero, new Vector2(0.06f, -0.24f) };
+                lib.blockCenter = blockClip;
+                lib.blockCenterRoot = new[] { Vector2.zero, new Vector2(-0.045f, 0f), new Vector2(-0.0315f, 0f) };
+                // Step clips remain preserved on library for future Perfect Dodge reuse, but must NOT trigger dashes outside perfect timing.
+                lib.dodgeStep = stepClip;
+                lib.dodgeStepMirror = stepMirrorClip;
+                lib.dodgeStepBack = stepBackClip;
+                lib.dodgeStepBackMirror = stepBackMirrorClip;
+                lib.dodgeStepFwd = stepFwdClip;
+                lib.dodgeStepFwdMirror = stepFwdMirrorClip;
+
+                NikoLocoState state = new() { LockTargetActive = true, LockTargetPos = new Vector3(0f, 1.65f, 3.5f) };
+                PoseInertiaBridge inertia = new();
+                NikoStrideClock clock = new(inertia, state, lib);
+                MoveDirectionClassifier dir = new(state, cfg, inertia);
+                MoveStopController stop = new(state, cfg, lib, inertia, clock);
+                MoveTurn180Controller turn = new(state, cfg, lib, inertia, clock, dir);
+                MoveLandingController land = new(state, cfg, lib, inertia, clock);
+                MoveDodgeController dodge = new(state, cfg, lib, inertia, stop, turn, land);
+
+                FakeDodgeThreat threat = new() { WindowOpen = false, AttackId = 1 };
+                Vector3 bossFocus = new(0f, 1.65f, 3.5f);
+
+                // 1. Neutral F outside swing window -> Standard Center Block
+                Assert.IsTrue(dodge.Request(null, rootGo.transform, bossFocus, Vector3.zero, hasLockTarget: true, threat, null, null));
+                Assert.IsTrue(state.Dodging);
+                Assert.AreEqual(NikoDodgeMode.CenterBlock, state.DodgeMode);
+                Assert.AreEqual(NikoClipId.BlockCenter, dodge.ActiveClipId());
+                Assert.IsTrue(state.Blocking, "Center Block must activate active guard state.");
+                Assert.IsFalse(state.DodgeInvulnerable, "Standard Center Block must guard rather than grant full perfect-dodge whiff i-frames.");
+
+                bool stillActive = true;
+                for (int i = 0; i < 60 && stillActive; i++)
+                {
+                    dodge.StepHorizontalDelta(null, rootGo.transform, 1f / 60f, Vector3.zero, out stillActive);
+                }
+                Assert.IsFalse(stillActive);
+                Assert.IsFalse(state.Blocking);
+
+                // 2. Directional F inputs (S+F, W+F, A+F, D+F, Back-Right+F) outside swing window must NOT trigger DirectionalStep dashes!
+                Vector3[] dirInputs =
+                {
+                    Vector3.back,
+                    Vector3.forward,
+                    Vector3.left,
+                    Vector3.right,
+                    new Vector3(1f, 0f, -1f).normalized,
+                };
+                foreach (Vector3 dirInput in dirInputs)
+                {
+                    Assert.IsTrue(dodge.Request(null, rootGo.transform, bossFocus, dirInput, hasLockTarget: true, threat, null, null));
+                    Assert.AreEqual(NikoDodgeMode.CenterBlock, state.DodgeMode,
+                        $"Directional F ({dirInput}) outside perfect timing must resolve to CenterBlock, never DirectionalStep dash.");
+                    Assert.AreEqual(NikoClipId.BlockCenter, dodge.ActiveClipId());
+                    Assert.AreEqual(0f, state.DodgeStepCooldownT, 1e-4f);
+
+                    stillActive = true;
+                    Vector3 totalDelta = Vector3.zero;
+                    for (int i = 0; i < 60 && stillActive; i++)
+                    {
+                        totalDelta += dodge.StepHorizontalDelta(null, rootGo.transform, 1f / 60f, Vector3.zero, out stillActive);
+                    }
+                    Assert.Less(totalDelta.magnitude, 0.35f, "Mistimed directional F must not perform a step dash.");
+                }
+            }
+            finally
+            {
+                Object.DestroyImmediate(rootGo);
+                Object.DestroyImmediate(duckClip);
+                Object.DestroyImmediate(blockClip);
+                Object.DestroyImmediate(stepClip);
+                Object.DestroyImmediate(stepMirrorClip);
+                Object.DestroyImmediate(stepBackClip);
+                Object.DestroyImmediate(stepBackMirrorClip);
+                Object.DestroyImmediate(stepFwdClip);
+                Object.DestroyImmediate(stepFwdMirrorClip);
+                Object.DestroyImmediate(cfg);
+                Object.DestroyImmediate(lib);
+            }
+        }
+
+        [Test]
+        public void DodgeLeanBack_LocksDuringDodgeFrames0To5ThenAllowsRecoveryOverwriteByAnyAction()
+        {
+            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
+            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            AnimationClip limboClip = new() { name = "Niko_DodgeLimbo" };
+            AnimationClip limboMirrorClip = new() { name = "Niko_DodgeLimboMirror" };
+            GameObject rootGo = new("LeanBackCancelTestRoot");
+            try
+            {
+                limboClip.SetCurve("Hips", typeof(Transform), "localPosition.y", AnimationCurve.Linear(0f, 0.5f, 1.3000f, 0.5f));
+                limboMirrorClip.SetCurve("Hips", typeof(Transform), "localPosition.y", AnimationCurve.Linear(0f, 0.5f, 1.3000f, 0.5f));
+
+                lib.dodgeLimbo = limboClip;
+                lib.dodgeLimboMirror = limboMirrorClip;
+                lib.dodgeLimboLastFrame = 78;
+                lib.dodgeLimboCancelFrame = 10; // exact end of 30fps frames 0..5 (0.1667s)
+                lib.dodgeLimboRoot = new[] { Vector2.zero, new Vector2(-0.10f, 0.0f), Vector2.zero };
+
+                NikoLocoState state = new() { LockTargetActive = true, LockTargetPos = new Vector3(0f, 1.65f, 3.0f) };
+                PoseInertiaBridge inertia = new();
+                NikoStrideClock clock = new(inertia, state, lib);
+                MoveDirectionClassifier dir = new(state, cfg, inertia);
+                MoveStopController stop = new(state, cfg, lib, inertia, clock);
+                MoveTurn180Controller turn = new(state, cfg, lib, inertia, clock, dir);
+                MoveLandingController land = new(state, cfg, lib, inertia, clock);
+                MoveDodgeController dodge = new(state, cfg, lib, inertia, stop, turn, land);
+
+                FakeDodgeThreat threat = new() { WindowOpen = true, AttackId = 1 };
+                Vector3 bossFocus = new(0f, 1.65f, 3.0f);
+
+                Assert.IsTrue(dodge.Request(null, rootGo.transform, bossFocus, Vector3.zero, hasLockTarget: true, threat, null, null));
+                Assert.AreEqual(NikoDodgeMode.PerfectLimbo, state.DodgeMode);
+
+                // During dodge snap frames 0..5 (0..8 @ 60fps < 0.167s), recovery cancel must stay locked
+                for (int i = 0; i < 8; i++)
+                {
+                    dodge.StepHorizontalDelta(null, rootGo.transform, 1f / 60f, Vector3.zero, out bool still);
+                    Assert.IsTrue(still);
+                    Assert.IsFalse(dodge.CanCancelRecovery(), $"Frame {i} (inside 0..5 dodge snap) must remain non-cancelable.");
+                }
+
+                // Right past frame 5 (frame 10 @ 60fps >= 0.1667s), recovery phase opens for any action overwrite!
+                for (int i = 0; i < 3; i++)
+                {
+                    dodge.StepHorizontalDelta(null, rootGo.transform, 1f / 60f, Vector3.zero, out _);
+                }
+                Assert.IsTrue(dodge.CanCancelRecovery(), "Past source frame 5 (f10 @ 60fps), recovery must be overwritable by other actions.");
+
+                // Action overwrite cleanly exits DodgeLimbo recovery
+                dodge.CancelForAction(null);
+                Assert.IsFalse(state.Dodging);
+                Assert.AreEqual(NikoDodgeMode.None, state.DodgeMode);
+
+                // Without any cancel input, full 1.30s recovery plays out to idle while capping i-frames cleanly at ~0.50s
+                threat.WindowOpen = true;
+                threat.AttackId = 2;
+                Assert.IsTrue(dodge.Request(null, rootGo.transform, bossFocus, Vector3.zero, hasLockTarget: true, threat, null, null));
+                bool droppedInvulnBeforeEnd = false;
+                bool stillDodging = true;
+                for (int i = 0; i < 90 && stillDodging; i++)
+                {
+                    dodge.StepHorizontalDelta(null, rootGo.transform, 1f / 60f, Vector3.zero, out stillDodging);
+                    if (stillDodging && !state.DodgeInvulnerable) droppedInvulnBeforeEnd = true;
+                }
+                Assert.IsFalse(stillDodging, "Uninterrupted recovery must complete naturally back to idle.");
+                Assert.IsTrue(droppedInvulnBeforeEnd, "Late standing recovery frames must not remain invulnerable.");
+
+                // Verify DodgeDuckAlt (one-hand-down lean-front variant) locks 0..5 and opens recovery cancel at f10 too
+                AnimationClip duckAltClip = new() { name = "Niko_DodgeDuckAlt" };
+                AnimationClip duckAltMirrorClip = new() { name = "Niko_DodgeDuckAltMirror" };
+                try
+                {
+                    duckAltClip.SetCurve("Hips", typeof(Transform), "localPosition.y", AnimationCurve.Linear(0f, 0.5f, 1.3000f, 0.5f));
+                    duckAltMirrorClip.SetCurve("Hips", typeof(Transform), "localPosition.y", AnimationCurve.Linear(0f, 0.5f, 1.3000f, 0.5f));
+                    lib.dodgeLimbo = null;
+                    lib.dodgeLimboMirror = null;
+                    lib.dodgeDuckAlt = duckAltClip;
+                    lib.dodgeDuckAltMirror = duckAltMirrorClip;
+                    lib.dodgeDuckAltLastFrame = 78;
+                    lib.dodgeDuckAltCancelFrame = 10;
+
+                    threat.WindowOpen = true;
+                    threat.AttackId = 3;
+                    threat.PreferMirror = true;
+                    Assert.IsTrue(dodge.Request(null, rootGo.transform, bossFocus, Vector3.zero, hasLockTarget: true, threat, null, null));
+                    Assert.AreEqual(NikoDodgeMode.PerfectDuckAlt, state.DodgeMode);
+                    Assert.AreEqual(NikoClipId.DodgeDuckAltMirror, dodge.ActiveClipId());
+                    for (int i = 0; i < 8; i++) dodge.StepHorizontalDelta(null, rootGo.transform, 1f / 60f, Vector3.zero, out _);
+                    Assert.IsFalse(dodge.CanCancelRecovery());
+                    for (int i = 0; i < 3; i++) dodge.StepHorizontalDelta(null, rootGo.transform, 1f / 60f, Vector3.zero, out _);
+                    Assert.IsTrue(dodge.CanCancelRecovery());
+                }
+                finally
+                {
+                    Object.DestroyImmediate(duckAltClip);
+                    Object.DestroyImmediate(duckAltMirrorClip);
+                }
+
+                // Verify NikoHeadAim yields immediately when state.Dodging is active (never fights authored dodge head pose)
+                GameObject aimRoot = new("HeadAimDodgeYieldRoot");
+                try
+                {
+                    GameObject armGo = new("Armature");
+                    armGo.transform.SetParent(aimRoot.transform, false);
+                    GameObject neckGo = new("Neck");
+                    neckGo.transform.SetParent(armGo.transform, false);
+                    neckGo.transform.localPosition = new Vector3(0f, 1.45f, 0f);
+                    GameObject headGo = new("Head");
+                    headGo.transform.SetParent(neckGo.transform, false);
+                    headGo.transform.localPosition = new Vector3(0f, 0.15f, 0f);
+
+                    NikoRigController rig = aimRoot.AddComponent<NikoRigController>();
+                    rig.Configure(armGo.transform, null, null, null, null, null);
+
+                    NikoHeadAim headAim = new();
+                    NikoLocoState aimState = new()
+                    {
+                        LockTargetActive = true,
+                        LockTargetPos = new Vector3(3.0f, 2.2f, 2.0f),
+                        Dodging = false,
+                    };
+                    for (int i = 0; i < 20; i++)
+                    {
+                        neckGo.transform.localRotation = Quaternion.identity;
+                        headGo.transform.localRotation = Quaternion.identity;
+                        headAim.Apply(rig, aimRoot.transform, aimState, 1f / 60f);
+                    }
+                    float yawBeforeDodge = Quaternion.Angle(Quaternion.identity, headGo.transform.localRotation);
+                    Assert.Greater(yawBeforeDodge, 10f, "NikoHeadAim should track the locked target during normal stance.");
+
+                    aimState.Dodging = true;
+                    for (int i = 0; i < 15; i++)
+                    {
+                        neckGo.transform.localRotation = Quaternion.identity;
+                        headGo.transform.localRotation = Quaternion.identity;
+                        headAim.Apply(rig, aimRoot.transform, aimState, 1f / 60f);
+                    }
+                    float yawDuringDodge = Quaternion.Angle(Quaternion.identity, headGo.transform.localRotation);
+                    Assert.Less(yawDuringDodge, 1.5f, "NikoHeadAim must yield quickly to 0 during active dodges.");
+                }
+                finally
+                {
+                    Object.DestroyImmediate(aimRoot);
+                }
+            }
+            finally
+            {
+                Object.DestroyImmediate(rootGo);
+                Object.DestroyImmediate(limboClip);
+                Object.DestroyImmediate(limboMirrorClip);
+                Object.DestroyImmediate(cfg);
+                Object.DestroyImmediate(lib);
+            }
+        }
+
+        [Test]
+        public void LockOnPerfectSkid_TriggersOnDirectionalInputDuringSwingAndChainsCleanly()
+        {
+            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
+            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            AnimationClip skidClip = new() { name = "Niko_DodgeSkid" };
+            AnimationClip skidMirrorClip = new() { name = "Niko_DodgeSkidMirror" };
+            AnimationClip stepClip = new() { name = "Niko_DodgeStep" };
+            GameObject rootGo = new("PerfectSkidTestRoot");
+            try
+            {
+                skidClip.SetCurve("Hips", typeof(Transform), "localPosition.y", AnimationCurve.Linear(0f, 0.5f, 1.3000f, 0.5f));
+                skidMirrorClip.SetCurve("Hips", typeof(Transform), "localPosition.y", AnimationCurve.Linear(0f, 0.5f, 1.3000f, 0.5f));
+                stepClip.SetCurve("Hips", typeof(Transform), "localPosition.y", AnimationCurve.Linear(0f, 0.5f, 1.3000f, 0.5f));
+
+                lib.dodgeSkid = skidClip;
+                lib.dodgeSkidMirror = skidMirrorClip;
+                lib.dodgeSkidLastFrame = 78;
+                lib.dodgeSkidCancelFrame = 10;
+                lib.dodgeSkidRoot = new[]
+                {
+                    Vector2.zero,
+                    new Vector2(0.85f, 0f),
+                    new Vector2(1.18f, 0f),
+                    new Vector2(1.18f, 0f),
+                };
+                // Leave step clips unassigned for parts 1..3 so PerfectSkid kinematics & pelvis easing run deterministically.
+
+                NikoLocoState state = new()
+                {
+                    LockTargetActive = true,
+                    LockTargetPos = new Vector3(0f, 1.65f, 3.5f),
+                    DodgeStepCooldownT = 0.35f, // Active normal step cooldown must NOT block a timed Perfect Skid-Dodge
+                };
+                PoseInertiaBridge inertia = new();
+                NikoStrideClock clock = new(inertia, state, lib);
+                MoveDirectionClassifier dir = new(state, cfg, inertia);
+                MoveStopController stop = new(state, cfg, lib, inertia, clock);
+                MoveTurn180Controller turn = new(state, cfg, lib, inertia, clock, dir);
+                MoveLandingController land = new(state, cfg, lib, inertia, clock);
+                MoveDodgeController dodge = new(state, cfg, lib, inertia, stop, turn, land);
+
+                FakeDodgeThreat threat = new() { WindowOpen = true, AttackId = 1, PreferMirror = false };
+                Vector3 bossFocus = new(0f, 1.65f, 3.5f);
+
+                // 1. D + F during incoming swing -> PerfectSkid (unmirrored Right hand down), bypasses normal step cooldown
+                Assert.IsTrue(dodge.Request(null, rootGo.transform, bossFocus, Vector3.right, hasLockTarget: true, threat, null, null));
+                Assert.IsTrue(state.Dodging);
+                Assert.IsTrue(state.IsPerfectDodging);
+                Assert.AreEqual(NikoDodgeMode.PerfectSkid, state.DodgeMode);
+                Assert.AreEqual(NikoClipId.DodgeSkid, dodge.ActiveClipId(), "Rightward Perfect Skid should use unmirrored DodgeSkid.");
+                Assert.IsTrue(state.DodgeInvulnerable);
+                Assert.AreEqual(1, threat.LastDodgedAttackId, "Boss swing must be notified as dodged on Perfect Skid.");
+
+                // During 0..5 snap frames (0..8 @ 60fps), held D must NOT self-cancel the skid and CanCancelRecovery stays locked
+                Vector3 rightSkidDelta = Vector3.zero;
+                for (int i = 0; i < 8; i++)
+                {
+                    rightSkidDelta += dodge.StepHorizontalDelta(null, rootGo.transform, 1f / 60f, Vector3.right, out bool still);
+                    Assert.IsTrue(still);
+                    Assert.IsFalse(dodge.CanCancelRecovery());
+                }
+                for (int i = 0; i < 4; i++)
+                {
+                    rightSkidDelta += dodge.StepHorizontalDelta(null, rootGo.transform, 1f / 60f, Vector3.right, out bool still);
+                    Assert.IsTrue(still, "Held WASD must not cancel PerfectSkid before skid braking completes.");
+                }
+                Assert.IsTrue(dodge.CanCancelRecovery(), "Past f10 (0.167s), explicit actions and Hit 2 dodges can cancel PerfectSkid recovery.");
+                Assert.Greater(rightSkidDelta.x, 0.5f, "D+F Perfect Skid must skid Niko cleanly to the Right (+X).");
+
+                // 2. Hit 2 incoming swing -> A + F chains cleanly into mirrored DodgeSkidMirror skidding Left (-X)
+                threat.WindowOpen = true;
+                threat.AttackId = 2;
+                Assert.IsTrue(dodge.Request(null, rootGo.transform, bossFocus, Vector3.left, hasLockTarget: true, threat, null, null));
+                Assert.AreEqual(NikoDodgeMode.PerfectSkid, state.DodgeMode);
+                Assert.AreEqual(NikoClipId.DodgeSkidMirror, dodge.ActiveClipId(), "Leftward Perfect Skid must use mirrored DodgeSkidMirror.");
+                Assert.AreEqual(2, threat.LastDodgedAttackId);
+
+                Vector3 leftSkidDelta = Vector3.zero;
+                bool droppedInvulnBeforeEnd = false;
+                bool stillDodging = true;
+                for (int i = 0; i < 90 && stillDodging; i++)
+                {
+                    leftSkidDelta += dodge.StepHorizontalDelta(null, rootGo.transform, 1f / 60f, Vector3.zero, out stillDodging);
+                    if (stillDodging && !state.DodgeInvulnerable) droppedInvulnBeforeEnd = true;
+                }
+                Assert.IsFalse(stillDodging);
+                Assert.IsTrue(droppedInvulnBeforeEnd, "Late recovery of PerfectSkid must drop invulnerability before completing.");
+                Assert.Less(leftSkidDelta.x, -2.0f, "A+F Perfect Skid must propel Niko ~2.55 m to the Left (-X).");
+
+                // 3. Backward Perfect Skid (S + F) rotates pelvis sideways (~+82 deg unmirrored) so legs align vertically
+                // against the camera, then smoothly eases back to 0 deg into the animation's end pose.
+                threat.WindowOpen = true;
+                threat.AttackId = 3;
+                threat.PreferMirror = false;
+                Assert.IsTrue(dodge.Request(null, rootGo.transform, bossFocus, Vector3.back, hasLockTarget: true, threat, null, null));
+                Assert.AreEqual(NikoDodgeMode.PerfectSkid, state.DodgeMode);
+                Assert.AreEqual(82f * Mathf.Deg2Rad, state.DodgeStepPelvisYawRad, 0.02f,
+                    "Pure backward PerfectSkid must rotate pelvis ~82 deg sideways so legs/feet align vertically against camera.");
+
+                float skidActiveYaw = 0f;
+                float midRecoveryYaw = 0f;
+                float lateRecoveryYaw = 0f;
+                stillDodging = true;
+                for (int i = 0; i < 90 && stillDodging; i++)
+                {
+                    dodge.StepHorizontalDelta(null, rootGo.transform, 1f / 60f, Vector3.zero, out stillDodging);
+                    if (i == 12) skidActiveYaw = dodge.ActivePelvisYawRad();
+                    if (i == 42) midRecoveryYaw = dodge.ActivePelvisYawRad();
+                    if (i == 66) lateRecoveryYaw = dodge.ActivePelvisYawRad();
+                }
+                Assert.AreEqual(82f * Mathf.Deg2Rad, skidActiveYaw, 0.03f, "Pelvis must hold full sideways alignment during active backward skid.");
+                Assert.Less(midRecoveryYaw, skidActiveYaw * 0.75f, "Pelvis sideways rotation must smoothly ease out during stand-up recovery.");
+                Assert.Greater(midRecoveryYaw, 0.1f, "Mid-recovery unwind should still be easing gradually rather than snapping.");
+                Assert.AreEqual(0f, lateRecoveryYaw, 0.02f, "Pelvis must finish easing cleanly to 0 deg before animation end pose.");
+
+                // 4. With both Skid and Step clips assigned, directional WASD + F during an incoming threat
+                //    randomly picks between PerfectSkid and Perfect Step (DirectionalStep) and alternates on chained Hit 2!
+                AnimationClip stepMirrorClip = new() { name = "Niko_DodgeStepMirror" };
+                AnimationClip stepBackClip = new() { name = "Niko_DodgeStepBack" };
+                try
+                {
+                    stepMirrorClip.SetCurve("Hips", typeof(Transform), "localPosition.y", AnimationCurve.Linear(0f, 0.5f, 1.3000f, 0.5f));
+                    stepBackClip.SetCurve("Hips", typeof(Transform), "localPosition.y", AnimationCurve.Linear(0f, 0.5f, 1.3333f, 0.5f));
+                    lib.dodgeStep = stepClip;
+                    lib.dodgeStepMirror = stepMirrorClip;
+                    lib.dodgeStepLastFrame = 78;
+                    lib.dodgeStepCancelFrame = 10;
+                    lib.dodgeStepRoot = new[] { Vector2.zero, new Vector2(0f, -0.70f), new Vector2(0f, -1.14f) };
+                    lib.dodgeStepBack = stepBackClip;
+                    lib.dodgeStepBackLastFrame = 80;
+                    lib.dodgeStepBackCancelFrame = 10;
+                    lib.dodgeStepBackRoot = new[] { Vector2.zero, new Vector2(-0.70f, 0f), new Vector2(-1.14f, 0f) };
+
+                    bool sawPerfectSkid = false;
+                    bool sawPerfectStep = false;
+                    int nextId = 10;
+                    for (int trial = 0; trial < 20 && !(sawPerfectSkid && sawPerfectStep); trial++)
+                    {
+                        dodge.Cancel();
+                        threat.WindowOpen = true;
+                        threat.AttackId = nextId++;
+                        Assert.IsTrue(dodge.Request(null, rootGo.transform, bossFocus, Vector3.back, hasLockTarget: true, threat, null, null));
+                        Assert.IsTrue(state.IsPerfectDodging, "Directional F during threat must always be a Perfect Dodge.");
+                        Assert.IsTrue(state.DodgeInvulnerable, "Perfect Step/Skid must grant immediate frame-0 i-frames.");
+                        Assert.IsTrue(state.HasPerfectDodgeFollowUp, "Perfect Step/Skid must open Dodge Drive.");
+                        Assert.AreEqual(threat.AttackId, threat.LastDodgedAttackId);
+                        if (state.DodgeMode == NikoDodgeMode.PerfectSkid) sawPerfectSkid = true;
+                        else if (state.DodgeMode == NikoDodgeMode.DirectionalStep)
+                        {
+                            sawPerfectStep = true;
+                            Assert.AreEqual(NikoClipId.DodgeStepBack, dodge.ActiveClipId());
+                        }
+                    }
+                    Assert.IsTrue(sawPerfectSkid, "Directional Perfect Dodge pool must include PerfectSkid.");
+                    Assert.IsTrue(sawPerfectStep, "Directional Perfect Dodge pool must include Perfect Step (DirectionalStep).");
+
+                    // Chained Hit 1 -> Hit 2 must cleanly alternate PerfectSkid <-> DirectionalStep
+                    NikoDodgeMode hit1Mode = state.DodgeMode;
+                    for (int i = 0; i < 12; i++) dodge.StepHorizontalDelta(null, rootGo.transform, 1f / 60f, Vector3.zero, out _);
+                    Assert.IsTrue(dodge.CanCancelRecovery());
+                    threat.WindowOpen = true;
+                    threat.AttackId = nextId++;
+                    Assert.IsTrue(dodge.Request(null, rootGo.transform, bossFocus, Vector3.right, hasLockTarget: true, threat, null, null));
+                    Assert.IsTrue(state.IsPerfectDodging);
+                    Assert.AreNotEqual(hit1Mode, state.DodgeMode, "Chained Hit 2 directional Perfect Dodge must alternate between PerfectSkid and Perfect Step.");
+                }
+                finally
+                {
+                    Object.DestroyImmediate(stepMirrorClip);
+                    Object.DestroyImmediate(stepBackClip);
+                }
+            }
+            finally
+            {
+                Object.DestroyImmediate(rootGo);
+                Object.DestroyImmediate(skidClip);
+                Object.DestroyImmediate(skidMirrorClip);
+                Object.DestroyImmediate(stepClip);
                 Object.DestroyImmediate(cfg);
                 Object.DestroyImmediate(lib);
             }

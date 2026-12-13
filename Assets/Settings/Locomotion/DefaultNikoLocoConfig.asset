@@ -28,6 +28,35 @@ MonoBehaviour:
   evolvedSprintHeadCounterPitchRatio: 0.78
   stopSkidFactor: 0.48
   turn180SpeedMin: 6
+  lockJogSpeed: 3.85
+  lockRunSpeed: 6.6
+  lockSideSpeedMul: 0.94
+  lockBackSpeedMul: 0.84
+  lockRunAccel: 5.2
+  lockDecel: 7.5
+  dodgeAnimScale: 1
+  dodgeBlendIn: 0.045
+  dodgeBlendOut: 0.11
+  dodgeCancelNorm: 0.6
+  dodgeInvulnNorm: 0.72
+  dodgeThreatRange: 4.9
+  dodgeRootScale: 1
+  dodgeSkidDistScale: 1
+  blockAnimScale: 1
+  blockBlendIn: 0.045
+  blockBlendOut: 0.11
+  blockActiveNorm: 0.72
+  blockCancelNorm: 0.56
+  dodgeStepAnimScale: 1
+  dodgeStepBlendIn: 0.04
+  dodgeStepBlendOut: 0.12
+  dodgeStepDistScale: 1
+  dodgeStepInvulnStart: 0.06
+  dodgeStepInvulnEnd: 0.65
+  dodgeStepCancelNorm: 0.68
+  dodgeStepInputDeadzone: 0.25
+  dodgeStepCooldown: 0.42
+  perfectDodgeFollowUpWindow: 1.45
   dirChangeDot: 0.96
   dirDirectReverseDot: -0.5
   dirChordSkewSec: 0.04
@@ -111,6 +140,27 @@ MonoBehaviour:
   rollBlendIn: 0.06
   rollBlendOut: 0.1
   rollDistScale: 1
+  lockStandardRollAnimScale: 1.45
+  lockStandardRollDist: 3.8
+  lockRollAnimScale: 1
+  lockRollDist: 4.35
+  lockRollCancelNorm: 0.78
+  lockRollInvulnStart: 0.08
+  lockRollInvulnEnd: 0.68
+  lockRollBlendIn: 0.09
+  lockRollBlendOut: 0.14
+  lockRollCooldown: 0.22
+  lockDiveFlipWindowStart: 0.28
+  lockDiveFlipWindowEnd: 0.48
+  lockDiveFlipAnimScale: 1
+  lockDiveFlipDistScale: 1
+  lockDiveFlipBlendIn: 0.08
+  lockDiveFlipInvulnEnd: 0.68
+  corkscrewLaunchVelY: 16.5
+  corkscrewGravity: 28
+  corkscrewGlideSpeed: 5.2
+  corkscrewBlendIn: 0.11
+  corkscrewBlendOut: 0.15
   enableLedgeHang: 1
   enableLedgePullUp: 1
   enableLedgeVault: 1

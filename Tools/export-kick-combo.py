@@ -49,6 +49,7 @@ SRC_IDLE_JSON = os.path.join(RF_DIR, "idle.json")
 SRC_MIXAMO_LOW_FBX = os.path.join(REPO, "Assets", "Characters", "Niko", "SourceFBX", "low kick.fbx")
 SRC_MIXAMO_HIGH_FBX = os.path.join(REPO, "Assets", "Characters", "Niko", "SourceFBX", "high kick spin.fbx")
 SRC_MIXAMO_LAND_FBX = os.path.join(REPO, "Assets", "Characters", "Niko", "SourceFBX", "stylish flip landing.fbx")
+SRC_USER_LAND_POSE_FBX = os.path.join(REPO, "Assets", "Characters", "Niko", "SourceFBX", "landing pose.fbx")
 
 OUT_LOW_JSON = os.path.join(LOCAL_DATA, "low-kick.json")
 OUT_HIGH_JSON = os.path.join(LOCAL_DATA, "high-kick.json")
@@ -1466,25 +1467,25 @@ def sample_combo_tornado_channels(f):
     hips_pitch = eval_pchip([
         (0, B["hips_pitch"]), (6, -42.0), (11, -38.0), (15, -16.0),
         (18, 16.0), (23, 10.0), (26, 18.0), (29, 24.0),
-        (33, -18.0), (37, -54.0), (42, -32.0), (45, -27.0),
-        (47, -27.0), (50, -29.0), (56, -29.0), (61, -27.0),           # Clean athletic forward lunge pelvis angle!
+        (33, -18.0), (37, -50.0), (41, -38.0), (44, -22.0),           # Dramatic corkscrew dive-gather -> elevated touchdown brace!
+        (47, -18.0), (50, -29.0), (56, -29.0), (61, -27.0),
         (68, -14.0), (74, -6.0), (81, -2.0),
     ], f)
 
     hips_roll = eval_pchip([
         (0, B["hips_roll"]), (6, 18.0), (12, 14.0), (16, 4.0),
         (18, -10.0), (23, -44.0), (26, -68.0), (29, -74.0),
-        (33, -80.0), (37, -54.0), (42, -16.0), (45, -6.0),
-        (47, -4.0), (50, -4.0), (56, -4.0), (61, -3.0),               # Subtle natural hip drop toward trailing Right leg
+        (33, -80.0), (37, -56.0), (41, -28.0), (44, -10.0),           # Unwinds corkscrew banking smoothly right into touchdown!
+        (47, -4.0), (50, -4.0), (56, -4.0), (61, -3.0),
         (68, -1.0), (75, 0.0), (81, 0.0),
     ], f)
 
     hips_yaw = eval_pchip([
         (0, B["hips_yaw"]), (5, 96.0), (10, 194.0), (14, 282.0),
         (18, 352.0), (22, 396.0), (25, 424.0), (28, 440.0), (29, 446.0),
-        (32, 498.0), (35, 560.0), (38, 624.0), (42, 676.0),
-        (46, 692.0), (47, 694.0), (50, 694.0), (56, 694.0), (61, 696.0),  # Monotonic CCW into -26 deg open lunge stance!
-        (70, 712.0), (81, 720.0),
+        (32, 504.0), (35, 574.0), (38, 638.0), (41, 684.0),           # Explosive continuous CCW spin carry-through!
+        (44, 706.0), (47, 712.0), (50, 712.0), (56, 712.0), (61, 712.0),  # Locks cleanly onto user 3-point yaw (~-8 deg)!
+        (70, 718.0), (81, 720.0),
     ], f)
 
     spine_pitch = eval_pchip([
@@ -1748,8 +1749,8 @@ def sample_combo_tornado_channels(f):
 
     hips_y = eval_pchip([
         (0, B["hips_y"]), (6, 0.376), (12, 0.392), (15, 0.455), (18, 0.545),
-        (24, 0.580), (29, 0.600), (34, 0.575), (39, 0.520), (44, 0.440),
-        (47, 0.340), (50, 0.285), (56, 0.280), (61, 0.292),           # Super-low superhero crouch!
+        (24, 0.580), (29, 0.600), (34, 0.585), (39, 0.555), (43, 0.505),  # High aerial hang-time for huge orthographic drop!
+        (47, 0.405), (50, 0.285), (56, 0.280), (61, 0.292),
         (69, 0.425), (75, 0.495), (81, 0.519),
     ], f)
     hips_x = eval_pchip([
@@ -1788,150 +1789,221 @@ def sample_combo_tornado_channels(f):
     }
 
 
-def remap_mixamo_land_frame(f):
+def load_user_landing_pose(order, rest_world):
     """
-    C1-continuous monotonic PCHIP remap from ComboTornadoKick landing frames [40..81] (60fps)
-    to Mixamo 'stylish flip landing.fbx' frames [35.5..62.0] (30fps):
-      - f40..f47 (0.117s): aerial flip-descent brace (m35.5 -> m39.0 exact dual-foot touchdown)
-      - f47..f51 (0.067s): explosive 4-frame heavy 4-point slam (m39.0 -> m44.0 both hands hit turf!)
-      - f51..f61 (0.167s): stylized living predatory superhero crouch hold (m44.0 -> m55.0)
-      - f61..f81 (0.333s): holds grounded base (m55.0 -> m62.0) while crisp push-off rise blends to idle.json[f00]
+    Loads the user's custom 3-point superhero landing pose from
+    Assets/Characters/Niko/SourceFBX/landing pose.fbx (f1) via exact SO(3) world-delta retargeting.
     """
-    return eval_pchip([
-        (40.0, 35.5),
-        (44.0, 37.4),
-        (47.0, 39.0),   # Exact dual-foot touchdown (LFootZ=0.000, RFootZ=0.005)
-        (49.0, 41.5),   # Rapid knee/pelvis plunge & hands diving toward turf
-        (51.0, 44.0),   # Explosive 4-point superhero slam (hipZ=0.42m, both hands on floor!)
-        (55.0, 48.0),   # Living heavy hold + subtle combat weight shift
-        (61.0, 54.5),   # End of hero hold (ready to explode upward!)
-        (68.0, 58.5),   # Push-off rise transition into idle
-        (75.0, 61.0),
-        (81.0, 62.0),
-    ], f)
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.import_scene.fbx(filepath=SRC_USER_LAND_POSE_FBX)
+    m_arm = next(o for o in bpy.data.objects if o.type == "ARMATURE")
+    m_deps = bpy.context.evaluated_depsgraph_get()
+    m_rot_w = m_arm.matrix_world.to_quaternion().normalized()
+    m_M = m_arm.matrix_world
+    m_bmap = {b.name.replace("mixamorig:", ""): b.name for b in m_arm.pose.bones}
+    src_rest_hips_z = (m_M @ m_arm.data.bones[m_bmap["Hips"]].head_local).z
+
+    src_rest_world_gltf = {}
+    for clean, bname in m_bmap.items():
+        rest_bl_q = (m_rot_w @ m_arm.data.bones[bname].matrix_local.to_quaternion()).normalized()
+        src_rest_world_gltf[clean] = bl_quat_to_gltf(rest_bl_q)
+
+    bpy.context.scene.frame_set(1)
+    m_deps.update()
+    user_world = {}
+    for n in order:
+        if n in m_bmap:
+            pb = m_arm.pose.bones[m_bmap[n]]
+            anim_bl_q = (m_rot_w @ pb.matrix.to_quaternion()).normalized()
+            anim_gltf_q = bl_quat_to_gltf(anim_bl_q)
+            d_w = (anim_gltf_q @ src_rest_world_gltf[n].inverted()).normalized()
+            user_world[n] = (d_w @ rest_world[n]).normalized()
+        else:
+            user_world[n] = rest_world[n].copy()
+    user_hips_z = (m_M @ m_arm.pose.bones[m_bmap["Hips"]].head).z
+    return user_world, user_hips_z, src_rest_hips_z
 
 
-def apply_mixamo_land_anime_exaggeration(fi, mix_world, order, parents, rest_world):
+def build_user_3point_landing_frame(
+    fi,
+    user_world,
+    user_hips_y_gltf,
+    idle_q0,
+    idle_hips0,
+    order,
+    parents,
+    rest_local,
+    rest_world,
+):
     """
-    Preserves 100% of Mixamo 'stylish flip landing.fbx' real motion-captured 4-point
-    superhero/parkour landing weight & floor contact while layering stylized anime exaggeration:
-      - Wider heroic knee flare & slight forward-wide splayed 4-point hand stance for
-        unmistakable silhouette readability from the 45.71-deg orthographic gameplay camera
-      - Deeper heroic chest swagger & fierce upward brow-glare straight ahead
-      - Widely splayed arched 5-finger floor-plant hands on BOTH hands (zero wrist crease)
-      - Crisp explosive athletic push-off rise (f61..f74) with dynamic counterbalance arm
-        sweep so Niko springs powerfully out of the 4-point crouch straight into idle.json[f00]!
-    """
-    # Stylized 4-point landing exaggeration: ramps rapidly on slam (f47..f51), holds f51..f61, exits cleanly by f69
-    exag_w = smoothstep(46.0, 50.5, fi) * (1.0 - smoothstep(61.0, 69.0, fi))
-    # Dynamic push-off arm counterbalance flare during rise (f61..f75) so rise feels athletic, not linear!
-    rise_w = smoothstep(61.0, 66.5, fi) * (1.0 - smoothstep(69.5, 77.0, fi))
-    # Pre-touchdown aerial readiness flare (f42..f48)
-    prep_w = smoothstep(42.0, 45.5, fi) * (1.0 - smoothstep(47.0, 50.5, fi))
+    Choreographs a dramatic, camera-readable 6-beat anime transition into & out of the user's
+    sculpted 3-point superhero landing pose (SourceFBX/landing pose.fbx) across f40..f81,
+    inspired by our original GroundedTornadoKickAlt choreography language (bold silhouette contrast,
+    unbroken CCW momentum, staggered hip -> spine -> hand -> wing/head overlap, and grounded
+    single-leg step-in recovery — ZERO mannequin SLERP sliding!):
 
+      Beat 1 (f40..f46 — Aerial Dive-Brace & Unwind):
+        Body hangs visibly elevated out of the CCW spin; Left front leg pumps down-forward to
+        meet the earth, Right kicking leg sweeps cleanly behind, Right open hand reaches down
+        for the slam while Left open arm flares high-wide for midair counterbalance.
+      Beat 2 (f46..f48 — Crisp High-Contrast Touchdown @ f47):
+        Feet catch the ground while pelvis is still elevated (~0.80m) and Right hand is still
+        above the floor, setting up an unmistakable 3-frame vertical drop for the 45.71-deg camera!
+      Beat 3 (f48..f52 — Explosive 4-Frame Sakuga Slam with Staggered Overlap):
+        Pelvis plummets into deep compression overshoot (f50-f51), Right open hand slams flush
+        onto the turf (f50), then Left open arm flares outward on recoil (f51-f52) and Head snaps
+        fiercely forward-up (f52) as shock settles into the user's exact 3-point silhouette!
+      Beat 4 (f53..f62 — Living Heroic 3-Point Hold):
+        100% faithful to the user's clean arm/elbow geometry (LElb=22.7 deg, RElb=26.4 deg),
+        both hands OPEN, dual-foot floor lock (LFootZ=0.006m, RFootZ=0.007m), smooth neck line,
+        and gentle living chest settle.
+      Beat 5 (f62..f74 — Athletic Floor Push-Off & Anchored Step-Through Rise):
+        Right hand pushes briskly off the floor (f63-f66), Left front leg drives Niko upward while
+        staying 100% planted (ZERO front-foot float!), and the back Right leg lifts cleanly off
+        the turf with a crisp swing knee (~58 deg) to step forward into balanced upright stance!
+      Beat 6 (f74..f81 — Crisp Dual-Foot Plant & Settle into Exact idle.json[f00]):
+        Right foot plants solidly at f75 with subtle settling bounce and overlapping arm poise
+        landing at <0.06 deg of idle.json[f00].
+    """
     identity = Quaternion((1.0, 0.0, 0.0, 0.0))
-    mix_d_world = {n: (mix_world[n] @ rest_world[n].inverted()).normalized() for n in order}
+
+    # --- STAGGERED 6-BEAT ENVELOPES (ZERO MIDAIR STALL!) ---
+    # 1a. Aerial nose-down dive-gather (sharp peak at f43.5 -> accelerates straight into stomp, NO flat plateau!)
+    aerial_swoop = smoothstep(39.0, 43.5, fi) * (1.0 - smoothstep(43.5, 48.0, fi))
+    # 1b. Crisp athletic Left-foot stomp catch at f47 (elevated forward-leaning catch -> right arm mid-whip!)
+    stomp_catch = smoothstep(44.5, 47.0, fi) * (1.0 - smoothstep(47.0, 49.8, fi))
+    # 2. Explosive impact compression overshoot (f47 stomp -> violent drop peak f50.2 -> rebound f55.0)
+    slam_dip = smoothstep(47.2, 50.2, fi) * (1.0 - smoothstep(50.5, 55.0, fi))
+    # 3. Core heroic hold mask (active across f47..f63, fades cleanly during push-off f63..f71)
+    hold_mask = smoothstep(46.5, 50.0, fi) * (1.0 - smoothstep(63.0, 71.0, fi))
+    # 4. Staggered recoil whip (+1.5f behind pelvis slam: Left wing flares & Head snaps fierce!)
+    wing_whip = smoothstep(48.5, 51.5, fi) * (1.0 - smoothstep(63.0, 71.0, fi))
+    wing_pop = smoothstep(48.5, 51.5, fi) * (1.0 - smoothstep(52.0, 56.5, fi))
+    head_snap = smoothstep(49.0, 52.0, fi) * (1.0 - smoothstep(63.0, 71.0, fi))
+    # 5. Living breath/settle across f53..f62
+    breathe = math.sin(clamp((fi - 53.0) / 9.5, 0.0, 1.0) * math.pi) * hold_mask
+    # 6. Floor push-off (f62..f68): Right hand pushes off turf while torso drives forward-up over Left foot
+    push_off = smoothstep(61.5, 65.5, fi) * (1.0 - smoothstep(66.5, 72.5, fi))
+    # 7. Step-in swing (f65..f75): Right rear foot lifts cleanly with athletic knee bend & steps forward!
+    step_swing = smoothstep(64.5, 69.5, fi) * (1.0 - smoothstep(71.0, 76.0, fi))
+    # 8. Post-plant arm/torso poise settle (f72..f79)
+    settle_pop = smoothstep(72.0, 75.5, fi) * (1.0 - smoothstep(76.5, 80.5, fi))
+
+    # Decompose user pose into parent-relative SO(3) world deltas
+    user_d_world = {n: (user_world[n] @ rest_world[n].inverted()).normalized() for n in order}
     rel_d = {}
     for n in order:
         p = parents[n]
-        if p and p in mix_d_world:
-            rel_d[n] = (mix_d_world[p].inverted() @ mix_d_world[n]).normalized()
+        if p and p in user_d_world:
+            rel_d[n] = (user_d_world[p].inverted() @ user_d_world[n]).normalized()
         else:
-            rel_d[n] = mix_d_world[n].copy()
+            rel_d[n] = user_d_world[n].copy()
 
-    # Keep Hips pitch at 0 deg so both feet preserve Mixamo's exact 0.006m floor plane;
-    # add stylish asymmetric combat yaw swagger!
+    # Pelvis: nose-down diagonal aerial dive -> forward-angled stomp -> violent slam -> heroic hold -> driven rise!
     hips_add_world = make_euler_gltf(
-        pitch_deg=0.0,
-        yaw_deg=-8.0 * exag_w,
-        roll_deg=0.0,
+        pitch_deg=-4.0 * aerial_swoop + 2.0 * stomp_catch - 8.5 * slam_dip - 10.0 * push_off + 4.0 * step_swing - 2.0 * settle_pop,
+        yaw_deg=-22.0 * aerial_swoop - 8.0 * stomp_catch - 8.0 * hold_mask + 6.0 * push_off - 4.0 * step_swing,
+        roll_deg=-10.0 * aerial_swoop - 4.0 * stomp_catch - 2.0 * hold_mask + 4.0 * push_off,
     )
 
     local_adds = {
-        # Bold wider Spider-Man / anime knee flare (keeps BOTH soles level at Z=0.006m!)
+        # --- LEGS: Coiled aerial dive -> crisp Left stomp -> dual-foot grounded slam -> anchored Left + Right step-in! ---
         "LeftUpLeg": make_euler_gltf(
-            pitch_deg=6.0 * exag_w,
-            yaw_deg=12.0 * exag_w,
-            roll_deg=18.0 * exag_w,
+            pitch_deg=-6.0 * aerial_swoop - 13.0 * stomp_catch + 7.0 * slam_dip - 12.0 * push_off - 16.0 * step_swing,
+            yaw_deg=10.0 * hold_mask,
+            roll_deg=10.0 * hold_mask - 6.0 * step_swing,
         ),
         "LeftLeg": make_euler_gltf(
-            pitch_deg=-8.0 * exag_w,
+            pitch_deg=16.0 * aerial_swoop + 23.0 * stomp_catch - 11.0 * slam_dip + 18.0 * push_off + 24.0 * step_swing - 4.0 * settle_pop,
         ),
         "LeftFoot": make_euler_gltf(
-            pitch_deg=2.0 * exag_w,
-            roll_deg=-12.0 * exag_w,
+            pitch_deg=-12.0 * aerial_swoop - 11.0 * stomp_catch + 4.0 * hold_mask - 6.0 * push_off - 8.0 * step_swing,
+            roll_deg=-8.0 * hold_mask,
         ),
         "RightUpLeg": make_euler_gltf(
-            pitch_deg=6.0 * exag_w,
-            yaw_deg=-12.0 * exag_w,
-            roll_deg=-18.0 * exag_w,
+            pitch_deg=-18.0 * aerial_swoop - 6.0 * stomp_catch + 2.5 * slam_dip + 10.0 * push_off + 36.0 * step_swing,   # Sweeps long behind in air -> swings forward on rise!
+            yaw_deg=-6.0 * hold_mask,
+            roll_deg=-8.0 * hold_mask + 6.0 * step_swing,
         ),
         "RightLeg": make_euler_gltf(
-            pitch_deg=-8.0 * exag_w,
+            pitch_deg=16.0 * aerial_swoop + 10.0 * stomp_catch + 2.8 * hold_mask - 1.0 * slam_dip - 14.0 * push_off - 46.0 * step_swing,   # Grounds rear foot solidly on hold (RFootZ~0.007m) & lifts cleanly on rise!
         ),
         "RightFoot": make_euler_gltf(
-            pitch_deg=2.0 * exag_w,
-            roll_deg=12.0 * exag_w,
+            pitch_deg=-14.0 * aerial_swoop - 6.0 * stomp_catch + 1.5 * hold_mask - 1.5 * slam_dip - 18.0 * step_swing,
+            roll_deg=4.0 * hold_mask,
         ),
-        # Spine: clean athletic superhero crouch keeping shoulders at exact 4-point contact height!
+        "RightToeBase": make_euler_gltf(
+            pitch_deg=1.0 * hold_mask,
+        ),
+
+        # --- SPINE & NECK: Forward-coiled dive (NEVER upright!) -> whippy slam compression -> proud chest open -> rise! ---
         "Spine": make_euler_gltf(
-            pitch_deg=0.0,
-            yaw_deg=2.5 * exag_w,
+            pitch_deg=-3.0 * aerial_swoop + 2.0 * stomp_catch - 6.0 * hold_mask - 7.5 * slam_dip + 2.5 * breathe - 6.0 * push_off + 8.0 * step_swing,
+            yaw_deg=12.0 * aerial_swoop + 5.0 * stomp_catch + 5.0 * hold_mask - 4.0 * step_swing,
+            roll_deg=2.5 * hold_mask,
         ),
         "Spine1": make_euler_gltf(
-            pitch_deg=1.0 * exag_w,
-            yaw_deg=3.0 * exag_w,
+            pitch_deg=-2.0 * aerial_swoop + 1.0 * stomp_catch - 4.0 * hold_mask - 6.5 * slam_dip + 2.5 * breathe - 4.0 * push_off + 6.0 * step_swing,
+            yaw_deg=12.0 * aerial_swoop + 6.0 * stomp_catch + 6.0 * hold_mask - 4.0 * step_swing,
+            roll_deg=2.5 * hold_mask,
         ),
         "Spine2": make_euler_gltf(
-            pitch_deg=1.0 * exag_w,
-            yaw_deg=3.5 * exag_w,
+            pitch_deg=-1.0 * aerial_swoop + 8.0 * hold_mask - 4.5 * slam_dip + 3.0 * breathe + 4.0 * step_swing,
+            yaw_deg=10.0 * aerial_swoop + 6.0 * stomp_catch + 9.0 * hold_mask - 4.0 * step_swing,
+            roll_deg=2.5 * hold_mask,
         ),
-        # Head: fierce anime upward glare locked straight ahead through the brows!
         "Neck": make_euler_gltf(
-            pitch_deg=22.0 * exag_w + 6.0 * prep_w,
-            yaw_deg=-1.0 * exag_w,
-            roll_deg=2.0 * exag_w,
+            pitch_deg=-4.0 * aerial_swoop - 3.0 * stomp_catch - 14.0 * hold_mask + 4.0 * head_snap + 5.0 * slam_dip,
+            yaw_deg=-5.0 * hold_mask,
+            roll_deg=-2.0 * hold_mask,
         ),
         "Head": make_euler_gltf(
-            pitch_deg=42.0 * exag_w + 10.0 * prep_w,
-            yaw_deg=-1.0 * exag_w,
-            roll_deg=4.0 * exag_w,
+            pitch_deg=-6.0 * aerial_swoop - 4.0 * stomp_catch + 20.0 * hold_mask + 8.0 * head_snap + 12.0 * slam_dip + 4.0 * push_off,
+            yaw_deg=-6.0 * hold_mask,
+            roll_deg=-3.0 * hold_mask,
         ),
-        # Left Arm: plants wide & solidly ON THE FLOOR (Z~0.02m) on splayed fingertips -> crisp push-off flare!
+
+        # --- LEFT ARM: Wide aerial counterbalance wing -> snappy recoil flare -> natural drop on rise! ---
+        # Preserves user's natural 22.7-deg elbow bend during hold (LeftForeArm=0, LeftHand=0)!
         "LeftShoulder": make_euler_gltf(
-            pitch_deg=6.0 * exag_w,
-            roll_deg=0.0 + 12.0 * rise_w,
+            pitch_deg=-8.0 * aerial_swoop - 4.0 * stomp_catch - 4.0 * wing_whip - 4.0 * wing_pop + 6.0 * push_off,
+            yaw_deg=-10.0 * aerial_swoop - 5.0 * stomp_catch - 5.0 * wing_whip - 4.0 * wing_pop,
+            roll_deg=16.0 * aerial_swoop + 10.0 * stomp_catch + 6.0 * wing_whip + 8.0 * wing_pop + 6.0 * push_off,
         ),
         "LeftArm": make_euler_gltf(
-            pitch_deg=-12.5 * exag_w - 18.0 * rise_w,
-            yaw_deg=-6.0 * exag_w - 14.0 * rise_w,
-            roll_deg=18.0 * exag_w + 28.0 * rise_w + 14.0 * prep_w,
+            pitch_deg=-24.0 * aerial_swoop - 14.0 * stomp_catch - 8.0 * wing_whip - 10.0 * wing_pop + 14.0 * push_off + 10.0 * step_swing,
+            yaw_deg=-16.0 * aerial_swoop - 10.0 * stomp_catch - 8.0 * wing_whip - 8.0 * wing_pop + 8.0 * step_swing,
+            roll_deg=26.0 * aerial_swoop + 16.0 * stomp_catch + 12.0 * wing_whip + 12.0 * wing_pop + 8.0 * push_off - 8.0 * step_swing,
         ),
         "LeftForeArm": make_euler_gltf(
-            pitch_deg=-4.0 * exag_w,
-            yaw_deg=6.0 * exag_w,
+            pitch_deg=10.0 * aerial_swoop + 5.0 * stomp_catch + 14.0 * step_swing,   # 0 deg during hold -> exact natural 22.7-deg bend!
+            yaw_deg=0.0,
+            roll_deg=0.0,
         ),
         "LeftHand": make_euler_gltf(
-            pitch_deg=0.0,
-            roll_deg=-6.0 * exag_w,    # Arched palm pressing all 5 splayed fingertips onto Z~0.02m!
+            pitch_deg=-6.0 * wing_pop,
+            yaw_deg=0.0,
+            roll_deg=0.0,
         ),
-        # Right Arm: plants wide & solidly ON THE FLOOR (Z~0.02m) on splayed fingertips -> crisp push-off poise!
+
+        # --- RIGHT ARM: High aerial windup cock -> violent downward slam whip -> strong push-off trail on stand-up! ---
+        # Preserves user's natural 26.4-deg support elbow & palm-down floor alignment during hold!
         "RightShoulder": make_euler_gltf(
-            pitch_deg=6.0 * exag_w,
-            roll_deg=0.0 - 10.0 * rise_w,
+            pitch_deg=-10.0 * aerial_swoop - 4.0 * stomp_catch + 6.0 * slam_dip + 6.0 * push_off,
+            roll_deg=-12.0 * aerial_swoop - 5.0 * stomp_catch - 6.0 * push_off,
         ),
         "RightArm": make_euler_gltf(
-            pitch_deg=-1.0 * exag_w - 16.0 * rise_w,
-            yaw_deg=6.0 * exag_w + 12.0 * rise_w,
-            roll_deg=-16.0 * exag_w - 24.0 * rise_w - 14.0 * prep_w,
+            pitch_deg=-38.0 * aerial_swoop - 16.0 * stomp_catch + 6.0 * slam_dip - 16.0 * push_off - 14.0 * step_swing,
+            yaw_deg=-12.0 * aerial_swoop - 6.0 * stomp_catch + 10.0 * push_off + 8.0 * step_swing,
+            roll_deg=-26.0 * aerial_swoop - 10.0 * stomp_catch - 14.0 * push_off - 10.0 * step_swing,
         ),
         "RightForeArm": make_euler_gltf(
-            pitch_deg=-4.0 * exag_w,
-            yaw_deg=-6.0 * exag_w,
+            pitch_deg=-16.0 * aerial_swoop - 6.0 * stomp_catch + 8.0 * slam_dip + 14.0 * push_off + 12.0 * step_swing,  # Absorbs slam shock -> exact 26.4-deg hold!
+            yaw_deg=0.0,
         ),
         "RightHand": make_euler_gltf(
-            pitch_deg=0.0,
-            roll_deg=6.0 * exag_w,     # Arched palm pressing all 5 splayed fingertips onto Z~0.02m!
+            pitch_deg=-18.0 * aerial_swoop - 10.0 * stomp_catch + 10.0 * push_off,   # Lifts open palm high before whip-slam & trails cleanly on push-off!
+            roll_deg=0.0,
         ),
     }
 
@@ -1954,44 +2026,51 @@ def apply_mixamo_land_anime_exaggeration(fi, mix_world, order, parents, rest_wor
             out_local[n] = (mod_world[p].inverted() @ mod_world[n]).normalized()
         else:
             out_local[n] = mod_world[n].copy()
-    return out_local, exag_w
 
+    # Open BOTH hands completely across dive -> whip-slam -> heroic hold -> push-off!
+    r_finger_bones = [n for n in order if n.startswith("RightHand") and n != "RightHand"]
+    l_finger_bones = [n for n in order if n.startswith("LeftHand") and n != "LeftHand"]
+    open_w = smoothstep(41.0, 46.0, fi) * (1.0 - smoothstep(67.0, 76.0, fi))
+    if open_w > 1e-4:
+        f_deltas = {}
+        f_deltas.update(build_hand_finger_deltas("Right", 0.0, 0.0, 1.0, 0.0))   # Wide-splayed 5-finger floor brace
+        f_deltas.update(build_hand_finger_deltas("Left",  0.0, 0.65, 0.0, 0.35)) # Fierce open splayed trailing hand
+        q_open = build_pose_from_deltas(rest_local, rest_world, order, parents, f_deltas, identity)
+        for bn in l_finger_bones + r_finger_bones:
+            qa = out_local[bn]
+            qb = q_open[bn]
+            if qa.dot(qb) < 0.0:
+                qb = -qb
+            out_local[bn] = qa.slerp(qb, open_w).normalized()
 
-def load_mixamo_landing_samples(order, rest_world):
-    """Pre-samples Mixamo 'standing jump landing.fbx' across ComboTornadoKick frames [40..81]."""
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-    bpy.ops.import_scene.fbx(filepath=SRC_MIXAMO_LAND_FBX)
-    m_arm = next(o for o in bpy.data.objects if o.type == "ARMATURE")
-    m_deps = bpy.context.evaluated_depsgraph_get()
-    m_rot_w = m_arm.matrix_world.to_quaternion().normalized()
-    m_M = m_arm.matrix_world
-    m_bmap = {b.name.replace("mixamorig:", ""): b.name for b in m_arm.pose.bones}
-    mix_rest_hips_z = (m_M @ m_arm.data.bones[m_bmap["Hips"]].head_local).z
-    mix_rest_world_gltf = {}
-    for clean, bname in m_bmap.items():
-        rest_bl_q = (m_rot_w @ m_arm.data.bones[bname].matrix_local.to_quaternion()).normalized()
-        mix_rest_world_gltf[clean] = bl_quat_to_gltf(rest_bl_q)
+    # Dynamic 6-beat pelvis height: high dive -> accelerating stomp catch -> violent slam drop -> living hold -> driven rise!
+    hp_y = (
+        user_hips_y_gltf
+        + 0.140 * aerial_swoop
+        + 0.075 * stomp_catch
+        - 0.038 * slam_dip
+        + 0.010 * breathe
+        + 0.085 * push_off
+        + 0.185 * step_swing
+        - 0.010 * settle_pop
+    )
+    hp = Vector((idle_hips0.x, hp_y, idle_hips0.z))
 
-    samples = {}
-    for i in range(40, TOR_LAST_FRAME + 1):
-        sf = remap_mixamo_land_frame(float(i))
-        f_int = int(math.floor(sf))
-        sub = sf - f_int
-        bpy.context.scene.frame_set(f_int, subframe=sub)
-        m_deps.update()
-        mw = {}
-        for n in order:
-            if n in m_bmap:
-                pb = m_arm.pose.bones[m_bmap[n]]
-                anim_bl_q = (m_rot_w @ pb.matrix.to_quaternion()).normalized()
-                anim_gltf_q = bl_quat_to_gltf(anim_bl_q)
-                d_w = (anim_gltf_q @ mix_rest_world_gltf[n].inverted()).normalized()
-                mw[n] = (d_w @ rest_world[n]).normalized()
-            else:
-                mw[n] = rest_world[n].copy()
-        hz = (m_M @ m_arm.pose.bones[m_bmap["Hips"]].head).z
-        samples[i] = (mw, hz)
-    return samples, mix_rest_hips_z
+    # Smooth athletic rise from f63..f81 (step_swing drives the active step-through while w_idle settles cleanly!)
+    if fi > 63.0:
+        w_idle = smoothstep(63.0, float(TOR_LAST_FRAME), fi)
+        # Keep Right leg stepping cleanly until f75 before snapping to exact idle.json[f00]
+        w_rleg = smoothstep(69.0, float(TOR_LAST_FRAME), fi)
+        for bn in order:
+            w_bone = w_rleg if bn in ("RightUpLeg", "RightLeg", "RightFoot", "RightToeBase") else w_idle
+            qa = out_local[bn]
+            qb = idle_q0[bn]
+            if qa.dot(qb) < 0.0:
+                qb = -qb
+            out_local[bn] = qa.slerp(qb, w_bone).normalized()
+        hp = hp.lerp(idle_hips0, w_idle)
+
+    return out_local, hp
 
 
 def export_combo_clip(
@@ -2016,15 +2095,17 @@ def export_combo_clip(
     base_local = build_symmetric_athletic_base(rest_local, rest_world, order, parents)
     idle_q0, idle_hips0 = load_idle_pose_f0(order, rest_local, rest_pos)
 
-    mix_land_samples = None
-    mix_land_rest_z = 1.0
+    user_land_world = None
+    user_land_hips_z = 0.288
+    user_land_rest_z = 0.545
     if mixamo_land_start is not None:
-        mix_land_samples, mix_land_rest_z = load_mixamo_landing_samples(order, rest_world)
+        user_land_world, user_land_hips_z, user_land_rest_z = load_user_landing_pose(order, rest_world)
 
     arm, deform_map, arm_rest_world_bl = setup_niko_armature()
     deps = bpy.context.evaluated_depsgraph_get()
     niko_rest_hips_z = (arm.matrix_world @ arm.data.bones[deform_map["Hips"]].head_local).z
-    mix_land_ratio = niko_rest_hips_z / max(1e-4, mix_land_rest_z)
+    user_land_ratio = niko_rest_hips_z / max(1e-4, user_land_rest_z)
+    user_land_hips_y_gltf = (user_land_hips_z * user_land_ratio) / scale_factor
 
     r_finger_bones = [n for n in order if n.startswith("RightHand") and n != "RightHand"]
     l_finger_bones = [n for n in order if n.startswith("LeftHand") and n != "LeftHand"]
@@ -2082,34 +2163,27 @@ def export_combo_clip(
 
         hp = Vector((ch["hips_x"], ch["hips_y"], ch["hips_z"]))
 
-        # Optional Mixamo 'standing jump landing.fbx' grounded mechanics + dramatic anime exaggeration layer!
-        if mix_land_samples is not None and i in mix_land_samples:
-            w_mix = smoothstep(float(mixamo_land_start), float(TOR_LAND_FRAME), float(i))
-            q_mix, exag_w = apply_mixamo_land_anime_exaggeration(float(i), mix_land_samples[i][0], order, parents, rest_world)
-            # Layer widely splayed arched 5-finger floor-plant tripod on BOTH hands during 4-point slam!
-            if exag_w > 1e-4:
-                mf_deltas = {}
-                mf_deltas.update(build_hand_finger_deltas("Left", 0.0, 0.0, 1.0, 0.0))
-                mf_deltas.update(build_hand_finger_deltas("Right", 0.0, 0.0, 1.0, 0.0))
-                q_mf = build_pose_from_deltas(rest_local, rest_world, order, parents, mf_deltas, identity)
-                for bn in l_finger_bones + r_finger_bones:
-                    qa = q_mix[bn]
-                    qb = q_mf[bn]
-                    if qa.dot(qb) < 0.0:
-                        qb = -qb
-                    q_mix[bn] = qa.slerp(qb, exag_w).normalized()
-            hp_mix = Vector((
-                idle_hips0.x,
-                (mix_land_samples[i][1] * mix_land_ratio) / scale_factor,
-                idle_hips0.z,
-            ))
+        # User's custom 3-point superhero landing pose (SourceFBX/landing pose.fbx) + 4-act anime exaggeration!
+        if user_land_world is not None and i >= mixamo_land_start:
+            w_land = smoothstep(float(mixamo_land_start), float(TOR_LAND_FRAME), float(i))
+            q_land, hp_land = build_user_3point_landing_frame(
+                float(i),
+                user_land_world,
+                user_land_hips_y_gltf,
+                idle_q0,
+                idle_hips0,
+                order,
+                parents,
+                rest_local,
+                rest_world,
+            )
             for bn in order:
                 qa = q_local[bn]
-                qb = q_mix[bn]
+                qb = q_land[bn]
                 if qa.dot(qb) < 0.0:
                     qb = -qb
-                q_local[bn] = qa.slerp(qb, w_mix).normalized()
-            hp = hp.lerp(hp_mix, w_mix)
+                q_local[bn] = qa.slerp(qb, w_land).normalized()
+            hp = hp.lerp(hp_land, w_land)
 
         # Optional exact entry pose blend (e.g. LowKick[chainFrame] -> HighKick[f00] 0.0000-deg handoff!)
         if entry_pose_q is not None and entry_blend_end is not None and i < entry_blend_end:
@@ -2358,7 +2432,7 @@ def main():
         entry_pose_q=high_q[HIGH_CHAIN_FRAME],
         entry_hips=high_hips[HIGH_CHAIN_FRAME],
         entry_blend_end=6,
-        idle_blend_start=61,
+        idle_blend_start=None,
         mixamo_land_start=40,
         extra_meta={
             "pivotFrame": TOR_PIVOT_FRAME,

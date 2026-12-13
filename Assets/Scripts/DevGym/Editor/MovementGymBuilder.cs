@@ -500,6 +500,12 @@ namespace Niko.DevGym.Editor
                 bossInst.transform.SetParent(actorsRoot, true);
             }
 
+            // 4c. Test Missile Drone on SE Open Flat Motion Pad: Unity (44.5, 1.95, 36.5) for dodge-mechanic testing
+            TestMissileDroneSetupTool.WireDroneIntoActiveScene(actorsRoot);
+
+            // 4d. Heavy Gunner Robot on SW Open Flat Range: Unity (48.0, 0.0, -34.0) firing fast medium cube bullets
+            TestGunnerRobotSetupTool.WireGunnerIntoActiveScene(actorsRoot);
+
             // 5. Gym Environment Zones (exact world-dev-map.js coordinates mapped via ThreeToUnity)
             Transform envRoot = new GameObject("GymEnvironment").transform;
             BuildZone1_ArenaFloorAndHub(envRoot, palette);

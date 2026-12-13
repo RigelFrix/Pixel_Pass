@@ -31,6 +31,70 @@ namespace Niko.Locomotion
         public float stopSkidFactor = 0.48f;
         public float turn180SpeedMin = 6.0f;
 
+        [Header("Lock-On Strafe Movement (Targeted Mode — No Evolved Sprint)")]
+        [Tooltip("Forward jog speed (m/s) while locked onto a target (distinct from free-roam jogSpeed).")]
+        [Min(0.5f)] public float lockJogSpeed = 3.85f;
+        [Tooltip("Forward run speed (m/s) while holding Shift in lock-on mode (capped below free-roam run/evolved sprint).")]
+        [Min(0.5f)] public float lockRunSpeed = 6.6f;
+        [Tooltip("Speed multiplier when strafing purely sideways (left/right) relative to the locked target.")]
+        [Range(0.5f, 1.15f)] public float lockSideSpeedMul = 0.94f;
+        [Tooltip("Speed multiplier when moving directly backward away from the locked target.")]
+        [Range(0.45f, 1.05f)] public float lockBackSpeedMul = 0.84f;
+        [Tooltip("Acceleration rate into lock-on Run when holding Shift.")]
+        [Min(0.5f)] public float lockRunAccel = 5.2f;
+        [Tooltip("Deceleration rate when slowing down in lock-on mode (releasing Shift, backpedaling, or clamping from free-roam sprint).")]
+        [Min(0.5f)] public float lockDecel = 7.5f;
+
+        [Header("Lock-On Defensive Suite: Perfect Dodge, Block & Acrobatic Step (Key.F)")]
+        [Tooltip("Playback scale for DodgeDuck/DodgeLimbo clips (1.0 preserves authored 60fps 0.6833s timing).")]
+        [Range(0.75f, 1.35f)] public float dodgeAnimScale = 1.0f;
+        [Tooltip("Entry pose-inertia blend duration (seconds) so Niko snaps low immediately on F click.")]
+        [Range(0.01f, 0.12f)] public float dodgeBlendIn = 0.045f;
+        [Tooltip("Exit pose-inertia blend duration (seconds) returning into lock-on idle or strafe.")]
+        [Range(0.04f, 0.22f)] public float dodgeBlendOut = 0.11f;
+        [Tooltip("Normalized clip progress after which movement or a chained second Perfect Dodge can cancel recovery.")]
+        [Range(0.45f, 0.90f)] public float dodgeCancelNorm = 0.60f;
+        [Tooltip("Normalized clip progress during which Niko is invulnerable to the dodged enemy strike.")]
+        [Range(0.45f, 0.95f)] public float dodgeInvulnNorm = 0.72f;
+        [Tooltip("Maximum horizontal distance (m) from a swinging boss within which its incoming hand opens the Perfect Dodge window.")]
+        [Min(2.0f)] public float dodgeThreatRange = 4.9f;
+        [Tooltip("Scale applied to authored lateral slip root motion during the duck-lunge.")]
+        [Range(0.25f, 1.50f)] public float dodgeRootScale = 1.0f;
+        [Tooltip("Distance multiplier on the authored ~2.55 m ground-skid travel during a Directional Perfect Skid-Dodge (WASD + F during incoming swing).")]
+        [Range(0.50f, 1.50f)] public float dodgeSkidDistScale = 1.0f;
+
+        [Tooltip("Playback scale for stylized Center Block when pressing neutral F outside the Perfect Dodge window.")]
+        [Range(0.75f, 1.35f)] public float blockAnimScale = 1.0f;
+        [Tooltip("Entry pose-inertia blend duration (seconds) snapping forearms up into guard.")]
+        [Range(0.01f, 0.12f)] public float blockBlendIn = 0.045f;
+        [Tooltip("Exit pose-inertia blend duration (seconds) returning from block to lock-on stance.")]
+        [Range(0.04f, 0.22f)] public float blockBlendOut = 0.11f;
+        [Tooltip("Normalized clip progress during which Niko actively guards and absorbs incoming strikes.")]
+        [Range(0.45f, 0.95f)] public float blockActiveNorm = 0.72f;
+        [Tooltip("Normalized clip progress after which movement or a follow-up F input can cancel block recovery.")]
+        [Range(0.40f, 0.90f)] public float blockCancelNorm = 0.56f;
+
+        [Tooltip("Playback scale for Acrobatic Directional Big-Step (Flair frames 11..26) on directional + F (e.g. S+F backstep).")]
+        [Range(0.75f, 1.35f)] public float dodgeStepAnimScale = 1.0f;
+        [Tooltip("Entry pose-inertia blend duration (seconds) launching into the acrobatic step.")]
+        [Range(0.01f, 0.12f)] public float dodgeStepBlendIn = 0.04f;
+        [Tooltip("Exit pose-inertia blend duration (seconds) settling back into lock-on stance.")]
+        [Range(0.04f, 0.22f)] public float dodgeStepBlendOut = 0.12f;
+        [Tooltip("Distance multiplier on the authored ~2.87 m Flair big-step root travel.")]
+        [Range(0.50f, 1.50f)] public float dodgeStepDistScale = 1.0f;
+        [Tooltip("Normalized clip start of airborne evade i-frames during the directional big-step.")]
+        [Range(0.0f, 0.30f)] public float dodgeStepInvulnStart = 0.06f;
+        [Tooltip("Normalized clip end of airborne evade i-frames during the directional big-step.")]
+        [Range(0.35f, 0.85f)] public float dodgeStepInvulnEnd = 0.65f;
+        [Tooltip("Normalized clip progress after which movement or another F action can cancel step recovery.")]
+        [Range(0.50f, 0.92f)] public float dodgeStepCancelNorm = 0.68f;
+        [Tooltip("Minimum camera-relative directional stick/WASD magnitude with F to trigger Directional Big-Step instead of neutral Dodge/Block.")]
+        [Range(0.10f, 0.55f)] public float dodgeStepInputDeadzone = 0.25f;
+        [Tooltip("Mini cooldown (seconds) after a directional step lands before another directional step (A/D/S/W + F) can trigger. Neutral Perfect Dodge and Center Block stay immediately available.")]
+        [Range(0.0f, 1.50f)] public float dodgeStepCooldown = 0.42f;
+        [Tooltip("Total duration (seconds) of the Perfect Dodge Follow-Up opening meter after landing a Perfect Dodge; any follow-up action can be triggered until this meter drains.")]
+        [Range(0.30f, 3.00f)] public float perfectDodgeFollowUpWindow = 1.45f;
+
         [Header("Direction Classifier (move-direction.js)")]
         public float dirChangeDot = 0.96f;
         public float dirDirectReverseDot = -0.5f;
@@ -123,11 +187,53 @@ namespace Niko.Locomotion
         public float hardLandCameraPunch = 0.24f;
         public float hardLandCloakGust = 1.0f;
 
-        [Header("Forward Roll (move-roll.js)")]
+        [Header("Forward Roll & Lock-On Directional Roll (move-roll.js)")]
         public float rollAnimScale = 1.08f;
         public float rollBlendIn = 0.06f;
         public float rollBlendOut = 0.10f;
         public float rollDistScale = 1.0f;
+        [Tooltip("Playback scale for standard Space directional combat roll during Lock-On targeting (NikoClipId.Roll).")]
+        [Range(0.90f, 2.00f)] public float lockStandardRollAnimScale = 1.45f;
+        [Tooltip("Horizontal travel distance (meters) covered by a standard Lock-On Space directional roll.")]
+        [Range(2.0f, 6.0f)] public float lockStandardRollDist = 3.8f;
+        [Tooltip("Playback scale for Perfect-Dodge Follow-Up Dive-In Roll (1.0 preserves authored 1.05s readable dive-in timing).")]
+        [Range(0.75f, 1.80f)] public float lockRollAnimScale = 1.0f;
+        [Tooltip("Horizontal travel distance (meters) covered by a Perfect-Dodge Follow-Up Dive-In Roll.")]
+        [Range(2.0f, 6.5f)] public float lockRollDist = 4.35f;
+        [Tooltip("Normalized roll progress after which movement or follow-up actions can cancel the final stand-up frames in Lock-On mode.")]
+        [Range(0.55f, 0.95f)] public float lockRollCancelNorm = 0.78f;
+        [Tooltip("Normalized roll start of evade i-frames during a Lock-On directional dive-roll.")]
+        [Range(0.0f, 0.25f)] public float lockRollInvulnStart = 0.08f;
+        [Tooltip("Normalized roll end of evade i-frames during a Lock-On directional dive-roll.")]
+        [Range(0.30f, 0.85f)] public float lockRollInvulnEnd = 0.68f;
+        [Tooltip("Entry PoseInertia mix duration (seconds) blending smoothly into Lock-On Dive-In Roll.")]
+        [Range(0.04f, 0.18f)] public float lockRollBlendIn = 0.09f;
+        [Tooltip("Exit PoseInertia mix duration (seconds) blending smoothly out of Lock-On Dive-In Roll into strafe or idle.")]
+        [Range(0.06f, 0.22f)] public float lockRollBlendOut = 0.14f;
+        [Tooltip("Brief cooldown (seconds) after completing a Lock-On directional roll before another lock-on roll can trigger.")]
+        [Range(0.0f, 1.0f)] public float lockRollCooldown = 0.22f;
+        [Tooltip("Normalized LockDiveRoll start time when pressing Space again branches into the Front Twist Flip (strictly after the dive finishes at ~f18 so spamming Space never skips the dive).")]
+        [Range(0.20f, 0.45f)] public float lockDiveFlipWindowStart = 0.28f;
+        [Tooltip("Normalized LockDiveRoll end time (after dive touchdown before shoulder roll commits) for the Space Front Twist Flip branch.")]
+        [Range(0.32f, 0.60f)] public float lockDiveFlipWindowEnd = 0.48f;
+        [Tooltip("Playback scale for the Perfect-Dodge Dive -> Space Front Twist Flip branch (1.0 preserves authored brisk 0.97s @ 60fps timing).")]
+        [Range(0.75f, 1.50f)] public float lockDiveFlipAnimScale = 1.0f;
+        [Tooltip("Distance multiplier on authored Front Twist Flip horizontal root travel.")]
+        [Range(0.50f, 1.50f)] public float lockDiveFlipDistScale = 1.0f;
+        [Tooltip("PoseInertia blend duration (seconds) transitioning from mid-dive into the Front Twist Flip rebound takeoff.")]
+        [Range(0.03f, 0.16f)] public float lockDiveFlipBlendIn = 0.08f;
+        [Tooltip("Normalized Front Twist Flip end of airborne evade i-frames (drops on superhero crouch touchdown).")]
+        [Range(0.45f, 0.85f)] public float lockDiveFlipInvulnEnd = 0.68f;
+        [Tooltip("Upward ballistic launch velocity (m/s) when chaining into the Chest-Wrap Corkscrew Drill (shoots Niko sky-high under normal fallGravity!).")]
+        [Range(6.0f, 24.0f)] public float corkscrewLaunchVelY = 16.5f;
+        [Tooltip("Legacy gravity override (corkscrew now uses world fallGravity directly so it drops with crisp, non-floaty weight).")]
+        [Range(12.0f, 36.0f)] public float corkscrewGravity = 28.0f;
+        [Tooltip("Horizontal airborne glide speed (m/s) along RollDir during the Corkscrew Drill.")]
+        [Range(0.0f, 10.0f)] public float corkscrewGlideSpeed = 5.2f;
+        [Tooltip("Smooth linear PoseInertia transition duration (seconds) blending from Flip Twist into the Corkscrew Drill.")]
+        [Range(0.05f, 0.22f)] public float corkscrewBlendIn = 0.11f;
+        [Tooltip("Smooth linear PoseInertia transition duration (seconds) blending from Corkscrew Drill touchdown into Lock-On stance.")]
+        [Range(0.08f, 0.28f)] public float corkscrewBlendOut = 0.15f;
 
         [Header("Traversal Capabilities (Feature Gates)")]
         [Tooltip("Enable ledge grabbing, hanging idle, horizontal shimmy, 180-degree push-off jump, and drop-off (LedgeHangController).")]
@@ -234,5 +340,20 @@ namespace Niko.Locomotion
 
         public float RunGaitEnter => jogSpeed + runGaitEnterOffset;
         public float Turn180GaitExitSpeed => jogSpeed * 1.2f;
+
+        /// <summary>
+        /// Computes the target grounded movement speed in lock-on mode for a given
+        /// forward alignment against the locked target (+1 = toward, 0 = lateral, -1 = away).
+        /// Lock-on mode never evolves into Sprint; Shift selects lockRunSpeed.
+        /// </summary>
+        public float ComputeLockOnTargetSpeed(float localForwardDot, bool isSprint)
+        {
+            float baseSpeed = isSprint ? lockRunSpeed : lockJogSpeed;
+            float fwd = Mathf.Clamp(localForwardDot, -1f, 1f);
+            float dirMul = fwd >= 0f
+                ? Mathf.Lerp(lockSideSpeedMul, 1f, fwd)
+                : Mathf.Lerp(lockSideSpeedMul, lockBackSpeedMul, -fwd);
+            return Mathf.Max(0.5f, baseSpeed * dirMul);
+        }
     }
 }

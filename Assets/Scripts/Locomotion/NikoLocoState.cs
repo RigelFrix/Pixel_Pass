@@ -33,6 +33,14 @@ namespace Niko.Locomotion
         Direct180 = 3,
     }
 
+    public enum NikoAirCorkscrewStage
+    {
+        None = 0,
+        Start = 1, // Ball pose -> Corkscrew layout
+        Loop = 2,  // Fast 360-deg acrobatic corkscrew spin loop (indefinite while airborne)
+        Land = 3,  // Mid-air open-out -> Grounded landing crouch -> Recovery
+    }
+
     public enum NikoLedgeHangStage
     {
         None = 0,
@@ -65,6 +73,25 @@ namespace Niko.Locomotion
         WallGrab = 1,
         ClimbUp = 2,
         WallClimb = 3,
+    }
+
+    public enum NikoDodgeMode
+    {
+        None = 0,
+        PerfectDuck = 1,
+        PerfectLimbo = 2,
+        DirectionalStep = 3,
+        CenterBlock = 4,
+        PerfectDuckAlt = 5,
+        PerfectSkid = 6,
+    }
+
+    public enum NikoDodgeStepDirKind
+    {
+        Left = 0,
+        Right = 1,
+        Back = 2,
+        Forward = 3,
     }
 
     /// <summary>
@@ -195,8 +222,18 @@ namespace Niko.Locomotion
         public float HardLandWeight;
         public NikoLandingTier LandingTier = NikoLandingTier.None;
 
-        // Forward Roll
+        // Forward Roll, Lock-On Standard Roll & Perfect-Dodge Follow-Up (Dive-Roll -> Twist Flip)
         public bool Rolling;
+        public bool RollFromLock;
+        public bool RollIsPerfectFollowUp;
+        public bool RollBranchedFlip;
+        public bool RollPerfectJump;
+        public bool RollAirCorkscrew;
+        public NikoAirCorkscrewStage RollAirCorkscrewStage = NikoAirCorkscrewStage.None;
+        public float RollAirCorkscrewTotalAirTime;
+        public bool RollFlipLandFxFired;
+        public bool RollInvulnerable;
+        public float RollCooldownT;
         public float RollTimer;
         public float RollDur = 1.1667f;
         public float RollWeight;
@@ -297,19 +334,89 @@ namespace Niko.Locomotion
         public int AttackFromGait;
         public bool AttackInRecovery;
 
-        // Approach ledge head-aim target (read by NikoHeadAim)
+        // Lock-On Defensive Suite: Perfect Duck/Limbo, Center Block & Acrobatic Directional Step (Key.F; owned by MoveDodgeController)
+        public bool Dodging;
+        public NikoDodgeMode DodgeMode = NikoDodgeMode.None;
+        public bool DodgeMirror;
+        public bool DodgeUseLimbo;
+        public bool DodgeBlockActive;
+        public float DodgeTimer;
+        public float DodgeDur = 0.6833f;
+        public float DodgeWeight;
+        public bool DodgeInvulnerable;
+        public Vector3 DodgeForward = Vector3.forward;
+        public Vector3 DodgeRight = Vector3.right;
+        public NikoDodgeStepDirKind DodgeStepKind = NikoDodgeStepDirKind.Back;
+        public Vector3 DodgeStepDir = Vector3.back;
+        public Vector3 DodgeStepAlignedFwd = Vector3.forward;
+        public float DodgeStepFaceYawRad;
+        public float DodgeStepPelvisYawRad;
+        public bool DodgeStepLastMirror;
+        public float DodgeStepCooldownT;
+        public int DodgeLastHitIndex;
+        public float DodgeFlashTimer;
+        public float PerfectDodgeFollowUpT;
+        public float PerfectDodgeFollowUpMax = 1.45f;
+        public float PerfectDodgeFollowUpSpentFlashT;
+        public string PerfectDodgeFollowUpLabel = string.Empty;
+
+        public bool HasPerfectDodgeFollowUp => PerfectDodgeFollowUpT > 0f;
+        public float PerfectDodgeFollowUpNorm => PerfectDodgeFollowUpMax > 1e-4f
+            ? Mathf.Clamp01(PerfectDodgeFollowUpT / PerfectDodgeFollowUpMax)
+            : 0f;
+
+        /// <summary>
+        /// Opens (or refreshes) the timed Perfect Dodge Follow-Up opening window so any
+        /// follow-up mechanic (Dive-In Roll, future counters/specials) can trigger before expiry.
+        /// </summary>
+        public void OpenPerfectDodgeFollowUp(float duration)
+        {
+            float dur = Mathf.Max(0.10f, duration);
+            PerfectDodgeFollowUpMax = dur;
+            PerfectDodgeFollowUpT = dur;
+            PerfectDodgeFollowUpSpentFlashT = 0f;
+            PerfectDodgeFollowUpLabel = string.Empty;
+        }
+
+        /// <summary>
+        /// Consumes the active Perfect Dodge Follow-Up window and triggers a brief HUD confirmation burst.
+        /// </summary>
+        public void ConsumePerfectDodgeFollowUp(string label, float flashSec = 0.45f)
+        {
+            PerfectDodgeFollowUpT = 0f;
+            PerfectDodgeFollowUpLabel = label ?? string.Empty;
+            PerfectDodgeFollowUpSpentFlashT = Mathf.Max(0f, flashSec);
+        }
+
+        public bool Blocking => Dodging && DodgeMode == NikoDodgeMode.CenterBlock && DodgeBlockActive;
+        public bool IsPerfectDodging => Dodging && (DodgeMode == NikoDodgeMode.PerfectDuck || DodgeMode == NikoDodgeMode.PerfectDuckAlt || DodgeMode == NikoDodgeMode.PerfectLimbo || DodgeMode == NikoDodgeMode.PerfectSkid || DodgeMode == NikoDodgeMode.DirectionalStep);
+        public bool IsDirectionalStepping => Dodging && DodgeMode == NikoDodgeMode.DirectionalStep;
+        public bool IsEvadeInvulnerable => DodgeInvulnerable || RollInvulnerable;
+
+        // One-shot Stunt Animation Test (e.g. Key.B -> Backflip360)
+        public bool StuntPlaying;
+        public NikoClipId StuntClip = NikoClipId.Backflip360;
+        public float StuntTimer;
+        public float StuntDur = 1.8333f;
+        public float StuntWeight;
+        public bool StuntTakeoffFxFired;
+        public bool StuntLandFxFired;
+
+        // Approach ledge & lock-on target head-aim state (read by NikoHeadAim)
         public Vector3 ClimbLookTarget;
         public float ClimbLookWeight;
+        public bool LockTargetActive;
+        public Vector3 LockTargetPos;
 
         public bool IsLedgeGrabbing => LedgeHanging && LedgeHangStage == NikoLedgeHangStage.Grab;
         public bool IsLedgeHangIdle => LedgeHanging && LedgeHangStage == NikoLedgeHangStage.Hang;
         public bool IsLedgePushingOff => LedgeHanging && LedgeHangStage == NikoLedgeHangStage.PushOff;
         public bool IsInTraversal => LedgeHanging || Vaulting || Climbing;
 
-        public bool IsInSpecialMove => Jumping || Rolling || HardLanding || MediumLanding || IsInTraversal || Attacking;
+        public bool IsInSpecialMove => Jumping || Rolling || Dodging || HardLanding || MediumLanding || IsInTraversal || Attacking || StuntPlaying;
 
         public bool IsBusyForAim =>
-            Jumping || Rolling || Turning180 || Stopping || Falling || HardLanding || MediumLanding || IsInTraversal || Attacking;
+            Jumping || Rolling || Dodging || Turning180 || Stopping || Falling || HardLanding || MediumLanding || IsInTraversal || Attacking || StuntPlaying;
 
         public static float WrapYawRad(float yaw) => Mathf.Atan2(Mathf.Sin(yaw), Mathf.Cos(yaw));
 

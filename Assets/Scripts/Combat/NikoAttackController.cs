@@ -2610,7 +2610,7 @@ namespace Niko.Combat
             }
 
             bool hasMove = liveInput.sqrMagnitude > 0.04f;
-            if (hasMove && state.ShiftHeld)
+            if (hasMove && state.ShiftHeld && !state.LockTargetActive)
             {
                 state.GaitEvolved = true;
                 state.EvolvedGraceT = 0.28f;
@@ -2623,6 +2623,19 @@ namespace Niko.Combat
                 state.SpeedMeter = cfg != null ? Mathf.Max(state.SpeedMeter, cfg.sprintSpeed * 0.94f) : state.SpeedMeter;
                 state.WasSprinting = true;
             }
+            else if (hasMove && state.ShiftHeld && state.LockTargetActive)
+            {
+                state.GaitEvolved = false;
+                state.EvolvedGraceT = 0f;
+                state.JumpLandGraceT = 0.22f;
+                state.GaitLevel = 1f;
+                state.GaitTier = NikoGaitTier.Run;
+                state.GaitSprint = false;
+                state.GaitMix = 0.5f;
+                state.RunEvolveT = 0f;
+                state.SpeedMeter = cfg != null ? Mathf.Min(Mathf.Max(state.SpeedMeter, cfg.lockRunSpeed * 0.90f), cfg.lockRunSpeed) : state.SpeedMeter;
+                state.WasSprinting = false;
+            }
             else if (hasMove)
             {
                 state.GaitEvolved = false;
@@ -2631,7 +2644,8 @@ namespace Niko.Combat
                 state.GaitSprint = false;
                 state.GaitMix = 0f;
                 state.RunEvolveT = 0f;
-                state.SpeedMeter = cfg != null ? cfg.jogSpeed * 0.85f : 3.4f;
+                float exitJog = cfg != null ? (state.LockTargetActive ? cfg.lockJogSpeed : cfg.jogSpeed) * 0.85f : 3.4f;
+                state.SpeedMeter = exitJog;
                 state.WasSprinting = false;
             }
             else
