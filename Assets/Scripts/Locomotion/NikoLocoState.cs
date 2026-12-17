@@ -84,6 +84,8 @@ namespace Niko.Locomotion
         CenterBlock = 4,
         PerfectDuckAlt = 5,
         PerfectSkid = 6,
+        PerfectMacaco = 7,
+        DodgeRoll = 8,
     }
 
     public enum NikoDodgeStepDirKind
@@ -115,6 +117,9 @@ namespace Niko.Locomotion
         public bool ShiftHeld;
 
         // Gait evolution ladder (Jog 0 -> Run 1 -> Evolved Sprint 2)
+        // DodgeDriveSprintActive keeps a Dodge-Drive double-tap Evolved Sprint alive after releasing tap #2 while moving
+        // (or silently hands off to normal ShiftHeld if Shift is held); normal running & evolved sprint use ShiftHeld only.
+        public bool DodgeDriveSprintActive;
         public bool SprintHold;
         public bool GaitSprint;
         public float GaitMix;
@@ -123,6 +128,13 @@ namespace Niko.Locomotion
         public bool GaitEvolved;
         public float EvolvedGraceT;
         public float RunEvolveT;
+
+        /// <summary>
+        /// True whenever sprint intent is active: either Shift/Sprint is physically held (original SHIFT behavior)
+        /// or Niko is riding an Evolved Sprint launched by double-tapping Shift during active Dodge Drive.
+        /// Lock-On suppresses Evolved Sprint so only held Shift drives Lock-Run.
+        /// </summary>
+        public bool SprintIntentActive => ShiftHeld || (!LockTargetActive && DodgeDriveSprintActive);
 
         // Master stride phases (0..1)
         public float LocoStridePhase;
@@ -222,15 +234,17 @@ namespace Niko.Locomotion
         public float HardLandWeight;
         public NikoLandingTier LandingTier = NikoLandingTier.None;
 
-        // Forward Roll, Lock-On Standard Roll & Perfect-Dodge Follow-Up (Dive-Roll -> Twist Flip)
+        // Forward Roll, Lock-On Standard Roll & Perfect-Dodge Follow-Up (Handstand Dive -> Twist Flip)
         public bool Rolling;
         public bool RollFromLock;
         public bool RollIsPerfectFollowUp;
+        public bool RollMacacoMirror;
         public bool RollBranchedFlip;
         public bool RollPerfectJump;
         public bool RollAirCorkscrew;
         public NikoAirCorkscrewStage RollAirCorkscrewStage = NikoAirCorkscrewStage.None;
         public float RollAirCorkscrewTotalAirTime;
+        public bool RollAirEvade;
         public bool RollFlipLandFxFired;
         public bool RollInvulnerable;
         public float RollCooldownT;
@@ -340,6 +354,7 @@ namespace Niko.Locomotion
         public bool DodgeMirror;
         public bool DodgeUseLimbo;
         public bool DodgeBlockActive;
+        public bool DodgeIsPerfect;
         public float DodgeTimer;
         public float DodgeDur = 0.6833f;
         public float DodgeWeight;
@@ -347,6 +362,9 @@ namespace Niko.Locomotion
         public Vector3 DodgeForward = Vector3.forward;
         public Vector3 DodgeRight = Vector3.right;
         public NikoDodgeStepDirKind DodgeStepKind = NikoDodgeStepDirKind.Back;
+        public bool DodgeStepUseFwdDiag;
+        public bool DodgeSkidUseAlt;
+        public bool DodgeSkidUseFwd;
         public Vector3 DodgeStepDir = Vector3.back;
         public Vector3 DodgeStepAlignedFwd = Vector3.forward;
         public float DodgeStepFaceYawRad;
@@ -388,10 +406,23 @@ namespace Niko.Locomotion
             PerfectDodgeFollowUpSpentFlashT = Mathf.Max(0f, flashSec);
         }
 
+        // Aerial Perfect Counterattack (catch incoming projectile, B-Twist spin, whip-throw back + recoil; owned by NikoPerfectCounterController)
+        public bool CounterAttacking;
+        public float CounterTimer;
+        public float CounterDur = 0.8167f;
+        public float CounterWeight;
+        public bool CounterInvulnerable;
+        public bool CounterCaught;
+        public bool CounterReleased;
+        public bool CounterMirror;
+        public float CounterHitstopT;
+        public Vector3 CounterDir = Vector3.forward;
+
         public bool Blocking => Dodging && DodgeMode == NikoDodgeMode.CenterBlock && DodgeBlockActive;
-        public bool IsPerfectDodging => Dodging && (DodgeMode == NikoDodgeMode.PerfectDuck || DodgeMode == NikoDodgeMode.PerfectDuckAlt || DodgeMode == NikoDodgeMode.PerfectLimbo || DodgeMode == NikoDodgeMode.PerfectSkid || DodgeMode == NikoDodgeMode.DirectionalStep);
+        public bool IsPerfectDodging => Dodging && DodgeIsPerfect;
         public bool IsDirectionalStepping => Dodging && DodgeMode == NikoDodgeMode.DirectionalStep;
-        public bool IsEvadeInvulnerable => DodgeInvulnerable || RollInvulnerable;
+        public bool IsDodgeRolling => Dodging && DodgeMode == NikoDodgeMode.DodgeRoll;
+        public bool IsEvadeInvulnerable => DodgeInvulnerable || RollInvulnerable || CounterInvulnerable;
 
         // One-shot Stunt Animation Test (e.g. Key.B -> Backflip360)
         public bool StuntPlaying;
@@ -413,10 +444,10 @@ namespace Niko.Locomotion
         public bool IsLedgePushingOff => LedgeHanging && LedgeHangStage == NikoLedgeHangStage.PushOff;
         public bool IsInTraversal => LedgeHanging || Vaulting || Climbing;
 
-        public bool IsInSpecialMove => Jumping || Rolling || Dodging || HardLanding || MediumLanding || IsInTraversal || Attacking || StuntPlaying;
+        public bool IsInSpecialMove => Jumping || Rolling || Dodging || HardLanding || MediumLanding || IsInTraversal || Attacking || CounterAttacking || StuntPlaying;
 
         public bool IsBusyForAim =>
-            Jumping || Rolling || Dodging || Turning180 || Stopping || Falling || HardLanding || MediumLanding || IsInTraversal || Attacking || StuntPlaying;
+            Jumping || Rolling || Dodging || Turning180 || Stopping || Falling || HardLanding || MediumLanding || IsInTraversal || Attacking || CounterAttacking || StuntPlaying;
 
         public static float WrapYawRad(float yaw) => Mathf.Atan2(Mathf.Sin(yaw), Mathf.Cos(yaw));
 

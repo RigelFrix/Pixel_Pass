@@ -62,6 +62,8 @@ namespace Niko.Locomotion
         [Range(0.25f, 1.50f)] public float dodgeRootScale = 1.0f;
         [Tooltip("Distance multiplier on the authored ~2.55 m ground-skid travel during a Directional Perfect Skid-Dodge (WASD + F during incoming swing).")]
         [Range(0.50f, 1.50f)] public float dodgeSkidDistScale = 1.0f;
+        [Tooltip("Distance multiplier on the authored ~3.33 m Goku-style Handstand-Dive Flip travel during a Directional Perfect Macaco Dodge (WASD + F during incoming swing).")]
+        [Range(0.50f, 1.50f)] public float dodgeMacacoDistScale = 1.0f;
 
         [Tooltip("Playback scale for stylized Center Block when pressing neutral F outside the Perfect Dodge window.")]
         [Range(0.75f, 1.35f)] public float blockAnimScale = 1.0f;
@@ -234,6 +236,34 @@ namespace Niko.Locomotion
         [Range(0.05f, 0.22f)] public float corkscrewBlendIn = 0.11f;
         [Tooltip("Smooth linear PoseInertia transition duration (seconds) blending from Corkscrew Drill touchdown into Lock-On stance.")]
         [Range(0.08f, 0.28f)] public float corkscrewBlendOut = 0.15f;
+        [Tooltip("Upward aerodynamic boost velocity (m/s) when chaining mid-air out of Corkscrew into the B-Twist Aerial Evade (LockAirEvade).")]
+        [Range(0.0f, 14.0f)] public float airEvadeLaunchVelY = 5.4f;
+        [Tooltip("Horizontal airborne glide speed (m/s) along RollDir during the B-Twist Aerial Evade.")]
+        [Range(2.0f, 14.0f)] public float airEvadeGlideSpeed = 8.4f;
+        [Tooltip("PoseInertia blend duration (seconds) transitioning from Corkscrew Drill into Aerial Evade.")]
+        [Range(0.04f, 0.18f)] public float airEvadeBlendIn = 0.085f;
+        [Tooltip("PoseInertia blend duration (seconds) transitioning from Aerial Evade landing/completion into locomotion.")]
+        [Range(0.06f, 0.22f)] public float airEvadeBlendOut = 0.12f;
+
+        [Header("Aerial Perfect Counterattack (Projectile Catch-Spin-Throw)")]
+        [Tooltip("Upward launch velocity (m/s) when initiating an Aerial Perfect Counterattack from the ground.")]
+        [Range(3.0f, 14.0f)] public float counterGroundLaunchVelY = 8.4f;
+        [Tooltip("Minimum upward buoyancy velocity (m/s) when initiating an Aerial Perfect Counterattack while already airborne.")]
+        [Range(1.0f, 12.0f)] public float counterAirPopVelY = 5.6f;
+        [Tooltip("Reduced gravity multiplier during the mid-air catch & fast B-Twist spin so Niko hangs dramatically before throwing.")]
+        [Range(0.10f, 1.0f)] public float counterSpinGravityScale = 0.30f;
+        [Tooltip("Backward aerial kickback speed (m/s) applied right after hurling the projectile during the recoil frames.")]
+        [Range(0.0f, 12.0f)] public float counterRecoilBackSpeed = 5.4f;
+        [Tooltip("Return projectile speed multiplier relative to incoming projectile speed.")]
+        [Range(1.0f, 2.5f)] public float counterReturnSpeedScale = 1.45f;
+        [Tooltip("Optional catch-snap freeze (seconds); 0 keeps the grab -> B-Twist spin completely fluid with no pause.")]
+        [Range(0.0f, 0.10f)] public float counterCatchHitstopSec = 0.0f;
+        [Tooltip("Brief whip-throw release pop (seconds) when Niko hurls the bullet back at the shooter.")]
+        [Range(0.0f, 0.12f)] public float counterReleaseHitstopSec = 0.035f;
+        [Tooltip("PoseInertia blend-in duration (seconds) entering PerfectCounterThrow.")]
+        [Range(0.03f, 0.14f)] public float counterBlendIn = 0.055f;
+        [Tooltip("PoseInertia blend-out duration (seconds) exiting PerfectCounterThrow into landing/fall.")]
+        [Range(0.06f, 0.22f)] public float counterBlendOut = 0.12f;
 
         [Header("Traversal Capabilities (Feature Gates)")]
         [Tooltip("Enable ledge grabbing, hanging idle, horizontal shimmy, 180-degree push-off jump, and drop-off (LedgeHangController).")]

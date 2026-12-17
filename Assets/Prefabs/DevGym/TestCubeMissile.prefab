@@ -144,6 +144,6 @@ MonoBehaviour:
   worldLayers:
     serializedVersion: 2
     m_Bits: 4294967295
-  playerHitShake: 0.42
-  playerHitVerticalDip: 0.18
+  playerHitShake: 0.2
+  playerHitVerticalDip: 0.08
   visualCube: {fileID: 5165560990422658624}

@@ -9,12 +9,12 @@ using UnityEngine.SceneManagement;
 namespace Niko.Boss.Editor
 {
     /// <summary>
-    /// Ensures ColossusBoss.fbx and BossBaseColor.jpg import cleanly with Generic skeleton,
+    /// Ensures AshenRegent.fbx and AshenRegent.png import cleanly with Generic skeleton,
     /// uncompressed meshes, and sRGB albedo.
     /// </summary>
     public sealed class ColossusBossAssetPostprocessor : AssetPostprocessor
     {
-        private const string BossModelPath = "Assets/Characters/Boss/Models/ColossusBoss.fbx";
+        private const string BossModelPath = "Assets/Characters/Boss/Models/AshenRegent.fbx";
         private const string BossTextureDir = "Assets/Characters/Boss/Textures/";
 
         private void OnPreprocessModel()
@@ -73,8 +73,8 @@ namespace Niko.Boss.Editor
     public static class ColossusBossSetupTool
     {
         public const string BossRoot = "Assets/Characters/Boss";
-        public const string BossModelPath = BossRoot + "/Models/ColossusBoss.fbx";
-        public const string BossTexturePath = BossRoot + "/Textures/BossBaseColor.jpg";
+        public const string BossModelPath = BossRoot + "/Models/AshenRegent.fbx";
+        public const string BossTexturePath = BossRoot + "/Textures/AshenRegent.png";
         public const string BossMaterialsDir = BossRoot + "/Materials";
         public const string BossMeshesDir = BossRoot + "/Meshes";
         public const string BossPrefabsDir = BossRoot + "/Prefabs";
@@ -154,7 +154,7 @@ namespace Niko.Boss.Editor
                 return;
             }
 
-            // Ensure ColossusBoss.fbx has isReadable=true so StylizedSkinnedSmear can annotate UV1/2/3 at runtime
+            // Ensure AshenRegent.fbx has isReadable=true so StylizedSkinnedSmear can annotate UV1/2/3 at runtime
             ModelImporter fbxImp = AssetImporter.GetAtPath(BossModelPath) as ModelImporter;
             if (fbxImp != null && !fbxImp.isReadable)
             {
@@ -409,6 +409,8 @@ namespace Niko.Boss.Editor
             if (cfg == null)
             {
                 cfg = ScriptableObject.CreateInstance<ColossusBossConfig>();
+                cfg.spikeStone = AssetDatabase.LoadAssetAtPath<Material>("Assets/Island/Materials/Mat_Island_RockDeep.mat");
+                cfg.fissureGlow = EnsureTargetRingMaterial();
                 AssetDatabase.CreateAsset(cfg, BossConfigPath);
             }
             EditorUtility.SetDirty(cfg);

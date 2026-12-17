@@ -65,9 +65,9 @@ namespace Niko.Locomotion
 
         public bool FastLocomotionActive()
         {
-            if (state.Turn180RecoveryT > 0f && state.ShiftHeld) return true;
+            if (state.Turn180RecoveryT > 0f && state.SprintIntentActive) return true;
             return state.Walk > 0.45f &&
-                   (state.GaitEvolved || state.GaitLevel >= 0.45f || (state.ShiftHeld && state.SpeedMeter >= cfg.turn180SpeedMin));
+                   (state.GaitEvolved || state.GaitLevel >= 0.45f || (state.SprintIntentActive && state.SpeedMeter >= cfg.turn180SpeedMin));
         }
 
         public bool CanCancel()
@@ -91,7 +91,7 @@ namespace Niko.Locomotion
 
             if (intent.TravelDot >= cfg.turn180ReverseDot) return "not-reverse";
 
-            bool recoveryReady = state.Turn180RecoveryT > 0f && state.ShiftHeld;
+            bool recoveryReady = state.Turn180RecoveryT > 0f && state.SprintIntentActive;
             bool commitReady = intent.CommitLive && (intent.CommitWasFast || ReleasedFromSprint());
             if (!recoveryReady && !commitReady)
             {
@@ -127,7 +127,7 @@ namespace Niko.Locomotion
             state.SpeedMeter = Mathf.Max(state.SpeedMeter, AuthoredSpeed(lastFrame - 1, lastFrame));
             state.SprintMul = Mathf.Max(1f, state.SpeedMeter / cfg.jogSpeed);
 
-            if (state.ShiftHeld)
+            if (state.SprintIntentActive)
             {
                 state.Turn180RecoveryT = cfg.turn180RecoveryGrace;
                 if (state.Turn180FromEvolved)
@@ -248,7 +248,7 @@ namespace Niko.Locomotion
 
             // Exact handoff at norm = 1.0
             float endYaw = NikoLocoState.WrapYawRad(state.Turn180StartYawRad + state.Turn180YawDeltaRad);
-            bool shiftActive = isSprint || state.ShiftHeld;
+            bool shiftActive = isSprint || state.SprintIntentActive;
             state.Turning180 = false;
             state.MoveDir = state.Turn180TargetDir;
             state.YawRad = endYaw;

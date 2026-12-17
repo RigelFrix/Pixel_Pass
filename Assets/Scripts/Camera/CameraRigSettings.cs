@@ -150,6 +150,16 @@ public sealed class CameraRigSettings : ScriptableObject
     [Tooltip("Binary-search iterations used to clamp lock-on cursor peek inside the safe viewport (RigelFrix: 6).")]
     public int lockOnPeekClampIterations = 6;
 
+    [Header("Context-Aware Camera Director")]
+    [Tooltip("Situational awareness, dynamic 1v1 & multi-enemy framing, dodge threat response, bounded zoom, and soft-focus settings.")]
+    public CameraContextSettings context = new CameraContextSettings();
+
+    private void OnEnable()
+    {
+        context ??= new CameraContextSettings();
+        context.EnsureDefaultsIfUninitialized();
+    }
+
     private void OnValidate()
     {
         pitchDegrees = Mathf.Clamp(pitchDegrees, CameraOrbitMath.MinPitchDegrees, CameraOrbitMath.MaxPitchDegrees);
@@ -184,5 +194,7 @@ public sealed class CameraRigSettings : ScriptableObject
         lockOnYawValidationAngle = Mathf.Max(0f, lockOnYawValidationAngle);
         lockOnLostDelay = Mathf.Max(0f, lockOnLostDelay);
         lockOnPeekClampIterations = Mathf.Clamp(lockOnPeekClampIterations, 1, 12);
+        context ??= new CameraContextSettings();
+        context.EnsureDefaultsIfUninitialized();
     }
 }

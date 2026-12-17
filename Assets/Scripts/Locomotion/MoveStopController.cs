@@ -80,7 +80,7 @@ namespace Niko.Locomotion
             state.Stopping = true;
             state.StopDur = clipDur / Mathf.Max(0.25f, cfg.stopAnimScale);
             bool rapidTapReentry = !fromJump && state.MoveSinceStopCancel < 0.26f;
-            state.StopHoldSprint = rapidTapReentry && (state.ShiftHeld || state.GaitSprint);
+            state.StopHoldSprint = rapidTapReentry && (state.SprintIntentActive || state.GaitSprint);
             state.StopTimer = 0f;
             state.StopSpeed = state.SpeedMeter;
             state.StopDir = new Vector3(Mathf.Sin(state.YawRad), 0f, Mathf.Cos(state.YawRad));
@@ -110,7 +110,7 @@ namespace Niko.Locomotion
             bool stopCommitted = !state.StopHoldSprint && state.StopTimer >= 0.14f;
             state.StopHoldSprint = false;
             state.MoveSinceStopCancel = 0f;
-            bool wantSprintNow = state.ShiftHeld || state.SprintHold;
+            bool wantSprintNow = state.SprintIntentActive || state.SprintHold;
             state.Walk = 1f;
             state.Pace = 1f;
 
@@ -130,6 +130,7 @@ namespace Niko.Locomotion
                     state.GaitMix = 0f;
                     state.GaitLevel = 0f;
                     state.GaitTier = NikoGaitTier.Jog;
+                    state.DodgeDriveSprintActive = false;
                     state.GaitEvolved = false;
                     state.EvolvedGraceT = 0f;
                     state.RunEvolveT = 0f;
@@ -215,6 +216,7 @@ namespace Niko.Locomotion
                 state.GaitSprint = false;
                 state.GaitLevel = 0f;
                 state.GaitTier = NikoGaitTier.Jog;
+                state.DodgeDriveSprintActive = false;
                 state.GaitEvolved = false;
                 state.EvolvedGraceT = 0f;
                 state.RunEvolveT = 0f;

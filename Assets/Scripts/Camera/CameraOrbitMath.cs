@@ -119,7 +119,7 @@ public static class CameraOrbitMath
         float halfHeight,
         float safeExtentFraction)
     {
-        float fraction = Mathf.Clamp(safeExtentFraction, 0.05f, 0.49f);
+        float fraction = Mathf.Clamp(safeExtentFraction, 0.05f, 0.85f);
         float reachX = Mathf.Max(0.05f, halfWidth * fraction);
         float reachY = Mathf.Max(0.05f, halfHeight * fraction);
 

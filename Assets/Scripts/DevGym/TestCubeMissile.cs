@@ -1,5 +1,6 @@
 using System;
 using Niko.Character;
+using Niko.Locomotion;
 using UnityEngine;
 
 namespace Niko.DevGym
@@ -9,10 +10,11 @@ namespace Niko.DevGym
     /// for dodge-mechanic prototyping. Uses swept-segment 15-OBB hurtbox detection (<see cref="NikoHitboxes"/>)
     /// with cylinder fallback, world collision, near-miss tracking, and an optional
     /// <see cref="CanHitPlayerPredicate"/> hook for dodge invulnerability frames.
+    /// Implements <see cref="ICounterableProjectile"/> so Niko can snatch it mid-air, spin it, and hurl it back.
     /// </summary>
     [DisallowMultipleComponent]
     [AddComponentMenu("Niko/Dev Gym/Test Cube Missile")]
-    public sealed class TestCubeMissile : MonoBehaviour
+    public sealed class TestCubeMissile : MonoBehaviour, ICounterableProjectile
     {
         private const float FallbackPlayerRadius = 0.42f;
         private const float FallbackPlayerHeight = 2.05f;
@@ -48,20 +50,28 @@ namespace Niko.DevGym
 
         [Header("Feedback & Visual")]
         [Min(0f)]
-        [SerializeField] private float playerHitShake = 0.42f;
+        [SerializeField] private float playerHitShake = 0.20f;
         [Min(0f)]
-        [SerializeField] private float playerHitVerticalDip = 0.18f;
+        [SerializeField] private float playerHitVerticalDip = 0.08f;
         [SerializeField] private Transform visualCube;
+
+        private static Material sharedCounterTrailMaterial;
 
         private Transform ownerRoot;
         private Transform playerRoot;
         private NikoHitboxes playerHitboxes;
         private CameraImpulseFeedback cameraImpulse;
+        private TrailRenderer counterTrail;
         private Vector3 velocity;
         private float age;
         private bool active;
         private bool resolved;
         private bool nearMissEvaluated;
+        private bool counterCaught;
+        private bool counterReturned;
+        private Transform returnTargetRoot;
+        private Vector3 returnTargetPoint;
+        private Action<Vector3> onCounterTargetHit;
         private float closestDistToPlayer = float.PositiveInfinity;
         private Vector3 closestPointToPlayer;
 
@@ -73,12 +83,65 @@ namespace Niko.DevGym
         public event Action<TestCubeMissile, Vector3, string> OnHitPlayer;
         public event Action<TestCubeMissile, Vector3> OnHitWorld;
         public event Action<TestCubeMissile, Vector3, float> OnNearMiss;
+        public event Action<TestCubeMissile, Vector3> OnCounterHitTarget;
 
         public Vector3 Velocity => velocity;
         public bool IsActive => active && !resolved;
+        public bool IsCounterCaught => counterCaught;
+        public bool IsCounterReturned => counterReturned;
+        public bool CanBeCounterCaught => active && !resolved && !counterCaught && !counterReturned;
+        public Vector3 WorldPosition => transform.position;
         public float Speed => speed;
         public float HitRadius => hitRadius;
         public float NearMissRadius => nearMissRadius;
+
+        private TrailRenderer EnsureCounterTrail()
+        {
+            if (counterTrail != null) return counterTrail;
+            if (!Application.isPlaying) return null;
+
+            counterTrail = GetComponent<TrailRenderer>();
+            if (counterTrail == null)
+            {
+                counterTrail = gameObject.AddComponent<TrailRenderer>();
+            }
+
+            if (sharedCounterTrailMaterial == null)
+            {
+                Shader sh = Shader.Find("Sprites/Default");
+                if (sh == null) sh = Shader.Find("Universal Render Pipeline/Unlit");
+                if (sh != null)
+                {
+                    sharedCounterTrailMaterial = new Material(sh) { name = "CounterSwingArcTrailMat" };
+                }
+            }
+
+            counterTrail.sharedMaterial = sharedCounterTrailMaterial;
+            counterTrail.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            counterTrail.receiveShadows = false;
+            counterTrail.minVertexDistance = 0.08f;
+            counterTrail.numCornerVertices = 3;
+            counterTrail.numCapVertices = 2;
+            counterTrail.alignment = LineAlignment.View;
+
+            Gradient grad = new();
+            grad.SetKeys(
+                new[]
+                {
+                    new GradientColorKey(new Color(1.00f, 0.98f, 0.88f), 0.00f),
+                    new GradientColorKey(new Color(1.00f, 0.82f, 0.36f), 0.45f),
+                    new GradientColorKey(new Color(1.00f, 0.52f, 0.16f), 1.00f),
+                },
+                new[]
+                {
+                    new GradientAlphaKey(0.92f, 0.00f),
+                    new GradientAlphaKey(0.62f, 0.45f),
+                    new GradientAlphaKey(0.00f, 1.00f),
+                });
+            counterTrail.colorGradient = grad;
+            counterTrail.emitting = false;
+            return counterTrail;
+        }
 
         private void Awake()
         {
@@ -146,8 +209,18 @@ namespace Niko.DevGym
             active = true;
             resolved = false;
             nearMissEvaluated = false;
+            counterCaught = false;
+            counterReturned = false;
+            returnTargetRoot = null;
+            returnTargetPoint = Vector3.zero;
+            onCounterTargetHit = null;
             closestDistToPlayer = float.PositiveInfinity;
             closestPointToPlayer = launchOrigin;
+            if (counterTrail != null)
+            {
+                counterTrail.emitting = false;
+                counterTrail.Clear();
+            }
 
             Vector3 dir = velocity.normalized;
             transform.SetPositionAndRotation(launchOrigin, Quaternion.LookRotation(dir, Vector3.up));
@@ -205,6 +278,83 @@ namespace Niko.DevGym
             Step(Time.deltaTime);
         }
 
+        public void BeginCounterCatch(Vector3 catchWorldPos)
+        {
+            if (!CanBeCounterCaught) return;
+
+            counterCaught = true;
+            counterReturned = false;
+            nearMissEvaluated = true;
+            velocity = Vector3.zero;
+            age = 0f;
+            transform.position = catchWorldPos;
+
+            TrailRenderer tr = EnsureCounterTrail();
+            if (tr != null)
+            {
+                tr.Clear();
+                tr.time = 0.24f;
+                tr.startWidth = 0.22f;
+                tr.endWidth = 0.03f;
+                tr.emitting = true;
+            }
+        }
+
+        public void UpdateCounterHold(Vector3 handWorldPos, Quaternion handWorldRot, float spinAngleDeg)
+        {
+            if (!counterCaught || resolved) return;
+
+            transform.position = handWorldPos;
+            // Clean tangent-aligned orientation with crisp axial roll (avoids noisy 3-axis tumble blur during swing!)
+            transform.rotation = handWorldRot * Quaternion.Euler(0f, 0f, spinAngleDeg * 0.65f);
+
+            if (counterTrail != null)
+            {
+                bool swinging = Mathf.Abs(spinAngleDeg) > 1f;
+                counterTrail.startWidth = swinging ? 0.44f : 0.20f;
+                counterTrail.time = swinging ? 0.26f : 0.14f;
+                counterTrail.emitting = true;
+            }
+        }
+
+        public void ReleaseCounterThrow(
+            Vector3 releaseWorldPos,
+            Vector3 targetWorldPos,
+            Transform targetRoot,
+            float returnSpeed,
+            Action<Vector3> onHitTarget = null)
+        {
+            if (resolved) return;
+
+            counterCaught = false;
+            counterReturned = true;
+            active = true;
+            age = 0f;
+            maxLifetime = Mathf.Max(maxLifetime, 3.0f);
+            gravity = 0f;
+            homingTurnRateDeg = 0f;
+            returnTargetRoot = targetRoot;
+            returnTargetPoint = targetWorldPos;
+            onCounterTargetHit = onHitTarget;
+
+            TrailRenderer tr = EnsureCounterTrail();
+            if (tr != null)
+            {
+                tr.startWidth = 0.50f;
+                tr.endWidth = 0.04f;
+                tr.time = 0.22f;
+                tr.emitting = true;
+            }
+
+            Vector3 toTarget = targetWorldPos - releaseWorldPos;
+            Vector3 dir = toTarget.sqrMagnitude > 1e-5f ? toTarget.normalized : transform.forward;
+            float spd = Mathf.Max(12f, returnSpeed > 1f ? returnSpeed : speed * 1.45f);
+            speed = spd;
+            velocity = dir * spd;
+            transform.SetPositionAndRotation(releaseWorldPos, Quaternion.LookRotation(dir, Vector3.up));
+            DevLog.Action("Counter", "ProjectileThrown", $"speed={spd:F1} origin=({releaseWorldPos.x:F2},{releaseWorldPos.y:F2},{releaseWorldPos.z:F2}) target=({targetWorldPos.x:F2},{targetWorldPos.y:F2},{targetWorldPos.z:F2})");
+        }
+
         /// <summary>
         /// Deterministic simulation step (callable directly from EditMode tests).
         /// </summary>
@@ -215,11 +365,22 @@ namespace Niko.DevGym
                 return;
             }
 
+            if (counterCaught)
+            {
+                return;
+            }
+
             age += dt;
             if (age >= maxLifetime)
             {
                 EvaluateNearMissIfPending(transform.position);
                 Despawn();
+                return;
+            }
+
+            if (counterReturned)
+            {
+                StepCounterReturned(dt);
                 return;
             }
 
@@ -290,6 +451,103 @@ namespace Niko.DevGym
                     EvaluateNearMissIfPending(closestPointToPlayer);
                 }
             }
+        }
+
+        private void StepCounterReturned(float dt)
+        {
+            Vector3 startPos = transform.position;
+            Vector3 liveAim = returnTargetRoot != null
+                ? new Vector3(returnTargetRoot.position.x, returnTargetPoint.y, returnTargetRoot.position.z)
+                : returnTargetPoint;
+
+            // Subtle course lock toward the shooter so fast returned projectiles always feel crisp and rewarding
+            Vector3 toAim = liveAim - startPos;
+            if (toAim.sqrMagnitude > 0.04f)
+            {
+                float mag = velocity.magnitude;
+                Vector3 curDir = mag > 1e-4f ? velocity / mag : transform.forward;
+                Vector3 steered = Vector3.RotateTowards(curDir, toAim.normalized, 180f * Mathf.Deg2Rad * dt, 0f);
+                velocity = steered.normalized * mag;
+            }
+
+            Vector3 stepDelta = velocity * dt;
+            float stepDist = stepDelta.magnitude;
+            Vector3 endPos = startPos + stepDelta;
+
+            // 1. Swept check against the shooter target (generous radius so cubes slam decisively into the shooter)
+            Vector3 closestOnSeg = ClosestPointOnSegment(startPos, endPos, liveAim);
+            float hitThresh = Mathf.Max(1.35f, hitRadius * 2.15f);
+            if (Vector3.Distance(closestOnSeg, liveAim) <= hitThresh)
+            {
+                HandleCounterTargetHit(closestOnSeg);
+                return;
+            }
+
+            // 2. Also check world geometry (excluding player; hitting returnTargetRoot collider counts as target hit)
+            if (stepDist > 1e-5f)
+            {
+                float castRadius = Mathf.Max(0.18f, hitRadius * 0.55f);
+                int count = Physics.SphereCastNonAlloc(
+                    startPos,
+                    castRadius,
+                    stepDelta / stepDist,
+                    worldHits,
+                    stepDist,
+                    worldLayers,
+                    QueryTriggerInteraction.Ignore);
+
+                float bestWorldDist = float.PositiveInfinity;
+                Vector3 bestWorldPt = endPos;
+                bool hitWorld = false;
+
+                for (int i = 0; i < count; i++)
+                {
+                    RaycastHit h = worldHits[i];
+                    if (h.collider == null || h.collider.isTrigger) continue;
+                    Transform ht = h.collider.transform;
+                    if (ht == transform || ht.IsChildOf(transform)) continue;
+                    if (playerRoot != null && (ht == playerRoot || ht.IsChildOf(playerRoot))) continue;
+
+                    if (returnTargetRoot != null && (ht == returnTargetRoot || ht.IsChildOf(returnTargetRoot)))
+                    {
+                        HandleCounterTargetHit(h.point);
+                        return;
+                    }
+
+                    if (h.distance < bestWorldDist)
+                    {
+                        bestWorldDist = h.distance;
+                        bestWorldPt = h.point;
+                        hitWorld = true;
+                    }
+                }
+
+                if (hitWorld)
+                {
+                    HandleWorldHit(bestWorldPt);
+                    return;
+                }
+            }
+
+            transform.position = endPos;
+            if (velocity.sqrMagnitude > 1e-6f)
+            {
+                transform.rotation = Quaternion.LookRotation(velocity.normalized, Vector3.up) * Quaternion.Euler(0f, 0f, age * 720f);
+            }
+        }
+
+        private void HandleCounterTargetHit(Vector3 hitPoint)
+        {
+            transform.position = hitPoint;
+            if (cameraImpulse != null)
+            {
+                cameraImpulse.AddShake(0.14f);
+                cameraImpulse.AddVerticalImpact(0.055f);
+            }
+            DevLog.Action("Counter", "ReturnedProjectileHit", $"pos=({hitPoint.x:F2},{hitPoint.y:F2},{hitPoint.z:F2})");
+            onCounterTargetHit?.Invoke(hitPoint);
+            OnCounterHitTarget?.Invoke(this, hitPoint);
+            Despawn();
         }
 
         private bool TestPlayerSegmentHit(Vector3 startPos, Vector3 endPos, float stepDist, out Vector3 hitPoint, out string hitSegment)

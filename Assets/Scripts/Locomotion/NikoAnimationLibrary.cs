@@ -88,6 +88,17 @@ namespace Niko.Locomotion
         LockAirCorkscrew = 79,
         LockAirCorkscrewStart = 80,
         LockAirCorkscrewLand = 81,
+        DodgeMacaco = 82,
+        DodgeMacacoMirror = 83,
+        DodgeStepFwdDiag = 84,
+        DodgeStepFwdDiagMirror = 85,
+        DodgeSkidAlt = 86,
+        DodgeSkidAltMirror = 87,
+        DodgeSkidFwd = 88,
+        DodgeSkidFwdMirror = 89,
+        LockAirEvade = 90,
+        PerfectCounterThrow = 91,
+        PerfectCounterThrowMirror = 92,
     }
 
     [Serializable]
@@ -336,6 +347,23 @@ namespace Niko.Locomotion
         public int dodgeSkidLastFrame = 78;
         public int dodgeSkidCancelFrame = 10;
         public Vector2[] dodgeSkidRoot;
+        public AnimationClip dodgeSkidAlt;
+        public AnimationClip dodgeSkidAltMirror;
+        public int dodgeSkidAltLastFrame = 78;
+        public int dodgeSkidAltCancelFrame = 10;
+        public Vector2[] dodgeSkidAltRoot;
+        public AnimationClip dodgeSkidFwd;
+        public AnimationClip dodgeSkidFwdMirror;
+        public int dodgeSkidFwdLastFrame = 78;
+        public int dodgeSkidFwdCancelFrame = 10;
+        public Vector2[] dodgeSkidFwdRoot;
+        public AnimationClip dodgeMacaco;
+        public AnimationClip dodgeMacacoMirror;
+        public int dodgeMacacoLastFrame = 55;
+        public int dodgeMacacoCancelFrame = 30;
+        public Vector2[] dodgeMacacoRoot;
+        public float[] dodgeMacacoYawCurve;
+        public float dodgeMacacoYawDeltaDeg = 0f;
         public AnimationClip lockDiveRoll;
         public int lockDiveRollLastFrame = 63;
         public int lockDiveRollCancelFrame = 50;
@@ -357,6 +385,17 @@ namespace Niko.Locomotion
         public int lockAirCorkscrewLandLastFrame = 34;
         public int lockAirCorkscrewLandTouchdownFrame = 14;
         public int lockAirCorkscrewLandCancelFrame = 23;
+        public AnimationClip lockAirEvade;
+        public int lockAirEvadeLastFrame = 46;
+        public int lockAirEvadeCancelFrame = 34;
+        public Vector2[] lockAirEvadeRoot;
+        public AnimationClip perfectCounterThrow;
+        public AnimationClip perfectCounterThrowMirror;
+        public int perfectCounterThrowLastFrame = 49;
+        public int perfectCounterThrowCatchFrame = 4;
+        public int perfectCounterThrowReleaseFrame = 28;
+        public int perfectCounterThrowCancelFrame = 40;
+        public Vector2[] perfectCounterThrowRoot;
         public AnimationClip dodgeLimbo;
         public AnimationClip dodgeLimboMirror;
         public int dodgeLimboLastFrame = 78;
@@ -381,6 +420,11 @@ namespace Niko.Locomotion
         public int dodgeStepFwdLastFrame = 35;
         public int dodgeStepFwdCancelFrame = 24;
         public Vector2[] dodgeStepFwdRoot;
+        public AnimationClip dodgeStepFwdDiag;
+        public AnimationClip dodgeStepFwdDiagMirror;
+        public int dodgeStepFwdDiagLastFrame = 39;
+        public int dodgeStepFwdDiagCancelFrame = 20;
+        public Vector2[] dodgeStepFwdDiagRoot;
 
         [Header("Pre-Baked Phase Match & End-Pose Tables (Auto-Built by Importer)")]
         public List<NikoClipPoseSamples> poseSamples = new();
@@ -458,12 +502,21 @@ namespace Niko.Locomotion
                 case NikoClipId.DodgeDuckAltMirror: return dodgeDuckAltMirror;
                 case NikoClipId.DodgeSkid: return dodgeSkid;
                 case NikoClipId.DodgeSkidMirror: return dodgeSkidMirror;
+                case NikoClipId.DodgeSkidAlt: return dodgeSkidAlt;
+                case NikoClipId.DodgeSkidAltMirror: return dodgeSkidAltMirror;
+                case NikoClipId.DodgeSkidFwd: return dodgeSkidFwd;
+                case NikoClipId.DodgeSkidFwdMirror: return dodgeSkidFwdMirror;
+                case NikoClipId.DodgeMacaco: return dodgeMacaco;
+                case NikoClipId.DodgeMacacoMirror: return dodgeMacacoMirror;
                 case NikoClipId.LockDiveRoll: return lockDiveRoll;
                 case NikoClipId.LockDiveTwistFlip: return lockDiveTwistFlip;
                 case NikoClipId.LockPerfectJump: return lockPerfectJump;
                 case NikoClipId.LockAirCorkscrew: return lockAirCorkscrew;
                 case NikoClipId.LockAirCorkscrewStart: return lockAirCorkscrewStart;
                 case NikoClipId.LockAirCorkscrewLand: return lockAirCorkscrewLand;
+                case NikoClipId.LockAirEvade: return lockAirEvade;
+                case NikoClipId.PerfectCounterThrow: return perfectCounterThrow;
+                case NikoClipId.PerfectCounterThrowMirror: return perfectCounterThrowMirror;
                 case NikoClipId.DodgeLimbo: return dodgeLimbo;
                 case NikoClipId.DodgeLimboMirror: return dodgeLimboMirror;
                 case NikoClipId.BlockCenter: return blockCenter;
@@ -473,6 +526,8 @@ namespace Niko.Locomotion
                 case NikoClipId.DodgeStepBackMirror: return dodgeStepBackMirror;
                 case NikoClipId.DodgeStepFwd: return dodgeStepFwd;
                 case NikoClipId.DodgeStepFwdMirror: return dodgeStepFwdMirror;
+                case NikoClipId.DodgeStepFwdDiag: return dodgeStepFwdDiag;
+                case NikoClipId.DodgeStepFwdDiagMirror: return dodgeStepFwdDiagMirror;
                 default: return null;
             }
         }

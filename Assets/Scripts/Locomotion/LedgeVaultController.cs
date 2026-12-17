@@ -177,7 +177,7 @@ namespace Niko.Locomotion
             state.YawRad = state.VaultWallYaw;
             state.MoveDir = state.VaultWallIn;
             state.VaultWeight = 1f;
-            state.SpeedMeter = hasInput ? (state.ShiftHeld ? config.runSpeed * 0.85f : config.jogSpeed * 0.95f) : 0f;
+            state.SpeedMeter = hasInput ? (state.SprintIntentActive ? config.runSpeed * 0.85f : config.jogSpeed * 0.95f) : 0f;
 
             bool vaultExitReady = norm >= 1f || (hasInput && norm >= 0.76f);
             if (vaultExitReady)
@@ -214,7 +214,7 @@ namespace Niko.Locomotion
             state.Airborne = false;
             state.Falling = false;
 
-            bool enterRun = hasInput && state.ShiftHeld;
+            bool enterRun = hasInput && state.SprintIntentActive;
             if (enterRun)
             {
                 state.Walk = 1f;

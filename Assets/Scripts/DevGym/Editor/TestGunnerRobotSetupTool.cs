@@ -270,8 +270,8 @@ namespace Niko.DevGym.Editor
                 so.FindProperty("maxLifetime").floatValue = 3.5f;
                 so.FindProperty("hitRadius").floatValue = 0.42f;
                 so.FindProperty("nearMissRadius").floatValue = 1.65f;
-                so.FindProperty("playerHitShake").floatValue = 0.28f;
-                so.FindProperty("playerHitVerticalDip").floatValue = 0.11f;
+                so.FindProperty("playerHitShake").floatValue = 0.11f;
+                so.FindProperty("playerHitVerticalDip").floatValue = 0.045f;
                 so.FindProperty("visualCube").objectReferenceValue = cube.transform;
                 so.ApplyModifiedPropertiesWithoutUndo();
 

@@ -7,14 +7,12 @@ using UnityEngine;
 namespace Niko.Boss
 {
     /// <summary>
-    /// Full Sekiro-style Colossus Boss AI, combat commitment, target lock-on ring, claw hit detection,
-    /// camera shake feedback, and procedural animation controller migrated 1:1 from RigelFrix.github.io
-    /// (world-boss.js).
+    /// Planted giant with a telegraph, committed strike and punishable recovery per beat.
     /// </summary>
     [DisallowMultipleComponent]
     [DefaultExecutionOrder(120)]
     [AddComponentMenu("Niko/Boss/Colossus Boss Controller")]
-    public sealed class ColossusBossController : MonoBehaviour, IDodgeableThreat
+    public sealed class ColossusBossController : MonoBehaviour, IDodgeableThreat, ICameraCombatActor
     {
         [Header("Configuration & Mode")]
         [SerializeField] private ColossusBossConfig config;
@@ -49,8 +47,31 @@ namespace Niko.Boss
         private float focusYawDeg;
         private bool targetLocked;
         private float comboCooldown;
-        private bool impactFired1;
-        private bool impactFired2;
+        private RegentStrike strike;
+        private RegentDrill? practiceOverride;
+        private RegentDrill activeDrill;
+        private int sequence, comboPattern, attackId;
+        private bool second, resolved, havePalm;
+        private float reach;
+        private Vector3 lastPalm;
+        private RegentRiftVisual rift;
+        private MaterialPropertyBlock fissureBlock;
+        private Vector3 riftCentre;
+        private bool riftPlaced;
+        public RegentDrill Drill => practiceOverride ?? config.drill;
+        public RegentAttack CurrentAttack => strike.Kind;
+        public bool IsRecovering => attackActive && punchTime >= strike.End;
+        public bool IsAttacking => attackActive;
+        public string Outcome { get; private set; }
+        public float WindupProgress => attackActive ? Mathf.Clamp01(punchTime / strike.Impact) : 0f;
+        public bool IsPlayerTarget => playerTargeting != null && playerTargeting.CurrentTarget != null &&
+            (playerTargeting.CurrentTarget == transform || playerTargeting.CurrentTarget.IsChildOf(transform));
+
+        public void CycleDrill()
+        {
+            practiceOverride = (RegentDrill)(((int)Drill + 1) % Enum.GetValues(typeof(RegentDrill)).Length);
+            sequence = 0;
+        }
 
         public event Action<int, Vector3> OnHitPlayer;
 
@@ -74,6 +95,8 @@ namespace Niko.Boss
 
         private void Awake()
         {
+            fissureBlock = new MaterialPropertyBlock();
+            fissureBlock.SetColor("_BaseColor", new Color(3.5f, 0.36f, 0.04f, 1f));
             homePosition = transform.position;
             homeYawDeg = transform.eulerAngles.y;
             currentYawDeg = homeYawDeg;
@@ -94,6 +117,28 @@ namespace Niko.Boss
             {
                 targetRingVisual.SetActive(false);
             }
+        }
+
+        private Vector3 lastSampledBossPos;
+        private Vector3 estimatedBossVelocity;
+
+        private void OnEnable()
+        {
+            lastSampledBossPos = transform.position;
+            estimatedBossVelocity = Vector3.zero;
+            CameraCombatRegistry.Register(this);
+            DodgeThreatRegistry.Register(this);
+        }
+
+        private void OnDisable()
+        {
+            CameraCombatRegistry.Unregister(this);
+            DodgeThreatRegistry.Unregister(this);
+            bossSmear?.ResetSmear();
+            rift?.Dispose();
+            rift = null;
+            attackActive = targetLocked = riftPlaced = false;
+            punchTime = -1f;
         }
 
         private void Start()
@@ -154,12 +199,6 @@ namespace Niko.Boss
         private void Update()
         {
             if (!Application.isPlaying) return;
-            if (!bossAnimator.IsBound)
-            {
-                bossAnimator.Bind(transform);
-                if (!bossAnimator.IsBound) return;
-            }
-
             if (playerTarget == null) ResolveSceneReferences();
             if (cameraImpulse == null) cameraImpulse = CameraImpulseFeedback.Active;
 
@@ -173,10 +212,7 @@ namespace Niko.Boss
         private void UpdateTargetRingVisibility()
         {
             if (targetRingVisual == null) return;
-            bool isTargeted = playerTargeting != null &&
-                              playerTargeting.HasTarget &&
-                              playerTargeting.CurrentTarget != null &&
-                              (playerTargeting.CurrentTarget == transform || playerTargeting.CurrentTarget.IsChildOf(transform));
+            bool isTargeted = IsPlayerTarget;
             if (targetRingVisual.activeSelf != isTargeted)
             {
                 targetRingVisual.SetActive(isTargeted);
@@ -185,36 +221,32 @@ namespace Niko.Boss
 
         public void StepBoss(float dt, float time)
         {
+            if (config == null) return;
+            if (!bossAnimator.IsBound) bossAnimator.Bind(transform);
             float bodyScale = ComputeBodyScale();
             float reachScale = Mathf.Lerp(1f, bodyScale, 0.78f);
-            float hitRadiusScale = Mathf.Lerp(1f, bodyScale, 0.65f);
-            float hitVertScale = Mathf.Lerp(1f, bodyScale, 0.85f);
             float engageScale = Mathf.Lerp(1f, bodyScale, 0.55f);
             float weightTurnMul = 1f / Mathf.Sqrt(bodyScale); // Bigger giant -> heavier, slower rotation inertia
             float attackTimeScale = Mathf.Lerp(
                 1f,
-                config != null ? config.giantAttackSpeedScale : 1.05f,
+                config.giantAttackSpeedScale,
                 Mathf.InverseLerp(1.10f, 1.80f, bodyScale));
-            float swingSpeedMul = config != null ? Mathf.Max(0.8f, config.swingSpeedMultiplier) : 1.32f;
+            float runSpeed = config.runSpeed * Mathf.Lerp(1f, bodyScale, 0.35f);
+            float attackRange = config.attackRange * reachScale;
+            float pursuitStopDist = config.pursuitStopDist * reachScale;
+            float engageMaxRange = config.engageMaxRange * engageScale;
+            float homeReturnDist = config.homeReturnDist * reachScale;
+            bool allowAttackSlide = config.allowAttackLungeMovement;
+            float preSwingPushSpeed = config.preSwingPushSpeed * Mathf.Lerp(1f, bodyScale, 0.35f);
+            float preSwingStopDist = config.preSwingStopDist * reachScale;
+            float cooldownDur = config.comboCooldown;
 
-            float runSpeed = (config != null ? config.runSpeed : 3.1f) * Mathf.Lerp(1f, bodyScale, 0.35f);
-            float attackRange = (config != null ? config.attackRange : 3.65f) * reachScale;
-            float pursuitStopDist = (config != null ? config.pursuitStopDist : 2.65f) * reachScale;
-            float engageMaxRange = (config != null ? config.engageMaxRange : 14.0f) * engageScale;
-            float homeReturnDist = (config != null ? config.homeReturnDist : 0.40f) * reachScale;
-            bool allowAttackSlide = config != null && config.allowAttackLungeMovement;
-            float preSwingPushSpeed = (config != null ? config.preSwingPushSpeed : 2.6f) * Mathf.Lerp(1f, bodyScale, 0.35f);
-            float preSwingStopDist = (config != null ? config.preSwingStopDist : 2.05f) * reachScale;
-            float punchDur = config != null ? config.punchDuration : ColossusBossAnimator.DefaultPunchDuration;
-            float cooldownDur = config != null ? config.comboCooldown : 0.80f;
-            bool comboHit2 = config == null || config.enableSecondHit;
-
-            float idleTurnMax = (config != null ? config.idleTurnSpeedDeg : 72f) * weightTurnMul;
-            float pursuitTurnMax = (config != null ? config.pursuitTurnSpeedDeg : 82f) * weightTurnMul;
-            float windupTurnMax = (config != null ? config.windupTurnSpeedDeg : 38f) * weightTurnMul;
-            float recoveryTurnMax = (config != null ? config.recoveryTurnSpeedDeg : 22f) * weightTurnMul;
-            float yawAccel = (config != null ? config.yawAccelDegPerSec2 : 220f) * weightTurnMul;
-            float attackStartMaxAngle = config != null ? config.attackStartMaxAngleDeg : 42f;
+            float idleTurnMax = config.idleTurnSpeedDeg * weightTurnMul;
+            float pursuitTurnMax = config.pursuitTurnSpeedDeg * weightTurnMul;
+            float windupTurnMax = config.windupTurnSpeedDeg * weightTurnMul;
+            float recoveryTurnMax = config.recoveryTurnSpeedDeg * weightTurnMul;
+            float yawAccel = config.yawAccelDegPerSec2 * weightTurnMul;
+            float attackStartMaxAngle = config.attackStartMaxAngleDeg;
             float strideFreq = 6.2f * weightTurnMul;
 
             Vector3 bossPos = transform.position;
@@ -244,13 +276,13 @@ namespace Niko.Boss
 
                 // Three.js relYaw is positive turning LEFT; Unity yaw delta is positive turning RIGHT -> negate for Three.js pose space
                 float relYawUnityRad = Mathf.DeltaAngle(currentYawDeg, yawToPlayerDeg) * Mathf.Deg2Rad;
-                bool isSwinging = (punchTime >= 0.38f && punchTime < 0.65f) || (punchTime >= 1.03f && punchTime < 1.30f);
+                bool isSwinging = attackActive && punchTime >= strike.Commit && punchTime < strike.End;
                 float maxHeadYaw = isSwinging ? 0.35f : 1.25f;
                 headLookYaw = Mathf.Clamp(-relYawUnityRad, -maxHeadYaw, maxHeadYaw);
                 hasHeadLook = true;
             }
 
-            // 1. State machine & Elden Ring giant attack commitment (planted feet during attacks + heavy inertial turning)
+            // Lock facing and range after the tell. A miss leaves the giant open during recovery.
             float activeTurnNorm = 0f;
             if (mode == ColossusBossMode.Idle)
             {
@@ -274,111 +306,52 @@ namespace Niko.Boss
                     MoveHorizontally(ref bossPos, currentYawDeg, step, bodyScale);
                 }
             }
-            else if (mode == ColossusBossMode.Punch)
-            {
-                activeState = ColossusBossState.Punch;
-                attackActive = true;
-                currentYawVelDeg = 0f;
-                if (punchTime < 0f)
-                {
-                    punchTime = 0f;
-                    impactFired1 = false;
-                    impactFired2 = false;
-                }
-                else
-                {
-                    bool inActiveSwing = (punchTime >= 0.38f && punchTime < 0.65f) ||
-                                         (comboHit2 && punchTime >= 1.03f && punchTime < 1.30f);
-                    punchTime += dt * attackTimeScale * (inActiveSwing ? swingSpeedMul : 1f);
-                    if (punchTime >= punchDur)
-                    {
-                        punchTime = 0f;
-                        impactFired1 = false;
-                        impactFired2 = false;
-                    }
-                }
-            }
             else
             {
-                // Auto gameplay AI
+                bool preview = mode == ColossusBossMode.Punch;
                 comboCooldown = Mathf.Max(0f, comboCooldown - dt);
-
                 if (attackActive)
                 {
-                    activeState = ColossusBossState.Punch;
-                    bool inActiveSwing = (punchTime >= 0.38f && punchTime < 0.65f) ||
-                                         (comboHit2 && punchTime >= 1.03f && punchTime < 1.30f);
-                    punchTime += dt * attackTimeScale * (inActiveSwing ? swingSpeedMul : 1f);
-                    float u = punchTime;
-
-                    if (u < 0.38f)
+                    punchTime += dt * attackTimeScale;
+                    targetLocked = punchTime >= strike.Commit && punchTime < strike.End;
+                    if (punchTime < strike.Commit)
                     {
-                        // Hit 1 Telegraph Wind-up: planted feet (no sliding!) + slow heavy giant tracking
-                        StepGiantYaw(yawToPlayerDeg, windupTurnMax, yawAccel * 0.85f, dt);
+                        if (!preview) StepGiantYaw(yawToPlayerDeg, windupTurnMax, yawAccel * 0.85f, dt);
                         focusYawDeg = currentYawDeg;
-                        targetLocked = false;
-
-                        if (allowAttackSlide && !inPlace && u >= 0.08f && u <= 0.36f && distPlayer > preSwingStopDist)
-                        {
-                            float step = Mathf.Min(distPlayer - (preSwingStopDist - 0.05f), preSwingPushSpeed * dt);
-                            MoveHorizontally(ref bossPos, currentYawDeg, step, bodyScale);
-                        }
+                        reach = AimDistance(distPlayer, attackRange, bodyScale);
+                        if (allowAttackSlide && !preview && !inPlace && distPlayer > preSwingStopDist)
+                            MoveHorizontally(ref bossPos, currentYawDeg,
+                                Mathf.Min(distPlayer - preSwingStopDist, preSwingPushSpeed * dt), bodyScale);
                     }
-                    else if (u < 0.65f)
+                    else if (targetLocked)
                     {
-                        // Hit 1 Active Swing: LOCKED rotation! Player can roll/skid/dodge around!
-                        targetLocked = true;
                         currentYawDeg = focusYawDeg;
                         currentYawVelDeg = 0f;
                     }
-                    else if (u < 1.03f)
+                    else if (!preview)
                     {
-                        // Transition & Chamber Hit 2: planted feet + heavy giant tracking (cannot snap-whip 180!)
-                        targetLocked = false;
-                        StepGiantYaw(yawToPlayerDeg, windupTurnMax, yawAccel * 0.85f, dt);
-                        focusYawDeg = currentYawDeg;
-
-                        if (allowAttackSlide && !inPlace && u >= 0.68f && u <= 0.98f && distPlayer > preSwingStopDist)
-                        {
-                            float step = Mathf.Min(distPlayer - (preSwingStopDist - 0.05f), preSwingPushSpeed * dt);
-                            MoveHorizontally(ref bossPos, currentYawDeg, step, bodyScale);
-                        }
-                    }
-                    else if (u < 1.30f)
-                    {
-                        // Hit 2 Active Swing: LOCKED rotation!
-                        targetLocked = true;
-                        currentYawDeg = focusYawDeg;
-                        currentYawVelDeg = 0f;
-                    }
-                    else
-                    {
-                        // Recovery: heavy giant drag while pulling arms back up
-                        targetLocked = false;
                         StepGiantYaw(yawToPlayerDeg, recoveryTurnMax, yawAccel * 0.70f, dt);
                     }
 
-                    if (punchTime >= punchDur)
+                    if (punchTime >= strike.Duration)
                     {
-                        attackActive = false;
-                        punchTime = -1f;
-                        targetLocked = false;
-                        comboCooldown = cooldownDur;
-                        activeState = ColossusBossState.Idle;
+                        // A flank or a clean retreat breaks the string. Never whip around for hit two.
+                        if (strike.Chaining && (preview || (distPlayer <= attackRange + 0.28f && absAngleToPlayer <= attackStartMaxAngle)))
+                            StartStrike(true, distPlayer, attackRange, bodyScale);
+                        else
+                        {
+                            attackActive = false;
+                            punchTime = -1f;
+                            targetLocked = false;
+                            comboCooldown = cooldownDur;
+                            activeState = ColossusBossState.Idle;
+                        }
                     }
                 }
-                else if (playerTarget != null && distPlayer <= attackRange && comboCooldown <= 0f && absAngleToPlayer <= attackStartMaxAngle)
+                else if (preview || (playerTarget != null && distPlayer <= attackRange &&
+                                     comboCooldown <= 0f && absAngleToPlayer <= attackStartMaxAngle))
                 {
-                    // Initiate planted 2-hit giant claw combo only once the giant has turned into its front strike cone
-                    attackActive = true;
-                    punchTime = 0f;
-                    targetLocked = false;
-                    impactFired1 = false;
-                    impactFired2 = false;
-                    focusYawDeg = currentYawDeg;
-                    currentYawVelDeg = 0f;
-                    activeState = ColossusBossState.Punch;
-                    DevLog.Action("Boss", "ComboStart", $"dist={distPlayer:F2} scale={bodyScale:F2}");
+                    StartStrike(false, distPlayer, attackRange, bodyScale);
                 }
                 else if (playerTarget != null && distPlayer <= attackRange)
                 {
@@ -454,203 +427,312 @@ namespace Niko.Boss
 
             // Plant soles cleanly on ground
             bossPos.y = SampleGroundY(bossPos, bodyScale);
+            if (dt > 1e-4f)
+            {
+                Vector3 rawVel = (bossPos - lastSampledBossPos) / dt;
+                rawVel.y = 0f;
+                estimatedBossVelocity = Vector3.Lerp(estimatedBossVelocity, Vector3.ClampMagnitude(rawVel, 14f), 1f - Mathf.Exp(-10f * dt));
+            }
+            lastSampledBossPos = bossPos;
             transform.SetPositionAndRotation(bossPos, Quaternion.Euler(0f, currentYawDeg, 0f));
 
             if (lockOnFocusPoint != null)
             {
-                float focusH = config != null ? config.lockOnFocusHeight : 1.65f;
+                float focusH = config.lockOnFocusHeight;
                 lockOnFocusPoint.localPosition = new Vector3(0f, focusH, 0f);
             }
 
-            // 2. Apply procedural pose + update claw smear & contact detection
-            if (activeState == ColossusBossState.Punch)
+            if (!attackActive)
             {
-                float u = Mathf.Max(0f, punchTime);
-                bool isSwingOrSettle = (u >= 0.38f && u < 0.68f) || (u >= 1.03f && u < 1.33f);
-                float poseDamp = isSwingOrSettle ? 42f : 14f;
+                var pose = ColossusBossAnimator.ComputePose(activeState, time, runPhase, activeTurnNorm, turnStepPhase);
+                bossAnimator.ApplyPose(pose, 12f, dt, hasHeadLook, headLookPitch, headLookYaw);
+                bossSmear?.ResetSmear(SmearArmSide.Both);
+                return;
+            }
 
-                ColossusBossPose targetPose = ColossusBossAnimator.ComputePose(ColossusBossState.Punch, time, runPhase, u, comboHit2);
-                bossAnimator.ApplyPose(targetPose, poseDamp, dt, hasHeadLook, headLookPitch, headLookYaw);
-
-                // Clean per-bone smear cutoff between swings (exact world-boss.js lines 430-445)
-                if (bossSmear != null)
+            float previousTime = punchTime - dt * attackTimeScale;
+            // A 170 ms swing can span 60 degrees in one slow frame. Sample the actual
+            // posed hand along the arc so a long chord cannot cut inside the player.
+            if (havePalm && !resolved && !strike.Stomp && !strike.Slam && playerTarget != null &&
+                punchTime >= strike.ActiveStart && previousTime < strike.ActiveEnd)
+            {
+                float step = strike.Swing / 14f;
+                for (float sample = Mathf.Max(previousTime + step, strike.ActiveStart); sample < punchTime &&
+                     sample <= strike.ActiveEnd && !resolved; sample += step)
                 {
-                    if (u >= 0.65f && u < 1.03f) bossSmear.ResetSmear(SmearArmSide.Right);
-                    if (u >= 1.30f) bossSmear.ResetSmear(SmearArmSide.Left);
-
-                    float smearScale = ComputeSmearScale(u);
-                    if (smearScale > 0f)
-                    {
-                        SmearArmSide armSide = u < 0.95f ? SmearArmSide.Right : SmearArmSide.Left;
-                        float lagWeight = (u >= 0.38f && u <= 0.65f) || (u >= 1.03f && u <= 1.30f)
-                            ? (config != null ? config.smearLagWeight : 6.8f)
-                            : 18.0f;
-                        bossSmear.StepLag(dt, lagWeight, smearScale, armSide);
-                    }
-                    else
-                    {
-                        bossSmear.ResetSmear(SmearArmSide.Both);
-                    }
-                }
-
-                // Upper-body claw contact detection (scaled with giant bodyScale)
-                bool playerInvulnerable = playerLocomotion != null &&
-                                          playerLocomotion.State != null &&
-                                          playerLocomotion.State.IsEvadeInvulnerable;
-                bool playerBlocking = playerLocomotion != null &&
-                                      playerLocomotion.State != null &&
-                                      playerLocomotion.State.Blocking;
-                if (playerTarget != null && !playerInvulnerable)
-                {
-                    float hitR = (config != null ? config.hitCheckRadius : 1.25f) * hitRadiusScale;
-                    float hitY = (config != null ? config.hitVerticalTolerance : 1.15f) * hitVertScale;
-
-                    if (!impactFired1 && u >= 0.42f && u <= 0.64f && bossAnimator.RightHandBone != null)
-                    {
-                        if (CheckClawHitPlayer(bossAnimator.RightHandBone, playerPos, hitR, hitY, bodyScale, out Vector3 hitPt))
-                        {
-                            impactFired1 = true;
-                            if (playerBlocking)
-                            {
-                                cameraImpulse?.AddVerticalImpact(0.055f);
-                                DevLog.Action("Boss", "Blocked", $"hit=1 pos=({hitPt.x:F2},{hitPt.y:F2},{hitPt.z:F2})");
-                            }
-                            else
-                            {
-                                float shake = config != null ? config.hit1CameraShake : 0.25f;
-                                cameraImpulse?.AddVerticalImpact(shake * 0.35f);
-                                DevLog.Action("Boss", "Hit", $"hit=1 pos=({hitPt.x:F2},{hitPt.y:F2},{hitPt.z:F2})");
-                                OnHitPlayer?.Invoke(1, hitPt);
-                            }
-                        }
-                    }
-
-                    if (!impactFired2 && comboHit2 && u >= 1.07f && u <= 1.29f && bossAnimator.LeftHandBone != null)
-                    {
-                        if (CheckClawHitPlayer(bossAnimator.LeftHandBone, playerPos, hitR, hitY, bodyScale, out Vector3 hitPt))
-                        {
-                            impactFired2 = true;
-                            if (playerBlocking)
-                            {
-                                cameraImpulse?.AddVerticalImpact(0.065f);
-                                DevLog.Action("Boss", "Blocked", $"hit=2 pos=({hitPt.x:F2},{hitPt.y:F2},{hitPt.z:F2})");
-                            }
-                            else
-                            {
-                                float shake = config != null ? config.hit2CameraShake : 0.28f;
-                                cameraImpulse?.AddVerticalImpact(shake * 0.40f);
-                                DevLog.Action("Boss", "Hit", $"hit=2 pos=({hitPt.x:F2},{hitPt.y:F2},{hitPt.z:F2})");
-                                OnHitPlayer?.Invoke(2, hitPt);
-                            }
-                        }
-                    }
+                    bossAnimator.ApplyStrike(strike, sample, time, reach, bodyScale, dt, headLookPitch, headLookYaw);
+                    SweepPalm(previousTime, sample, playerPos);
+                    previousTime = sample;
                 }
             }
-            else
+            bossAnimator.ApplyStrike(strike, punchTime, time, reach, bodyScale, dt, headLookPitch, headLookYaw);
+            float smear = strike.Smear(punchTime);
+            if (smear > 0f)
             {
-                ColossusBossPose targetPose = ColossusBossAnimator.ComputePose(activeState, time, runPhase, -1f, comboHit2, activeTurnNorm, turnStepPhase);
-                bossAnimator.ApplyPose(targetPose, 12f, dt, hasHeadLook, headLookPitch, headLookYaw);
-                bossSmear?.ResetSmear(SmearArmSide.Both);
+                SmearArmSide side = strike.Slam ? SmearArmSide.Both : strike.Left ? SmearArmSide.Left : SmearArmSide.Right;
+                bossSmear?.StepLag(dt, config.smearLagWeight, smear, side);
+            }
+            else bossSmear?.ResetSmear();
+
+            if (strike.Stomp)
+                StepStomp(previousTime, playerPos, bodyScale, attackRange);
+            else if (!resolved && playerTarget != null && bossAnimator.RightHandBone != null && bossAnimator.LeftHandBone != null)
+                SweepPalm(previousTime, punchTime, playerPos);
+
+            if (!resolved && punchTime >= strike.ActiveEnd)
+            {
+                Outcome = "MISS";
+                resolved = true;
             }
         }
 
-        /// <summary>
-        /// Exposes the precision Perfect Dodge window right as either boss claw accelerates
-        /// toward the player (Hit 1 Right Claw: 0.24..0.62s, Hit 2 Left Claw: 0.89..1.27s).
-        /// </summary>
+        private void SweepPalm(float previous, float current, Vector3 playerPos)
+        {
+            Vector3 palm = strike.Slam ? (bossAnimator.Palm(true) + bossAnimator.Palm(false)) * 0.5f :
+                bossAnimator.Palm(strike.Left);
+            if (havePalm && current >= strike.ActiveStart && previous < strike.ActiveEnd)
+            {
+                Vector3 from = Vector3.Lerp(lastPalm, palm, Mathf.InverseLerp(previous, current, strike.ActiveStart));
+                Vector3 to = Vector3.Lerp(lastPalm, palm, Mathf.InverseLerp(previous, current, strike.ActiveEnd));
+                ResolveContact(from, to, playerPos);
+            }
+            lastPalm = palm;
+            havePalm = true;
+        }
+
+        private void StepStomp(float previous, Vector3 playerPos, float scale, float range)
+        {
+            if (previous < strike.ReleaseEnd && punchTime >= strike.ReleaseEnd)
+            {
+                Vector3 foot = bossAnimator.StompFoot != null ? bossAnimator.StompFoot.position : transform.position;
+                Vector3 delta = playerPos - transform.position;
+                delta.y = 0f;
+                // Retreat beyond the stomp's reach leaves the eruption short. Never track after planting.
+                Vector3 target = transform.position + Vector3.ClampMagnitude(delta, range + strike.Radius);
+                target.y = playerPos.y;
+                riftPlaced = TryGround(target, 1f, out riftCentre, out Vector3 normal) && playerTarget != null;
+                if (!riftPlaced) return;
+                if (Application.isPlaying)
+                {
+                    cameraImpulse?.AddVerticalImpact(0.09f);
+                    rift ??= new RegentRiftVisual(fissureBlock);
+                    foot.y = SampleGroundY(foot, scale);
+                    rift.Place(foot, riftCentre, normal);
+                }
+            }
+            if (!riftPlaced) return;
+            if (previous < strike.Impact && punchTime >= strike.Impact)
+                cameraImpulse?.AddVerticalImpact(0.05f);
+            rift?.Draw(config, strike, punchTime);
+            if (resolved || playerTarget == null || punchTime < strike.ActiveStart || previous >= strike.ActiveEnd) return;
+            Vector3 offset = playerPos - riftCentre;
+            if (strike.InsideRift(offset) && offset.y <= strike.Height * strike.SpikeRise(punchTime))
+                ResolveHit(riftCentre);
+        }
+
+        private static float AimDistance(float distance, float range, float scale) =>
+            Mathf.Clamp(distance, 0.98f * scale, range);
+
+        private void StartStrike(bool next, float distance, float range, float scale)
+        {
+            if (!next)
+            {
+                activeDrill = Drill;
+                comboPattern = sequence++ % RegentStrike.PatternCount;
+            }
+            second = next;
+            RegentAttack kind = RegentStrike.Select(activeDrill, comboPattern, next);
+            if (next) bossAnimator.CaptureFollowThrough();
+            bool followUp = !next && config.enableSecondHit && kind != RegentAttack.OverheadSlam &&
+                       kind != RegentAttack.RiftStomp &&
+                       (activeDrill == RegentDrill.Mixed || activeDrill == RegentDrill.DoubleSweep);
+            strike = new RegentStrike(kind, config, followUp, next);
+            attackId++;
+            activeState = ColossusBossState.Punch;
+            attackActive = true;
+            resolved = havePalm = targetLocked = riftPlaced = false;
+            Outcome = null;
+            reach = AimDistance(distance, range, scale);
+            punchTime = currentYawVelDeg = 0f;
+            focusYawDeg = currentYawDeg;
+            DevLog.Action("Boss", "Strike", $"id={attackId} kind={kind} reach={reach:F2} impact={strike.Impact:F2}");
+        }
+
         public bool TryQueryPerfectDodgeWindow(Vector3 playerPos, float maxThreatRange, out DodgeThreatInfo threat)
         {
             threat = default;
-            if (activeState != ColossusBossState.Punch || !attackActive || punchTime < 0f)
+            if (!attackActive || resolved) return false;
+            if ((playerPos - transform.position).sqrMagnitude > maxThreatRange * maxThreatRange) return false;
+            if (strike.Stomp)
+            {
+                if (!riftPlaced || punchTime < strike.DodgeStart || punchTime > strike.ActiveEnd ||
+                    !strike.InsideRift(playerPos - riftCentre)) return false;
+            }
+            else
+            {
+                Vector3 local = Quaternion.Inverse(transform.rotation) * (playerPos - transform.position);
+                if (local.y > strike.Height + strike.Radius || local.y < -2.1f ||
+                    !strike.Threatens(punchTime, local, reach)) return false;
+            }
+            threat = new DodgeThreatInfo
+            {
+                AttackId = attackId,
+                ThreatWorldPos = strike.Stomp ? riftCentre : bossAnimator.IsBound ? bossAnimator.Palm(strike.Left) : transform.position,
+                PreferMirrorDodge = strike.Left,
+                RequiresDisplacement = strike.Stomp || strike.Slam || strike.Rake,
+                WindowProgress01 = Mathf.InverseLerp(strike.DodgeStart, strike.ActiveEnd, punchTime)
+            };
+            return true;
+        }
+
+        public void NotifyAttackDodged(int id)
+        {
+            if (!attackActive || resolved || id != attackId) return;
+            resolved = true;
+            Outcome = "PERFECT DODGE";
+            DevLog.Action("Boss", "SwingDodged", $"id={id} kind={strike.Kind} t={punchTime:F3}");
+        }
+
+        public bool TryGetCameraCombatSnapshot(Vector3 playerPos, out CameraCombatActorSnapshot snapshot)
+        {
+            snapshot = default;
+            if (!isActiveAndEnabled || !gameObject.activeInHierarchy)
             {
                 return false;
             }
 
-            float u = punchTime;
-            bool comboHit2 = config == null || config.enableSecondHit;
             float bodyScale = ComputeBodyScale();
             float reachScale = Mathf.Lerp(1f, bodyScale, 0.78f);
-            float handRange = 2.75f * Mathf.Lerp(1f, bodyScale, 0.65f);
-            float scaledAttackRange = (config != null ? config.attackRange : 3.65f) * reachScale;
-            float rangeLimit = Mathf.Max(maxThreatRange, scaledAttackRange + 1.35f * bodyScale);
-            float distPlayer = Vector2.Distance(
-                new Vector2(transform.position.x, transform.position.z),
-                new Vector2(playerPos.x, playerPos.z));
+            float engageScale = Mathf.Lerp(1f, bodyScale, 0.55f);
+            float engageMaxRange = config != null ? config.engageMaxRange * engageScale : 16f;
+            float awareRange = engageMaxRange * 1.28f;
+            float attackRange = config != null ? config.attackRange * reachScale : 4.5f;
 
-            // Hit 1 (Right Claw horizontal sweep: active hit 0.42..0.64s)
-            if (!impactFired1 && u >= 0.24f && u <= 0.62f)
+            Vector3 bossPos = transform.position;
+            Vector3 toPlayer = playerPos - bossPos;
+            toPlayer.y = 0f;
+            float dist = toPlayer.magnitude;
+
+            Vector3 focusPt = lockOnFocusPoint != null
+                ? lockOnFocusPoint.position
+                : bossPos + Vector3.up * (config != null ? config.lockOnFocusHeight : 1.75f * bodyScale);
+
+            CameraEnemyAwareness awareness = CameraEnemyAwareness.Unaware;
+            bool imminentThreat = false;
+            float urgency = 0f;
+            Vector3 threatPos = focusPt;
+
+            if (mode != ColossusBossMode.Idle)
             {
-                Vector3 handPos = bossAnimator.RightHandBone != null
-                    ? bossAnimator.RightHandBone.position
-                    : transform.position + transform.forward * (1.8f * bodyScale) + Vector3.up * (1.4f * bodyScale);
-                float handDist = Vector2.Distance(new Vector2(handPos.x, handPos.z), new Vector2(playerPos.x, playerPos.z));
-                if (distPlayer <= rangeLimit || handDist <= handRange)
+                if (attackActive)
                 {
-                    threat = new DodgeThreatInfo
+                    if (IsRecovering)
                     {
-                        AttackId = 1,
-                        ThreatWorldPos = handPos,
-                        PreferMirrorDodge = false, // Hit 1 Right Claw sweeps across -> duck Left under the arc
-                        WindowProgress01 = Mathf.InverseLerp(0.24f, 0.62f, u),
-                    };
-                    return true;
+                        awareness = CameraEnemyAwareness.Recovering;
+                        urgency = 0.25f;
+                    }
+                    else
+                    {
+                        awareness = CameraEnemyAwareness.Attacking;
+                        urgency = Mathf.Clamp01(Mathf.Max(WindupProgress, 0.45f));
+                        if (!resolved && dist <= Mathf.Max(attackRange * 1.65f, 8.5f))
+                        {
+                            imminentThreat = true;
+                            if (strike.Stomp && riftPlaced)
+                            {
+                                threatPos = Vector3.Lerp(focusPt, riftCentre, 0.45f);
+                            }
+                        }
+                    }
+                }
+                else if (dist <= engageMaxRange)
+                {
+                    awareness = CameraEnemyAwareness.Engaged;
+                    urgency = Mathf.Clamp01(1f - (dist / Mathf.Max(1f, engageMaxRange))) * 0.45f;
+                }
+                else if (dist <= awareRange)
+                {
+                    awareness = CameraEnemyAwareness.Aware;
+                    urgency = 0.12f;
                 }
             }
 
-            // Hit 2 (Left Claw return sweep: active hit 1.07..1.29s)
-            if (comboHit2 && !impactFired2 && u >= 0.89f && u <= 1.27f)
+            if (TryQueryPerfectDodgeWindow(playerPos, Mathf.Max(engageMaxRange, 18f), out DodgeThreatInfo dodgeThreat))
             {
-                Vector3 handPos = bossAnimator.LeftHandBone != null
-                    ? bossAnimator.LeftHandBone.position
-                    : transform.position + transform.forward * (1.8f * bodyScale) + Vector3.up * (1.4f * bodyScale);
-                float handDist = Vector2.Distance(new Vector2(handPos.x, handPos.z), new Vector2(playerPos.x, playerPos.z));
-                if (distPlayer <= rangeLimit || handDist <= handRange)
+                imminentThreat = true;
+                urgency = Mathf.Max(urgency, Mathf.Lerp(0.75f, 1.0f, dodgeThreat.WindowProgress01));
+                // Keep threat framing anchored calmly on the boss body/rift rather than fast-swinging palm tips.
+            }
+
+            snapshot = new CameraCombatActorSnapshot
+            {
+                ActorTransform = transform,
+                FocusPoint = focusPt,
+                Velocity = estimatedBossVelocity,
+                BodyRadius = (config != null ? config.colliderRadius : 0.85f) * bodyScale,
+                BodyHeight = (config != null ? config.colliderHeight : 2.45f) * bodyScale,
+                Awareness = awareness,
+                HasImminentThreat = imminentThreat,
+                ThreatUrgency01 = urgency,
+                ThreatWorldPos = threatPos,
+                IsBoss = true,
+                ActorId = GetInstanceID(),
+            };
+            return true;
+        }
+
+        private void ResolveContact(Vector3 from, Vector3 to, Vector3 playerPos)
+        {
+            float r = strike.Radius;
+            bool hasSegments = false;
+            if (playerHitboxes != null && playerHitboxes.Segments != null)
+            {
+                playerHitboxes.RefreshNow();
+                foreach (var segment in playerHitboxes.Segments)
                 {
-                    threat = new DodgeThreatInfo
-                    {
-                        AttackId = 2,
-                        ThreatWorldPos = handPos,
-                        PreferMirrorDodge = true, // Hit 2 Left Claw returns -> mirrored duck Right under the arc
-                        WindowProgress01 = Mathf.InverseLerp(0.89f, 1.27f, u),
-                    };
-                    return true;
+                    if (segment.Ready) { hasSegments = true; break; }
                 }
             }
-
-            return false;
+            int steps = Mathf.Max(1, Mathf.CeilToInt(Vector3.Distance(from, to) / (r * 0.65f)));
+            for (int i = 0; i <= steps; i++)
+            {
+                Vector3 point = Vector3.Lerp(from, to, (float)i / steps);
+                // A real animated miss is authoritative. Never re-hit a duck or jump
+                // using the old, giant-scale chest tolerance.
+                if (hasSegments)
+                {
+                    if (!playerHitboxes.TestSphereOverlap(point, r, out _)) continue;
+                }
+                else
+                {
+                    Vector3 delta = point - playerPos;
+                    delta.y -= Mathf.Clamp(delta.y, 0.22f, 1.82f);
+                    if (delta.sqrMagnitude > (r + 0.22f) * (r + 0.22f)) continue;
+                }
+                ResolveHit(point);
+                return;
+            }
         }
 
-        public void NotifyAttackDodged(int attackId)
+        private void ResolveHit(Vector3 point)
         {
-            if (attackId == 1)
+            resolved = true;
+            var state = playerLocomotion != null ? playerLocomotion.State : null;
+            if (state != null && state.IsEvadeInvulnerable)
+                Outcome = "EVADED";
+            else if (state != null && state.Blocking)
             {
-                impactFired1 = true;
+                Outcome = "BLOCKED";
+                cameraImpulse?.AddVerticalImpact(0.055f);
             }
-            else if (attackId == 2)
+            else
             {
-                impactFired2 = true;
+                Outcome = "HIT";
+                cameraImpulse?.AddVerticalImpact((second ? config.hit2CameraShake : config.hit1CameraShake) *
+                                                 (strike.Slam ? 0.58f : 0.35f));
+                OnHitPlayer?.Invoke(second ? 2 : 1, point);
             }
-            DevLog.Action("Boss", "SwingDodged", $"hit={attackId} punchT={punchTime:F3}");
-        }
-
-        private bool CheckClawHitPlayer(Transform handBone, Vector3 playerPos, float hitRadius, float hitVertTol, float bodyScale, out Vector3 hitPoint)
-        {
-            Vector3 wristWS = handBone.position;
-            Vector3 tipWS = handBone.TransformPoint(new Vector3(0f, -0.12f, 0.08f));
-            hitPoint = tipWS;
-
-            // Check against unified NikoHitboxes 15-segment OBBs first if present (radius scaled with giant hand)
-            float sphereR = 0.55f * Mathf.Lerp(1f, bodyScale, 0.65f);
-            if (playerHitboxes != null && playerHitboxes.TestSphereOverlap(tipWS, sphereR, out _))
-            {
-                return true;
-            }
-
-            float nikoChestY = playerPos.y + 1.05f;
-            float wristDist = Vector2.Distance(new Vector2(playerPos.x, playerPos.z), new Vector2(wristWS.x, wristWS.z));
-            float tipDist = Vector2.Distance(new Vector2(playerPos.x, playerPos.z), new Vector2(tipWS.x, tipWS.z));
-            float yDist = Mathf.Abs(tipWS.y - nikoChestY);
-            return Mathf.Min(wristDist, tipDist) <= hitRadius && yDist <= hitVertTol;
+            DevLog.Action("Boss", "Contact", $"id={attackId} kind={strike.Kind} result={Outcome}");
         }
 
         private float ComputeBodyScale()
@@ -702,8 +784,13 @@ namespace Niko.Boss
             }
         }
 
-        private float SampleGroundY(Vector3 pos, float bodyScale)
+        private float SampleGroundY(Vector3 pos, float bodyScale) =>
+            TryGround(pos, bodyScale, out Vector3 ground, out _) ? ground.y : pos.y;
+
+        private bool TryGround(Vector3 pos, float bodyScale, out Vector3 point, out Vector3 normal)
         {
+            point = pos;
+            normal = Vector3.up;
             float up = 1.5f * Mathf.Max(1f, bodyScale);
             float rayLen = 6.0f * Mathf.Max(1f, bodyScale);
             Vector3 origin = new Vector3(pos.x, pos.y + up, pos.z);
@@ -714,41 +801,17 @@ namespace Niko.Boss
                 RaycastHit h = groundHits[i];
                 if (h.collider == null || h.collider.isTrigger) continue;
                 Transform ht = h.collider.transform;
-                if (ht == transform || ht.IsChildOf(transform)) continue;
+                if (ht == transform || ht.IsChildOf(transform) ||
+                    (playerTarget != null && ht.IsChildOf(playerTarget))) continue;
                 if (h.normal.y < 0.55f) continue;
                 if (h.point.y > pos.y + 0.85f * Mathf.Max(1f, bodyScale)) continue;
-                if (h.point.y > bestY) bestY = h.point.y;
+                if (h.point.y <= bestY) continue;
+                bestY = h.point.y;
+                point = h.point;
+                normal = h.normal;
             }
-            return bestY > float.NegativeInfinity ? bestY : pos.y;
+            return bestY > float.NegativeInfinity;
         }
 
-        public static float ComputeSmearScale(float punchTime)
-        {
-            if (punchTime >= 0.38f && punchTime < 0.65f)
-            {
-                if (punchTime <= 0.58f) return 1f;
-                return 1f - SmoothStep(punchTime, 0.58f, 0.65f);
-            }
-            if (punchTime >= 1.03f && punchTime < 1.30f)
-            {
-                if (punchTime <= 1.23f) return 1f;
-                return 1f - SmoothStep(punchTime, 1.23f, 1.30f);
-            }
-            return 0f;
-        }
-
-        private static float SmoothStep(float x, float edge0, float edge1)
-        {
-            if (x <= edge0) return 0f;
-            if (x >= edge1) return 1f;
-            float t = (x - edge0) / (edge1 - edge0);
-            return t * t * (3f - 2f * t);
-        }
-
-        private static float DampAngleDeg(float currentDeg, float targetDeg, float rate, float dt)
-        {
-            float diff = Mathf.DeltaAngle(currentDeg, targetDeg);
-            return currentDeg + diff * (1f - Mathf.Exp(-rate * dt));
-        }
     }
 }

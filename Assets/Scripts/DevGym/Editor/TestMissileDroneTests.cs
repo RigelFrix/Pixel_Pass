@@ -266,5 +266,37 @@ namespace Niko.DevGym.Editor
             for (int i = 0; i < 20; i++) bullet.Step(0.02f);
             Assert.AreEqual(0, gunner.PlayerHits, "Perfect-dodged cube bullet must pass harmlessly without hitting Niko.");
         }
+
+        [Test]
+        public void Drone_ExposesFreeRoamPerfectDodgeWindowAndWhiffsOnNotify()
+        {
+            GameObject playerGo = Track(new GameObject("TestPlayer"));
+            playerGo.transform.position = new Vector3(0f, 0f, 18f);
+
+            GameObject droneGo = Track(new GameObject("TestDrone"));
+            droneGo.transform.position = new Vector3(0f, 1.08f, 0f);
+            TestMissileDrone drone = droneGo.AddComponent<TestMissileDrone>();
+            drone.ConfigureTarget(playerGo.transform);
+
+            TestCubeMissile missile = drone.LaunchCubeMissile(playerGo.transform.position + Vector3.up * 1.08f);
+            Assert.IsNotNull(missile);
+            Track(missile.gameObject);
+
+            bool sawWindow = false;
+            Niko.Locomotion.DodgeThreatInfo threat = default;
+            for (int i = 0; i < 30 && !sawWindow; i++)
+            {
+                missile.Step(0.02f);
+                sawWindow = drone.TryQueryPerfectDodgeWindow(playerGo.transform.position, 4.9f, out threat);
+            }
+            Assert.IsTrue(sawWindow, "Approaching drone cube missile must expose IDodgeableThreat Perfect Dodge window for free-roam dodging.");
+            Assert.Greater(threat.AttackId, 0);
+
+            drone.NotifyAttackDodged(threat.AttackId);
+            Assert.IsFalse(drone.TryQueryPerfectDodgeWindow(playerGo.transform.position, 4.9f, out _));
+
+            for (int i = 0; i < 25 && missile.IsActive; i++) missile.Step(0.02f);
+            Assert.AreEqual(0, drone.PlayerHits, "Dodged drone missile must whiff harmlessly past Niko.");
+        }
     }
 }

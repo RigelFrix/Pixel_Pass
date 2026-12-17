@@ -2610,7 +2610,7 @@ namespace Niko.Combat
             }
 
             bool hasMove = liveInput.sqrMagnitude > 0.04f;
-            if (hasMove && state.ShiftHeld && !state.LockTargetActive)
+            if (hasMove && state.SprintIntentActive && !state.LockTargetActive)
             {
                 state.GaitEvolved = true;
                 state.EvolvedGraceT = 0.28f;
@@ -2625,6 +2625,7 @@ namespace Niko.Combat
             }
             else if (hasMove && state.ShiftHeld && state.LockTargetActive)
             {
+                state.DodgeDriveSprintActive = false;
                 state.GaitEvolved = false;
                 state.EvolvedGraceT = 0f;
                 state.JumpLandGraceT = 0.22f;
@@ -2638,6 +2639,7 @@ namespace Niko.Combat
             }
             else if (hasMove)
             {
+                state.DodgeDriveSprintActive = false;
                 state.GaitEvolved = false;
                 state.GaitLevel = 0f;
                 state.GaitTier = NikoGaitTier.Jog;
@@ -2650,6 +2652,7 @@ namespace Niko.Combat
             }
             else
             {
+                state.DodgeDriveSprintActive = false;
                 state.GaitEvolved = false;
                 state.GaitLevel = 0f;
                 state.GaitTier = NikoGaitTier.Jog;

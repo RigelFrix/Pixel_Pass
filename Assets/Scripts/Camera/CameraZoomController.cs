@@ -72,6 +72,9 @@ public sealed class CameraZoomController : MonoBehaviour
 
     private readonly Dictionary<string, ZoomRequest> requests = new Dictionary<string, ZoomRequest>();
     private float userZoomGoal = 1f;
+    private float contextZoomGoal = 1f;
+    private float currentContextZoom = 1f;
+    private float contextZoomRate = 3.2f;
     private float currentRuntimeZoom = 1f;
     private float lastAppliedRuntimeZoom = float.NaN;
     private bool debugZoomHold;
@@ -79,6 +82,7 @@ public sealed class CameraZoomController : MonoBehaviour
     public static CameraZoomController Active { get; private set; }
 
     public float CurrentRuntimeZoom => currentRuntimeZoom;
+    public float CurrentContextZoom => currentContextZoom;
     public float UserZoomGoal => userZoomGoal;
     public bool IsDebugZoomActive => debugZoomHold;
 
@@ -156,6 +160,13 @@ public sealed class CameraZoomController : MonoBehaviour
         if (Application.isPlaying)
         {
             float deltaTime = Mathf.Max(0.0001f, Time.deltaTime);
+            currentContextZoom = CameraOrbitMath.Damp(currentContextZoom, contextZoomGoal, contextZoomRate, deltaTime);
+            if (Mathf.Abs(currentContextZoom - contextZoomGoal) < 0.0005f)
+            {
+                currentContextZoom = contextZoomGoal;
+            }
+
+            targetZoom = ResolveTargetRuntimeZoom(out usingExplicitOverride);
             float responsiveness = usingExplicitOverride ? zoomResponsiveness : wheelZoomResponsiveness;
             currentRuntimeZoom = CameraOrbitMath.Damp(currentRuntimeZoom, targetZoom, responsiveness, deltaTime);
             if (Mathf.Abs(currentRuntimeZoom - targetZoom) < 0.0005f)
@@ -165,6 +176,7 @@ public sealed class CameraZoomController : MonoBehaviour
         }
         else
         {
+            currentContextZoom = contextZoomGoal;
             currentRuntimeZoom = targetZoom;
         }
 
@@ -267,9 +279,27 @@ public sealed class CameraZoomController : MonoBehaviour
         requests.Remove(GetObjectKey(source));
     }
 
+    /// <summary>
+    /// Applies a smooth multiplicative contextual framing zoom factor (driven by <see cref="CameraContextDirector"/>)
+    /// that stacks cleanly on top of the player's wheel/pinch zoom without overriding scroll input.
+    /// Always routes through <see cref="PixelPerfectGrid.SetRuntimeZoomMultiplier"/> when the pixel grid is active.
+    /// </summary>
+    public void SetContextZoomMultiplier(float multiplier, float responsiveness = 3.2f)
+    {
+        contextZoomGoal = Mathf.Clamp(multiplier, 0.70f, 1.50f);
+        contextZoomRate = Mathf.Max(0.1f, responsiveness);
+    }
+
+    /// <summary>Resets contextual framing zoom smoothly back to 1.0x.</summary>
+    public void ClearContextZoomMultiplier()
+    {
+        contextZoomGoal = 1f;
+    }
+
     public void ClearAllZoomRequests()
     {
         requests.Clear();
+        contextZoomGoal = 1f;
     }
 
     /// <summary>
@@ -347,7 +377,7 @@ public sealed class CameraZoomController : MonoBehaviour
     private float ResolveTargetRuntimeZoom(out bool usingExplicitOverride)
     {
         usingExplicitOverride = false;
-        float winner = ClampUserZoom(userZoomGoal);
+        float winner = ClampToGridZoomRange(ClampUserZoom(userZoomGoal) * currentContextZoom);
         int bestPriority = int.MinValue;
 
         foreach (ZoomRequest request in requests.Values)

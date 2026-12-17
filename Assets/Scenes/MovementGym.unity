@@ -8943,8 +8943,12 @@ MonoBehaviour:
   cameraImpulse: {fileID: 1754771128}
   footDustVfx: {fileID: 0}
   windTearVfx: {fileID: 0}
+  perfectDodgeVfx: {fileID: 0}
   movementCamera: {fileID: 0}
-  dodgeKey: 20
+  useRightMouseForDodge: 0
+  dodgeKey: 51
+  shiftDodgeTapMaxSec: 0.2
+  dodgeDriveDoubleTapWindowSec: 0.28
   rollKey: 32
   dropClimbKey: 38
   groundLayers:
@@ -17963,6 +17967,7 @@ MonoBehaviour:
   inputHandler: {fileID: 1754771129}
   impulseFeedback: {fileID: 1754771128}
   occlusionBroadcaster: {fileID: 1754771132}
+  contextDirector: {fileID: 0}
 --- !u!114 &1754771131
 MonoBehaviour:
   m_ObjectHideFlags: 0

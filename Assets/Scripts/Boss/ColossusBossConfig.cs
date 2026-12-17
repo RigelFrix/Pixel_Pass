@@ -10,6 +10,9 @@ namespace Niko.Boss
         Punch,
     }
 
+    public enum RegentAttack { HighSweep, RiftStomp, OverheadSlam, ReturnSweep, DiagonalRake }
+    public enum RegentDrill { Mixed, HighOnly, StompOnly, SlamOnly, DoubleSweep, ReturnOnly, RakeOnly }
+
     public enum ColossusBossState
     {
         Idle,
@@ -19,7 +22,7 @@ namespace Niko.Boss
 
     /// <summary>
     /// Developer-editable ScriptableObject tuning for the Colossus Boss
-    /// (migrated 1:1 from RigelFrix.github.io world-boss.js + world-boss-anim.js).
+    /// and the Ashen Regent dodge drills.
     /// </summary>
     [CreateAssetMenu(menuName = "Niko/Boss/Colossus Boss Config", fileName = "DefaultColossusBossConfig")]
     public sealed class ColossusBossConfig : ScriptableObject
@@ -28,9 +31,9 @@ namespace Niko.Boss
         [Tooltip("Lumbering stone-golem pursuit speed (m/s).")]
         public float runSpeed = 3.1f;
         [Tooltip("Melee strike trigger range at 1.0x scale (scales automatically with transform scale).")]
-        public float attackRange = 3.65f;
+        public float attackRange = 1.89f;
         [Tooltip("Where pursuit stops to strike at 1.0x scale (scales automatically with transform scale).")]
-        public float pursuitStopDist = 2.65f;
+        public float pursuitStopDist = 1.6f;
         [Tooltip("Active combat engagement range around player/spawn at 1.0x scale (scales automatically).")]
         public float engageMaxRange = 14.0f;
         [Tooltip("Arrival tolerance when returning to home spawn (m).")]
@@ -40,7 +43,7 @@ namespace Niko.Boss
         [Tooltip("Optional pre-swing forward lunge speed when allowAttackLungeMovement is enabled (m/s).")]
         public float preSwingPushSpeed = 2.6f;
         [Tooltip("Minimum gap maintained during optional pre-swing forward push (m).")]
-        public float preSwingStopDist = 2.05f;
+        public float preSwingStopDist = 1.45f;
 
         [Header("Giant Rotation & Heavy Weight Feel (Elden Ring Style)")]
         [Tooltip("Max heavy turn-in-place speed during Idle/Alert at 1.0x scale (deg/s; scales heavier as boss scale increases).")]
@@ -56,21 +59,36 @@ namespace Niko.Boss
         [Tooltip("Maximum angle off forward (degrees) within which the giant will initiate a new attack combo; beyond this it pivots in place first.")]
         [Range(15f, 90f)] public float attackStartMaxAngleDeg = 42f;
         [Tooltip("Attack animation time scale when scaled to giant size (>= 1.8x) for snappy yet weighty Soulsborne telegraphs.")]
-        [Range(0.55f, 1.60f)] public float giantAttackSpeedScale = 1.05f;
+        [Range(0.55f, 1.60f)] public float giantAttackSpeedScale = 1f;
         [Tooltip("Additional speed multiplier applied specifically during active claw swing arcs (Hit 1 & Hit 2) so swings snap through faster while telegraphs stay readable.")]
-        [Range(0.80f, 2.00f)] public float swingSpeedMultiplier = 1.32f;
+        [Range(0.80f, 2.00f)] public float swingSpeedMultiplier = 1f;
 
-        [Header("2-Hit Claw Combo Timing (world-boss-anim.js)")]
-        public float punchDuration = 2.45f;
-        public float comboCooldown = 0.80f;
+        [Header("Ashen Regent | Dodge training")]
+        [Tooltip("Mixed cycles through five strings. Single drills repeat one attack.")]
+        public RegentDrill drill;
+        [Min(0.35f)] public float highWindup = 0.44f;
+        [Min(0.35f)] public float stompWindup = 0.64f;
+        [Min(0.55f)] public float slamWindup = 0.78f;
+        [Range(0.3f, 1f)] public float followUpWindupScale = 0.46f;
+        [Range(0.08f, 0.35f)] public float dodgeLead = 0.22f;
+        [Min(0f)] public float comboCooldown = 0.35f;
         public bool enableSecondHit = true;
+
+        [Header("Contact heights in player world metres")]
+        [Range(1.2f, 2f)] public float highHeight = 1.66f;
+        [Range(0.18f, 0.55f)] public float clawRadius = 0.36f;
+
+        [Header("Rift Stomp | world metres and seconds")]
+        [Range(0.28f, 0.75f)] public float eruptionDelay = 0.40f;
+        [Range(0.7f, 1.8f)] public float eruptionRadius = 1.15f;
+        [Range(1f, 3f)] public float spikeHeight = 2.15f;
+        public Material spikeStone;
+        public Material fissureGlow;
 
         [Header("Hitbox, Lock-On & Impact")]
         public float colliderRadius = 0.85f;
         public float colliderHeight = 2.45f;
         public float lockOnFocusHeight = 1.65f;
-        public float hitCheckRadius = 1.25f;
-        public float hitVerticalTolerance = 1.15f;
         public float hit1CameraShake = 0.25f;
         public float hit2CameraShake = 0.28f;
 

@@ -43,11 +43,14 @@ public sealed class GameCameraController : MonoBehaviour
     [SerializeField] private CameraInputHandler inputHandler;
     [SerializeField] private CameraImpulseFeedback impulseFeedback;
     [SerializeField] private CameraOcclusionBroadcaster occlusionBroadcaster;
+    [SerializeField] private CameraContextDirector contextDirector;
 
     private CameraRigSettings runtimeFallbackSettings;
     private Transform drivenCameraTransform;
     private Transform activeLockOnTarget;
+    private CameraContextOutput activeContextOutput;
     private Vector3 smoothedBaseAnchor;
+    private Vector3 lastDesiredBaseAnchor;
     private Vector3 smoothedCursorOffset;
     private Vector3 viewAnchor;
     private Vector3 lastFollowPosition;
@@ -55,8 +58,13 @@ public sealed class GameCameraController : MonoBehaviour
     private Vector3 screenRight = Vector3.right;
     private Vector3 cameraOffset = new Vector3(0f, 11.45f, -11.17f);
 
+    private const float LockOnAcquireGraceSec = 0.75f;
+
     private float targetYawDegrees;
     private float currentYawDegrees;
+    private float lockOnManualYawOffset;
+    private bool wasManualOrbitingWhileLocked;
+    private float lockOnAcquireGraceTimer;
     private float currentPitchDegrees = CameraOrbitMath.DefaultPitchDegrees;
     private float invalidLockOnTimer;
     private bool isInitialized;
@@ -67,8 +75,16 @@ public sealed class GameCameraController : MonoBehaviour
     public Camera DrivenCamera => drivenCamera;
     public Transform PlayerRoot => playerRoot;
     public Transform FollowTarget => followTarget != null ? followTarget : playerRoot;
-    public Transform ActiveFocusTarget => HasActiveLockOn ? GetTargetFocusTransform(activeLockOnTarget) : FollowTarget;
+    public Transform ActiveFocusTarget => HasActiveLockOn
+        ? GetTargetFocusTransform(activeLockOnTarget)
+        : (activeContextOutput.PrimaryFocusEnemy != null ? activeContextOutput.PrimaryFocusEnemy : FollowTarget);
     public bool HasActiveLockOn => activeLockOnTarget != null;
+    public CameraContextDirector ContextDirector => contextDirector;
+    public CameraContextOutput ActiveContextOutput => activeContextOutput;
+    public CameraContextState ActiveContextState => contextDirector != null ? activeContextOutput.State : CameraContextState.Exploration;
+    public CameraFocusMode ActiveFocusMode => HasActiveLockOn
+        ? CameraFocusMode.ManualLockOn
+        : (contextDirector != null ? activeContextOutput.FocusMode : CameraFocusMode.AwarenessOnly);
 
     /// <summary>Ground-plane forward axis aligned with camera look yaw (RigelFrix screenUp).</summary>
     public Vector3 ScreenUp => screenUp;
@@ -81,6 +97,9 @@ public sealed class GameCameraController : MonoBehaviour
 
     /// <summary>Target horizontal look yaw in degrees (0 = looking +Z).</summary>
     public float TargetYawDegrees => targetYawDegrees;
+
+    /// <summary>Manual relative yaw offset (degrees) preserved around the active Manual Lock-On target.</summary>
+    public float LockOnManualYawOffset => lockOnManualYawOffset;
 
     /// <summary>Current downward camera elevation angle in degrees.</summary>
     public float PitchDegrees => currentPitchDegrees;
@@ -174,6 +193,7 @@ public sealed class GameCameraController : MonoBehaviour
 
         float deltaTime = Mathf.Max(Time.deltaTime, 0.0001f);
         UpdateActiveLockOnTarget(deltaTime, target, cfg);
+        EvaluateContextDirector(deltaTime, target, cfg);
         UpdateYaw(deltaTime, target, cfg);
 
         currentPitchDegrees = Mathf.Clamp(currentPitchDegrees, CameraOrbitMath.MinPitchDegrees, CameraOrbitMath.MaxPitchDegrees);
@@ -187,8 +207,13 @@ public sealed class GameCameraController : MonoBehaviour
             cfg.speedForMaxFollowResponse,
             cfg.minFollowResponsiveness,
             cfg.maxFollowResponsiveness);
+        if (contextDirector != null && cfg.context != null && cfg.context.enableContextDirector)
+        {
+            followRate *= Mathf.Clamp(activeContextOutput.FollowResponsivenessScale, 0.35f, 1.5f);
+        }
 
         Vector3 desiredBaseAnchor = ComputeDesiredBaseAnchor(target, cfg);
+        lastDesiredBaseAnchor = desiredBaseAnchor;
         Quaternion desiredRotation = CameraOrbitMath.ComputeOrbitRotation(
             currentYawDegrees,
             currentPitchDegrees,
@@ -255,6 +280,8 @@ public sealed class GameCameraController : MonoBehaviour
     public void SetYawGoal(float yawDegrees)
     {
         targetYawDegrees = yawDegrees;
+        lockOnManualYawOffset = 0f;
+        wasManualOrbitingWhileLocked = false;
     }
 
     /// <summary>Snaps both current and target horizontal look yaw immediately (degrees).</summary>
@@ -262,6 +289,8 @@ public sealed class GameCameraController : MonoBehaviour
     {
         currentYawDegrees = yawDegrees;
         targetYawDegrees = yawDegrees;
+        lockOnManualYawOffset = 0f;
+        wasManualOrbitingWhileLocked = false;
         CameraOrbitMath.ComputeGroundAxes(currentYawDegrees, out screenUp, out screenRight);
         cameraOffset = CameraOrbitMath.ComputeOrbitOffset(currentYawDegrees, currentPitchDegrees, GetFocusDistance(Settings));
     }
@@ -276,6 +305,8 @@ public sealed class GameCameraController : MonoBehaviour
         }
 
         targetYawDegrees = CameraOrbitMath.YawDegreesFromDirection(flat);
+        lockOnManualYawOffset = 0f;
+        wasManualOrbitingWhileLocked = false;
     }
 
     /// <summary>Updates the camera elevation angle in degrees (clamped to RigelFrix pitch bounds).</summary>
@@ -296,18 +327,33 @@ public sealed class GameCameraController : MonoBehaviour
             return;
         }
 
+        bool changed = sanitized != activeLockOnTarget;
         targeting?.TrySetTarget(sanitized);
         activeLockOnTarget = sanitized;
         invalidLockOnTimer = 0f;
+        if (changed)
+        {
+            lockOnManualYawOffset = 0f;
+            wasManualOrbitingWhileLocked = false;
+            lockOnAcquireGraceTimer = LockOnAcquireGraceSec;
+        }
     }
 
-    /// <summary>Clears any active lock-on target.</summary>
+    /// <summary>Clears any active lock-on target while preserving the current camera yaw cleanly.</summary>
     public void ClearLookTarget()
     {
         ResolveReferences();
+        bool wasLocked = activeLockOnTarget != null;
         targeting?.ClearTarget();
         activeLockOnTarget = null;
         invalidLockOnTimer = 0f;
+        lockOnManualYawOffset = 0f;
+        wasManualOrbitingWhileLocked = false;
+        lockOnAcquireGraceTimer = 0f;
+        if (wasLocked)
+        {
+            targetYawDegrees = currentYawDegrees;
+        }
     }
 
     /// <summary>
@@ -435,16 +481,30 @@ public sealed class GameCameraController : MonoBehaviour
         currentPitchDegrees = Mathf.Clamp(cfg.pitchDegrees, CameraOrbitMath.MinPitchDegrees, CameraOrbitMath.MaxPitchDegrees);
         currentYawDegrees = cfg.initialYawDegrees;
         targetYawDegrees = currentYawDegrees;
+        lockOnManualYawOffset = 0f;
+        wasManualOrbitingWhileLocked = false;
 
         CameraOrbitMath.ComputeGroundAxes(currentYawDegrees, out screenUp, out screenRight);
         cameraOffset = CameraOrbitMath.ComputeOrbitOffset(currentYawDegrees, currentPitchDegrees, GetFocusDistance(cfg));
 
         activeLockOnTarget = targeting != null ? SanitizeLockOnTarget(targeting.CurrentTarget) : null;
+        contextDirector?.ResetState();
+        activeContextOutput = new CameraContextOutput
+        {
+            State = CameraContextState.Exploration,
+            FocusMode = HasActiveLockOn ? CameraFocusMode.ManualLockOn : CameraFocusMode.AwarenessOnly,
+            DesiredZoomMultiplier = 1f,
+            FollowResponsivenessScale = 1f,
+            CursorPeekScale = 1f,
+            EffectiveSafeExtentFraction = cfg.frameSafeExtentFraction,
+        };
         smoothedBaseAnchor = ComputeDesiredBaseAnchor(target, cfg);
+        lastDesiredBaseAnchor = smoothedBaseAnchor;
         smoothedCursorOffset = Vector3.zero;
         viewAnchor = smoothedBaseAnchor;
         lastFollowPosition = target.position;
         invalidLockOnTimer = 0f;
+        lockOnAcquireGraceTimer = activeLockOnTarget != null ? LockOnAcquireGraceSec : 0f;
         isInitialized = true;
 
         Quaternion initialRotation = CameraOrbitMath.ComputeOrbitRotation(currentYawDegrees, currentPitchDegrees, Vector3.zero);
@@ -458,38 +518,227 @@ public sealed class GameCameraController : MonoBehaviour
             $"target={target.name} pos={target.position:F2} camPos={drivenCameraTransform.position:F2} yaw={currentYawDegrees:F1} pitch={currentPitchDegrees:F2} viewport=({vp.x:F2},{vp.y:F2})");
     }
 
-    private void UpdateYaw(float deltaTime, Transform target, CameraRigSettings cfg)
+    private void EvaluateContextDirector(float deltaTime, Transform target, CameraRigSettings cfg)
     {
-        if (HasActiveLockOn)
+        bool enabledContext = cfg.context != null && cfg.context.enableContextDirector;
+        if (enabledContext && contextDirector == null && Application.isPlaying)
         {
-            if (TryGetLockOnYaw(target, activeLockOnTarget, out float lockOnYaw))
-            {
-                targetYawDegrees = lockOnYaw;
-            }
+            contextDirector = GetComponent<CameraContextDirector>() ?? gameObject.AddComponent<CameraContextDirector>();
+        }
 
-            currentYawDegrees = cfg.reducedMotion
-                ? targetYawDegrees
-                : CameraOrbitMath.DampAngle(currentYawDegrees, targetYawDegrees, cfg.lockOnYawResponsiveness, deltaTime);
+        if (!enabledContext || contextDirector == null)
+        {
+            activeContextOutput = new CameraContextOutput
+            {
+                State = CameraContextState.Exploration,
+                FocusMode = HasActiveLockOn ? CameraFocusMode.ManualLockOn : CameraFocusMode.AwarenessOnly,
+                DesiredZoomMultiplier = 1f,
+                FollowResponsivenessScale = 1f,
+                CursorPeekScale = 1f,
+                EffectiveSafeExtentFraction = cfg.frameSafeExtentFraction,
+            };
+            CameraZoomController.Active?.ClearContextZoomMultiplier();
             return;
         }
 
+        Vector3 lockFocus = Vector3.zero;
+        Transform lockTarget = null;
+        if (HasActiveLockOn && TryGetTargetFocusPoint(activeLockOnTarget, out lockFocus))
+        {
+            lockTarget = activeLockOnTarget;
+        }
+
+        // Compute base visible half-extents WITHOUT contextual zoom applied so framing never feeds back into itself
+        GetVisibleHalfExtents(out float liveHalfW, out float liveHalfH);
+        float appliedContextZoom = CameraZoomController.Active != null
+            ? Mathf.Max(0.25f, CameraZoomController.Active.CurrentContextZoom)
+            : 1f;
+        float baseHalfW = liveHalfW / appliedContextZoom;
+        float baseHalfH = liveHalfH / appliedContextZoom;
+
+        activeContextOutput = contextDirector.EvaluateRuntime(
+            playerRoot,
+            target,
+            lockTarget,
+            lockFocus,
+            currentYawDegrees,
+            currentPitchDegrees,
+            baseHalfW,
+            baseHalfH,
+            deltaTime,
+            cfg);
+
+        if (CameraZoomController.Active != null)
+        {
+            if (cfg.context.enableContextualZoom)
+            {
+                float zoomResp = HasActiveLockOn && activeContextOutput.DesiredZoomMultiplier > appliedContextZoom + 0.01f
+                    ? Mathf.Max(cfg.context.contextZoomResponsiveness, 3.6f)
+                    : cfg.context.contextZoomResponsiveness;
+                CameraZoomController.Active.SetContextZoomMultiplier(
+                    activeContextOutput.DesiredZoomMultiplier,
+                    zoomResp);
+            }
+            else
+            {
+                CameraZoomController.Active.ClearContextZoomMultiplier();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Deterministic yaw authority step enforcing Pixel_Pass's camera control priority hierarchy:
+    /// 1. Manual RMB / gamepad orbit always takes priority and never fights player input (unlocked or locked-on).
+    /// 2. Outside Manual Lock-On, chosen camera yaw is preserved indefinitely after RMB release (no auto-recentering;
+    ///    legacy soft yaw assist only executes when explicitly opted in via <paramref name="allowSoftYawAssist"/>).
+    /// 3. During Manual Lock-On, automatic target-oriented yaw tracks the locked target around Niko while preserving
+    ///    any manual RMB relative viewing offset (<paramref name="lockOnManualYawOffset"/>).
+    /// </summary>
+    public static void StepYawAuthority(
+        ref float currentYawDegrees,
+        ref float targetYawDegrees,
+        ref float lockOnManualYawOffset,
+        ref bool wasManualOrbitingWhileLocked,
+        bool hasActiveLockOn,
+        bool hasBaseLockYaw,
+        float baseLockYawDegrees,
+        bool isOrbitDragging,
+        float manualYawDeltaDegrees,
+        bool allowSoftYawAssist,
+        bool hasSoftYawGoal,
+        float softYawGoalDegrees,
+        float softYawMaxSpeedDegPerSec,
+        float freeLookYawResponsiveness,
+        float lockOnYawResponsiveness,
+        bool reducedMotion,
+        float deltaTime)
+    {
+        bool playerOrbited = isOrbitDragging || Mathf.Abs(manualYawDeltaDegrees) > 0.0001f;
+
+        if (hasActiveLockOn)
+        {
+            if (playerOrbited)
+            {
+                if (!wasManualOrbitingWhileLocked)
+                {
+                    targetYawDegrees = currentYawDegrees;
+                }
+
+                targetYawDegrees += manualYawDeltaDegrees;
+                if (hasBaseLockYaw)
+                {
+                    lockOnManualYawOffset = Mathf.DeltaAngle(baseLockYawDegrees, targetYawDegrees);
+                }
+
+                wasManualOrbitingWhileLocked = true;
+                currentYawDegrees = reducedMotion
+                    ? targetYawDegrees
+                    : CameraOrbitMath.DampAngle(currentYawDegrees, targetYawDegrees, freeLookYawResponsiveness, deltaTime);
+                return;
+            }
+
+            wasManualOrbitingWhileLocked = false;
+            if (hasBaseLockYaw)
+            {
+                targetYawDegrees = baseLockYawDegrees + lockOnManualYawOffset;
+            }
+
+            currentYawDegrees = reducedMotion
+                ? targetYawDegrees
+                : CameraOrbitMath.DampAngle(currentYawDegrees, targetYawDegrees, lockOnYawResponsiveness, deltaTime);
+            return;
+        }
+
+        lockOnManualYawOffset = 0f;
+        wasManualOrbitingWhileLocked = false;
+
+        if (playerOrbited)
+        {
+            targetYawDegrees += manualYawDeltaDegrees;
+        }
+        else if (!reducedMotion &&
+                 allowSoftYawAssist &&
+                 hasSoftYawGoal &&
+                 softYawMaxSpeedDegPerSec > 0.01f)
+        {
+            float maxStep = softYawMaxSpeedDegPerSec * deltaTime;
+            targetYawDegrees = Mathf.MoveTowardsAngle(targetYawDegrees, softYawGoalDegrees, maxStep);
+        }
+
+        currentYawDegrees = reducedMotion
+            ? targetYawDegrees
+            : CameraOrbitMath.DampAngle(currentYawDegrees, targetYawDegrees, freeLookYawResponsiveness, deltaTime);
+    }
+
+    private void UpdateYaw(float deltaTime, Transform target, CameraRigSettings cfg)
+    {
+        bool isOrbitDragging = false;
+        float manualYawDelta = 0f;
         if (inputHandler != null)
         {
             float sign = cfg.invertOrbitHorizontal ? -1f : 1f;
             float mouseDelta = inputHandler.MouseOrbitDeltaX * cfg.mouseOrbitSensitivity * sign;
             float gamepadDelta = inputHandler.GamepadOrbitInputX * cfg.gamepadOrbitSensitivity * deltaTime * sign;
-            targetYawDegrees += mouseDelta + gamepadDelta;
+            manualYawDelta = mouseDelta + gamepadDelta;
+            isOrbitDragging = inputHandler.IsOrbitDragging;
         }
 
-        currentYawDegrees = cfg.reducedMotion
-            ? targetYawDegrees
-            : CameraOrbitMath.DampAngle(currentYawDegrees, targetYawDegrees, cfg.freeLookYawResponsiveness, deltaTime);
+        bool hasBaseLockYaw = false;
+        float baseLockYaw = currentYawDegrees;
+        if (HasActiveLockOn)
+        {
+            hasBaseLockYaw = TryGetLockOnYaw(target, activeLockOnTarget, out baseLockYaw);
+        }
+
+        float lockYawResp = cfg.lockOnYawResponsiveness;
+        if (HasActiveLockOn &&
+            contextDirector != null &&
+            cfg.context != null &&
+            cfg.context.enableContextDirector &&
+            activeContextOutput.State == CameraContextState.PlayerAttackFocus)
+        {
+            // Keep camera steady during rapid combos & melee strikes
+            lockYawResp *= Mathf.Lerp(0.45f, 1f, cfg.context.attackStabilityFactor);
+        }
+
+        bool allowSoftYaw = contextDirector != null &&
+                            cfg.context != null &&
+                            cfg.context.enableContextDirector &&
+                            cfg.context.enableSoftYawAssist;
+
+        StepYawAuthority(
+            ref currentYawDegrees,
+            ref targetYawDegrees,
+            ref lockOnManualYawOffset,
+            ref wasManualOrbitingWhileLocked,
+            HasActiveLockOn,
+            hasBaseLockYaw,
+            baseLockYaw,
+            isOrbitDragging,
+            manualYawDelta,
+            allowSoftYaw,
+            activeContextOutput.HasSoftYawGoal,
+            activeContextOutput.SoftYawGoalDegrees,
+            activeContextOutput.SoftYawMaxSpeedDegPerSec,
+            cfg.freeLookYawResponsiveness,
+            lockYawResp,
+            cfg.reducedMotion,
+            deltaTime);
     }
 
     private Vector3 ComputeDesiredBaseAnchor(Transform target, CameraRigSettings cfg)
     {
         Vector3 playerFocus = target.position + cfg.focusOffset;
         Vector3 anchor = playerFocus;
+
+        if (HasActiveLockOn && TryGetTargetFocusPoint(activeLockOnTarget, out Vector3 targetFocus))
+        {
+            anchor = Vector3.Lerp(anchor, targetFocus, cfg.lockOnMidpointWeight);
+        }
+        else if (contextDirector != null && cfg.context != null && cfg.context.enableContextDirector)
+        {
+            anchor += activeContextOutput.SmoothedAnchorOffset;
+        }
 
         if (cfg.useWorldBounds)
         {
@@ -499,14 +748,21 @@ public sealed class GameCameraController : MonoBehaviour
                 Mathf.Clamp(anchor.z, cfg.worldBoundsCenter.y - cfg.worldBoundsHalfExtents.y, cfg.worldBoundsCenter.y + cfg.worldBoundsHalfExtents.y));
         }
 
-        if (HasActiveLockOn && TryGetTargetFocusPoint(activeLockOnTarget, out Vector3 targetFocus))
-        {
-            anchor = Vector3.Lerp(anchor, targetFocus, cfg.lockOnMidpointWeight);
-        }
-
         if (cfg.keepPlayerInFrame)
         {
             GetVisibleHalfExtents(out float halfWidth, out float halfHeight);
+            float safeExtent = cfg.frameSafeExtentFraction;
+            if (contextDirector != null &&
+                cfg.context != null &&
+                cfg.context.enableContextDirector &&
+                activeContextOutput.EffectiveSafeExtentFraction > 0.05f)
+            {
+                safeExtent = activeContextOutput.EffectiveSafeExtentFraction;
+            }
+            else if (HasActiveLockOn && cfg.context != null)
+            {
+                safeExtent = Mathf.Max(cfg.frameSafeExtentFraction, cfg.context.combatSafeExtentFraction);
+            }
             anchor = CameraOrbitMath.KeepPlayerInFrame(
                 anchor,
                 playerFocus,
@@ -515,7 +771,7 @@ public sealed class GameCameraController : MonoBehaviour
                 currentPitchDegrees,
                 halfWidth,
                 halfHeight,
-                cfg.frameSafeExtentFraction);
+                safeExtent);
         }
 
         return anchor;
@@ -530,6 +786,10 @@ public sealed class GameCameraController : MonoBehaviour
         }
 
         float strength = HasActiveLockOn ? cfg.lockOnPeekStrength : cfg.cursorPeekStrength;
+        if (contextDirector != null && cfg.context != null && cfg.context.enableContextDirector && !HasActiveLockOn)
+        {
+            strength *= Mathf.Clamp01(activeContextOutput.CursorPeekScale);
+        }
         if (strength <= 0.0001f)
         {
             return Vector3.zero;
@@ -610,13 +870,58 @@ public sealed class GameCameraController : MonoBehaviour
                CameraOrbitMath.IsPointInSafeViewport(proj, trialCameraPosition, cameraRotation, drivenCamera.nearClipPlane, drivenCamera.farClipPlane, targetFocus, cfg.lockOnSafeViewportPadding);
     }
 
+    /// <summary>
+    /// Returns true while the camera is actively panning, rotating, zooming out, or within initial lock-on
+    /// acquisition grace so edge-of-screen targets do not immediately snap out of lock-on before framing settles.
+    /// </summary>
+    public static bool ShouldDeferLockOnViewportBreak(
+        bool isOrbitDragging,
+        float acquireGraceRemainingSec,
+        float yawGapDegrees,
+        float yawValidationAngleDegrees,
+        float anchorLagMeters,
+        float desiredContextZoom,
+        float appliedContextZoom)
+    {
+        if (isOrbitDragging || acquireGraceRemainingSec > 0f)
+        {
+            return true;
+        }
+
+        if (yawGapDegrees > yawValidationAngleDegrees)
+        {
+            return true;
+        }
+
+        if (anchorLagMeters > 0.35f)
+        {
+            return true;
+        }
+
+        if (desiredContextZoom - appliedContextZoom > 0.03f)
+        {
+            return true;
+        }
+
+        return false;
+    }
+
     private void UpdateActiveLockOnTarget(float deltaTime, Transform target, CameraRigSettings cfg)
     {
         Transform requested = targeting != null ? SanitizeLockOnTarget(targeting.CurrentTarget) : null;
         if (requested == null)
         {
+            if (activeLockOnTarget != null)
+            {
+                // Preserve the exact chosen camera orientation on unlock without snapping.
+                targetYawDegrees = currentYawDegrees;
+            }
+
             activeLockOnTarget = null;
             invalidLockOnTimer = 0f;
+            lockOnManualYawOffset = 0f;
+            wasManualOrbitingWhileLocked = false;
+            lockOnAcquireGraceTimer = 0f;
             return;
         }
 
@@ -624,6 +929,13 @@ public sealed class GameCameraController : MonoBehaviour
         {
             activeLockOnTarget = requested;
             invalidLockOnTimer = 0f;
+            lockOnManualYawOffset = 0f;
+            wasManualOrbitingWhileLocked = false;
+            lockOnAcquireGraceTimer = LockOnAcquireGraceSec;
+        }
+        else if (lockOnAcquireGraceTimer > 0f)
+        {
+            lockOnAcquireGraceTimer = Mathf.Max(0f, lockOnAcquireGraceTimer - deltaTime);
         }
 
         if (IsLockOnTargetValid(target, activeLockOnTarget, cfg))
@@ -659,13 +971,30 @@ public sealed class GameCameraController : MonoBehaviour
             return true;
         }
 
+        float yawGap = 0f;
         if (TryGetLockOnYaw(target, candidate, out float lockOnYaw))
         {
-            float yawGap = Mathf.Abs(Mathf.DeltaAngle(currentYawDegrees, lockOnYaw));
-            if (yawGap > cfg.lockOnYawValidationAngle)
-            {
-                return true;
-            }
+            yawGap = Mathf.Abs(Mathf.DeltaAngle(currentYawDegrees, lockOnYaw + lockOnManualYawOffset));
+        }
+
+        float anchorLag = Vector3.Distance(smoothedBaseAnchor, lastDesiredBaseAnchor);
+        float appliedContextZoom = CameraZoomController.Active != null
+            ? Mathf.Max(0.25f, CameraZoomController.Active.CurrentContextZoom)
+            : 1f;
+        float desiredContextZoom = cfg.context != null && cfg.context.enableContextDirector && cfg.context.enableContextualZoom
+            ? activeContextOutput.DesiredZoomMultiplier
+            : 1f;
+
+        if (ShouldDeferLockOnViewportBreak(
+                inputHandler != null && inputHandler.IsOrbitDragging,
+                lockOnAcquireGraceTimer,
+                yawGap,
+                cfg.lockOnYawValidationAngle,
+                anchorLag,
+                desiredContextZoom,
+                appliedContextZoom))
+        {
+            return true;
         }
 
         Vector3 playerChest = target.position + (Vector3.up * cfg.playerChestHeight);
@@ -868,6 +1197,11 @@ public sealed class GameCameraController : MonoBehaviour
         if (occlusionBroadcaster == null)
         {
             occlusionBroadcaster = GetComponent<CameraOcclusionBroadcaster>();
+        }
+
+        if (contextDirector == null)
+        {
+            contextDirector = GetComponent<CameraContextDirector>();
         }
 
         if (drivenCamera == null)

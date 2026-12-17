@@ -24,7 +24,7 @@ namespace Niko.DevGym
     /// </summary>
     [DisallowMultipleComponent]
     [AddComponentMenu("Niko/Dev Gym/Test Gunner Robot")]
-    public sealed class TestGunnerRobot : MonoBehaviour, IDodgeableThreat
+    public sealed class TestGunnerRobot : MonoBehaviour, IDodgeableThreat, ICounterableProjectileThreat, ICameraCombatActor
     {
         private sealed class TrackedBullet
         {
@@ -111,6 +111,7 @@ namespace Niko.DevGym
         [SerializeField] private int playerHits;
         [SerializeField] private int playerDodges;
         [SerializeField] private int playerNearMisses;
+        [SerializeField] private int counterHitsTaken;
 
         private readonly List<TrackedBullet> activeBullets = new(12);
         private NikoLocomotionController playerLoco;
@@ -145,6 +146,7 @@ namespace Niko.DevGym
         public int PlayerHits => playerHits;
         public int PlayerDodges => playerDodges;
         public int PlayerNearMisses => playerNearMisses;
+        public int CounterHitsTaken => counterHitsTaken;
         public float BulletSpeed => bulletSpeed;
         public float BulletCubeSize => bulletCubeSize;
 
@@ -154,6 +156,18 @@ namespace Niko.DevGym
             if (gunBarrelSlide != null) barrelRestLocalPos = gunBarrelSlide.localPosition;
             cooldownTimer = Mathf.Min(0.75f, fireInterval * 0.5f);
             HideTelegraphs();
+        }
+
+        private void OnEnable()
+        {
+            CameraCombatRegistry.Register(this);
+            DodgeThreatRegistry.Register(this);
+        }
+
+        private void OnDisable()
+        {
+            CameraCombatRegistry.Unregister(this);
+            DodgeThreatRegistry.Unregister(this);
         }
 
         private void OnDestroy()
@@ -254,6 +268,147 @@ namespace Niko.DevGym
                     return;
                 }
             }
+        }
+
+        public bool TryQueryCounterableProjectile(Vector3 playerPos, float maxRange, out CounterProjectileInfo info)
+        {
+            info = default;
+            PruneDeadBullets();
+            if (activeBullets.Count == 0) return false;
+
+            float counterLeadSec = Mathf.Max(perfectDodgeLeadSec, 0.34f);
+            float counterCorridor = Mathf.Max(perfectDodgeCorridorRadius, 2.65f);
+            Vector3 chestPos = playerPos + Vector3.up * 1.05f;
+            float bestLead = float.PositiveInfinity;
+            TrackedBullet best = null;
+
+            for (int i = 0; i < activeBullets.Count; i++)
+            {
+                TrackedBullet tb = activeBullets[i];
+                if (tb == null || tb.Dodged || tb.Bullet == null || !tb.Bullet.CanBeCounterCaught) continue;
+
+                Vector3 vel = tb.Bullet.Velocity;
+                float spd = vel.magnitude;
+                if (spd < 1f) continue;
+
+                Vector3 dir = vel / spd;
+                Vector3 toPlayer = chestPos - tb.Bullet.transform.position;
+                float along = Vector3.Dot(toPlayer, dir);
+                float tImpact = along / spd;
+                if (tImpact < -0.05f || tImpact > counterLeadSec) continue;
+
+                Vector3 closestOnRay = tb.Bullet.transform.position + dir * Mathf.Max(0f, along);
+                float lateralDist = Vector3.Distance(closestOnRay, chestPos);
+                if (lateralDist > counterCorridor) continue;
+
+                if (tImpact < bestLead)
+                {
+                    bestLead = tImpact;
+                    best = tb;
+                }
+            }
+
+            if (best == null) return false;
+
+            Vector3 aimPoint = upperBodyPivot != null
+                ? upperBodyPivot.position
+                : transform.position + Vector3.up * 1.85f;
+
+            info = new CounterProjectileInfo
+            {
+                AttackId = best.AttackId,
+                Projectile = best.Bullet,
+                ShooterTransform = transform,
+                ShooterAimPoint = aimPoint,
+                ProjectileWorldPos = best.Bullet.transform.position,
+                ReturnSpeed = Mathf.Max(48f, best.Bullet.Speed * 1.45f),
+                WindowProgress01 = 1f - Mathf.Clamp01(Mathf.Max(0f, bestLead) / Mathf.Max(0.05f, counterLeadSec)),
+            };
+            return true;
+        }
+
+        public void NotifyProjectileCounterCaught(int attackId)
+        {
+            NotifyAttackDodged(attackId);
+            DevLog.Action("GunnerRobot", "BulletCounterCaught", $"attackId={attackId}");
+        }
+
+        public void NotifyCounterProjectileHit(int attackId, Vector3 hitPoint)
+        {
+            counterHitsTaken++;
+            recoilOffset = Mathf.Max(recoilOffset, barrelRecoilDistance * 1.85f);
+            muzzleFlashTimer = 0.14f;
+            SetGlowColors(Color.white);
+            // Brief recoil stagger so the robot visibly reacts when slammed by its own bullet
+            if (currentState == TestGunnerState.Firing)
+            {
+                burstTimer = Mathf.Max(burstTimer, 0.72f);
+            }
+            DevLog.Action("GunnerRobot", "CounterHit", $"attackId={attackId} totalCounterHits={counterHitsTaken} pos=({hitPoint.x:F2},{hitPoint.y:F2},{hitPoint.z:F2})");
+        }
+
+        public bool TryGetCameraCombatSnapshot(Vector3 playerPos, out CameraCombatActorSnapshot snapshot)
+        {
+            snapshot = default;
+            if (!isActiveAndEnabled || !gameObject.activeInHierarchy)
+            {
+                return false;
+            }
+
+            Vector3 focusPt = upperBodyPivot != null
+                ? upperBodyPivot.position
+                : transform.position + Vector3.up * 1.85f;
+
+            CameraEnemyAwareness awareness = CameraEnemyAwareness.Unaware;
+            bool imminentThreat = false;
+            float urgency = 0f;
+            Vector3 threatPos = focusPt;
+
+            if (firingEnabled)
+            {
+                switch (currentState)
+                {
+                    case TestGunnerState.Tracking:
+                        awareness = CameraEnemyAwareness.Aware;
+                        urgency = 0.25f;
+                        break;
+                    case TestGunnerState.Charging:
+                        awareness = CameraEnemyAwareness.Attacking;
+                        float charge01 = 1f - Mathf.Clamp01(chargeTimer / Mathf.Max(0.05f, chargeDuration));
+                        urgency = Mathf.Lerp(0.45f, 0.78f, charge01);
+                        imminentThreat = charge01 >= 0.65f;
+                        break;
+                    case TestGunnerState.Firing:
+                        awareness = CameraEnemyAwareness.Attacking;
+                        urgency = 0.55f;
+                        imminentThreat = false;
+                        break;
+                }
+            }
+
+            if (TryQueryPerfectDodgeWindow(playerPos, Mathf.Max(engageRange, 28f), out DodgeThreatInfo bulletThreat))
+            {
+                awareness = CameraEnemyAwareness.Attacking;
+                imminentThreat = true;
+                urgency = Mathf.Max(urgency, Mathf.Lerp(0.75f, 0.95f, bulletThreat.WindowProgress01));
+                // Keep camera threat position anchored on the stable gunner turret (focusPt), never on a 42 m/s flying bullet.
+            }
+
+            snapshot = new CameraCombatActorSnapshot
+            {
+                ActorTransform = transform,
+                FocusPoint = focusPt,
+                Velocity = Vector3.zero,
+                BodyRadius = 1.05f,
+                BodyHeight = 2.9f,
+                Awareness = awareness,
+                HasImminentThreat = imminentThreat,
+                ThreatUrgency01 = urgency,
+                ThreatWorldPos = threatPos,
+                IsBoss = false,
+                ActorId = GetInstanceID(),
+            };
+            return true;
         }
 
         private void Update()
@@ -398,7 +553,7 @@ namespace Niko.DevGym
                     if (playerLoco.State.IsEvadeInvulnerable) return false;
                     if (playerLoco.State.Blocking)
                     {
-                        cameraImpulse?.AddVerticalImpact(0.06f);
+                        cameraImpulse?.AddVerticalImpact(0.025f);
                         DevLog.Event("GunnerRobot", "BulletBlocked", $"attackId={attackId}");
                         return false;
                     }

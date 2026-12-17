@@ -61,7 +61,7 @@ namespace Niko.Locomotion
             }
 
             NikoLocoState s = locomotion.State;
-            bool hasOpen = s.HasPerfectDodgeFollowUp && s.LockTargetActive;
+            bool hasOpen = s.HasPerfectDodgeFollowUp;
             if (hasOpen)
             {
                 barRoot.SetActive(true);

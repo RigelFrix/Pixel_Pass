@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Niko.Locomotion;
+using Niko.Boss;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem.UI;
@@ -87,6 +88,11 @@ namespace Niko.DevGym
         private RectTransform speedMarkRect;
         private Text armText;
         private Text phaseText;
+        private ColossusBossController boss;
+        private GameObject drillPanel;
+        private Text drillLabel;
+        private Text strikeLabel;
+        private Image windupFill;
 
         private Texture2D blueGradientTex;
         private Texture2D readyGradientTex;
@@ -141,6 +147,7 @@ namespace Niko.DevGym
         {
             if (hudCanvas == null) return;
             hudCanvas.enabled = showHud;
+            if (showHud && drillPanel != null) UpdateDrill();
             if (!showHud || minimized || locomotion == null || locomotion.State == null || locomotion.Config == null)
             {
                 return;
@@ -154,8 +161,8 @@ namespace Niko.DevGym
             float markPct = Mathf.Clamp01(cfg.turn180SpeedMin / maxSpeed);
 
             bool speedReady = !s.LockTargetActive && (s.SpeedMeter >= cfg.turn180SpeedMin || s.Turn180RecoveryT > 0f);
-            bool animReady = s.Walk > 0.45f && (s.GaitEvolved || s.GaitLevel >= 0.45f || (s.ShiftHeld && s.SpeedMeter >= cfg.turn180SpeedMin));
-            bool ready180 = speedReady && (animReady || (s.Turn180RecoveryT > 0f && s.ShiftHeld));
+            bool animReady = s.Walk > 0.45f && (s.GaitEvolved || s.GaitLevel >= 0.45f || (s.SprintIntentActive && s.SpeedMeter >= cfg.turn180SpeedMin));
+            bool ready180 = speedReady && (animReady || (s.Turn180RecoveryT > 0f && s.SprintIntentActive));
 
             speedReadText.text = $"{s.SpeedMeter:F1} / {maxSpeed:F1} m/s";
 
@@ -169,9 +176,27 @@ namespace Niko.DevGym
             speedMarkRect.anchorMax = new Vector2(markPct, 1f);
             speedMarkRect.anchoredPosition = Vector2.zero;
 
-            if (s.HasPerfectDodgeFollowUp && s.LockTargetActive)
+            if (s.CounterAttacking)
+            {
+                armText.text = s.CounterReleased ? "PERFECT COUNTER — THROW RECOIL!" : "PERFECT COUNTER — CATCH & SPIN!";
+                armText.color = GoldAccent;
+                armText.fontStyle = FontStyle.Bold;
+            }
+            else if (s.HasPerfectDodgeFollowUp && s.LockTargetActive)
             {
                 armText.text = $"DODGE DRIVE ({s.PerfectDodgeFollowUpT:F1}s) — [SPACE] JUMP / FLIP!";
+                armText.color = GoldAccent;
+                armText.fontStyle = FontStyle.Bold;
+            }
+            else if (s.HasPerfectDodgeFollowUp && s.Dodging)
+            {
+                armText.text = $"DODGE DRIVE ({s.PerfectDodgeFollowUpT:F1}s) — 2x[Shift] EVOLVED SPRINT!";
+                armText.color = GoldAccent;
+                armText.fontStyle = FontStyle.Bold;
+            }
+            else if (s.HasPerfectDodgeFollowUp)
+            {
+                armText.text = $"DODGE DRIVE ({s.PerfectDodgeFollowUpT:F1}s) — [Shift] SKID / DIVE!";
                 armText.color = GoldAccent;
                 armText.fontStyle = FontStyle.Bold;
             }
@@ -187,6 +212,12 @@ namespace Niko.DevGym
                 armText.color = GoldAccent;
                 armText.fontStyle = FontStyle.Bold;
             }
+            else if (s.Dodging && s.DodgeMode == NikoDodgeMode.PerfectMacaco)
+            {
+                armText.text = "HANDSTAND DIVE (DODGE DRIVE)";
+                armText.color = GoldAccent;
+                armText.fontStyle = FontStyle.Bold;
+            }
             else if (s.Dodging && s.DodgeMode == NikoDodgeMode.CenterBlock)
             {
                 armText.text = "CENTER BLOCK";
@@ -195,7 +226,10 @@ namespace Niko.DevGym
             }
             else if (locomotion.HasIncomingDodgeWindow)
             {
-                armText.text = "INCOMING — [F] DODGE DRIVE!";
+                bool canAerialCounter = Niko.Combat.NikoPerfectCounterController.IsEligibleAerialState(s);
+                armText.text = canAerialCounter
+                    ? "INCOMING — [A/D + LMB] SIDE COUNTER / [Shift] EVADE!"
+                    : "INCOMING — [Shift] DODGE DRIVE!";
                 armText.color = TurningRed;
                 armText.fontStyle = FontStyle.Bold;
             }
@@ -213,7 +247,7 @@ namespace Niko.DevGym
             }
             else if (s.LockTargetActive)
             {
-                armText.text = "LOCKED ON — [F] Block/Dodge · Dir+[F] Step";
+                armText.text = "LOCKED ON — [Shift] Block/Dodge · Dir+[Shift] Step";
                 armText.color = TextMuted;
                 armText.fontStyle = FontStyle.Normal;
             }
@@ -249,6 +283,7 @@ namespace Niko.DevGym
                     _ => "CLIMB",
                 };
             }
+            else if (s.CounterAttacking) tag = s.CounterReleased ? "PERFECT COUNTER (RECOIL)" : (s.CounterCaught ? "PERFECT COUNTER (SPIN)" : "PERFECT COUNTER (CATCH)");
             else if (s.HardLanding) tag = "HARD LAND";
             else if (s.MediumLanding) tag = "MED LAND";
             else if (s.Falling || (s.Jumping && s.JumpFalling)) tag = s.FallFastMix > 0.5f ? "FALL-RUN" : "FALL-IDLE";
@@ -258,13 +293,10 @@ namespace Niko.DevGym
                 tag = s.DodgeMode switch
                 {
                     NikoDodgeMode.CenterBlock => "CENTER BLOCK",
-                    NikoDodgeMode.DirectionalStep => s.DodgeStepKind switch
-                    {
-                        NikoDodgeStepDirKind.Back => "BACKSTEP",
-                        NikoDodgeStepDirKind.Forward => "FLASH STEP (F)",
-                        NikoDodgeStepDirKind.Right => "ACRO STEP (R)",
-                        _ => "ACRO STEP (L)",
-                    },
+                    NikoDodgeMode.DodgeRoll => "DODGE ROLL",
+                    NikoDodgeMode.DirectionalStep => s.DodgeMirror ? "CORKSCREW EVADE (R)" : "CORKSCREW EVADE (L)",
+                    NikoDodgeMode.PerfectSkid => s.DodgeMirror ? "PERFECT SKID (R)" : "PERFECT SKID (L)",
+                    NikoDodgeMode.PerfectMacaco => "HANDSTAND DIVE",
                     NikoDodgeMode.PerfectLimbo => s.DodgeMirror ? "DODGE BACK (R)" : "DODGE BACK (L)",
                     NikoDodgeMode.PerfectDuckAlt => s.DodgeMirror ? "DODGE FRONT-HAND (R)" : "DODGE FRONT-HAND (L)",
                     _ => s.DodgeMirror ? "DODGE FRONT (R)" : "DODGE FRONT (L)",
@@ -272,22 +304,36 @@ namespace Niko.DevGym
             }
             else if (s.Rolling)
             {
-                tag = s.RollAirCorkscrew
-                    ? "DODGE DRIVE (CORKSCREW)"
-                    : (s.RollPerfectJump
-                        ? "DODGE DRIVE (JUMP)"
-                        : (s.RollBranchedFlip
-                            ? "DODGE DRIVE (FLIP)"
-                            : (s.RollIsPerfectFollowUp ? "DODGE DRIVE (DIVE)" : (s.RollFromLock ? "LOCK-ROLL" : "ROLL"))));
+                tag = s.RollAirEvade
+                    ? "DODGE DRIVE (AIR EVADE)"
+                    : (s.RollAirCorkscrew
+                        ? "DODGE DRIVE (CORKSCREW)"
+                        : (s.RollPerfectJump
+                            ? "DODGE DRIVE (JUMP)"
+                            : (s.RollBranchedFlip
+                                ? "DODGE DRIVE (FLIP)"
+                                : (s.RollIsPerfectFollowUp ? "DODGE DRIVE (DIVE)" : (s.RollFromLock ? "LOCK-ROLL" : "ROLL")))));
             }
             else if (s.Stopping) tag = "STOP";
             else if (s.LockTargetActive) tag = s.GaitTier == NikoGaitTier.Run ? "LOCK-RUN" : "LOCK-JOG";
 
             float evolve = s.GaitEvolved ? cfg.sprintEvolveTime : s.RunEvolveT;
             float posY = locomotion.transform.position.y;
+            string camTag = string.Empty;
+            GameCameraController camRig = GameCameraController.Active;
+            if (camRig != null && camRig.ContextDirector != null)
+            {
+                string modeLabel = camRig.ActiveFocusMode switch
+                {
+                    CameraFocusMode.ManualLockOn => "LOCK",
+                    CameraFocusMode.SoftFocus => "SOFT",
+                    _ => "AWARE",
+                };
+                camTag = $" · cam={camRig.ActiveContextState} [{modeLabel}]";
+            }
             phaseText.text = s.LockTargetActive
-                ? $"{tag} · targeted (no evolve) · y={posY:F2}m"
-                : $"{tag} · evolve {evolve:F1} / {cfg.sprintEvolveTime:F1} s · y={posY:F2}m";
+                ? $"{tag} · targeted (no evolve) · y={posY:F2}m{camTag}"
+                : $"{tag} · evolve {evolve:F1} / {cfg.sprintEvolveTime:F1} s · y={posY:F2}m{camTag}";
         }
 
         private void ToggleMinimized()
@@ -429,6 +475,9 @@ namespace Niko.DevGym
             scaler.matchWidthOrHeight = 0.5f;
 
             canvasGo.AddComponent<GraphicRaycaster>();
+
+            boss = FindAnyObjectByType<ColossusBossController>();
+            if (boss != null) BuildDrill(canvasGo.transform);
 
             // Root top-left card (.dev-gym-badge)
             GameObject card = CreateUiObject("DevGymBadge", canvasGo.transform);
@@ -601,12 +650,83 @@ namespace Niko.DevGym
 
             // 2C. Shortcuts Legend (.dev-gym-shortcuts with #ffd873 gold keys)
             string shortcuts =
-                "<color=#ffd873><b>[WASD]</b></color> Move / Shimmy · <color=#ffd873><b>Shift</b></color> Run · hold 0.65s → Sprint\n" +
+                "<color=#ffd873><b>[WASD]</b></color> Move / Shimmy · <color=#ffd873><b>[Shift]</b></color> Hold: Sprint · Tap: Dodge · 2x in Drive: Evolve\n" +
                 "<color=#ffd873><b>[Space]</b></color> Jump / Away+Space Push-Off · <color=#ffd873><b>[R/X]</b></color> Roll / Drop\n" +
                 "<color=#ffd873><b>[T]</b></color> Lock-On · <color=#ffd873><b>[B]</b></color> Backflip · <color=#ffd873><b>[F8]</b></color> Drone · <color=#ffd873><b>[Scroll]</b></color> Zoom";
             Text shortcutTxt = CreateText("Shortcuts", detailsContainer.transform, shortcuts, 11, FontStyle.Normal, TextMuted);
             shortcutTxt.supportRichText = true;
             shortcutTxt.lineSpacing = 1.18f;
+        }
+
+        private void BuildDrill(Transform canvas)
+        {
+            drillPanel = CreateUiObject("Ashen Regent", canvas);
+            var panel = (RectTransform)drillPanel.transform;
+            panel.anchorMin = panel.anchorMax = panel.pivot = new Vector2(0.5f, 1f);
+            panel.anchoredPosition = new Vector2(0f, -20f);
+            panel.sizeDelta = new Vector2(374f, 75f);
+            Image bg = drillPanel.AddComponent<Image>();
+            bg.sprite = panelSprite;
+            bg.type = Image.Type.Sliced;
+            bg.raycastTarget = false;
+
+            var button = CreateStyledButton("CycleDrill", panel, "", 12, 28f, 6, 3, out drillLabel);
+            button.targetGraphic.color = Color.white;
+            var rt = (RectTransform)button.transform;
+            rt.sizeDelta = new Vector2(354f, 26f);
+            rt.anchoredPosition = new Vector2(0, 17f);
+            button.onClick.AddListener(() =>
+            {
+                if (boss != null) boss.CycleDrill();
+                ClearUiSelection();
+            });
+            strikeLabel = CreateText("Attack", panel, "", 14, FontStyle.Bold, GoldAccent);
+            strikeLabel.alignment = TextAnchor.MiddleCenter;
+            strikeLabel.rectTransform.sizeDelta = new Vector2(360f, 24f);
+            strikeLabel.rectTransform.anchoredPosition = new Vector2(0, -10f);
+            windupFill = CreateUiObject("Commitment", panel).AddComponent<Image>();
+            windupFill.sprite = pillSprite;
+            windupFill.type = Image.Type.Filled;
+            windupFill.fillMethod = Image.FillMethod.Horizontal;
+            windupFill.raycastTarget = false;
+            windupFill.rectTransform.sizeDelta = new Vector2(352f, 4f);
+            windupFill.rectTransform.anchoredPosition = new Vector2(0, -29f);
+            drillPanel.SetActive(false);
+        }
+
+        private void UpdateDrill()
+        {
+            bool visible = boss != null && boss.isActiveAndEnabled && locomotion != null && !minimized &&
+                           (boss.transform.position - locomotion.transform.position).sqrMagnitude < 144f;
+            drillPanel.SetActive(visible);
+            if (!visible) return;
+            drillLabel.text = boss.Drill switch
+            {
+                RegentDrill.HighOnly => "ASHEN REGENT    /    DRILL   HIGH ONLY   >",
+                RegentDrill.StompOnly => "ASHEN REGENT    /    DRILL   RIFT STOMP   >",
+                RegentDrill.ReturnOnly => "ASHEN REGENT    /    DRILL   LEFT SWEEP   >",
+                RegentDrill.RakeOnly => "ASHEN REGENT    /    DRILL   DIAGONAL   >",
+                RegentDrill.SlamOnly => "ASHEN REGENT    /    DRILL   SLAM ONLY   >",
+                RegentDrill.DoubleSweep => "ASHEN REGENT    /    DRILL   DOUBLE SWEEP   >",
+                _ => "ASHEN REGENT    /    DRILL   MIXED   >"
+            };
+            bool locked = boss.IsPlayerTarget && locomotion.State != null && locomotion.State.LockTargetActive;
+            bool now = locked && locomotion.HasIncomingDodgeWindow;
+            string result = boss.Outcome;
+            strikeLabel.color = result == "HIT" ? TurningRed : result == "PERFECT DODGE" || now
+                ? new Color(0.42f, 1f, 0.78f) : GoldAccent;
+            windupFill.color = strikeLabel.color;
+            windupFill.fillAmount = boss.IsAttacking ? boss.WindupProgress : 0f;
+            strikeLabel.text = !locked ? "MMB / T   Lock on to practice" :
+                !boss.IsAttacking ? "Watch the hands" :
+                result != null ? result : boss.CurrentAttack switch
+                {
+                    RegentAttack.HighSweep => now ? "HIGH   /   RMB now" : "HIGH SWEEP   /   Duck",
+                    RegentAttack.ReturnSweep => now ? "LEFT   /   RMB now" : "LEFT SWEEP   /   Duck",
+                    RegentAttack.DiagonalRake => now ? "RAKE   /   Move + RMB now" : "DIAGONAL RAKE   /   Sidestep",
+                    RegentAttack.RiftStomp => now ? "SPIKES   /   Move + RMB now" : "RIFT STOMP   /   Leave the ring",
+                    _ => now ? "SLAM   /   Move + RMB now" : "OVERHEAD SLAM   /   Sidestep"
+                };
         }
 
         private Button CreateStyledButton(string name, Transform parent, string label, int fontSize, float minHeight, int padH, int padV, out Text labelText)

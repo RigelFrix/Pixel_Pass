@@ -31,10 +31,18 @@ namespace Niko.Locomotion
         [SerializeField] private CameraImpulseFeedback cameraImpulse;
         [SerializeField] private NikoFootDustVfx footDustVfx;
         [SerializeField] private NikoWindTearVfx windTearVfx;
+        [SerializeField] private PerfectDodgeVfxDirector perfectDodgeVfx;
         [SerializeField] private Transform movementCamera;
 
         [Header("Input & Grounding")]
-        [SerializeField] private Key dodgeKey = Key.F;
+        [Tooltip("Optional: also trigger Dodge/Block on Right Mouse Button (RMB). Disabled while Dodge uses Shift.")]
+        [SerializeField] private bool useRightMouseForDodge = false;
+        [Tooltip("Keyboard binding for Defensive Block, Perfect Dodge, Directional Step, and Handstand Dive (LeftShift also accepts RightShift & Gamepad Sprint; tap to dodge, hold to run/sprint).")]
+        [SerializeField] private Key dodgeKey = Key.LeftShift;
+        [Tooltip("Maximum Shift press duration (seconds) treated as a tap to Dodge/Step/Block outside an incoming threat window; holding Shift longer commits to normal Run -> Evolved Sprint without dodging.")]
+        [SerializeField] private float shiftDodgeTapMaxSec = 0.20f;
+        [Tooltip("Maximum interval (seconds) between two SHIFT presses during an active Dodge Drive dodge to immediately cancel the remaining dodge & Dodge Drive into Evolved Sprint.")]
+        [SerializeField] private float dodgeDriveDoubleTapWindowSec = 0.28f;
         [SerializeField] private Key rollKey = Key.R;
         [SerializeField] private Key dropClimbKey = Key.X;
         [SerializeField] private LayerMask groundLayers = ~0;
@@ -68,6 +76,7 @@ namespace Niko.Locomotion
         private MoveRollController rollLoco;
         private MoveDodgeController dodgeLoco;
         private NikoAttackController attackLoco;
+        private NikoPerfectCounterController counterLoco;
         private ClimbSurfaceProbe climbProbe;
         private LedgeHangController ledgeHangLoco;
         private LedgeVaultController ledgeVaultLoco;
@@ -103,6 +112,12 @@ namespace Niko.Locomotion
         private float fallAirWispTimer;
         private bool initialized;
         private bool hasIncomingDodgeWindow;
+        private bool shiftTapPending;
+        private float shiftTapElapsed;
+        private Vector3 shiftTapDir;
+        private bool dodgeDriveTapArmed;
+        private float dodgeDriveTapElapsed;
+        private float dodgeDriveSprintHoldElapsed;
 
         public NikoLocoState State => state;
         public NikoLocoConfig Config => config;
@@ -110,6 +125,7 @@ namespace Niko.Locomotion
         public NikoMoveCollider MoveCollider => moveCollider;
         public NikoHitboxes Hitboxes => hitboxes;
         public StylizedSkinnedSmear ArmSmear => armSmear;
+        public PerfectDodgeVfxDirector PerfectDodgeVfx => perfectDodgeVfx;
         public bool IsReady => initialized && animDriver != null && animDriver.IsReady;
         public bool IsBusyForAim => state != null && state.IsBusyForAim;
         public bool IsGrounded => state != null && !state.Airborne && !state.Falling && !state.JumpAirborne;
@@ -124,6 +140,11 @@ namespace Niko.Locomotion
         /// contact frame of an attack (worldImpactPos, worldKickDir).
         /// </summary>
         public event Action<Vector3, Vector3> OnAttackImpact;
+
+        /// <summary>
+        /// Fired once per confirmed Perfect Dodge (never ordinary dodges) for decoupled VFX and feedback subscribers.
+        /// </summary>
+        public event Action<PerfectDodgeEvent> OnPerfectDodgeConfirmed;
 
         public void Configure(
             NikoLocoConfig locoConfig,
@@ -206,6 +227,10 @@ namespace Niko.Locomotion
 
         private void OnDestroy()
         {
+            if (rollLoco != null) rollLoco.PerfectDodgeConfirmed -= HandlePerfectDodgeConfirmed;
+            if (dodgeLoco != null) dodgeLoco.PerfectDodgeConfirmed -= HandlePerfectDodgeConfirmed;
+            if (counterLoco != null) counterLoco.PerfectCounterConfirmed -= HandlePerfectDodgeConfirmed;
+            if (attackLoco != null) attackLoco.OnAttackImpact -= HandleAttackImpact;
             animDriver?.Dispose();
             animDriver = null;
             initialized = false;
@@ -263,6 +288,15 @@ namespace Niko.Locomotion
                 }
             }
 
+            if (perfectDodgeVfx == null)
+            {
+                perfectDodgeVfx = GetComponent<PerfectDodgeVfxDirector>() ?? GetComponentInChildren<PerfectDodgeVfxDirector>(true);
+                if (perfectDodgeVfx == null)
+                {
+                    perfectDodgeVfx = gameObject.AddComponent<PerfectDodgeVfxDirector>();
+                }
+            }
+
             if (movementCamera == null && Camera.main != null)
             {
                 movementCamera = Camera.main.transform;
@@ -294,9 +328,13 @@ namespace Niko.Locomotion
             landingLoco = new MoveLandingController(state, config, animationLibrary, poseInertia, strideClock);
             jumpLoco = new MoveJumpController(state, config, animationLibrary, poseInertia, strideClock, stopLoco, turnLoco, landingLoco);
             rollLoco = new MoveRollController(state, config, animationLibrary, poseInertia, strideClock, stopLoco, turnLoco, landingLoco);
-            dodgeLoco = new MoveDodgeController(state, config, animationLibrary, poseInertia, stopLoco, turnLoco, landingLoco);
+            rollLoco.PerfectDodgeConfirmed += HandlePerfectDodgeConfirmed;
+            dodgeLoco = new MoveDodgeController(state, config, animationLibrary, poseInertia, stopLoco, turnLoco, landingLoco, strideClock);
+            dodgeLoco.PerfectDodgeConfirmed += HandlePerfectDodgeConfirmed;
             attackLoco = new NikoAttackController(state, config, animationLibrary, poseInertia, strideClock);
             attackLoco.OnAttackImpact += HandleAttackImpact;
+            counterLoco = new NikoPerfectCounterController(state, config, animationLibrary, poseInertia, stopLoco, turnLoco, landingLoco);
+            counterLoco.PerfectCounterConfirmed += HandlePerfectDodgeConfirmed;
             float landingInset = animationLibrary.climbTopLandingInset > 0.05f ? animationLibrary.climbTopLandingInset : 0.4527f;
             float wallStandOff = animationLibrary.climbWallStandOff > 0.05f ? animationLibrary.climbWallStandOff : 0.40f;
             climbProbe = new ClimbSurfaceProbe(SampleClimbSurfaceHeight, landingInset, wallStandOff);
@@ -370,7 +408,10 @@ namespace Niko.Locomotion
             state.SprintMul = 1f;
             state.WasMoving = false;
             state.WasSprinting = false;
+            state.DodgeDriveSprintActive = false;
+            state.SprintHold = false;
             state.GaitEvolved = false;
+            state.EvolvedGraceT = 0f;
             state.GaitLevel = 0f;
             state.GaitTier = NikoGaitTier.Jog;
             state.GaitSprint = false;
@@ -406,17 +447,26 @@ namespace Niko.Locomotion
             state.RollAirCorkscrew = false;
             state.RollAirCorkscrewStage = NikoAirCorkscrewStage.None;
             state.RollAirCorkscrewTotalAirTime = 0f;
+            state.RollAirEvade = false;
             state.RollFlipLandFxFired = false;
             state.RollInvulnerable = false;
             state.RollCooldownT = 0f;
             state.RollWeight = 0f;
             dodgeLoco?.Cancel();
+            perfectDodgeVfx?.ClearAll();
             state.DodgeStepCooldownT = 0f;
             state.DodgeFlashTimer = 0f;
             state.PerfectDodgeFollowUpT = 0f;
             state.PerfectDodgeFollowUpSpentFlashT = 0f;
             state.PerfectDodgeFollowUpLabel = string.Empty;
             hasIncomingDodgeWindow = false;
+            shiftTapPending = false;
+            shiftTapElapsed = 0f;
+            shiftTapDir = Vector3.zero;
+            dodgeDriveTapArmed = false;
+            dodgeDriveTapElapsed = 0f;
+            dodgeDriveSprintHoldElapsed = 0f;
+            state.DodgeDriveSprintActive = false;
             state.LedgeHanging = false;
             state.LedgeHangStage = NikoLedgeHangStage.None;
             state.LedgeHangIntent = NikoLedgeHangIntent.Idle;
@@ -450,6 +500,7 @@ namespace Niko.Locomotion
             state.ClimbCooldownT = 0f;
             state.ClimbMoveBlend = 0f;
             attackLoco?.Cancel(rigController, armSmear);
+            counterLoco?.Cancel(rigController, armSmear);
             state.AttackAirUsed = false;
             state.StuntPlaying = false;
             state.StuntTimer = 0f;
@@ -492,6 +543,11 @@ namespace Niko.Locomotion
 
             bool shiftHeld = inputActions.Player.Sprint.IsPressed() ||
                              (Keyboard.current != null && (Keyboard.current.leftShiftKey.isPressed || Keyboard.current.rightShiftKey.isPressed));
+            bool sprintJustPressed = inputActions.Player.Sprint.WasPressedThisFrame() ||
+                                     (Keyboard.current != null && (Keyboard.current.leftShiftKey.wasPressedThisFrame || Keyboard.current.rightShiftKey.wasPressedThisFrame));
+            bool sprintJustReleased = !shiftHeld &&
+                                      (inputActions.Player.Sprint.WasReleasedThisFrame() ||
+                                       (Keyboard.current != null && (Keyboard.current.leftShiftKey.wasReleasedThisFrame || Keyboard.current.rightShiftKey.wasReleasedThisFrame)));
             state.ShiftHeld = shiftHeld;
 
             bool jumpPressed = inputActions.Player.Jump.WasPressedThisFrame() ||
@@ -500,13 +556,12 @@ namespace Niko.Locomotion
                             (Keyboard.current != null && Keyboard.current.spaceKey.isPressed);
             bool rollPressed = (Keyboard.current != null && rollKey != Key.None && Keyboard.current[rollKey].wasPressedThisFrame) ||
                                (Gamepad.current != null && Gamepad.current.buttonEast.wasPressedThisFrame);
-            bool dodgePressed = Keyboard.current != null && dodgeKey != Key.None && Keyboard.current[dodgeKey].wasPressedThisFrame;
+            bool pointerOverUi = EventSystem.current?.IsPointerOverGameObject() ?? false;
             bool dropClimbPressed = Keyboard.current != null && dropClimbKey != Key.None && Keyboard.current[dropClimbKey].wasPressedThisFrame;
             bool attackPressed = Keyboard.current != null && testAttackKey != Key.None && Keyboard.current[testAttackKey].wasPressedThisFrame;
             bool punchPressed = Keyboard.current != null && testPunchKey != Key.None && Keyboard.current[testPunchKey].wasPressedThisFrame;
             bool backflipPressed = Keyboard.current != null && testBackflipKey != Key.None && Keyboard.current[testBackflipKey].wasPressedThisFrame;
-            bool comboPressed = Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame &&
-                                !(EventSystem.current?.IsPointerOverGameObject() ?? false);
+            bool comboPressed = Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame && !pointerOverUi;
 
             bool hasLockTarget = TryGetLockTargetFocus(out Vector3 targetFocus);
             if (hasLockTarget != lastFrameHasLock && !state.IsInSpecialMove)
@@ -526,18 +581,123 @@ namespace Niko.Locomotion
                 state.DodgeFlashTimer = Mathf.Max(0f, state.DodgeFlashTimer - dt);
             }
             IDodgeableThreat lockedThreat = hasLockTarget ? ResolveLockedDodgeThreat() : null;
-            hasIncomingDodgeWindow = hasLockTarget &&
-                                     lockedThreat != null &&
-                                     lockedThreat.TryQueryPerfectDodgeWindow(transform.position, config.dodgeThreatRange, out _);
+            bool foundIncomingThreat = DodgeThreatRegistry.TryQueryMostUrgentThreat(
+                transform.position,
+                config.dodgeThreatRange,
+                lockedThreat,
+                out IDodgeableThreat incomingThreatSource,
+                out DodgeThreatInfo incomingThreatInfo);
+            IDodgeableThreat activeThreat = foundIncomingThreat ? incomingThreatSource : lockedThreat;
+            hasIncomingDodgeWindow = foundIncomingThreat;
             if (hasLockTarget)
             {
                 SuppressEvolvedForLockOn();
             }
+            Transform freeAimEnemy = (!hasLockTarget && GameCameraController.Active != null)
+                ? GameCameraController.Active.ActiveContextOutput.PrimaryFocusEnemy
+                : null;
+            Vector3 dodgeFocusTarget = hasLockTarget
+                ? targetFocus
+                : (freeAimEnemy != null ? freeAimEnemy.position + Vector3.up * 1.4f : Vector3.zero);
+            Vector3 comboAim = hasLockTarget ? targetFocus - transform.position : liveInput;
+
+            // Maintain seamless hold-handoff when riding an Evolved Sprint launched by double-tapping SHIFT during Dodge Drive:
+            // - Quick double-tap release keeps Evolved Sprint alive while moving until Niko stops or cancels.
+            // - Holding Shift past the tap window hands off silently to original hold-SHIFT so releasing Shift later slows down naturally.
+            if (state.DodgeDriveSprintActive)
+            {
+                if (hasLockTarget || state.Attacking || state.LedgeHanging || state.Vaulting || state.Climbing || state.StuntPlaying)
+                {
+                    state.DodgeDriveSprintActive = false;
+                    dodgeDriveSprintHoldElapsed = 0f;
+                }
+                else if (shiftHeld)
+                {
+                    dodgeDriveSprintHoldElapsed += dt;
+                    if (dodgeDriveSprintHoldElapsed >= Mathf.Max(0.22f, shiftDodgeTapMaxSec + 0.05f))
+                    {
+                        state.DodgeDriveSprintActive = false;
+                        dodgeDriveSprintHoldElapsed = 0f;
+                    }
+                }
+                else
+                {
+                    dodgeDriveSprintHoldElapsed = 0f;
+                }
+            }
             else
             {
-                state.PerfectDodgeFollowUpT = 0f;
+                dodgeDriveSprintHoldElapsed = 0f;
             }
-            Vector3 comboAim = hasLockTarget ? targetFocus - transform.position : liveInput;
+
+            // 1. Dodge Drive Double-Tap SHIFT Cancel -> immediate Evolved Sprint (strictly scoped to active Dodge Drive).
+            bool busyBlockingShift = state.LedgeHanging || state.Vaulting || state.Climbing || state.Attacking || state.CounterAttacking || state.StuntPlaying;
+            bool inActiveDodgeDrive = !hasLockTarget &&
+                                      state.Dodging &&
+                                      state.HasPerfectDodgeFollowUp &&
+                                      !state.Rolling &&
+                                      !state.Jumping &&
+                                      !state.Falling &&
+                                      !state.Airborne;
+            bool triggeredDodgeDriveSprint = ResolveDodgeDriveDoubleTap(
+                inActiveDodgeDrive: inActiveDodgeDrive,
+                busyBlockingInput: busyBlockingShift,
+                shiftJustPressed: sprintJustPressed,
+                dt: dt,
+                doubleTapWindowSec: dodgeDriveDoubleTapWindowSec,
+                ref dodgeDriveTapArmed,
+                ref dodgeDriveTapElapsed);
+
+            bool dodgeUsesShift = dodgeKey == Key.LeftShift || dodgeKey == Key.RightShift;
+            bool dodgePressed =
+                (useRightMouseForDodge && Mouse.current != null && Mouse.current.rightButton.wasPressedThisFrame && !pointerOverUi) ||
+                (!dodgeUsesShift && Keyboard.current != null && dodgeKey != Key.None && Keyboard.current[dodgeKey].wasPressedThisFrame);
+            Vector3 dodgeInput = liveInput;
+
+            if (triggeredDodgeDriveSprint)
+            {
+                shiftTapPending = false;
+                shiftTapElapsed = 0f;
+                shiftTapDir = Vector3.zero;
+                dodgePressed = false;
+                if (dodgeLoco.CancelIntoEvolvedSprint(rigController, transform, liveInput, cameraImpulse, footDustVfx))
+                {
+                    direction.SyncTravel(state.MoveDir);
+                    dodgeDriveSprintHoldElapsed = 0f;
+                }
+            }
+            else if (dodgeUsesShift)
+            {
+                // Original SHIFT input handling:
+                // - Hold SHIFT -> pure Run -> Evolved Sprint (never triggers a backstep or directional step).
+                // - Tap SHIFT (<= shiftDodgeTapMaxSec) -> Dodge / Step / Block (works lock-free in Free-Roam, Free-Aim, and Lock-On).
+                // - Incoming threat window -> IMMEDIATE 0ms frame-0 Perfect Dodge (even mid-camera-transition or while sprinting).
+                // - Inside active Dodge Drive with no new distinct incoming threat, suppress tap-dodge on Tap #1 so a rapid double-tap
+                //   cleanly triggers the Dodge-Drive-to-Evolved-Sprint cancel instead of replaying a dodge.
+                bool hasDistinctIncomingThreat = hasIncomingDodgeWindow &&
+                                                 (!state.Dodging || incomingThreatInfo.AttackId != state.DodgeLastHitIndex);
+                bool suppressTapArmForDoubleTap = inActiveDodgeDrive && !hasDistinctIncomingThreat;
+
+                ShiftDodgeResolution shiftRes = ResolveShiftTapHoldDodge(
+                    hasIncomingThreat: hasDistinctIncomingThreat,
+                    busyBlockingInput: busyBlockingShift,
+                    suppressNewTapArm: suppressTapArmForDoubleTap,
+                    shiftJustPressed: sprintJustPressed,
+                    shiftHeld: shiftHeld,
+                    shiftJustReleased: sprintJustReleased,
+                    liveInput: liveInput,
+                    dt: dt,
+                    tapMaxSec: shiftDodgeTapMaxSec,
+                    ref shiftTapPending,
+                    ref shiftTapElapsed,
+                    ref shiftTapDir);
+
+                if (shiftRes.TriggerDodge)
+                {
+                    dodgePressed = true;
+                    dodgeInput = shiftRes.DodgeInput;
+                }
+            }
 
             dodgeLoco.TickCooldown(dt);
             rollLoco.TickCooldown(dt);
@@ -578,6 +738,31 @@ namespace Niko.Locomotion
                     climbLoco.DropOff(rigController, transform, SampleFloor, SetRootPositionForClimb);
                 }
             }
+            else if (state.CounterAttacking)
+            {
+                // Aerial Perfect Counterattack owns Niko through catch, spin, throw & recoil.
+                // Can only chain into another counterattack while still airborne AND satisfying directional side-dodge!
+                if (comboPressed &&
+                    counterLoco != null &&
+                    counterLoco.CanCancelRecovery() &&
+                    NikoPerfectCounterController.IsEligibleAerialState(state) &&
+                    DodgeThreatRegistry.TryQueryBestCounterableProjectile(
+                        transform.position,
+                        config.dodgeThreatRange,
+                        lockedThreat,
+                        out ICounterableProjectileThreat nextCounterThreat,
+                        out CounterProjectileInfo nextCounterInfo) &&
+                    NikoPerfectCounterController.TryResolveDirectionalFlankDodge(
+                        transform.position,
+                        transform.forward,
+                        liveInput,
+                        in nextCounterInfo,
+                        out _, out _, out _, out _, out _, out _))
+                {
+                    counterLoco.Cancel(rigController, armSmear);
+                    counterLoco.TryStart(rigController, transform, nextCounterThreat, nextCounterInfo, liveInput, cameraImpulse, footDustVfx);
+                }
+            }
             else if (state.Attacking)
             {
                 if (comboPressed) attackLoco?.RequestKickCombo(rigController, transform, comboAim);
@@ -586,11 +771,65 @@ namespace Niko.Locomotion
             {
                 // Full-body stunt test clip owns Niko until completion.
             }
-            else if (state.Rolling && jumpPressed && hasLockTarget && rollLoco.CanChainAirCorkscrew())
+            else if (comboPressed &&
+                     counterLoco != null &&
+                     animationLibrary != null &&
+                     animationLibrary.perfectCounterThrow != null &&
+                     NikoPerfectCounterController.IsEligibleAerialState(state) &&
+                     DodgeThreatRegistry.TryQueryBestCounterableProjectile(
+                         transform.position,
+                         config.dodgeThreatRange,
+                         lockedThreat,
+                         out ICounterableProjectileThreat counterThreatSource,
+                         out CounterProjectileInfo counterProjInfo) &&
+                     NikoPerfectCounterController.TryResolveDirectionalFlankDodge(
+                         transform.position,
+                         transform.forward,
+                         liveInput,
+                         in counterProjInfo,
+                         out _, out _, out _, out _, out _, out _))
             {
+                // Aerial Perfect Counterattack (A/D + LMB on incoming projectile — ONLY in aerial mode
+                // with explicit directional dodge toward the side of the projectile's area!)
+                counterLoco.TryStart(
+                    rigController,
+                    transform,
+                    counterThreatSource,
+                    counterProjInfo,
+                    liveInput,
+                    cameraImpulse,
+                    footDustVfx,
+                    cancelActiveAerialAction: () =>
+                    {
+                        if (state.Rolling) rollLoco.CancelForAction(rigController);
+                    });
+            }
+            else if (state.Rolling && (jumpPressed || dodgePressed) && rollLoco.CanChainAirEvade())
+            {
+                IDodgeableThreat airEvadeThreatSource = activeThreat ?? lockedThreat;
+                DodgeThreatInfo airEvadeThreat = default;
+                bool hasAirEvadePerfectTiming = airEvadeThreatSource != null &&
+                                                airEvadeThreatSource.TryQueryPerfectDodgeWindow(transform.position, config.dodgeThreatRange, out airEvadeThreat) &&
+                                                airEvadeThreat.AttackId != state.DodgeLastHitIndex;
+                if (hasAirEvadePerfectTiming)
+                {
+                    Vector3 airEvadeDir = dodgePressed ? dodgeInput : liveInput;
+                    rollLoco.TriggerAirEvadeDodge(
+                        rigController,
+                        transform,
+                        airEvadeDir,
+                        threatSource: airEvadeThreatSource,
+                        dodgedAttackId: airEvadeThreat.AttackId,
+                        cameraImpulse: cameraImpulse,
+                        footDust: footDustVfx);
+                }
+            }
+            else if (state.Rolling && jumpPressed && rollLoco.CanChainAirCorkscrew())
+            {
+                IDodgeableThreat airThreatSource = activeThreat ?? lockedThreat;
                 DodgeThreatInfo airThreat = default;
-                bool hasAirPerfectTiming = lockedThreat != null &&
-                                           lockedThreat.TryQueryPerfectDodgeWindow(transform.position, config.dodgeThreatRange, out airThreat) &&
+                bool hasAirPerfectTiming = airThreatSource != null &&
+                                           airThreatSource.TryQueryPerfectDodgeWindow(transform.position, config.dodgeThreatRange, out airThreat) &&
                                            airThreat.AttackId != state.DodgeLastHitIndex;
                 if (hasAirPerfectTiming)
                 {
@@ -598,35 +837,37 @@ namespace Niko.Locomotion
                         rigController,
                         transform,
                         liveInput,
-                        threatSource: lockedThreat,
+                        threatSource: airThreatSource,
                         dodgedAttackId: airThreat.AttackId,
                         cameraImpulse: cameraImpulse,
                         footDust: footDustVfx);
                 }
             }
-            else if (state.Rolling && dodgePressed && hasLockTarget && rollLoco.CanChainFlipToDiveRoll())
+            else if (state.Rolling && dodgePressed && rollLoco.CanChainFlipToDiveRoll())
             {
+                IDodgeableThreat diveThreatSource = activeThreat ?? lockedThreat;
                 DodgeThreatInfo diveThreat = default;
-                bool hasDivePerfectTiming = lockedThreat != null &&
-                                            lockedThreat.TryQueryPerfectDodgeWindow(transform.position, config.dodgeThreatRange, out diveThreat) &&
+                bool hasDivePerfectTiming = diveThreatSource != null &&
+                                            diveThreatSource.TryQueryPerfectDodgeWindow(transform.position, config.dodgeThreatRange, out diveThreat) &&
                                             diveThreat.AttackId != state.DodgeLastHitIndex;
                 if (hasDivePerfectTiming)
                 {
                     rollLoco.TriggerFlipDiveRollDodge(
                         rigController,
                         transform,
-                        liveInput,
-                        threatSource: lockedThreat,
+                        dodgeInput,
+                        threatSource: diveThreatSource,
                         dodgedAttackId: diveThreat.AttackId,
                         cameraImpulse: cameraImpulse,
                         footDust: footDustVfx);
                 }
             }
-            else if (state.Rolling && jumpPressed && hasLockTarget && rollLoco.CanBranchDiveToTwistFlip())
+            else if (state.Rolling && jumpPressed && rollLoco.CanBranchDiveToTwistFlip())
             {
+                IDodgeableThreat reboundThreatSource = activeThreat ?? lockedThreat;
                 DodgeThreatInfo reboundThreat = default;
-                bool hasReboundTiming = lockedThreat != null &&
-                                        lockedThreat.TryQueryPerfectDodgeWindow(transform.position, config.dodgeThreatRange, out reboundThreat) &&
+                bool hasReboundTiming = reboundThreatSource != null &&
+                                        reboundThreatSource.TryQueryPerfectDodgeWindow(transform.position, config.dodgeThreatRange, out reboundThreat) &&
                                         reboundThreat.AttackId != state.DodgeLastHitIndex;
                 if (hasReboundTiming)
                 {
@@ -636,7 +877,7 @@ namespace Niko.Locomotion
                         liveInput,
                         cameraImpulse,
                         footDustVfx,
-                        lockedThreat,
+                        reboundThreatSource,
                         reboundThreat.AttackId);
                 }
             }
@@ -644,13 +885,26 @@ namespace Niko.Locomotion
             {
                 // Active non-cancelable roll tumble owns Niko until stand-up recovery opens.
             }
-            else if (dodgePressed && hasLockTarget)
+            else if (dodgePressed)
             {
                 if (state.Rolling && rollLoco.CanCancelRecovery())
                 {
                     rollLoco.CancelForAction(rigController);
                 }
-                dodgeLoco.Request(rigController, transform, targetFocus, liveInput, hasLockTarget, lockedThreat, cameraImpulse, footDustVfx);
+                if (dodgeLoco.Request(
+                    rigController,
+                    transform,
+                    dodgeFocusTarget,
+                    dodgeInput,
+                    hasLockTarget,
+                    activeThreat,
+                    cameraImpulse,
+                    footDustVfx,
+                    hasFreeAimFocus: freeAimEnemy != null))
+                {
+                    dodgeDriveTapArmed = false;
+                    dodgeDriveTapElapsed = 0f;
+                }
             }
             else if (state.Dodging && !dodgeLoco.CanCancelRecovery())
             {
@@ -658,58 +912,68 @@ namespace Niko.Locomotion
             }
             else if (jumpPressed)
             {
-                if (hasLockTarget)
+                // Dodge Drive Perfect Jump (neutral Space) and Front Twist Flip (WASD + Space) work both
+                // with Target Lock-On AND lock-free (Free-Roam / Free-Aim) whenever:
+                //   1. Dodge Drive is active (open meter or cancelable Perfect Dodge recovery)
+                //   2. Space is pressed at perfect timing against an incoming threat window
+                bool jumpDodgesUnlocked = (state.IsPerfectDodging && dodgeLoco.CanCancelRecovery()) ||
+                                          state.HasPerfectDodgeFollowUp;
+                IDodgeableThreat spaceThreatSource = activeThreat ?? lockedThreat;
+                bool hasDirectionInput = new Vector2(liveInput.x, liveInput.z).sqrMagnitude > 0.04f;
+                SpacePerfectDodgeKind spacePerfectKind = ResolveSpacePerfectDodge(
+                    jumpDodgesUnlocked: jumpDodgesUnlocked,
+                    isCurrentlyPerfectDodging: state.IsPerfectDodging,
+                    lastDodgedAttackId: state.DodgeLastHitIndex,
+                    hasDirectionInput: hasDirectionInput,
+                    hasPerfectJumpClip: animationLibrary != null && animationLibrary.lockPerfectJump != null,
+                    hasTwistFlipClip: animationLibrary != null && animationLibrary.lockDiveTwistFlip != null,
+                    playerPos: transform.position,
+                    maxThreatRange: config.dodgeThreatRange,
+                    threatSource: spaceThreatSource,
+                    out DodgeThreatInfo spaceThreat);
+
+                if (spacePerfectKind == SpacePerfectDodgeKind.PerfectJump)
                 {
-                    // Perfect-timed Jump Dodge (Front Twist Flip) requires BOTH:
-                    //   1. Unlocked via landing a Perfect Dodge with [F] (active Perfect Dodge state / meter)
-                    //   2. Perfect timing against an incoming enemy swing (parry-style timing)
-                    bool jumpDodgesUnlocked = (state.IsPerfectDodging && dodgeLoco.CanCancelRecovery()) ||
-                                              state.HasPerfectDodgeFollowUp;
-                    DodgeThreatInfo spaceThreat = default;
-                    bool hasPerfectTiming = jumpDodgesUnlocked &&
-                                            lockedThreat != null &&
-                                            lockedThreat.TryQueryPerfectDodgeWindow(transform.position, config.dodgeThreatRange, out spaceThreat) &&
-                                            (!state.IsPerfectDodging || spaceThreat.AttackId != state.DodgeLastHitIndex);
-
-                    bool hasDirectionInput = new Vector2(liveInput.x, liveInput.z).sqrMagnitude > 0.04f;
-
-                    if (hasPerfectTiming &&
-                        !hasDirectionInput &&
-                        animationLibrary != null &&
-                        animationLibrary.lockPerfectJump != null)
+                    // Neutral Space at perfect timing while in Dodge Drive (locked or unlocked) -> Stylized Perfect Jump Dodge!
+                    if (state.Rolling && rollLoco.CanCancelRecovery()) rollLoco.CancelForAction(rigController);
+                    if (state.Dodging) dodgeLoco.CancelForAction(rigController);
+                    Vector3 jumpFaceFocus = ResolvePerfectJumpFaceFocus(
+                        hasLockTarget,
+                        targetFocus,
+                        spaceThreat.ThreatWorldPos,
+                        freeAimEnemy != null,
+                        dodgeFocusTarget,
+                        transform.position,
+                        state.YawRad);
+                    rollLoco.RequestPerfectJumpDodge(
+                        rigController,
+                        transform,
+                        jumpFaceFocus,
+                        threatSource: spaceThreatSource,
+                        dodgedAttackId: spaceThreat.AttackId,
+                        cameraImpulse: cameraImpulse,
+                        footDust: footDustVfx);
+                }
+                else if (spacePerfectKind == SpacePerfectDodgeKind.TwistFlip)
+                {
+                    // Directional WASD + Space at perfect timing while in Dodge Drive (locked or unlocked) -> Stylized Front Twist Flip!
+                    if (state.Rolling && rollLoco.CanCancelRecovery()) rollLoco.CancelForAction(rigController);
+                    if (state.Dodging) dodgeLoco.CancelForAction(rigController);
+                    rollLoco.RequestPerfectTwistFlip(
+                        rigController,
+                        transform,
+                        liveInput,
+                        airbornePerfectDodge: true,
+                        threatSource: spaceThreatSource,
+                        dodgedAttackId: spaceThreat.AttackId,
+                        cameraImpulse: cameraImpulse,
+                        footDust: footDustVfx);
+                }
+                else if (hasLockTarget)
+                {
+                    if (!hasDirectionInput)
                     {
-                        // Neutral Space at perfect timing (while jump dodges are unlocked via F) -> Stylized Flared-Legs Perfect Jump Dodge!
-                        if (state.Rolling && rollLoco.CanCancelRecovery()) rollLoco.CancelForAction(rigController);
-                        if (state.Dodging) dodgeLoco.CancelForAction(rigController);
-                        rollLoco.RequestPerfectJumpDodge(
-                            rigController,
-                            transform,
-                            targetFocus,
-                            threatSource: lockedThreat,
-                            dodgedAttackId: spaceThreat.AttackId,
-                            cameraImpulse: cameraImpulse,
-                            footDust: footDustVfx);
-                    }
-                    else if (hasPerfectTiming &&
-                             animationLibrary != null &&
-                             animationLibrary.lockDiveTwistFlip != null)
-                    {
-                        // Directional WASD + Space at perfect timing (while unlocked via F) -> Stylized Front Twist Flip!
-                        if (state.Rolling && rollLoco.CanCancelRecovery()) rollLoco.CancelForAction(rigController);
-                        if (state.Dodging) dodgeLoco.CancelForAction(rigController);
-                        rollLoco.RequestPerfectTwistFlip(
-                            rigController,
-                            transform,
-                            liveInput,
-                            airbornePerfectDodge: true,
-                            threatSource: lockedThreat,
-                            dodgedAttackId: spaceThreat.AttackId,
-                            cameraImpulse: cameraImpulse,
-                            footDust: footDustVfx);
-                    }
-                    else if (!hasDirectionInput)
-                    {
-                        // Neutral Space (no directional input) in Lock-On -> regular free-aim Jump!
+                        // Neutral Space (no directional input) in Lock-On -> regular Jump
                         if (state.Rolling && rollLoco.CanCancelRecovery()) rollLoco.CancelForAction(rigController);
                         if (state.Dodging) dodgeLoco.CancelForAction(rigController);
                         jumpLoco.Request(rigController, transform, Vector3.zero, hasLockTarget: true);
@@ -728,7 +992,7 @@ namespace Niko.Locomotion
                 }
                 else
                 {
-                    state.PerfectDodgeFollowUpT = 0f;
+                    if (state.Rolling && rollLoco.CanCancelRecovery()) rollLoco.CancelForAction(rigController);
                     if (state.Dodging) dodgeLoco.CancelForAction(rigController);
                     jumpLoco.Request(rigController, transform, liveInput, hasLockTarget: false);
                 }
@@ -810,7 +1074,7 @@ namespace Niko.Locomotion
                 !state.Turning180 &&
                 !inSpecialMove &&
                 dirIntent.Kind == NikoDirectionKind.Arc &&
-                shiftHeld &&
+                state.SprintIntentActive &&
                 state.StopTimer < config.dirStopTransferGrace)
             {
                 stopLoco.CancelToMove(rigController);
@@ -819,7 +1083,8 @@ namespace Niko.Locomotion
 
             Vector3 turnInput = rawInput;
             Vector3 input = (stopStagger && !state.Turning180) ? Vector3.zero : rawInput;
-            bool isSprint = shiftHeld && input.sqrMagnitude > 0.0001f;
+            bool sprintIntent = state.SprintIntentActive;
+            bool isSprint = sprintIntent && input.sqrMagnitude > 0.0001f;
 
             // 180 Stagger Turn detection (grounded only — never trigger while falling)
             if (!state.Turning180 && !state.Falling && !inSpecialMove && turnInput.sqrMagnitude > 0.0001f)
@@ -856,7 +1121,7 @@ namespace Niko.Locomotion
                     direction.SyncTravel(state.MoveDir);
                     if (!state.Falling && !landingLoco.IsActive && liveInput.sqrMagnitude > 0.0001f)
                     {
-                        StepGroundedMove(liveInput, dt, shiftHeld, stopNorm, dirIntent, hasLockTarget);
+                        StepGroundedMove(liveInput, dt, state.SprintIntentActive, stopNorm, dirIntent, hasLockTarget);
                         moving = true;
                     }
                 }
@@ -875,7 +1140,7 @@ namespace Niko.Locomotion
                     direction.SyncTravel(state.MoveDir);
                     if (liveInput.sqrMagnitude > 0.0001f)
                     {
-                        StepGroundedMove(liveInput, dt, shiftHeld, stopNorm, dirIntent, hasLockTarget);
+                        StepGroundedMove(liveInput, dt, state.SprintIntentActive, stopNorm, dirIntent, hasLockTarget);
                         moving = true;
                     }
                 }
@@ -896,7 +1161,7 @@ namespace Niko.Locomotion
                     direction.SyncTravel(state.MoveDir);
                     if (liveInput.sqrMagnitude > 0.0001f)
                     {
-                        StepGroundedMove(liveInput, dt, shiftHeld, stopNorm, dirIntent, hasLockTarget);
+                        StepGroundedMove(liveInput, dt, state.SprintIntentActive, stopNorm, dirIntent, hasLockTarget);
                         moving = true;
                     }
                 }
@@ -958,6 +1223,46 @@ namespace Niko.Locomotion
                     moving = true;
                 }
             }
+            else if (state.CounterAttacking)
+            {
+                bool stillCountering = counterLoco.Step(
+                    rigController,
+                    transform,
+                    dt,
+                    liveInput,
+                    hasLockTarget,
+                    pos => ProbeFloor(pos, out float fy) ? fy : -100f,
+                    MoveRootHorizontal,
+                    SetRootY,
+                    cameraImpulse,
+                    footDustVfx);
+
+                if (stillCountering)
+                {
+                    bool hasFloorBelow = ProbeFloor(transform.position, out float counterFloor);
+                    if (hasFloorBelow) lastFloorY = counterFloor;
+                    state.JumpLift = hasFloorBelow ? Mathf.Max(0f, transform.position.y - counterFloor) : 0f;
+                    if (gravityPhysics.ShouldRescueFromVoid(transform.position.y, hasFloorBelow))
+                    {
+                        DevLog.Action("Gravity", "VoidRescue", $"fromY={transform.position.y:F2} counter=True");
+                        TeleportTo(gravityPhysics.LastSafeGroundPos, gravityPhysics.LastSafeGroundYawDeg);
+                        return;
+                    }
+                }
+
+                moving = stillCountering || liveInput.sqrMagnitude > 0.0001f;
+                direction.ClearCommit();
+                if (!stillCountering && !state.Falling)
+                {
+                    direction.SyncTravel(state.MoveDir);
+                    if (liveInput.sqrMagnitude > 0.0001f)
+                    {
+                        bool exitSprint = state.SprintIntentActive && liveInput.sqrMagnitude > 0.0001f;
+                        StepGroundedMove(liveInput, dt, exitSprint, stopNorm, dirIntent, hasLockTarget);
+                        moving = true;
+                    }
+                }
+            }
             else if (state.Attacking)
             {
                 bool stillAttacking = attackLoco.StepAirborne(
@@ -996,7 +1301,7 @@ namespace Niko.Locomotion
                 direction.ClearCommit();
                 if (!stillStunting && moving)
                 {
-                    StepGroundedMove(liveInput, dt, shiftHeld, stopNorm, dirIntent, hasLockTarget);
+                    StepGroundedMove(liveInput, dt, state.SprintIntentActive, stopNorm, dirIntent, hasLockTarget);
                 }
             }
             else if (state.Dodging)
@@ -1005,16 +1310,60 @@ namespace Niko.Locomotion
                 if (dodgeDelta.sqrMagnitude > 1e-10f) MoveRootHorizontal(dodgeDelta);
                 moving = stillDodging || liveInput.sqrMagnitude > 0.0001f;
                 direction.ClearCommit();
-                if (!stillDodging && liveInput.sqrMagnitude > 0.0001f)
+                if (!stillDodging)
                 {
-                    bool exitSprint = shiftHeld && liveInput.sqrMagnitude > 0.0001f;
-                    StepGroundedMove(liveInput, dt, exitSprint, stopNorm, dirIntent, hasLockTarget);
-                    moving = true;
+                    direction.SyncTravel(state.MoveDir);
+                    if (liveInput.sqrMagnitude > 0.0001f)
+                    {
+                        bool exitSprint = state.SprintIntentActive && liveInput.sqrMagnitude > 0.0001f;
+                        StepGroundedMove(liveInput, dt, exitSprint, stopNorm, dirIntent, hasLockTarget);
+                        moving = true;
+                    }
                 }
             }
             else if (state.Rolling)
             {
-                if (state.RollAirCorkscrew)
+                if (state.RollAirEvade)
+                {
+                    bool stillEvading = rollLoco.StepAirEvade(
+                        rigController,
+                        transform,
+                        dt,
+                        liveInput,
+                        hasLockTarget,
+                        pos => ProbeFloor(pos, out float fy) ? fy : -100f,
+                        MoveRootHorizontal,
+                        SetRootY,
+                        cameraImpulse,
+                        footDustVfx);
+
+                    if (stillEvading)
+                    {
+                        bool hasFloorBelow = ProbeFloor(transform.position, out float evadeFloor);
+                        if (hasFloorBelow) lastFloorY = evadeFloor;
+                        state.JumpLift = hasFloorBelow ? Mathf.Max(0f, transform.position.y - evadeFloor) : 0f;
+                        if (gravityPhysics.ShouldRescueFromVoid(transform.position.y, hasFloorBelow))
+                        {
+                            DevLog.Action("Gravity", "VoidRescue", $"fromY={transform.position.y:F2} airEvade=True");
+                            TeleportTo(gravityPhysics.LastSafeGroundPos, gravityPhysics.LastSafeGroundYawDeg);
+                            return;
+                        }
+                    }
+
+                    moving = stillEvading || liveInput.sqrMagnitude > 0.0001f;
+                    direction.ClearCommit();
+                    if (!stillEvading && !state.Falling)
+                    {
+                        direction.SyncTravel(state.MoveDir);
+                        if (liveInput.sqrMagnitude > 0.0001f)
+                        {
+                            bool exitSprint = state.SprintIntentActive && liveInput.sqrMagnitude > 0.0001f;
+                            StepGroundedMove(liveInput, dt, exitSprint, stopNorm, dirIntent, hasLockTarget);
+                            moving = true;
+                        }
+                    }
+                }
+                else if (state.RollAirCorkscrew)
                 {
                     bool stillCorkscrewing = rollLoco.StepAirCorkscrew(
                         rigController,
@@ -1048,7 +1397,7 @@ namespace Niko.Locomotion
                         direction.SyncTravel(state.MoveDir);
                         if (liveInput.sqrMagnitude > 0.0001f)
                         {
-                            bool exitSprint = shiftHeld && liveInput.sqrMagnitude > 0.0001f;
+                            bool exitSprint = state.SprintIntentActive && liveInput.sqrMagnitude > 0.0001f;
                             StepGroundedMove(liveInput, dt, exitSprint, stopNorm, dirIntent, hasLockTarget);
                             moving = true;
                         }
@@ -1064,9 +1413,9 @@ namespace Niko.Locomotion
                     if (!stillRolling)
                     {
                         direction.SyncTravel(state.MoveDir);
-                        if (!state.Stopping && hasLockTarget && liveInput.sqrMagnitude > 0.0001f)
+                        if (!state.Stopping && liveInput.sqrMagnitude > 0.0001f)
                         {
-                            bool exitSprint = shiftHeld && liveInput.sqrMagnitude > 0.0001f;
+                            bool exitSprint = state.SprintIntentActive && liveInput.sqrMagnitude > 0.0001f;
                             StepGroundedMove(liveInput, dt, exitSprint, stopNorm, dirIntent, hasLockTarget);
                             moving = true;
                         }
@@ -1115,13 +1464,13 @@ namespace Niko.Locomotion
             bool activeSpecial = state.IsInSpecialMove;
             if (!hasLockTarget && moving && !state.Turning180 && !activeSpecial &&
                 ((state.SpeedMeter >= config.turn180SpeedMin && turnLoco.FastLocomotionActive()) ||
-                 (state.Turn180RecoveryT > 0f && shiftHeld)))
+                 (state.Turn180RecoveryT > 0f && state.SprintIntentActive)))
             {
                 direction.ArmCommit(
                     state.MoveDir,
                     Mathf.Max(state.SpeedMeter, state.Turn180RecoveryT > 0f ? config.turn180SpeedMin : 0f),
                     wasFast: true,
-                    fromEvolved: state.GaitEvolved || state.SprintHold);
+                    fromEvolved: state.GaitEvolved || state.SprintHold || state.DodgeDriveSprintActive);
             }
             else if (hasLockTarget)
             {
@@ -1142,8 +1491,8 @@ namespace Niko.Locomotion
             }
 
             // Grounding & airborne ledge-drop gravity loop (bypassed during traversal, mid-air attack,
-            // high-launch corkscrew drill, and on the exact handoff frame where traversal already integrated vertical physics).
-            if (!state.IsInTraversal && !steppedTraversalThisFrame && !state.Attacking && !state.RollAirCorkscrew)
+            // high-launch corkscrew drill, airborne B-Twist evade, and on the exact handoff frame where traversal already integrated vertical physics).
+            if (!state.IsInTraversal && !steppedTraversalThisFrame && !state.Attacking && !state.CounterAttacking && !state.RollAirCorkscrew && !state.RollAirEvade)
             {
                 StepVerticalAndFalling(dt, liveInput, moving, hasLockTarget);
             }
@@ -1192,14 +1541,15 @@ namespace Niko.Locomotion
 
             StepFacingAndLean(dt, input, moving, activeSpecial, stopStagger, hasLockTarget, targetFocus);
 
-            // Single-clock mixer weight & time scrubbing
+            // Single-clock mixer weight & time scrubbing (re-evaluate sprint intent post-step so dodge/roll exits stay seamless)
+            bool mixerSprint = state.SprintIntentActive && liveInput.sqrMagnitude > 0.0001f && !(stopStagger && !state.Turning180);
             if (hasLockTarget && !activeSpecial && !state.Turning180 && !state.Stopping)
             {
-                StepLockOnMixer(dt, input, isSprint);
+                StepLockOnMixer(dt, input, mixerSprint);
             }
             else
             {
-                StepFreeRoamMixer(dt, moving, isSprint);
+                StepFreeRoamMixer(dt, moving, mixerSprint);
             }
         }
 
@@ -1211,6 +1561,7 @@ namespace Niko.Locomotion
             jumpLoco.StripBakedLift(rigController, transform);
             poseInertia.Apply(rigController, lastFrameDt);
             attackLoco?.ApplyPostPoseVfx(rigController, armSmear, lastFrameDt);
+            counterLoco?.ApplyPostPose(rigController, transform, armSmear, lastFrameDt);
 
             if (lastFrameHasLock && !state.IsInSpecialMove && Mathf.Abs(lockBackYaw) > 0.02f)
             {
@@ -1280,6 +1631,7 @@ namespace Niko.Locomotion
 
         private void SuppressEvolvedForLockOn()
         {
+            state.DodgeDriveSprintActive = false;
             state.GaitEvolved = false;
             state.RunEvolveT = 0f;
             state.EvolvedGraceT = 0f;
@@ -1423,7 +1775,8 @@ namespace Niko.Locomotion
                 if (!isSprint || state.SpeedMeter >= config.runSpeed * 0.9f) state.Turn180RecoveryT = 0f;
             }
 
-            // Gait evolution: Jog -> Run -> Evolved Sprint after 0.65s continuous Shift near run top
+            // Original gait evolution: Jog -> Run -> Evolved Sprint after 0.65s continuous hold-SHIFT near run top.
+            // Releasing SHIFT exits Run / Evolved Sprint naturally (unless riding a Dodge-Drive double-tap cancel).
             bool atRunTop = state.SpeedMeter >= config.runSpeed * 0.95f;
             if (isSprint && atRunTop)
             {
@@ -1522,8 +1875,9 @@ namespace Niko.Locomotion
             }
 
             state.WasSprinting = false;
-            if (!state.ShiftHeld)
+            if (!state.SprintIntentActive)
             {
+                state.DodgeDriveSprintActive = false;
                 state.RunEvolveT = 0f;
                 state.GaitEvolved = false;
                 state.EvolvedGraceT = 0f;
@@ -1535,12 +1889,17 @@ namespace Niko.Locomotion
             }
             else if (state.NoInputT < 0.09f)
             {
+                // Keep Dodge-Drive sprint alive across brief (<90ms) WASD key-transfer & 180-reversal gaps.
                 state.RunEvolveT = Mathf.Max(0f, state.RunEvolveT - dt * 1.5f);
                 if (state.Turn180RecoveryT > 0f) state.Turn180RecoveryT = Mathf.Max(0f, state.Turn180RecoveryT - dt);
             }
             else
             {
+                // Stopping movement cleanly terminates Dodge-Drive sprint.
+                state.DodgeDriveSprintActive = false;
                 state.RunEvolveT = 0f;
+                state.GaitEvolved = false;
+                state.EvolvedGraceT = 0f;
                 if (state.NoInputT > config.turn180ReverseGrace) state.Turn180RecoveryT = 0f;
                 else if (state.Turn180RecoveryT > 0f) state.Turn180RecoveryT = Mathf.Max(0f, state.Turn180RecoveryT - dt);
             }
@@ -1598,7 +1957,7 @@ namespace Niko.Locomotion
         {
             bool hasFloor = ProbeFloor(transform.position, out float floor);
             lastFloorY = floor;
-            if (state.Jumping || state.IsInTraversal || state.Attacking || state.RollAirCorkscrew) return;
+            if (state.Jumping || state.IsInTraversal || state.Attacking || state.CounterAttacking || state.RollAirCorkscrew || state.RollAirEvade) return;
 
             if (state.Falling)
             {
@@ -1665,7 +2024,7 @@ namespace Niko.Locomotion
                         state.AirVel = Vector3.zero;
 
                         bool hasLive = liveInput.sqrMagnitude > 0.0001f;
-                        if (!hasLockTarget && hasLive && state.ShiftHeld && state.FallFromGait >= 2)
+                        if (!hasLockTarget && hasLive && state.SprintIntentActive && state.FallFromGait >= 2)
                         {
                             state.GaitEvolved = true;
                             state.EvolvedGraceT = 0.25f;
@@ -1677,7 +2036,7 @@ namespace Niko.Locomotion
                             state.RunEvolveT = config.sprintEvolveTime;
                             state.SpeedMeter = Mathf.Max(state.SpeedMeter, state.FallEntrySpeed * 0.9f, config.runSpeed * 0.92f);
                         }
-                        else if (hasLive && state.ShiftHeld && state.FallFromGait >= 1)
+                        else if (hasLive && state.SprintIntentActive && state.FallFromGait >= 1)
                         {
                             state.GaitEvolved = false;
                             state.RunEvolveT = 0f;
@@ -1693,6 +2052,10 @@ namespace Niko.Locomotion
                             {
                                 state.SpeedMeter = Mathf.Min(state.SpeedMeter, config.lockRunSpeed);
                             }
+                        }
+                        else if (!hasLive)
+                        {
+                            state.DodgeDriveSprintActive = false;
                         }
 
                         float cushionAmp = Mathf.Clamp(impactVy / 12.5f, 0.45f, 1.15f);
@@ -1894,6 +2257,10 @@ namespace Niko.Locomotion
             else if (state.AttackWeight > 0f) state.AttackWeight = NikoLocoState.Damp(state.AttackWeight, 0f, 24f, dt);
             if (!state.Attacking && state.AttackWeight < 0.005f) state.AttackWeight = 0f;
 
+            if (state.CounterAttacking) state.CounterWeight = 1f;
+            else if (state.CounterWeight > 0f) state.CounterWeight = NikoLocoState.Damp(state.CounterWeight, 0f, 24f, dt);
+            if (!state.CounterAttacking && state.CounterWeight < 0.005f) state.CounterWeight = 0f;
+
             if (state.HardLanding) state.HardLandWeight = 1f;
             else if (state.HardLandWeight > 0f) state.HardLandWeight = NikoLocoState.Damp(state.HardLandWeight, 0f, 24f, dt);
             if (!state.HardLanding && state.HardLandWeight < 0.005f) state.HardLandWeight = 0f;
@@ -1916,7 +2283,7 @@ namespace Niko.Locomotion
 
             bool inSpecialMove = state.IsInSpecialMove;
             bool holdSprintInStop = state.Stopping && state.StopHoldSprint;
-            bool sprintKeyed = isSprint || state.SprintHold || (holdSprintInStop && state.ShiftHeld);
+            bool sprintKeyed = isSprint || state.SprintHold || (holdSprintInStop && state.SprintIntentActive);
 
             float wantLevel = 0f;
             if ((moving || holdSprintInStop) && (!state.Stopping || holdSprintInStop) && !inTurnBody && !inSpecialMove)
@@ -1980,6 +2347,7 @@ namespace Niko.Locomotion
             float effRollW = state.RollWeight;
             float effDodgeW = state.DodgeWeight;
             float effAttackW = state.AttackWeight;
+            float effCounterW = state.CounterWeight;
             float effStuntW = state.StuntWeight;
             float effHardLandW = state.HardLandWeight;
             float effMedLandW = state.MediumLandWeight;
@@ -1994,7 +2362,7 @@ namespace Niko.Locomotion
                     effTurn180W,
                     Mathf.Max(
                         effJumpW + effFallW,
-                        Mathf.Max(effRollW, Mathf.Max(effDodgeW, Mathf.Max(effAttackW, Mathf.Max(effStuntW, Mathf.Max(effHardLandW, Mathf.Max(effMedLandW, effTraversalW)))))))));
+                        Mathf.Max(effRollW, Mathf.Max(effDodgeW, Mathf.Max(Mathf.Max(effAttackW, effCounterW), Mathf.Max(effStuntW, Mathf.Max(effHardLandW, Mathf.Max(effMedLandW, effTraversalW)))))))));
             float gaitWeight = state.Walk * (1f - motionSuppress);
             bool liveGait = (!state.Stopping || holdSprintInStop) && !inSpecialMove;
 
@@ -2084,12 +2452,13 @@ namespace Niko.Locomotion
             if (effRollW > 0.001f)
             {
                 NikoClipId rId = rollLoco.ActiveClipId();
-                float fallbackDur = rId == NikoClipId.LockAirCorkscrewStart ? 0.2167f
+                float fallbackDur = rId == NikoClipId.LockAirEvade ? 0.7667f
+                    : (rId == NikoClipId.LockAirCorkscrewStart ? 0.2167f
                     : (rId == NikoClipId.LockAirCorkscrew ? 0.2000f
                     : (rId == NikoClipId.LockAirCorkscrewLand ? 0.5667f
                     : (state.RollPerfectJump ? 0.8500f
                     : (state.RollBranchedFlip ? 0.8833f
-                    : (state.RollIsPerfectFollowUp ? 1.0500f : 1.1667f)))));
+                    : (state.RollIsPerfectFollowUp ? 1.0500f : 1.1667f))))));
                 float rClipDur = animDriver.GetClipDuration(rId, fallbackDur);
                 if (rId == NikoClipId.LockAirCorkscrew)
                 {
@@ -2133,6 +2502,17 @@ namespace Niko.Locomotion
                 attackLoco?.ApplyAnimation(animDriver, effAttackW);
             }
 
+            // Aerial Perfect Counterattack (Directional Side-Slip Flank Catch -> 540-deg CCW/CW Spin -> Whip-Throw -> Recoil)
+            if (effCounterW > 0.001f)
+            {
+                NikoClipId cClipId = (state.CounterMirror && animationLibrary != null && animationLibrary.perfectCounterThrowMirror != null)
+                    ? NikoClipId.PerfectCounterThrowMirror
+                    : NikoClipId.PerfectCounterThrow;
+                float cClipDur = animDriver.GetClipDuration(cClipId, 0.8167f);
+                float cNorm = state.CounterDur > 1e-4f ? Mathf.Clamp01(state.CounterTimer / state.CounterDur) : 1f;
+                animDriver.SetClip(cClipId, effCounterW, cNorm * cClipDur, loop: false);
+            }
+
             // One-shot Stunt Animation Test (Key.B -> Backflip360)
             if (effStuntW > 0.001f)
             {
@@ -2161,6 +2541,12 @@ namespace Niko.Locomotion
             OnAttackImpact?.Invoke(worldImpactPos, kickDir);
         }
 
+        private void HandlePerfectDodgeConfirmed(PerfectDodgeEvent evt)
+        {
+            perfectDodgeVfx?.HandlePerfectDodge(evt);
+            OnPerfectDodgeConfirmed?.Invoke(evt);
+        }
+
         private bool TryStartStuntClip(NikoClipId clipId)
         {
             if (animDriver == null || !animDriver.HasClip(clipId))
@@ -2183,6 +2569,7 @@ namespace Niko.Locomotion
             state.Turn180Weight = 0f;
             state.SpeedMeter = 0f;
             state.Walk = 0f;
+            state.DodgeDriveSprintActive = false;
             state.GaitEvolved = false;
             state.RunEvolveT = 0f;
 
@@ -2658,6 +3045,248 @@ namespace Niko.Locomotion
                 p.y = targetY;
                 transform.position = p;
             }
+        }
+
+        public struct ShiftDodgeResolution
+        {
+            public bool TriggerDodge;
+            public Vector3 DodgeInput;
+        }
+
+        /// <summary>
+        /// Pure double-tap SHIFT detector active ONLY while Niko is inside an active Dodge Drive dodge
+        /// (<c>state.Dodging &amp;&amp; state.HasPerfectDodgeFollowUp &amp;&amp; !hasLockTarget</c>).
+        /// A single SHIFT press arms the window without triggering sprint; a second SHIFT press within
+        /// <paramref name="doubleTapWindowSec"/> returns true immediately so the caller cancels the
+        /// remaining dodge and Dodge Drive straight into Evolved Sprint.
+        /// </summary>
+        public static bool ResolveDodgeDriveDoubleTap(
+            bool inActiveDodgeDrive,
+            bool busyBlockingInput,
+            bool shiftJustPressed,
+            float dt,
+            float doubleTapWindowSec,
+            ref bool tapArmed,
+            ref float tapElapsed)
+        {
+            if (!inActiveDodgeDrive || busyBlockingInput)
+            {
+                tapArmed = false;
+                tapElapsed = 0f;
+                return false;
+            }
+
+            float window = Mathf.Max(0.08f, doubleTapWindowSec);
+            if (tapArmed)
+            {
+                tapElapsed += Mathf.Max(0f, dt);
+                if (tapElapsed > window)
+                {
+                    tapArmed = false;
+                    tapElapsed = 0f;
+                }
+            }
+
+            if (!shiftJustPressed)
+            {
+                return false;
+            }
+
+            if (tapArmed && tapElapsed <= window)
+            {
+                tapArmed = false;
+                tapElapsed = 0f;
+                return true;
+            }
+
+            tapArmed = true;
+            tapElapsed = 0f;
+            return false;
+        }
+
+        /// <summary>
+        /// Pure resolver for the restored original SHIFT Tap-to-Dodge vs Hold-to-Sprint behavior:
+        /// - Incoming threat window (Free-Roam, Free-Aim, OR Lock-On) -> immediate frame-0 Perfect Dodge (0 ms latency).
+        /// - Outside a threat window -> holding SHIFT commits cleanly to Run -> Evolved Sprint (or Lock-Run) and NEVER backsteps;
+        ///   releasing SHIFT within <paramref name="tapMaxSec"/> fires Dodge / Step / Block preserving buffered WASD direction.
+        /// </summary>
+        public static ShiftDodgeResolution ResolveShiftTapHoldDodge(
+            bool hasIncomingThreat,
+            bool busyBlockingInput,
+            bool suppressNewTapArm,
+            bool shiftJustPressed,
+            bool shiftHeld,
+            bool shiftJustReleased,
+            Vector3 liveInput,
+            float dt,
+            float tapMaxSec,
+            ref bool tapPending,
+            ref float tapElapsed,
+            ref Vector3 tapDir)
+        {
+            ShiftDodgeResolution res = default;
+            if (busyBlockingInput)
+            {
+                tapPending = false;
+                tapElapsed = 0f;
+                tapDir = Vector3.zero;
+                return res;
+            }
+
+            bool hasMoveInput = liveInput.sqrMagnitude > 0.04f;
+            if (shiftJustPressed)
+            {
+                tapPending = false;
+                tapElapsed = 0f;
+                tapDir = Vector3.zero;
+
+                if (hasIncomingThreat)
+                {
+                    res.TriggerDodge = true;
+                    res.DodgeInput = liveInput;
+                    return res;
+                }
+
+                if (!suppressNewTapArm)
+                {
+                    tapPending = true;
+                    tapElapsed = 0f;
+                    tapDir = liveInput;
+                }
+                return res;
+            }
+
+            if (tapPending)
+            {
+                if (hasIncomingThreat)
+                {
+                    res.TriggerDodge = true;
+                    res.DodgeInput = hasMoveInput ? liveInput : tapDir;
+                    tapPending = false;
+                    tapElapsed = 0f;
+                    tapDir = Vector3.zero;
+                    return res;
+                }
+
+                tapElapsed += Mathf.Max(0f, dt);
+                if (hasMoveInput)
+                {
+                    tapDir = liveInput;
+                }
+
+                float tapMax = Mathf.Max(0.05f, tapMaxSec);
+                if (shiftJustReleased)
+                {
+                    if (tapElapsed <= tapMax)
+                    {
+                        res.TriggerDodge = true;
+                        res.DodgeInput = hasMoveInput ? liveInput : tapDir;
+                    }
+                    tapPending = false;
+                    tapElapsed = 0f;
+                    tapDir = Vector3.zero;
+                }
+                else if (!shiftHeld || tapElapsed > tapMax)
+                {
+                    tapPending = false;
+                    tapElapsed = 0f;
+                    tapDir = Vector3.zero;
+                }
+            }
+
+            return res;
+        }
+
+        public enum SpacePerfectDodgeKind
+        {
+            None = 0,
+            PerfectJump = 1,
+            TwistFlip = 2,
+        }
+
+        /// <summary>
+        /// Pure resolver determining whether pressing Space during Dodge Drive triggers a lock-free
+        /// or locked-on Perfect Jump (<see cref="SpacePerfectDodgeKind.PerfectJump"/>) or Front Twist Flip
+        /// (<see cref="SpacePerfectDodgeKind.TwistFlip"/>) against an active incoming threat.
+        /// </summary>
+        public static SpacePerfectDodgeKind ResolveSpacePerfectDodge(
+            bool jumpDodgesUnlocked,
+            bool isCurrentlyPerfectDodging,
+            int lastDodgedAttackId,
+            bool hasDirectionInput,
+            bool hasPerfectJumpClip,
+            bool hasTwistFlipClip,
+            Vector3 playerPos,
+            float maxThreatRange,
+            IDodgeableThreat threatSource,
+            out DodgeThreatInfo spaceThreat)
+        {
+            spaceThreat = default;
+            if (!jumpDodgesUnlocked || threatSource == null)
+            {
+                return SpacePerfectDodgeKind.None;
+            }
+
+            if (!threatSource.TryQueryPerfectDodgeWindow(playerPos, maxThreatRange, out spaceThreat))
+            {
+                return SpacePerfectDodgeKind.None;
+            }
+
+            if (isCurrentlyPerfectDodging && spaceThreat.AttackId == lastDodgedAttackId)
+            {
+                return SpacePerfectDodgeKind.None;
+            }
+
+            if (!hasDirectionInput && hasPerfectJumpClip)
+            {
+                return SpacePerfectDodgeKind.PerfectJump;
+            }
+
+            if (hasTwistFlipClip)
+            {
+                return SpacePerfectDodgeKind.TwistFlip;
+            }
+
+            return SpacePerfectDodgeKind.None;
+        }
+
+        /// <summary>
+        /// Resolves the horizontal focus point Niko faces on a neutral Perfect Jump Dodge so unlocked
+        /// Dodge Drive jumps face the incoming threat (or free-aim enemy / current facing) instead of world origin.
+        /// </summary>
+        public static Vector3 ResolvePerfectJumpFaceFocus(
+            bool hasLockTarget,
+            Vector3 lockTargetFocus,
+            Vector3 threatWorldPos,
+            bool hasFreeAimFocus,
+            Vector3 freeAimFocus,
+            Vector3 playerPos,
+            float currentYawRad)
+        {
+            if (hasLockTarget)
+            {
+                return lockTargetFocus;
+            }
+
+            Vector3 toThreat = threatWorldPos - playerPos;
+            toThreat.y = 0f;
+            if (toThreat.sqrMagnitude > 1e-4f)
+            {
+                return threatWorldPos;
+            }
+
+            if (hasFreeAimFocus)
+            {
+                Vector3 toFreeAim = freeAimFocus - playerPos;
+                toFreeAim.y = 0f;
+                if (toFreeAim.sqrMagnitude > 1e-4f)
+                {
+                    return freeAimFocus;
+                }
+            }
+
+            Vector3 curFwd = new(Mathf.Sin(currentYawRad), 0f, Mathf.Cos(currentYawRad));
+            return playerPos + curFwd;
         }
 
         private static float Smooth01(float x)

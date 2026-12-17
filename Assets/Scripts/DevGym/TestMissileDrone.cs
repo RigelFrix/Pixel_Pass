@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Niko.Character;
 using Niko.Locomotion;
 using UnityEngine;
@@ -23,8 +24,14 @@ namespace Niko.DevGym
     /// </summary>
     [DisallowMultipleComponent]
     [AddComponentMenu("Niko/Dev Gym/Test Missile Drone")]
-    public sealed class TestMissileDrone : MonoBehaviour
+    public sealed class TestMissileDrone : MonoBehaviour, ICameraCombatActor, IDodgeableThreat, ICounterableProjectileThreat
     {
+        private sealed class TrackedMissile
+        {
+            public int AttackId;
+            public TestCubeMissile Missile;
+            public bool Dodged;
+        }
         private static readonly Color CoreStandbyColor = new(0.18f, 0.76f, 1.0f, 1f);
         private static readonly Color CoreTrackingColor = new(1.0f, 0.68f, 0.12f, 1f);
         private static readonly Color CoreWindupColor = new(1.0f, 0.14f, 0.12f, 1f);
@@ -105,6 +112,8 @@ namespace Niko.DevGym
         [SerializeField] private int playerHits;
         [SerializeField] private int playerNearMisses;
 
+        private readonly List<TrackedMissile> activeMissiles = new(8);
+        private int nextAttackId = 5000;
         private NikoLocomotionController playerLoco;
         private NikoHitboxes playerHitboxes;
         private CameraImpulseFeedback cameraImpulse;
@@ -150,6 +159,61 @@ namespace Niko.DevGym
         public int PlayerNearMisses => playerNearMisses;
         public float EngageRange => engageRange;
 
+        public bool TryGetCameraCombatSnapshot(Vector3 playerPos, out CameraCombatActorSnapshot snapshot)
+        {
+            snapshot = default;
+            if (!isActiveAndEnabled || !gameObject.activeInHierarchy)
+            {
+                return false;
+            }
+
+            Vector3 focusPt = chassisPivot != null ? chassisPivot.position : transform.position;
+            CameraEnemyAwareness awareness = CameraEnemyAwareness.Unaware;
+            bool imminentThreat = false;
+            float urgency = 0f;
+            Vector3 threatPos = focusPt;
+
+            if (firingEnabled)
+            {
+                switch (currentState)
+                {
+                    case TestDroneState.Tracking:
+                        awareness = CameraEnemyAwareness.Aware;
+                        urgency = 0.22f;
+                        break;
+                    case TestDroneState.Windup:
+                        awareness = CameraEnemyAwareness.Attacking;
+                        float charge = Mathf.Clamp01(windupTimer / Mathf.Max(0.05f, windupDuration));
+                        urgency = Mathf.Lerp(0.45f, 0.90f, charge);
+                        imminentThreat = charge >= 0.45f;
+                        threatPos = focusPt;
+                        break;
+                    case TestDroneState.Bursting:
+                        awareness = CameraEnemyAwareness.Attacking;
+                        urgency = 0.85f;
+                        imminentThreat = true;
+                        threatPos = focusPt;
+                        break;
+                }
+            }
+
+            snapshot = new CameraCombatActorSnapshot
+            {
+                ActorTransform = transform,
+                FocusPoint = focusPt,
+                Velocity = Vector3.zero,
+                BodyRadius = 1.4f,
+                BodyHeight = 3.2f,
+                Awareness = awareness,
+                HasImminentThreat = imminentThreat,
+                ThreatUrgency01 = urgency,
+                ThreatWorldPos = threatPos,
+                IsBoss = false,
+                ActorId = GetInstanceID(),
+            };
+            return true;
+        }
+
         private void Awake()
         {
             anchorPosition = transform.position;
@@ -164,6 +228,162 @@ namespace Niko.DevGym
             if (playerTarget != null)
             {
                 lastPlayerPos = playerTarget.position;
+            }
+        }
+
+        private void OnEnable()
+        {
+            CameraCombatRegistry.Register(this);
+            DodgeThreatRegistry.Register(this);
+        }
+
+        private void OnDisable()
+        {
+            CameraCombatRegistry.Unregister(this);
+            DodgeThreatRegistry.Unregister(this);
+        }
+
+        public bool TryQueryPerfectDodgeWindow(Vector3 playerPos, float maxThreatRange, out DodgeThreatInfo threat)
+        {
+            threat = default;
+            PruneDeadMissiles();
+            if (activeMissiles.Count == 0) return false;
+
+            const float leadSec = 0.34f;
+            float corridorRadius = Mathf.Max(2.25f, missileNearMissRadius);
+            Vector3 chestPos = playerPos + Vector3.up * 1.05f;
+            float bestLead = float.PositiveInfinity;
+            TrackedMissile best = null;
+
+            for (int i = 0; i < activeMissiles.Count; i++)
+            {
+                TrackedMissile tm = activeMissiles[i];
+                if (tm == null || tm.Dodged || tm.Missile == null || !tm.Missile.IsActive) continue;
+
+                Vector3 vel = tm.Missile.Velocity;
+                float spd = vel.magnitude;
+                if (spd < 1f) continue;
+
+                Vector3 dir = vel / spd;
+                Vector3 toPlayer = chestPos - tm.Missile.transform.position;
+                float along = Vector3.Dot(toPlayer, dir);
+                float tImpact = along / spd;
+                if (tImpact < -0.05f || tImpact > leadSec) continue;
+
+                Vector3 closestOnRay = tm.Missile.transform.position + dir * Mathf.Max(0f, along);
+                float lateralDist = Vector3.Distance(closestOnRay, chestPos);
+                if (lateralDist > corridorRadius) continue;
+
+                if (tImpact < bestLead)
+                {
+                    bestLead = tImpact;
+                    best = tm;
+                }
+            }
+
+            if (best == null) return false;
+
+            threat = new DodgeThreatInfo
+            {
+                AttackId = best.AttackId,
+                ThreatWorldPos = best.Missile.transform.position,
+                PreferMirrorDodge = (best.AttackId & 1) == 0,
+                WindowProgress01 = 1f - Mathf.Clamp01(Mathf.Max(0f, bestLead) / leadSec),
+            };
+            return true;
+        }
+
+        public void NotifyAttackDodged(int attackId)
+        {
+            for (int i = 0; i < activeMissiles.Count; i++)
+            {
+                TrackedMissile tm = activeMissiles[i];
+                if (tm != null && tm.AttackId == attackId)
+                {
+                    tm.Dodged = true;
+                    return;
+                }
+            }
+        }
+
+        public bool TryQueryCounterableProjectile(Vector3 playerPos, float maxRange, out CounterProjectileInfo info)
+        {
+            info = default;
+            PruneDeadMissiles();
+            if (activeMissiles.Count == 0) return false;
+
+            const float counterLeadSec = 0.42f;
+            float corridorRadius = Mathf.Max(2.65f, missileNearMissRadius);
+            Vector3 chestPos = playerPos + Vector3.up * 1.05f;
+            float bestLead = float.PositiveInfinity;
+            TrackedMissile best = null;
+
+            for (int i = 0; i < activeMissiles.Count; i++)
+            {
+                TrackedMissile tm = activeMissiles[i];
+                if (tm == null || tm.Dodged || tm.Missile == null || !tm.Missile.CanBeCounterCaught) continue;
+
+                Vector3 vel = tm.Missile.Velocity;
+                float spd = vel.magnitude;
+                if (spd < 1f) continue;
+
+                Vector3 dir = vel / spd;
+                Vector3 toPlayer = chestPos - tm.Missile.transform.position;
+                float along = Vector3.Dot(toPlayer, dir);
+                float tImpact = along / spd;
+                if (tImpact < -0.05f || tImpact > counterLeadSec) continue;
+
+                Vector3 closestOnRay = tm.Missile.transform.position + dir * Mathf.Max(0f, along);
+                float lateralDist = Vector3.Distance(closestOnRay, chestPos);
+                if (lateralDist > corridorRadius) continue;
+
+                if (tImpact < bestLead)
+                {
+                    bestLead = tImpact;
+                    best = tm;
+                }
+            }
+
+            if (best == null) return false;
+
+            Vector3 aimPoint = chassisPivot != null
+                ? chassisPivot.position
+                : transform.position + Vector3.up * 1.6f;
+
+            info = new CounterProjectileInfo
+            {
+                AttackId = best.AttackId,
+                Projectile = best.Missile,
+                ShooterTransform = transform,
+                ShooterAimPoint = aimPoint,
+                ProjectileWorldPos = best.Missile.transform.position,
+                ReturnSpeed = Mathf.Max(46f, best.Missile.Speed * 1.45f),
+                WindowProgress01 = 1f - Mathf.Clamp01(Mathf.Max(0f, bestLead) / counterLeadSec),
+            };
+            return true;
+        }
+
+        public void NotifyProjectileCounterCaught(int attackId)
+        {
+            NotifyAttackDodged(attackId);
+            DevLog.Action("TestDrone", "MissileCounterCaught", $"attackId={attackId}");
+        }
+
+        public void NotifyCounterProjectileHit(int attackId, Vector3 hitPoint)
+        {
+            cooldownTimer = Mathf.Max(cooldownTimer, 0.85f);
+            DevLog.Action("TestDrone", "CounterHit", $"attackId={attackId} pos=({hitPoint.x:F2},{hitPoint.y:F2},{hitPoint.z:F2})");
+        }
+
+        private void PruneDeadMissiles()
+        {
+            for (int i = activeMissiles.Count - 1; i >= 0; i--)
+            {
+                TrackedMissile tm = activeMissiles[i];
+                if (tm == null || tm.Missile == null || !tm.Missile.IsActive)
+                {
+                    activeMissiles.RemoveAt(i);
+                }
             }
         }
 
@@ -217,6 +437,7 @@ namespace Niko.DevGym
                 return;
             }
 
+            PruneDeadMissiles();
             hoverTime += dt;
             recoilOffset = Mathf.MoveTowards(recoilOffset, 0f, recoilDistance * 3.4f * dt);
 
@@ -345,7 +566,19 @@ namespace Niko.DevGym
             Vector3 direction = launchVel.sqrMagnitude > 1e-6f ? launchVel.normalized : transform.forward;
 
             TestCubeMissile missile = SpawnMissileInstance(origin, direction);
-            missile.CanHitPlayerPredicate = CanMissileHitPlayerPredicate;
+            int attackId = ++nextAttackId;
+            TrackedMissile tracked = new() { AttackId = attackId, Missile = missile, Dodged = false };
+            activeMissiles.Add(tracked);
+
+            missile.CanHitPlayerPredicate = m =>
+            {
+                if (tracked.Dodged) return false;
+                if (playerLoco != null && playerLoco.State != null && playerLoco.State.IsEvadeInvulnerable)
+                {
+                    return false;
+                }
+                return CanMissileHitPlayerPredicate == null || CanMissileHitPlayerPredicate(m);
+            };
             missile.OnHitPlayer += HandleMissileHitPlayer;
             missile.OnNearMiss += HandleMissileNearMiss;
 

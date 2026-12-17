@@ -13,29 +13,39 @@ MonoBehaviour:
   m_Name: DefaultColossusBossConfig
   m_EditorClassIdentifier: Assembly-CSharp::Niko.Boss.ColossusBossConfig
   runSpeed: 3.1
-  attackRange: 3.65
-  pursuitStopDist: 2.65
+  attackRange: 1.89
+  pursuitStopDist: 1.6
   engageMaxRange: 14
   homeReturnDist: 0.4
   allowAttackLungeMovement: 0
   preSwingPushSpeed: 2.6
-  preSwingStopDist: 2.05
+  preSwingStopDist: 1.45
   idleTurnSpeedDeg: 72
   pursuitTurnSpeedDeg: 82
   windupTurnSpeedDeg: 38
   recoveryTurnSpeedDeg: 22
   yawAccelDegPerSec2: 220
   attackStartMaxAngleDeg: 42
-  giantAttackSpeedScale: 1.05
-  swingSpeedMultiplier: 1.32
-  punchDuration: 2.35
-  comboCooldown: 0.8
+  giantAttackSpeedScale: 1
+  swingSpeedMultiplier: 1
+  drill: 0
+  highWindup: 0.44
+  stompWindup: 0.64
+  slamWindup: 0.78
+  followUpWindupScale: 0.46
+  dodgeLead: 0.22
+  comboCooldown: 0.35
   enableSecondHit: 1
   colliderRadius: 0.85
   colliderHeight: 2.45
   lockOnFocusHeight: 1.65
-  hitCheckRadius: 1.25
-  hitVerticalTolerance: 1.15
+  highHeight: 1.66
+  eruptionDelay: 0.4
+  eruptionRadius: 1.15
+  spikeHeight: 2.15
+  spikeStone: {fileID: 2100000, guid: 39d57d94ab98b9e4c92558d2e475b3b6, type: 2}
+  fissureGlow: {fileID: 2100000, guid: 74de65fd458cffc49990610a077da0bc, type: 2}
+  clawRadius: 0.36
   hit1CameraShake: 0.25
   hit2CameraShake: 0.28
   smearLagWeight: 6.8

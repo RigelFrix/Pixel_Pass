@@ -289,7 +289,7 @@ namespace Niko.Locomotion
             state.LandingTier = NikoLandingTier.None;
             state.JumpFromGait = (state.GaitEvolved || state.GaitLevel >= 1.5f)
                 ? 2
-                : ((state.GaitLevel >= 0.5f || state.ShiftHeld) ? 1 : ((launchSpeed > 0.4f || hasInput) ? 0 : -1));
+                : ((state.GaitLevel >= 0.5f || state.SprintIntentActive) ? 1 : ((launchSpeed > 0.4f || hasInput) ? 0 : -1));
 
             state.JumpScale = library.modelToWorldScale;
             float apexScale = cfg.jumpApexScale > 0.1f ? cfg.jumpApexScale : state.JumpScale;
@@ -360,7 +360,7 @@ namespace Niko.Locomotion
                             (effectiveLandSpeed >= cfg.stopThreshold || preserveStopMomentum) &&
                             !hasLockTarget;
 
-            if (!hasLockTarget && hasMove && state.JumpFromGait >= 2 && state.ShiftHeld && (preserveRunGait || effectiveLandSpeed >= cfg.stopThreshold))
+            if (!hasLockTarget && hasMove && state.JumpFromGait >= 2 && state.SprintIntentActive && (preserveRunGait || effectiveLandSpeed >= cfg.stopThreshold))
             {
                 state.GaitEvolved = true;
                 state.EvolvedGraceT = 0.28f;
@@ -372,7 +372,7 @@ namespace Niko.Locomotion
                 state.RunEvolveT = cfg.sprintEvolveTime;
                 state.SpeedMeter = Mathf.Max(state.SpeedMeter, effectiveLandSpeed, state.JumpEntrySpeed * 0.90f, cfg.runSpeed * 0.92f);
             }
-            else if (hasMove && state.ShiftHeld && (preserveRunGait || effectiveLandSpeed >= cfg.RunGaitEnter))
+            else if (hasMove && state.SprintIntentActive && (preserveRunGait || effectiveLandSpeed >= cfg.RunGaitEnter))
             {
                 state.GaitEvolved = false;
                 state.RunEvolveT = 0f;
@@ -391,6 +391,7 @@ namespace Niko.Locomotion
             }
             else if (!hasMove && !landStop)
             {
+                state.DodgeDriveSprintActive = false;
                 state.GaitEvolved = false;
                 state.GaitLevel = 0f;
                 state.GaitTier = NikoGaitTier.Jog;
@@ -403,6 +404,7 @@ namespace Niko.Locomotion
             }
             else
             {
+                if (!hasMove) state.DodgeDriveSprintActive = false;
                 state.GaitEvolved = false;
                 state.GaitLevel = 0f;
                 state.GaitTier = NikoGaitTier.Jog;
@@ -412,7 +414,7 @@ namespace Niko.Locomotion
             }
 
             if (!chaining) state.AirVel = Vector3.zero;
-            state.WasSprinting = state.GaitEvolved && hasMove && state.ShiftHeld;
+            state.WasSprinting = state.GaitEvolved && hasMove && state.SprintIntentActive;
 
             if (landStop)
             {
@@ -429,7 +431,7 @@ namespace Niko.Locomotion
                     float p = poseInertia.MatchClipPhase(library, NikoClipId.Sprint, poseInertia.SnapshotQuats);
                     strideClock.SyncStridesFrom(NikoGaitTier.Sprint, p);
                 }
-                else if (state.GaitLevel >= 0.5f || state.ShiftHeld)
+                else if (state.GaitLevel >= 0.5f || state.SprintIntentActive)
                 {
                     float p = poseInertia.MatchClipPhase(library, NikoClipId.Run, poseInertia.SnapshotQuats);
                     strideClock.SyncStridesFrom(NikoGaitTier.Run, p);
@@ -742,7 +744,7 @@ namespace Niko.Locomotion
                     if (curSpd > 1.0f && dot < -0.25f) state.JumpAirBraked = true;
 
                     float maxAirSpd = isIdleJump ? cfg.idleAirSpeed : Mathf.Max(cfg.jogSpeed, state.JumpEntrySpeed);
-                    bool maintainFast = !isIdleJump && !isWalkJump && dot >= 0f && state.ShiftHeld && !state.JumpAirBraked;
+                    bool maintainFast = !isIdleJump && !isWalkJump && dot >= 0f && state.SprintIntentActive && !state.JumpAirBraked;
                     float alignedTarget = (isIdleJump || maintainFast)
                         ? maxAirSpd
                         : Mathf.Min(maxAirSpd, Mathf.Max(cfg.jogSpeed, curSpd));

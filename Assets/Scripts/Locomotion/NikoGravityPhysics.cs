@@ -168,7 +168,7 @@ namespace Niko.Locomotion
             state.FallEntrySpeed = state.SpeedMeter;
             state.FallFromGait = (state.GaitEvolved || state.GaitLevel >= 1.5f)
                 ? 2
-                : ((state.GaitLevel >= 0.5f || state.ShiftHeld) ? 1 : 0);
+                : ((state.GaitLevel >= 0.5f || state.SprintIntentActive) ? 1 : 0);
 
             Vector3 horizDir = state.MoveDir;
             horizDir.y = 0f;
@@ -199,7 +199,7 @@ namespace Niko.Locomotion
                     : 1f;
 
                 float maxAirSpd = Mathf.Max(cfg.jogSpeed, state.FallEntrySpeed);
-                bool keepFast = fastFall && dot >= 0f && state.ShiftHeld;
+                bool keepFast = fastFall && dot >= 0f && state.SprintIntentActive;
                 float alignedTarget = keepFast ? maxAirSpd : Mathf.Min(maxAirSpd, Mathf.Max(cfg.jogSpeed, curSpd));
                 float sideOrBackCap = Mathf.Lerp(
                     cfg.idleAirSpeed,

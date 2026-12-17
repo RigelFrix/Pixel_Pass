@@ -26,29 +26,19 @@ namespace Niko.Boss
         public Vector3 RightUpLeg;
         public Vector3 RightLeg;
         public Vector3 RightFoot;
-        public float RightHandScale;
-        public float LeftHandScale;
     }
 
     /// <summary>
-    /// Procedural Soulslike / Sekiro Stone Golem pose & joint articulation engine migrated 1:1
-    /// from RigelFrix.github.io (world-boss-anim.js).
-    ///
-    /// - Idle: monolithic stone-golem guard with planted lower body, slow tectonic heave & head scan
-    /// - Run: earth-shaking lumbering juggernaut charge with heavy weight shift & stomping stride
-    /// - Punch: planted-stance 2-hit claw combo (Hit 1 Right Claw 0.00..1.05s -> Hit 2 Left Claw 1.05..1.95s -> Recovery 1.95..2.45s)
-    ///   with uniform claw growth & reach extension strictly during high-velocity swing arcs.
-    ///
-    /// Uses rest-frame quaternion conjugation so Three.js glTF Euler poses map with 100% axis parity
-    /// into Unity regardless of Blender FBX bone roll.
+    /// Procedural idle, pursuit and committed attacks on the Colossus bind pose.
+    /// Root-space rotations preserve the imported rig's bone roll. The striking arm
+    /// is solved last so a single ground-relative arc works at either boss scale.
     /// </summary>
     public sealed class ColossusBossAnimator
     {
-        public const float DefaultPunchDuration = 2.45f;
         private const float BakedBossScale = 2.65f;
 
         // Planted lower-body stance shared by Idle & Punch (world-boss-anim.js PLANTED_LOWER_BODY)
-        private static readonly Vector3 PlantedHipsPos = new(0f, -0.026f, 0f);
+        private static readonly Vector3 PlantedHipsPos = new(0f, 0.01025f, 0f);
         private static readonly Vector3 PlantedHips = new(0.06f, -0.10f, 0f);
         private static readonly Vector3 PlantedLeftUpLeg = new(-0.22f, 0.05f, 0f);
         private static readonly Vector3 PlantedLeftLeg = new(0.36f, 0f, 0f);
@@ -65,8 +55,8 @@ namespace Niko.Boss
             public Quaternion RestInRootRot;
             public Quaternion InvRestInRootRot;
             public bool IsArmOrder;
-            public float ExtendMult;
-            public bool IsLeftExtend;
+            public Vector3 ChainPosition;
+            public Quaternion ChainRotation;
         }
 
         private readonly Dictionary<string, BoneBinding> bindings = new(24);
@@ -74,12 +64,12 @@ namespace Niko.Boss
         private BoneBinding hipsBinding;
         private BoneBinding rightHandBinding;
         private BoneBinding leftHandBinding;
-        private float currentRightScale = 1f;
-        private float currentLeftScale = 1f;
+        private Vector3 leftPalm, rightPalm;
 
         public bool IsBound => hipsBinding != null && hipsBinding.Bone != null;
         public Transform RightHandBone => rightHandBinding?.Bone;
         public Transform LeftHandBone => leftHandBinding?.Bone;
+        public Transform StompFoot => bindings.TryGetValue("LeftFoot", out var foot) ? foot.Bone : null;
         public Transform HeadBone => bindings.TryGetValue("Head", out BoneBinding b) ? b.Bone : null;
 
         public void Bind(Transform root)
@@ -89,9 +79,6 @@ namespace Niko.Boss
             hipsBinding = null;
             rightHandBinding = null;
             leftHandBinding = null;
-            currentRightScale = 1f;
-            currentLeftScale = 1f;
-
             if (root == null) return;
 
             Quaternion invRootRot = Quaternion.Inverse(root.rotation);
@@ -113,8 +100,6 @@ namespace Niko.Boss
                     RestInRootRot = restInRoot,
                     InvRestInRootRot = Quaternion.Inverse(restInRoot),
                     IsArmOrder = clean == "LeftArm" || clean == "RightArm" || clean == "LeftForeArm" || clean == "RightForeArm",
-                    ExtendMult = GetArmExtendMultiplier(clean),
-                    IsLeftExtend = clean.StartsWith("Left"),
                 };
                 bindings[clean] = b;
             }
@@ -122,14 +107,25 @@ namespace Niko.Boss
             bindings.TryGetValue("Hips", out hipsBinding);
             bindings.TryGetValue("RightHand", out rightHandBinding);
             bindings.TryGetValue("LeftHand", out leftHandBinding);
+            leftPalm = PalmOffset(LeftHandBone);
+            rightPalm = PalmOffset(RightHandBone);
+        }
+
+        // Measured from the wrist to the contact pad of the curled fingers in the bind mesh.
+        private Vector3 PalmOffset(Transform hand)
+        {
+            return hand == null ? Vector3.zero :
+                hand.InverseTransformVector(bossRoot.TransformVector(new Vector3(0f, -0.418f, 0.247f)));
+        }
+
+        public Vector3 Palm(bool left)
+        {
+            Transform hand = left ? LeftHandBone : RightHandBone;
+            return hand != null ? hand.TransformPoint(left ? leftPalm : rightPalm) : Vector3.zero;
         }
 
         public static ColossusBossPose ComputePose(
-            ColossusBossState state,
-            float time,
-            float runPhase,
-            float punchTime,
-            bool comboHit2 = true,
+            ColossusBossState state, float time, float runPhase,
             float turnPivotNorm = 0f,
             float turnStepPhase = 0f)
         {
@@ -176,118 +172,6 @@ namespace Niko.Boss
                 return pose;
             }
 
-            if (state == ColossusBossState.Punch)
-            {
-                float u = Mathf.Clamp(punchTime, 0f, DefaultPunchDuration);
-                ColossusBossPose idle = ComputePose(ColossusBossState.Idle, time, runPhase, 0f, comboHit2);
-
-                // HIT 1 TELEGRAPH WIND-UP (0.00 .. 0.40s)
-                if (u < 0.40f)
-                {
-                    float w = SmoothStep(u, 0f, 0.38f);
-                    float tremor = u > 0.26f ? Mathf.Sin(u * 55f) * 0.018f * SmoothStep(u, 0.26f, 0.40f) : 0f;
-
-                    pose.Spine = Vector3.Lerp(idle.Spine, new Vector3(-0.05f, -0.24f, -0.04f), w);
-                    pose.Spine1 = Vector3.Lerp(idle.Spine1, new Vector3(-0.04f, -0.26f, -0.03f), w);
-                    pose.Spine2 = Vector3.Lerp(idle.Spine2, new Vector3(0.02f, -0.28f + tremor, 0f), w);
-                    pose.Neck = Vector3.Lerp(idle.Neck, new Vector3(0.03f, 0.28f, 0f), w);
-                    pose.Head = Vector3.Lerp(idle.Head, new Vector3(0.03f, 0.32f, 0f), w);
-
-                    pose.LeftShoulder = Vector3.Lerp(idle.LeftShoulder, new Vector3(0f, 0f, 0.06f), w);
-                    pose.LeftArm = Vector3.Lerp(idle.LeftArm, new Vector3(-0.28f, -0.20f, 0.24f), w);
-                    pose.LeftForeArm = Vector3.Lerp(idle.LeftForeArm, new Vector3(-0.48f, 0f, 0.14f), w);
-                    pose.RightShoulder = Vector3.Lerp(idle.RightShoulder, new Vector3(0f, -0.24f, -0.10f), w);
-                    pose.RightArm = Vector3.Lerp(idle.RightArm, new Vector3(0.08f, -0.86f + tremor, -1.18f), w);
-                    pose.RightForeArm = Vector3.Lerp(idle.RightForeArm, new Vector3(-0.06f, 0f, -0.04f), w);
-                    pose.RightHand = Vector3.Lerp(idle.RightHand, new Vector3(0f, 0f, -0.06f), w);
-                    return pose;
-                }
-
-                // HIT 1 EXPLOSIVE RIGHT CLAW SWEEP & LEFT COIL PREP (0.40 .. 1.05s)
-                if (u < 1.05f)
-                {
-                    float rawS = Mathf.Clamp01((u - 0.40f) / 0.22f);
-                    float whip = 1f - Mathf.Pow(1f - rawS, 2.5f);
-                    float shudder = (u > 0.60f && u < 0.76f)
-                        ? Mathf.Sin((u - 0.60f) * 48f) * 0.025f * (1f - (u - 0.60f) / 0.16f)
-                        : 0f;
-
-                    pose.Spine = new Vector3(Mathf.Lerp(-0.05f, 0.14f, whip), Mathf.Lerp(-0.24f, 0.23f, whip), Mathf.Lerp(-0.04f, 0.05f, whip));
-                    pose.Spine1 = new Vector3(Mathf.Lerp(-0.04f, 0.13f, whip), Mathf.Lerp(-0.26f, 0.25f, whip), Mathf.Lerp(-0.03f, 0.03f, whip));
-                    pose.Spine2 = new Vector3(Mathf.Lerp(0.02f, 0.15f, whip), Mathf.Lerp(-0.28f, 0.29f + shudder, whip), 0f);
-                    pose.Neck = new Vector3(Mathf.Lerp(0.03f, -0.10f, whip), Mathf.Lerp(0.28f, -0.26f, whip), 0f);
-                    pose.Head = new Vector3(Mathf.Lerp(0.03f, -0.10f, whip), Mathf.Lerp(0.32f, -0.30f, whip), 0f);
-
-                    pose.RightShoulder = new Vector3(0f, Mathf.Lerp(-0.24f, 0.34f, whip), Mathf.Lerp(-0.06f, 0.02f, whip));
-                    pose.RightArm = new Vector3(Mathf.Lerp(0.08f, 0.04f, whip), Mathf.Lerp(-0.86f, 1.48f + shudder, whip), Mathf.Lerp(-1.18f, -1.12f, whip));
-                    pose.RightForeArm = new Vector3(Mathf.Lerp(-0.06f, 0.02f, whip), 0f, Mathf.Lerp(-0.04f, 0f, whip));
-                    pose.RightHand = new Vector3(0f, 0f, Mathf.Lerp(-0.06f, -0.04f, whip));
-
-                    float leftPrep = comboHit2 ? SmoothStep(u, 0.62f, 1.05f) : 0f;
-                    float leftTremor = (comboHit2 && u > 0.88f) ? Mathf.Sin(u * 55f) * 0.016f * SmoothStep(u, 0.88f, 1.05f) : 0f;
-                    pose.LeftShoulder = new Vector3(0f, Mathf.Lerp(0f, 0.24f, leftPrep), Mathf.Lerp(0.06f, 0.10f, leftPrep));
-                    pose.LeftArm = new Vector3(Mathf.Lerp(-0.28f, 0.08f, leftPrep), Mathf.Lerp(-0.20f, 0.86f + leftTremor, leftPrep), Mathf.Lerp(0.24f, 1.18f, leftPrep));
-                    pose.LeftForeArm = new Vector3(Mathf.Lerp(-0.48f, -0.06f, leftPrep), 0f, Mathf.Lerp(0.14f, 0.04f, leftPrep));
-                    pose.LeftHand = new Vector3(0f, 0f, Mathf.Lerp(0f, 0.06f, leftPrep));
-
-                    float grow = SmoothStep(u, 0.40f, 0.46f);
-                    float shrink = 1f - SmoothStep(u, 0.50f, 0.58f);
-                    pose.RightHandScale = grow * shrink;
-                    return pose;
-                }
-
-                // HIT 2 MIRROR LEFT CLAW SWEEP (1.05 .. 1.95s)
-                if (comboHit2 && u < 1.95f)
-                {
-                    float rawS2 = Mathf.Clamp01((u - 1.05f) / 0.22f);
-                    float whip2 = 1f - Mathf.Pow(1f - rawS2, 2.5f);
-                    float shudder2 = (u > 1.25f && u < 1.41f)
-                        ? Mathf.Sin((u - 1.25f) * 48f) * 0.025f * (1f - (u - 1.25f) / 0.16f)
-                        : 0f;
-
-                    pose.Spine = new Vector3(Mathf.Lerp(-0.05f, 0.14f, whip2), Mathf.Lerp(0.24f, -0.23f, whip2), Mathf.Lerp(0.04f, -0.05f, whip2));
-                    pose.Spine1 = new Vector3(Mathf.Lerp(-0.04f, 0.13f, whip2), Mathf.Lerp(0.26f, -0.25f, whip2), Mathf.Lerp(0.03f, -0.03f, whip2));
-                    pose.Spine2 = new Vector3(Mathf.Lerp(0.02f, 0.15f, whip2), Mathf.Lerp(0.28f, -0.29f - shudder2, whip2), 0f);
-                    pose.Neck = new Vector3(Mathf.Lerp(0.03f, -0.10f, whip2), Mathf.Lerp(-0.28f, 0.26f, whip2), 0f);
-                    pose.Head = new Vector3(Mathf.Lerp(0.03f, -0.10f, whip2), Mathf.Lerp(-0.32f, 0.30f, whip2), 0f);
-
-                    pose.LeftShoulder = new Vector3(0f, Mathf.Lerp(0.24f, -0.34f, whip2), Mathf.Lerp(0.06f, -0.02f, whip2));
-                    pose.LeftArm = new Vector3(Mathf.Lerp(0.08f, 0.04f, whip2), Mathf.Lerp(0.86f, -1.48f - shudder2, whip2), Mathf.Lerp(1.18f, 1.12f, whip2));
-                    pose.LeftForeArm = new Vector3(Mathf.Lerp(-0.06f, 0.02f, whip2), 0f, Mathf.Lerp(0.04f, 0f, whip2));
-                    pose.LeftHand = new Vector3(0f, 0f, Mathf.Lerp(0.06f, 0.04f, whip2));
-
-                    pose.RightShoulder = new Vector3(0f, Mathf.Lerp(0.34f, -0.16f, whip2), Mathf.Lerp(0.02f, -0.04f, whip2));
-                    pose.RightArm = new Vector3(Mathf.Lerp(0.04f, -0.26f, whip2), Mathf.Lerp(1.48f, 0.18f, whip2), Mathf.Lerp(-1.12f, -0.28f, whip2));
-                    pose.RightForeArm = new Vector3(Mathf.Lerp(0.02f, -0.46f, whip2), 0f, -0.14f);
-                    pose.RightHand = Vector3.zero;
-
-                    float grow2 = SmoothStep(u, 1.05f, 1.11f);
-                    float shrink2 = 1f - SmoothStep(u, 1.15f, 1.23f);
-                    pose.LeftHandScale = grow2 * shrink2;
-                    return pose;
-                }
-
-                // FINAL RECOVERY (1.95 .. 2.45s)
-                float recStart = comboHit2 ? 1.95f : 1.05f;
-                float rec = SmoothStep(u, recStart, DefaultPunchDuration);
-                ColossusBossPose follow = ComputePose(ColossusBossState.Punch, time, runPhase, recStart - 0.01f, comboHit2);
-
-                pose.Spine = Vector3.Lerp(follow.Spine, idle.Spine, rec);
-                pose.Spine1 = Vector3.Lerp(follow.Spine1, idle.Spine1, rec);
-                pose.Spine2 = Vector3.Lerp(follow.Spine2, idle.Spine2, rec);
-                pose.Neck = Vector3.Lerp(follow.Neck, idle.Neck, rec);
-                pose.Head = Vector3.Lerp(follow.Head, idle.Head, rec);
-                pose.LeftShoulder = Vector3.Lerp(follow.LeftShoulder, idle.LeftShoulder, rec);
-                pose.LeftArm = Vector3.Lerp(follow.LeftArm, idle.LeftArm, rec);
-                pose.LeftForeArm = Vector3.Lerp(follow.LeftForeArm, idle.LeftForeArm, rec);
-                pose.LeftHand = Vector3.Lerp(follow.LeftHand, idle.LeftHand, rec);
-                pose.RightShoulder = Vector3.Lerp(follow.RightShoulder, idle.RightShoulder, rec);
-                pose.RightArm = Vector3.Lerp(follow.RightArm, idle.RightArm, rec);
-                pose.RightForeArm = Vector3.Lerp(follow.RightForeArm, idle.RightForeArm, rec);
-                pose.RightHand = Vector3.Lerp(follow.RightHand, idle.RightHand, rec);
-                return pose;
-            }
-
             // DEFAULT: IDLE (slow tectonic heave, ominous head scan & optional heavy giant turn-in-place pivot steps)
             float heave = Mathf.Sin(time * 1.25f);
             float scan = Mathf.Sin(time * 0.65f);
@@ -325,6 +209,141 @@ namespace Niko.Boss
             return pose;
         }
 
+        // Keep the outgoing pose across the hand change. Blend into the next
+        // loaded pose directly, without passing through the idle guard.
+        public void CaptureFollowThrough()
+        {
+            foreach (var b in bindings.Values)
+            {
+                b.ChainPosition = b.Bone.localPosition;
+                b.ChainRotation = b.Bone.localRotation;
+            }
+        }
+
+        public void ApplyStrike(in RegentStrike strike, float t, float time, float reach, float scale,
+            float dt, float headPitch, float headYaw)
+        {
+            if (!IsBound) return;
+            var pose = ComputePose(ColossusBossState.Idle, time, 0f);
+            float weight = strike.Weight(t);
+            float u = strike.SwingProgress(t);
+            float side = strike.Left ? -1f : 1f;
+            float tension = Mathf.Clamp01(t / strike.Windup);
+            // Shoulders break first. The wrist catches up through centre, then the ribcage
+            // rebounds against the planted hips while the striking arm carries through.
+            float drive = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(strike.Windup - 0.055f, strike.Impact + 0.04f, t));
+            float recoil = Mathf.Sin(Mathf.Clamp01((t - strike.ReleaseEnd) / 0.16f) * Mathf.PI);
+            float fall = Mathf.SmoothStep(0f, 1f, u * u);
+            float twist = side * (Mathf.Lerp(-1.01f, 1.18f, drive) - 0.21f * recoil);
+            float pitch = 0.19f + 0.46f * drive + 0.16f * Mathf.Sin(u * Mathf.PI) - 0.12f * recoil;
+            float bank = side * Mathf.Lerp(strike.Rake ? 0.45f : 0.16f, strike.Rake ? -0.38f : -0.13f, drive);
+            if (strike.Stomp)
+            {
+                float knee = weight * (1f - fall);
+                // Shift onto the right leg, chamber the left knee high, then hammer it down.
+                pose.LeftUpLeg.x -= 1.62f * knee;
+                pose.LeftLeg.x += 1.78f * knee;
+                pose.LeftFoot.x -= 0.16f * knee;
+                pitch = Mathf.Lerp(-0.18f, 0.86f, fall) - 0.22f * recoil;
+                twist = Mathf.Lerp(0.36f, -0.43f, fall);
+                bank = 0.34f * knee;
+            }
+            else if (strike.Slam)
+            {
+                twist = bank = 0f;
+                pitch = Mathf.Lerp(-0.46f, 1.37f, fall) - 0.17f * recoil;
+            }
+            else
+            {
+                float shoulder = side * weight * Mathf.Lerp(-0.27f, 0.37f, drive);
+                pose.RightShoulder.y += shoulder;
+                pose.LeftShoulder.y += shoulder;
+            }
+            Vector3 bend = new(pitch, twist, bank);
+            pose.Spine = Vector3.Lerp(pose.Spine, bend * 0.33f, weight);
+            pose.Spine1 = Vector3.Lerp(pose.Spine1, bend * 0.34f, weight);
+            pose.Spine2 = Vector3.Lerp(pose.Spine2, bend * 0.33f, weight);
+            pose.Neck = Vector3.Lerp(pose.Neck, -bend * 0.32f, weight);
+            pose.Head = Vector3.Lerp(pose.Head, -bend * 0.48f, weight);
+            // Settle from the pursuit stride before committing to the exact strike arc.
+            float entry = strike.FollowUp ? 1f : Mathf.Clamp01(t / 0.12f);
+            ApplyPose(pose, entry < 1f ? 26f / (1f - entry) : 0f, dt, true, headPitch, headYaw);
+            // Never feed an IK result into the next stride blend.
+            if (entry < 1f) return;
+            if (!strike.FollowUp) weight *= Mathf.SmoothStep(0f, 1f, (t - 0.12f) / 0.13f);
+
+            if (strike.Stomp)
+            {
+                SolveArm(true, new Vector3(-1.12f, Mathf.Lerp(1.36f, 0.55f, fall), -0.38f) * scale, weight);
+                SolveArm(false, new Vector3(0.87f, Mathf.Lerp(2.39f, 0.69f, fall), 1.06f) * scale, weight);
+            }
+            else if (strike.Slam)
+            {
+                // Gather both hands above the crest, then fold the whole spine over the impact.
+                float y = Mathf.Lerp((2.87f + 0.19f * tension) * scale, strike.Height, fall);
+                float forward = Mathf.Lerp(0.46f * scale, reach, Mathf.SmoothStep(0f, 1f, u * 1.6f));
+                float separation = Mathf.Lerp(0.44f, 0.21f, fall) * scale;
+                SolveArm(false, new Vector3(separation, y, forward), weight);
+                SolveArm(true, new Vector3(-separation, y, forward), weight);
+            }
+            else
+            {
+                float angle = strike.SweepAngle(t) * Mathf.Deg2Rad;
+                float extend = Mathf.SmoothStep(0f, 1f, u * 3f);
+                float distance = Mathf.Lerp(1.54f * scale, reach, extend);
+                float lift = (0.68f + 0.28f * tension) * scale;
+                float y = strike.Rake
+                    ? Mathf.Lerp(2.65f * scale - 0.69f, strike.Height, Mathf.SmoothStep(0f, 1f, 2f * u))
+                        + Mathf.SmoothStep(0.69f, -0.69f, u)
+                    : strike.Height + lift * (1f - extend);
+                SolveArm(strike.Left, new Vector3(Mathf.Sin(angle) * distance, y, Mathf.Cos(angle) * distance), weight);
+                SolveArm(!strike.Left, new Vector3(-side * 1.14f, 1.26f + 0.29f * drive, 0.91f - 1.56f * drive) * scale, weight);
+            }
+
+            if (strike.FollowUp && t < strike.Windup * 0.78f)
+            {
+                float blend = Mathf.SmoothStep(0f, 1f, t / (strike.Windup * 0.78f));
+                foreach (var b in bindings.Values)
+                {
+                    b.Bone.SetLocalPositionAndRotation(
+                        Vector3.Lerp(b.ChainPosition, b.Bone.localPosition, blend),
+                        Quaternion.Slerp(b.ChainRotation, b.Bone.localRotation, blend));
+                }
+            }
+        }
+
+        // Analytic two-link IK to the palm, with the elbow outside the chest.
+        // Keep a bounded amount of the original golem's telescoping stone-arm reach.
+        private void SolveArm(bool left, Vector3 goal, float weight)
+        {
+            Transform hand = left ? LeftHandBone : RightHandBone;
+            if (hand == null || !bindings.TryGetValue(left ? "LeftArm" : "RightArm", out var arm) ||
+                !bindings.TryGetValue(left ? "LeftForeArm" : "RightForeArm", out var fore)) return;
+            Transform a = arm.Bone, b = fore.Bone;
+            Vector3 target = Vector3.Lerp(Palm(left), bossRoot.position + bossRoot.rotation * goal, weight);
+            Vector3 aim = target - a.position;
+            float upper = Vector3.Distance(a.position,b.position);
+            float lower = Vector3.Distance(b.position,Palm(left));
+            if (upper < 0.001f || lower < 0.001f || aim.sqrMagnitude < 0.0001f || weight <= 0f) return;
+            // The palm offset itself does not telescope. Solve for extension of just the two links.
+            float links = upper + Vector3.Distance(b.position, hand.position);
+            float stretch = Mathf.Clamp(1f + (aim.magnitude / 0.985f - upper - lower) / links, 1f, 1.64f);
+            b.localPosition *= stretch;
+            hand.localPosition *= stretch;
+            upper *= stretch;
+            lower = Vector3.Distance(b.position, Palm(left));
+            float d = Mathf.Clamp(aim.magnitude, Mathf.Abs(upper - lower) + 0.001f, upper + lower - 0.001f);
+            Vector3 dir = aim.normalized;
+            float along = (upper*upper - lower*lower + d*d) / (2f*d);
+            Vector3 pole = bossRoot.rotation * new Vector3(left ? -1f : 1f, 0.32f, -0.85f);
+            Vector3 outward = Vector3.ProjectOnPlane(pole, dir).normalized;
+            Vector3 elbow = dir * along + outward * Mathf.Sqrt(Mathf.Max(0f, upper*upper - along*along));
+            float blend = Mathf.SmoothStep(0f, 1f, weight * 3f);
+            a.rotation = Quaternion.Slerp(a.rotation, Quaternion.FromToRotation(b.position-a.position, elbow) * a.rotation, blend);
+            Vector3 end = a.position + dir*d;
+            b.rotation = Quaternion.Slerp(b.rotation, Quaternion.FromToRotation(Palm(left)-b.position, end-b.position) * b.rotation, blend);
+        }
+
         public void ApplyPose(
             in ColossusBossPose pose,
             float dampRate,
@@ -344,7 +363,7 @@ namespace Niko.Boss
                 Vector3 rootOffset = new Vector3(-pose.HipsPos.x, pose.HipsPos.y, pose.HipsPos.z) * BakedBossScale;
                 Transform hipsParent = hipsBinding.Bone.parent;
                 Vector3 localOffset = hipsParent != null && bossRoot != null
-                    ? hipsParent.InverseTransformVector(bossRoot.TransformDirection(rootOffset))
+                    ? hipsParent.InverseTransformVector(bossRoot.TransformVector(rootOffset))
                     : rootOffset;
                 hipsBinding.Bone.localPosition = Vector3.Lerp(
                     hipsBinding.Bone.localPosition,
@@ -352,29 +371,12 @@ namespace Niko.Boss
                     alpha);
             }
 
-            // Reach extension along active swing arm (ARM_EXTEND_SCALES)
-            float extR = pose.RightHandScale;
-            float extL = pose.LeftHandScale;
-            foreach (KeyValuePair<string, BoneBinding> kv in bindings)
+            // Remove last frame's arm extension before solving the new pose.
+            foreach (var pair in bindings)
             {
-                BoneBinding b = kv.Value;
-                if (b.Bone == null || b.ExtendMult <= 0f) continue;
-                float ext = b.IsLeftExtend ? extL : extR;
-                float s = 1f + ext * b.ExtendMult;
-                b.Bone.localPosition = Vector3.Lerp(b.Bone.localPosition, b.RestLocalPos * s, alpha);
-            }
-
-            // Uniform hand/claw growth during high-speed sweep arcs
-            float scaleAlpha = dampRate <= 0f ? 1f : 1f - Mathf.Exp(-Mathf.Max(dampRate, 36f) * safeDt);
-            if (rightHandBinding?.Bone != null)
-            {
-                currentRightScale = Mathf.Lerp(currentRightScale, 1f + extR * 0.58f, scaleAlpha);
-                rightHandBinding.Bone.localScale = Vector3.one * currentRightScale;
-            }
-            if (leftHandBinding?.Bone != null)
-            {
-                currentLeftScale = Mathf.Lerp(currentLeftScale, 1f + extL * 0.58f, scaleAlpha);
-                leftHandBinding.Bone.localScale = Vector3.one * currentLeftScale;
+                BoneBinding b = pair.Value;
+                if (b.IsArmOrder || b == leftHandBinding || b == rightHandBinding)
+                    b.Bone.localPosition = b.RestLocalPos;
             }
 
             // Apply all 20 procedural joint rotations in rest-conjugated boss-root axes
@@ -441,14 +443,6 @@ namespace Niko.Boss
             return yxzOrder ? (qy * qx * qz) : (qx * qy * qz);
         }
 
-        private static float SmoothStep(float x, float edge0, float edge1)
-        {
-            if (x <= edge0) return 0f;
-            if (x >= edge1) return 1f;
-            float t = (x - edge0) / (edge1 - edge0);
-            return t * t * (3f - 2f * t);
-        }
-
         private static string StripMixamo(string name)
         {
             if (name.StartsWith("mixamorig:")) return name.Substring(10);
@@ -487,22 +481,5 @@ namespace Niko.Boss
             }
         }
 
-        private static float GetArmExtendMultiplier(string name)
-        {
-            switch (name)
-            {
-                case "RightArm":
-                case "LeftArm":
-                    return 0.18f;
-                case "RightForeArm":
-                case "LeftForeArm":
-                    return 0.32f;
-                case "RightHand":
-                case "LeftHand":
-                    return 0.36f;
-                default:
-                    return 0f;
-            }
-        }
     }
 }

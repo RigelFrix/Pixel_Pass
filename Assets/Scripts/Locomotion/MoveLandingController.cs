@@ -147,7 +147,7 @@ namespace Niko.Locomotion
                 state.MedLandSlideVel = Vector3.zero;
             }
 
-            ZeroLocomotionSpeeds(preserveRun: fromGait >= 1 && state.ShiftHeld);
+            ZeroLocomotionSpeeds(preserveRun: fromGait >= 1 && state.SprintIntentActive);
 
             float strength = Mathf.Clamp(Mathf.Max((impactVy - 8.5f) / 4.5f, (netDrop - 1.3f) / 1.8f), 0.65f, 1.25f);
             cameraImpulse?.AddVerticalImpact(cfg.mediumLandCameraPunch * strength);
@@ -222,7 +222,7 @@ namespace Niko.Locomotion
             state.MedLandSlideVel = Vector3.zero;
 
             poseInertia.CaptureLive(rig);
-            if (wasMedium && hasInput && state.ShiftHeld)
+            if (wasMedium && hasInput && state.SprintIntentActive)
             {
                 state.GaitLevel = Mathf.Max(state.GaitLevel, 1f);
                 state.GaitTier = NikoGaitTier.Run;
@@ -371,6 +371,7 @@ namespace Niko.Locomotion
             state.WasSprinting = false;
             if (!preserveRun)
             {
+                state.DodgeDriveSprintActive = false;
                 state.GaitLevel = 0f;
                 state.GaitTier = NikoGaitTier.Jog;
                 state.GaitSprint = false;

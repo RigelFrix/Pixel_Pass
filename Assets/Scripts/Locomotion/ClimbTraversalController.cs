@@ -813,6 +813,7 @@ namespace Niko.Locomotion
 
         private void ResetGaitToJog(float speed)
         {
+            state.DodgeDriveSprintActive = false;
             state.GaitEvolved = false;
             state.EvolvedGraceT = 0f;
             state.RunEvolveT = 0f;
