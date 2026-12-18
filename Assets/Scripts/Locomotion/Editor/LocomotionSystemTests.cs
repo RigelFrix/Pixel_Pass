@@ -5274,12 +5274,13 @@ namespace Niko.Locomotion.Editor
             GameObject bulletGo = new("CounterTestBullet");
             try
             {
-                counterClip.SetCurve("Hips", typeof(Transform), "localPosition.y", AnimationCurve.Linear(0f, 0.56f, 0.8167f, 0.50f));
+                counterClip.SetCurve("Hips", typeof(Transform), "localPosition.y", AnimationCurve.Linear(0f, 0.50f, 0.9833f, 0.50f));
                 lib.perfectCounterThrow = counterClip;
-                lib.perfectCounterThrowLastFrame = 49;
-                lib.perfectCounterThrowCatchFrame = 4;
-                lib.perfectCounterThrowReleaseFrame = 28;
-                lib.perfectCounterThrowCancelFrame = 40;
+                lib.perfectCounterThrowMirror = counterClip;
+                lib.perfectCounterThrowLastFrame = 59;
+                lib.perfectCounterThrowCatchFrame = 8;
+                lib.perfectCounterThrowReleaseFrame = 36;
+                lib.perfectCounterThrowCancelFrame = 50;
 
                 NikoLocoState state = new();
                 PoseInertiaBridge inertia = new();
@@ -5326,6 +5327,7 @@ namespace Niko.Locomotion.Editor
                     ShooterTransform = shooterGo.transform,
                     ShooterAimPoint = new Vector3(0f, 1.8f, 16f),
                     ProjectileWorldPos = missile.WorldPosition,
+                    ProjectileSurfaceRadius = missile.SurfaceRadius,
                     ReturnSpeed = 58f,
                     WindowProgress01 = 0.75f,
                 };
@@ -5371,12 +5373,15 @@ namespace Niko.Locomotion.Editor
                 Assert.IsTrue(NikoPerfectCounterController.IsEligibleAerialState(state),
                     "Mid-air Aerial Evade must allow aerial counterattack.");
 
-                // 0b. Two-requirement directional side-dodge checks (bullet approaches along -Z at x=0):
+                // 0b. Directional input & flank-area checks (bullet approaches along -Z at x=0):
                 playerGo.transform.position = new Vector3(0f, 1.2f, 0f);
                 Assert.IsFalse(counter.TryStart(null, playerGo.transform, threat, info, Vector3.zero),
-                    "Req 1: Neutral input (no side dodge direction) must NOT trigger side counterattack.");
-                Assert.IsFalse(counter.TryStart(null, playerGo.transform, threat, info, Vector3.forward),
-                    "Req 1: Pure head-on forward input (no lateral component) must NOT trigger side counterattack.");
+                    "Req 1: Neutral input (no WASD direction) must NOT trigger directional counterattack.");
+                Assert.IsTrue(NikoPerfectCounterController.TryResolveDirectionalFlankDodge(
+                    new Vector3(0.3f, 1.2f, 0f), Vector3.forward, Vector3.forward, in info,
+                    out _, out _, out float fwdSign, out _, out _, out _),
+                    "All 4 primary WASD directions (including forward W) must resolve cleanly onto the safe flank.");
+                Assert.Greater(fwdSign, 0f, "Camera-aligned W from right-biased position must pick safe right flank without crossing.");
 
                 // Req 2: Far on left side (x=-1.8) pressing RIGHT crosses head-on through the bullet -> REJECT!
                 Assert.IsFalse(NikoPerfectCounterController.TryResolveDirectionalFlankDodge(
@@ -5393,7 +5398,7 @@ namespace Niko.Locomotion.Editor
                 Assert.Less(leftEvadeDir.x, -0.9f);
                 Assert.Less(leftTarget.x, -0.9f, "Left dodge must place Niko on the LEFT side of the projectile.");
 
-                // 1. Start Aerial Perfect Counterattack with RIGHT input -> dodges RIGHT (+X), catches flank, spins CCW & throws!
+                // 1. Start Aerial Perfect Counterattack with RIGHT input -> claims interception WITHOUT stopping/warping bullet!
                 Assert.IsTrue(counter.TryStart(null, playerGo.transform, threat, info, Vector3.right));
                 Assert.IsTrue(state.CounterAttacking);
                 Assert.IsFalse(state.CounterMirror, "Right input must play unmirrored RightHand CCW spin.");
@@ -5402,18 +5407,26 @@ namespace Niko.Locomotion.Editor
                 Assert.IsTrue(state.IsEvadeInvulnerable);
                 Assert.IsTrue(state.HasPerfectDodgeFollowUp);
                 Assert.IsTrue(counterEventFired, "Perfect Counterattack must notify PerfectDodgeVfxDirector.");
-                Assert.IsTrue(missile.IsCounterCaught, "Incoming bullet must immediately lock into caught state.");
+                Assert.IsTrue(missile.IsCounterIntercepting, "At TryStart, bullet must enter non-stopping interception (NOT frozen catch).");
+                Assert.IsFalse(missile.IsCounterCaught, "Bullet must NOT snap/freeze into caught state before physical flank contact.");
+                Assert.AreEqual(40f, missile.Velocity.magnitude, 0.1f, "Incoming bullet speed must remain 100% unaltered at TryStart.");
                 Assert.AreEqual(77, threat.LastCaughtAttackId);
-                Assert.Greater(state.VelY, 5.0f, "Aerial counter must keep Niko cleanly buoyed in the air.");
 
-                // 2. Step through real-flight intercept (bullet stays strictly on its straight line x==0 until caught!),
-                //    540-deg CCW tangential spin, forehand whip-throw release (f26), and backward recoil!
-                bool sawPeakAir = false;
+                // 2. Step through real-flight intercept (bullet stays at 100% unaltered 40 m/s on x==0 until contact!),
+                //    coupled 540-deg CCW spin (zero speed drop to 0!), exact-position release, and backward recoil!
                 bool sawPreCatchStraightFlight = false;
-                float zAtRelease = 0f;
-                float minZAfterRelease = 0f;
+                bool sawSpin = false;
+                float minSpinSpeed = float.PositiveInfinity;
+                float minSpinCubeY = float.PositiveInfinity;
+                float maxSpinCubeY = float.NegativeInfinity;
+                Vector3 lastSpinBulletPos = Vector3.zero;
+                Vector3 releasedAtPos = Vector3.zero;
+                float xAtRelease = 0f;
+                float maxXAfterRelease = 0f;
                 bool stillCountering = true;
-                for (int i = 0; i < 110 && stillCountering; i++)
+                counter.OnCounterThrowReleased += (pos, _) => releasedAtPos = pos;
+
+                for (int i = 0; i < 160 && stillCountering; i++)
                 {
                     bool wasReleased = state.CounterReleased;
                     stillCountering = counter.Step(
@@ -5427,21 +5440,37 @@ namespace Niko.Locomotion.Editor
                         y => { Vector3 p = playerGo.transform.position; p.y = y; playerGo.transform.position = p; });
                     counter.ApplyPostPose(null, playerGo.transform, null, 1f / 60f);
 
+                    // Player clicks LMB inside the timed accelerating release window
+                    if (counter.IsReleaseWindowOpen && state.CounterReleaseWindowProgress01 >= 0.85f)
+                    {
+                        Assert.IsTrue(counter.TryTriggerTimedRelease(null, playerGo.transform), "Clicking inside release window must trigger throw.");
+                    }
+
                     if (!state.CounterCaught)
                     {
                         sawPreCatchStraightFlight = true;
-                        Assert.Less(Mathf.Abs(missile.WorldPosition.x), 0.02f,
+                        Assert.Less(Mathf.Abs(missile.WorldPosition.x), 0.005f,
                             "Before flank contact, bullet must fly straight along its true incoming line with ZERO magnetic pull!");
+                        Assert.AreEqual(40f, missile.Velocity.magnitude, 0.2f,
+                            "Before flank contact, bullet must retain its exact unmodified incoming speed!");
                     }
-                    if (playerGo.transform.position.y > 0.6f) sawPeakAir = true;
+                    else if (!state.CounterReleased)
+                    {
+                        sawSpin = true;
+                        lastSpinBulletPos = missile.WorldPosition;
+                        minSpinSpeed = Mathf.Min(minSpinSpeed, missile.Velocity.magnitude);
+                        minSpinCubeY = Mathf.Min(minSpinCubeY, missile.WorldPosition.y);
+                        maxSpinCubeY = Mathf.Max(maxSpinCubeY, missile.WorldPosition.y);
+                    }
+
                     if (!wasReleased && state.CounterReleased)
                     {
-                        zAtRelease = playerGo.transform.position.z;
-                        minZAfterRelease = zAtRelease;
+                        xAtRelease = playerGo.transform.position.x;
+                        maxXAfterRelease = xAtRelease;
                     }
                     if (state.CounterReleased)
                     {
-                        minZAfterRelease = Mathf.Min(minZAfterRelease, playerGo.transform.position.z);
+                        maxXAfterRelease = Mathf.Max(maxXAfterRelease, playerGo.transform.position.x);
                     }
                     if (missile.IsActive)
                     {
@@ -5450,11 +5479,15 @@ namespace Niko.Locomotion.Editor
                 }
 
                 Assert.IsTrue(sawPreCatchStraightFlight, "Intercept phase must let the bullet travel straight along its incoming line.");
+                Assert.IsTrue(sawSpin, "Counterattack must execute coupled orbital spin phase.");
+                Assert.Greater(minSpinSpeed, 15f, "Projectile speed must remain continuous throughout the spin (never drop to 0).");
+                Assert.Greater(maxSpinCubeY - minSpinCubeY, 1.0f, "Diagonal 42-deg swing must produce clear vertical height travel.");
+                Assert.Less(Vector3.Distance(lastSpinBulletPos, releasedAtPos), 0.95f,
+                    "Release must occur seamlessly from the live orbital position with zero inward wrist snap.");
                 Assert.IsFalse(stillCountering, "Aerial Perfect Counterattack must finish cleanly.");
-                Assert.IsTrue(sawPeakAir, "Counterattack must elevate Niko visibly into the air.");
                 Assert.IsTrue(throwReleasedEventFired, "Counterattack must release the caught projectile at releaseFrame.");
-                Assert.Less(minZAfterRelease, zAtRelease - 0.35f,
-                    "Post-throw recoil must visibly kick Niko backward away from the shooter.");
+                Assert.Greater(maxXAfterRelease, xAtRelease + 0.65f,
+                    "Post-release aerial carry must preserve Niko's chosen Right (+X) directional momentum.");
 
                 // Continue stepping the returned bullet until it slams back into the shooter
                 for (int i = 0; i < 45 && missile.IsActive; i++)
@@ -5469,6 +5502,1325 @@ namespace Niko.Locomotion.Editor
                 Object.DestroyImmediate(shooterGo);
                 Object.DestroyImmediate(bulletGo);
                 Object.DestroyImmediate(counterClip);
+                Object.DestroyImmediate(cfg);
+                Object.DestroyImmediate(lib);
+            }
+        }
+
+        [Test]
+        public void PerfectCounterattack_LargeProjectile_RightAndLeftSides_PreserveMomentumAndMirrorSymmetry()
+        {
+            // Independently verify BOTH Right-side (CCW, RightHand) and Left-side (CW, LeftHand) catches
+            // against a giant 2.15m TestMissileDrone cube (speed=38 m/s, surfaceRadius=1.075m).
+            RunLargeProjectileSideVerification(
+                Vector3.right,
+                expectedMirror: false,
+                out float rightCatchNikoX,
+                out float rightCatchNikoZ,
+                out Vector3 rightEndNikoPos,
+                out float rightMinSpinAngle,
+                out float rightMaxSpinAngle,
+                out float rightMinCubeY,
+                out float rightMaxCubeY,
+                out float rightPeakTiltDeg,
+                out Vector3 rightReleasePos,
+                out float rightMinSpeed,
+                out float rightOrbitR,
+                out Vector3 rightExitAirVel,
+                out bool rightHitShooter);
+
+            RunLargeProjectileSideVerification(
+                Vector3.left,
+                expectedMirror: true,
+                out float leftCatchNikoX,
+                out float leftCatchNikoZ,
+                out Vector3 leftEndNikoPos,
+                out float leftMinSpinAngle,
+                out float leftMaxSpinAngle,
+                out float leftMinCubeY,
+                out float leftMaxCubeY,
+                out float leftPeakTiltDeg,
+                out Vector3 leftReleasePos,
+                out float leftMinSpeed,
+                out float leftOrbitR,
+                out Vector3 leftExitAirVel,
+                out bool leftHitShooter);
+
+            // 1. Both sides honor giant cube physical surface radius (0.70 + 1.075 + 0.03 = 1.805m)
+            Assert.AreEqual(1.805f, rightOrbitR, 0.08f, "Right-side orbit radius must match arm reach + giant cube half-extent.");
+            Assert.AreEqual(1.805f, leftOrbitR, 0.08f, "Left-side orbit radius must match arm reach + giant cube half-extent.");
+
+            // 2. Opposite flanks at catch AND symmetric full-body directional aerial drift!
+            Assert.Greater(rightCatchNikoX, 1.60f, "Right-side catch must place Niko on the +X right flank of the 2.15m cube.");
+            Assert.Less(leftCatchNikoX, -1.60f, "Left-side catch must place Niko on the -X left flank of the 2.15m cube.");
+            Assert.AreEqual(0f, rightCatchNikoX + leftCatchNikoX, 0.08f, "Left and Right flank positions must be exact X mirrors.");
+            Assert.Less(rightCatchNikoZ, -0.35f, "Right-side intercept must visibly drift alongside (-Z) with the incoming cube.");
+            Assert.Less(leftCatchNikoZ, -0.35f, "Left-side intercept must visibly drift alongside (-Z) with the incoming cube.");
+            Assert.Greater(rightEndNikoPos.x, 5.0f, "Right-side WASD drift must visibly carry Niko's entire body far in +X.");
+            Assert.Less(leftEndNikoPos.x, -5.0f, "Left-side WASD drift must visibly carry Niko's entire body far in -X.");
+            Assert.AreEqual(0f, rightEndNikoPos.x + leftEndNikoPos.x, 0.15f, "Right and Left body drift must mirror symmetrically.");
+
+            // 3. Opposite rotational senses (Right = +540 deg CCW, Left = -540 deg CW) & bold 42-deg diagonal swing!
+            Assert.Greater(rightMaxSpinAngle, 500f, "Right-side catch must spin +540 deg CCW.");
+            Assert.GreaterOrEqual(rightMinSpinAngle, -1f);
+            Assert.Less(leftMinSpinAngle, -500f, "Left-side catch must spin -540 deg CW.");
+            Assert.LessOrEqual(leftMaxSpinAngle, 1f);
+            Assert.Greater(rightPeakTiltDeg, 40f, "Right-side swing must reach full 42-deg diagonal tilt.");
+            Assert.Greater(leftPeakTiltDeg, 40f, "Left-side swing must reach full 42-deg diagonal tilt.");
+            Assert.Greater(rightMaxCubeY - rightMinCubeY, 1.60f, "Right-side 42-deg diagonal swing must produce >= 1.6m vertical travel.");
+            Assert.Greater(leftMaxCubeY - leftMinCubeY, 1.60f, "Left-side 42-deg diagonal swing must produce >= 1.6m vertical travel.");
+            Assert.Greater(rightReleasePos.y, 2.60f, "Right-side low-to-high diagonal throw must release visibly elevated above catch (1.5m).");
+            Assert.Greater(leftReleasePos.y, 2.60f, "Left-side low-to-high diagonal throw must release visibly elevated above catch (1.5m).");
+
+            // 4. Mirror-symmetric release positions, continuous high speed, and momentum handoff into recovery
+            Assert.AreEqual(0f, rightReleasePos.x + leftReleasePos.x, 0.15f, "Release X positions must mirror symmetrically across sides.");
+            Assert.Greater(rightReleasePos.x, 2.0f, "Right-side CCW 540-deg throw must release well to the +X side after drifting right.");
+            Assert.Less(leftReleasePos.x, -2.0f, "Left-side CW 540-deg throw must release well to the -X side after drifting left.");
+            Assert.Greater(rightMinSpeed, 18f, "Right-side projectile must preserve continuous speed throughout catch and spin.");
+            Assert.Greater(leftMinSpeed, 18f, "Left-side projectile must preserve continuous speed throughout catch and spin.");
+            Assert.IsTrue(rightHitShooter, "Right-side counter throw must slam the giant cube back into the drone.");
+            Assert.IsTrue(leftHitShooter, "Left-side counter throw must slam the giant cube back into the drone.");
+            Assert.GreaterOrEqual(rightExitAirVel.x, 0f);
+            Assert.LessOrEqual(leftExitAirVel.x, 0f);
+        }
+
+        [Test]
+        public void PerfectCounterattack_AllFourWasdDirections_CarryBodyMomentumAndDiagonalSwing()
+        {
+            Vector3[] wasdDirs = { Vector3.forward, Vector3.back, Vector3.right, Vector3.left };
+            float[] minExpectedProj = { 2.8f, 6.0f, 5.0f, 5.0f };
+
+            for (int d = 0; d < wasdDirs.Length; d++)
+            {
+                Vector3 dir = wasdDirs[d];
+                bool expectMirror = dir.x < -0.25f;
+                RunLargeProjectileSideVerification(
+                    dir,
+                    expectedMirror: expectMirror,
+                    out _, out _,
+                    out Vector3 endPos,
+                    out _, out _,
+                    out float minCubeY,
+                    out float maxCubeY,
+                    out float peakTilt,
+                    out Vector3 releasePos,
+                    out float minSpeed,
+                    out _, out _,
+                    out bool hitShooter);
+
+                Vector3 netHoriz = new(endPos.x, 0f, endPos.z);
+                float alongChosen = Vector3.Dot(netHoriz, dir);
+                Assert.Greater(alongChosen, minExpectedProj[d],
+                    $"WASD direction {dir} must carry Niko's entire body strongly in that direction (got {alongChosen:F2}m).");
+                Assert.Greater(peakTilt, 40f, $"WASD direction {dir} must execute the 42-deg diagonal swing.");
+                Assert.Greater(maxCubeY - minCubeY, 1.60f, $"WASD direction {dir} must trace a bold diagonal vertical arc.");
+                Assert.Greater(releasePos.y, 2.60f, $"WASD direction {dir} must finish elevated above catch height.");
+                Assert.Greater(minSpeed, 18f, $"WASD direction {dir} must keep continuous projectile speed throughout.");
+                Assert.IsTrue(hitShooter, $"WASD direction {dir} must cleanly launch the cube back into the drone.");
+            }
+        }
+
+        private static void RunLargeProjectileSideVerification(
+            Vector3 sideInput,
+            bool expectedMirror,
+            out float nikoCatchX,
+            out float nikoCatchZ,
+            out Vector3 nikoEndPos,
+            out float minSpinAngleDeg,
+            out float maxSpinAngleDeg,
+            out float minSpinCubeY,
+            out float maxSpinCubeY,
+            out float peakDiagonalTiltDeg,
+            out Vector3 releaseWorldPos,
+            out float minObservedSpeed,
+            out float observedOrbitR,
+            out Vector3 exitAirVel,
+            out bool hitShooter)
+        {
+            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
+            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            AnimationClip counterClip = new() { name = "Niko_PerfectCounterThrow" };
+            GameObject playerGo = new("LargeCubePlayer");
+            GameObject droneGo = new("LargeCubeDrone");
+            GameObject cubeGo = new("LargeCubeMissile");
+            try
+            {
+                counterClip.SetCurve("Hips", typeof(Transform), "localPosition.y", AnimationCurve.Linear(0f, 0.50f, 0.9833f, 0.50f));
+                lib.perfectCounterThrow = counterClip;
+                lib.perfectCounterThrowMirror = counterClip;
+                lib.perfectCounterThrowLastFrame = 59;
+                lib.perfectCounterThrowCatchFrame = 8;
+                lib.perfectCounterThrowReleaseFrame = 36;
+                lib.perfectCounterThrowCancelFrame = 50;
+
+                NikoLocoState state = new() { Airborne = true };
+                PoseInertiaBridge inertia = new();
+                NikoStrideClock stride = new(inertia, state, lib);
+                MoveDirectionClassifier dir = new(state, cfg, inertia);
+                MoveStopController stop = new(state, cfg, lib, inertia, stride);
+                MoveTurn180Controller turn = new(state, cfg, lib, inertia, stride, dir);
+                MoveLandingController land = new(state, cfg, lib, inertia, stride);
+                NikoPerfectCounterController counter = new(state, cfg, lib, inertia, stop, turn, land);
+
+                playerGo.transform.position = new Vector3(0f, 1.2f, 0f);
+                droneGo.transform.position = new Vector3(0f, 0f, 18f);
+
+                Niko.DevGym.TestCubeMissile missile = cubeGo.AddComponent<Niko.DevGym.TestCubeMissile>();
+                missile.Launch(
+                    owner: droneGo.transform,
+                    targetPlayer: playerGo.transform,
+                    targetHitboxes: null,
+                    impulse: null,
+                    launchOrigin: new Vector3(0f, 1.5f, 6.0f),
+                    launchDirection: Vector3.back,
+                    launchSpeed: 38f,
+                    launchHomingDegPerSec: 0f,
+                    launchHitRadius: 1.05f,
+                    launchNearMissRadius: 2.65f,
+                    launchMaxLifetime: 4.5f,
+                    launchWorldLayers: 0,
+                    visualScale: 2.15f);
+
+                bool hit = false;
+                Vector3 relPos = Vector3.zero;
+                counter.OnCounterThrowReleased += (p, _) => relPos = p;
+                FakeCounterThreat threat = new() { OnHit = _ => hit = true };
+                CounterProjectileInfo info = new()
+                {
+                    AttackId = expectedMirror ? 92 : 91,
+                    Projectile = missile,
+                    ShooterTransform = droneGo.transform,
+                    ShooterAimPoint = new Vector3(0f, 2.0f, 18f),
+                    ProjectileWorldPos = missile.WorldPosition,
+                    ProjectileSurfaceRadius = missile.SurfaceRadius,
+                    ReturnSpeed = 55.1f,
+                    WindowProgress01 = 0.65f,
+                };
+
+                Assert.IsTrue(counter.TryStart(null, playerGo.transform, threat, info, sideInput));
+                Assert.AreEqual(expectedMirror, state.CounterMirror);
+                observedOrbitR = counter.ActiveOrbitRadius;
+
+                nikoCatchX = 0f;
+                nikoCatchZ = 0f;
+                minSpinAngleDeg = 0f;
+                maxSpinAngleDeg = 0f;
+                minSpinCubeY = float.PositiveInfinity;
+                maxSpinCubeY = float.NegativeInfinity;
+                peakDiagonalTiltDeg = 0f;
+                minObservedSpeed = float.PositiveInfinity;
+                Vector3 prevCubePos = missile.WorldPosition;
+                bool capturedCatch = false;
+                const float dt = 1f / 60f;
+
+                bool stillCountering = true;
+                for (int i = 0; i < 180 && stillCountering; i++)
+                {
+                    stillCountering = counter.Step(
+                        null,
+                        playerGo.transform,
+                        dt,
+                        Vector3.zero,
+                        hasLockTarget: false,
+                        _ => 0f,
+                        delta => playerGo.transform.position += delta,
+                        y => { Vector3 p = playerGo.transform.position; p.y = y; playerGo.transform.position = p; });
+                    counter.ApplyPostPose(null, playerGo.transform, null, dt);
+
+                    if (counter.IsReleaseWindowOpen && state.CounterReleaseWindowProgress01 >= 0.90f)
+                    {
+                        Assert.IsTrue(counter.TryTriggerTimedRelease(null, playerGo.transform));
+                    }
+
+                    if (!state.CounterCaught)
+                    {
+                        Assert.Less(Mathf.Abs(missile.WorldPosition.x), 0.005f,
+                            "Giant cube must fly 100% straight along x==0 before side contact.");
+                        Assert.AreEqual(38f, missile.Velocity.magnitude, 0.2f,
+                            "Giant cube must keep 100% real 38 m/s flight speed before contact.");
+                    }
+                    else
+                    {
+                        if (!capturedCatch)
+                        {
+                            capturedCatch = true;
+                            nikoCatchX = playerGo.transform.position.x;
+                            nikoCatchZ = playerGo.transform.position.z;
+                        }
+
+                        if (!state.CounterReleased)
+                        {
+                            minSpinAngleDeg = Mathf.Min(minSpinAngleDeg, counter.LastSpinAngleDeg);
+                            maxSpinAngleDeg = Mathf.Max(maxSpinAngleDeg, counter.LastSpinAngleDeg);
+                            minSpinCubeY = Mathf.Min(minSpinCubeY, missile.WorldPosition.y);
+                            maxSpinCubeY = Mathf.Max(maxSpinCubeY, missile.WorldPosition.y);
+                            peakDiagonalTiltDeg = Mathf.Max(peakDiagonalTiltDeg, counter.LastDiagonalTiltDeg);
+                            minObservedSpeed = Mathf.Min(minObservedSpeed, missile.Velocity.magnitude);
+
+                            float stepDist = Vector3.Distance(missile.WorldPosition, prevCubePos);
+                            Assert.Less(stepDist, 1.50f, "Giant cube must never teleport/snap between frames during spin.");
+
+                            float gripToCube = Vector3.Distance(counter.LastGripContactPoint, missile.WorldPosition);
+                            Assert.AreEqual(missile.SurfaceRadius + NikoPerfectCounterController.PalmSurfaceMargin, gripToCube, 0.25f,
+                                "Explicit grip anchor must remain consistently seated on the giant cube's side wall.");
+                        }
+                    }
+
+                    prevCubePos = missile.WorldPosition;
+                    if (missile.IsActive)
+                    {
+                        missile.Step(dt);
+                    }
+                }
+
+                Assert.IsTrue(capturedCatch, "Must reach physical side contact.");
+                for (int i = 0; i < 80 && missile.IsActive; i++)
+                {
+                    missile.Step(dt);
+                }
+
+                nikoEndPos = playerGo.transform.position;
+                exitAirVel = state.AirVel;
+                releaseWorldPos = relPos;
+                hitShooter = hit;
+            }
+            finally
+            {
+                Object.DestroyImmediate(playerGo);
+                Object.DestroyImmediate(droneGo);
+                Object.DestroyImmediate(cubeGo);
+                Object.DestroyImmediate(counterClip);
+                Object.DestroyImmediate(cfg);
+                Object.DestroyImmediate(lib);
+            }
+        }
+
+        [Test]
+        public void HighFallLanding_TiersAndRollSelection_PreservesNormalAndMedium_ReplacesHardWithDirectionalRoll()
+        {
+            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
+            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            AnimationClip rollClip = new() { name = "MockRoll" };
+            AnimationClip hardClip = new() { name = "MockHardLand" };
+            AnimationClip medClip = new() { name = "MockMediumLand" };
+            AnimationClip jogClip = new() { name = "MockJog" };
+            GameObject rootGo = new("HighFallTierRoot");
+            try
+            {
+                rollClip.SetCurve("", typeof(Transform), "localPosition.x", AnimationCurve.Linear(0f, 0f, 1.1667f, 0f));
+                hardClip.SetCurve("", typeof(Transform), "localPosition.x", AnimationCurve.Linear(0f, 0f, 1.2333f, 0f));
+                medClip.SetCurve("", typeof(Transform), "localPosition.x", AnimationCurve.Linear(0f, 0f, 0.70f, 0f));
+                jogClip.SetCurve("", typeof(Transform), "localPosition.x", AnimationCurve.Linear(0f, 0f, 0.65f, 0f));
+
+                lib.roll = rollClip;
+                lib.hardLand = hardClip;
+                lib.mediumLand = medClip;
+                lib.jog = jogClip;
+
+                // 1. Normal fall: returns false (handled by normal cushion path)
+                NikoLocoState state = new() { Falling = true, Airborne = true, AirVel = new Vector3(4f, 0f, 0f) };
+                PoseInertiaBridge inertia = new();
+                NikoStrideClock clock = new(inertia, state, lib);
+                MoveLandingController landing = new(state, cfg, lib, inertia, clock);
+
+                bool normalStarted = landing.TryStartImpact(
+                    null, rootGo.transform, null, null,
+                    impactVy: 8.0f, netDrop: 0.9f, fallDist: 1.4f,
+                    moveDir: Vector3.forward, entrySpeed: 4f, fromGait: 0, mirror: false, liveInput: Vector3.forward);
+                Assert.IsFalse(normalStarted, "Normal fall must preserve standard cushion landing.");
+                Assert.AreEqual(NikoLandingTier.Normal, state.LandingTier);
+                Assert.IsFalse(state.HardLanding);
+                Assert.IsFalse(state.MediumLanding);
+
+                // 2. Medium fall: triggers MediumLanding, NOT HardRoll
+                state = new NikoLocoState { Falling = true, Airborne = true, AirVel = new Vector3(0f, 0f, 5f) };
+                clock = new NikoStrideClock(inertia, state, lib);
+                landing = new MoveLandingController(state, cfg, lib, inertia, clock);
+                bool medStarted = landing.TryStartImpact(
+                    null, rootGo.transform, null, null,
+                    impactVy: 10.5f, netDrop: 1.8f, fallDist: 2.0f,
+                    moveDir: Vector3.forward, entrySpeed: 5f, fromGait: 1, mirror: false, liveInput: Vector3.forward);
+                Assert.IsTrue(medStarted, "Medium fall must still trigger MediumLanding.");
+                Assert.AreEqual(NikoLandingTier.Medium, state.LandingTier);
+                Assert.IsTrue(state.MediumLanding);
+                Assert.IsFalse(state.HardLanding);
+                Assert.IsFalse(state.HardLandIsRoll);
+
+                // 3. Hard fall with Roll clip available: triggers directional high-fall roll instead of stationary HardLand
+                state = new NikoLocoState { Falling = true, Airborne = true, AirVel = new Vector3(6f, 0f, 0f) };
+                clock = new NikoStrideClock(inertia, state, lib);
+                landing = new MoveLandingController(state, cfg, lib, inertia, clock);
+                bool hardRollStarted = landing.TryStartImpact(
+                    null, rootGo.transform, null, null,
+                    impactVy: 14.5f, netDrop: 3.2f, fallDist: 3.4f,
+                    moveDir: Vector3.right, entrySpeed: 6f, fromGait: 1, mirror: false, liveInput: Vector3.zero);
+                Assert.IsTrue(hardRollStarted, "High fall must trigger impact controller.");
+                Assert.AreEqual(NikoLandingTier.Hard, state.LandingTier);
+                Assert.IsTrue(state.HardLanding);
+                Assert.IsTrue(state.HardLandIsRoll, "High fall must select directional roll instead of stationary HardLand when Roll clip exists.");
+                Assert.GreaterOrEqual(state.HardLandRollDist, cfg.hardFallRollMinDist);
+
+                // 4. Hard fall fallback when Roll clip is missing: falls back cleanly to stationary HardLand
+                lib.roll = null;
+                state = new NikoLocoState { Falling = true, Airborne = true, AirVel = new Vector3(6f, 0f, 0f) };
+                clock = new NikoStrideClock(inertia, state, lib);
+                landing = new MoveLandingController(state, cfg, lib, inertia, clock);
+                bool fallbackStarted = landing.TryStartImpact(
+                    null, rootGo.transform, null, null,
+                    impactVy: 14.5f, netDrop: 3.2f, fallDist: 3.4f,
+                    moveDir: Vector3.right, entrySpeed: 6f, fromGait: 1, mirror: false, liveInput: Vector3.zero);
+                Assert.IsTrue(fallbackStarted);
+                Assert.IsTrue(state.HardLanding);
+                Assert.IsFalse(state.HardLandIsRoll, "Without Roll clip, Hard fall should fall back to stationary HardLand.");
+                Vector3 fallbackDelta = landing.StepHorizontalDelta(null, 1f / 60f, Vector3.zero, out _);
+                Assert.AreEqual(0f, fallbackDelta.magnitude, 1e-4f, "Stationary HardLand fallback should not translate.");
+            }
+            finally
+            {
+                Object.DestroyImmediate(rootGo);
+                Object.DestroyImmediate(rollClip);
+                Object.DestroyImmediate(hardClip);
+                Object.DestroyImmediate(medClip);
+                Object.DestroyImmediate(jogClip);
+                Object.DestroyImmediate(cfg);
+                Object.DestroyImmediate(lib);
+            }
+        }
+
+        [Test]
+        public void HighFallLanding_DirectionalRoll_CarriesMomentumAndMovementDirectionIntoRecovery()
+        {
+            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
+            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            AnimationClip rollClip = new() { name = "MockRoll" };
+            AnimationClip jogClip = new() { name = "MockJog" };
+            AnimationClip runClip = new() { name = "MockRun" };
+            GameObject rootGo = new("HighFallRollRoot");
+            try
+            {
+                rollClip.SetCurve("", typeof(Transform), "localPosition.x", AnimationCurve.Linear(0f, 0f, 1.1667f, 0f));
+                jogClip.SetCurve("", typeof(Transform), "localPosition.x", AnimationCurve.Linear(0f, 0f, 0.65f, 0f));
+                runClip.SetCurve("", typeof(Transform), "localPosition.x", AnimationCurve.Linear(0f, 0f, 0.55f, 0f));
+                lib.roll = rollClip;
+                lib.jog = jogClip;
+                lib.run = runClip;
+
+                const float dt = 1f / 60f;
+
+                Vector3 SimulateRoll(Vector3 airVel, Vector3 liveInput, Vector3 moveDir, float entrySpeed, float impactVy, out NikoLocoState outState, bool holdInputThroughCancel = false)
+                {
+                    rootGo.transform.position = Vector3.zero;
+                    rootGo.transform.rotation = Quaternion.identity;
+                    outState = new NikoLocoState
+                    {
+                        Falling = true,
+                        Airborne = true,
+                        AirVel = airVel,
+                        MoveDir = moveDir,
+                        YawRad = 0f,
+                        ShiftHeld = holdInputThroughCancel,
+                    };
+                    PoseInertiaBridge inertia = new();
+                    NikoStrideClock clock = new(inertia, outState, lib);
+                    MoveLandingController landing = new(outState, cfg, lib, inertia, clock);
+
+                    bool started = landing.TryStartImpact(
+                        null, rootGo.transform, null, null,
+                        impactVy: impactVy, netDrop: 4.5f, fallDist: 4.8f,
+                        moveDir: moveDir, entrySpeed: entrySpeed, fromGait: 1, mirror: false, liveInput: liveInput);
+                    Assert.IsTrue(started);
+                    Assert.IsTrue(outState.HardLandIsRoll);
+
+                    Vector3 totalDelta = Vector3.zero;
+                    Vector3 stepInput = holdInputThroughCancel ? liveInput : Vector3.zero;
+                    for (int i = 0; i < 120 && landing.IsActive; i++)
+                    {
+                        Vector3 d = landing.StepHorizontalDelta(null, dt, stepInput, out _);
+                        totalDelta += d;
+                        rootGo.transform.position += d;
+                    }
+                    return totalDelta;
+                }
+
+                // Case A: High fall with Eastward AirVel (+X) and neutral input rolls East and travels >= 3.0m
+                Vector3 eastTravel = SimulateRoll(new Vector3(8.0f, 0f, 0f), Vector3.zero, Vector3.forward, 8.0f, 15.0f, out NikoLocoState eastState);
+                Assert.Greater(eastTravel.x, 3.0f, "Eastward high-fall momentum must carry Niko well over 3m East.");
+                Assert.AreEqual(0f, eastTravel.z, 0.05f, "Pure Eastward momentum roll must not drift laterally.");
+                Assert.AreEqual(90f, Mathf.DeltaAngle(0f, eastState.YawRad * Mathf.Rad2Deg), 1.0f, "Root yaw must align with Eastward roll direction.");
+                Assert.IsFalse(eastState.HardLanding, "High-fall roll must complete cleanly.");
+                Assert.IsFalse(eastState.HardLandIsRoll);
+
+                // Case B: Diagonal South-West AirVel carries Niko strictly SW
+                Vector3 swDir = new Vector3(-1f, 0f, -1f).normalized;
+                Vector3 swTravel = SimulateRoll(swDir * 7.5f, Vector3.zero, Vector3.forward, 7.5f, 14.5f, out _);
+                Assert.Greater(swTravel.magnitude, 3.0f, "SW momentum roll must translate cleanly along diagonal.");
+                Assert.Greater(Vector3.Dot(swTravel.normalized, swDir), 0.99f, "SW roll displacement must match airborne travel direction.");
+
+                // Case C: Vertical drop (AirVel = 0) with live West input rolls West
+                Vector3 westTravel = SimulateRoll(Vector3.zero, Vector3.left, Vector3.forward, 0f, 14.0f, out NikoLocoState westState);
+                Assert.Less(westTravel.x, -cfg.hardFallRollMinDist + 0.05f, "Vertical drop with West input must roll West.");
+                Assert.AreEqual(0f, westTravel.z, 0.05f);
+                Assert.AreEqual(-90f, Mathf.DeltaAngle(0f, westState.YawRad * Mathf.Rad2Deg), 1.0f);
+
+                // Case D: Faster momentum carries further than low-speed vertical drop
+                Assert.Greater(eastTravel.magnitude, westTravel.magnitude + 0.4f,
+                    "Higher horizontal fall momentum must produce longer roll carry distance than vertical drop.");
+
+                // Case E: Holding directional input through stand-up blends smoothly and cancels into run/jog with carried speed
+                Vector3 blendedTravel = SimulateRoll(new Vector3(0f, 0f, 7.0f), Vector3.right, Vector3.forward, 7.0f, 14.5f, out NikoLocoState cancelState, holdInputThroughCancel: true);
+                Assert.Greater(blendedTravel.z, 1.5f, "Forward momentum must still dominate initial roll carry.");
+                Assert.Greater(blendedTravel.x, 0.6f, "Live right steering input must blend naturally into roll + stand-up.");
+                Assert.IsFalse(cancelState.HardLanding, "Holding input must cancel roll cleanly during stand-up recovery.");
+                Assert.GreaterOrEqual(cancelState.SpeedMeter, cfg.jogSpeed * 0.90f, "Roll recovery must preserve running speed instead of dead-stopping.");
+            }
+            finally
+            {
+                Object.DestroyImmediate(rootGo);
+                Object.DestroyImmediate(rollClip);
+                Object.DestroyImmediate(jogClip);
+                Object.DestroyImmediate(runClip);
+                Object.DestroyImmediate(cfg);
+                Object.DestroyImmediate(lib);
+            }
+        }
+
+        [Test]
+        public void PerfectCounterattack_TimedMouseClick_AcceptsOnlyInsideWindow_AndRejectsEarlyClicks()
+        {
+            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
+            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            AnimationClip counterClip = new() { name = "Niko_PerfectCounterThrow" };
+            AnimationClip slipClip = new() { name = "Niko_PerfectCounterSlip" };
+            GameObject playerGo = new("TimedReleasePlayer");
+            GameObject droneGo = new("TimedReleaseDrone");
+            GameObject cubeGo = new("TimedReleaseCube");
+            try
+            {
+                counterClip.SetCurve("Hips", typeof(Transform), "localPosition.y", AnimationCurve.Linear(0f, 0.50f, 0.9833f, 0.50f));
+                slipClip.SetCurve("Hips", typeof(Transform), "localPosition.y", AnimationCurve.Linear(0f, 0.55f, 0.6500f, 0.55f));
+                lib.perfectCounterThrow = counterClip;
+                lib.perfectCounterThrowMirror = counterClip;
+                lib.perfectCounterSlip = slipClip;
+                lib.perfectCounterSlipMirror = slipClip;
+
+                NikoLocoState state = new() { Airborne = true };
+                PoseInertiaBridge inertia = new();
+                NikoStrideClock stride = new(inertia, state, lib);
+                MoveDirectionClassifier dir = new(state, cfg, inertia);
+                MoveStopController stop = new(state, cfg, lib, inertia, stride);
+                MoveTurn180Controller turn = new(state, cfg, lib, inertia, stride, dir);
+                MoveLandingController land = new(state, cfg, lib, inertia, stride);
+                NikoPerfectCounterController counter = new(state, cfg, lib, inertia, stop, turn, land);
+
+                playerGo.transform.position = new Vector3(0f, 1.8f, 0f);
+                droneGo.transform.position = new Vector3(0f, 0f, 18f);
+
+                Niko.DevGym.TestCubeMissile missile = cubeGo.AddComponent<Niko.DevGym.TestCubeMissile>();
+                missile.Launch(droneGo.transform, playerGo.transform, null, null,
+                    new Vector3(0f, 1.8f, 6.0f), Vector3.back, 38f, 0f, 1.05f, 2.65f, 4.5f, 0, 2.15f);
+
+                bool hitShooter = false;
+                FakeCounterThreat threat = new() { OnHit = _ => hitShooter = true };
+                CounterProjectileInfo info = new()
+                {
+                    AttackId = 301,
+                    Projectile = missile,
+                    ShooterTransform = droneGo.transform,
+                    ShooterAimPoint = new Vector3(0f, 2.0f, 18f),
+                    ProjectileWorldPos = missile.WorldPosition,
+                    ProjectileSurfaceRadius = missile.SurfaceRadius,
+                    ReturnSpeed = 55f,
+                    WindowProgress01 = 0.6f,
+                };
+
+                Assert.IsTrue(counter.TryStart(null, playerGo.transform, threat, info, Vector3.right));
+
+                // Early click during Stage 0 intercept must be strictly ignored
+                Assert.IsFalse(counter.TryTriggerTimedRelease(null, playerGo.transform),
+                    "Early click during intercept must NOT release or queue a throw.");
+
+                const float dt = 1f / 60f;
+                bool testedEarlySpinClick = false;
+                bool clickedInWindow = false;
+                for (int i = 0; i < 120 && state.CounterAttacking; i++)
+                {
+                    counter.Step(null, playerGo.transform, dt, Vector3.zero, false, _ => 0f,
+                        d => playerGo.transform.position += d,
+                        y => { Vector3 p = playerGo.transform.position; p.y = y; playerGo.transform.position = p; });
+                    if (missile.IsActive) missile.Step(dt);
+
+                    // Early click during initial spin acceleration (u < counterReleaseWindowStart) must be strictly ignored
+                    if (counter.IsSpinning && !counter.IsReleaseWindowOpen && counter.LiveSpinProgress01 > 0.08f && counter.LiveSpinProgress01 < cfg.counterReleaseWindowStart && !testedEarlySpinClick)
+                    {
+                        testedEarlySpinClick = true;
+                        Assert.IsFalse(counter.TryTriggerTimedRelease(null, playerGo.transform),
+                            "Early click before release window opens must be strictly rejected.");
+                        Assert.IsFalse(state.CounterReleased, "Early click must NOT trigger release.");
+                    }
+
+                    // Click cleanly inside the release window -> immediate directional throw toward shooter!
+                    if (counter.IsReleaseWindowOpen && state.CounterReleaseWindowProgress01 >= 0.40f && !clickedInWindow)
+                    {
+                        clickedInWindow = true;
+                        Assert.IsTrue(counter.TryTriggerTimedRelease(null, playerGo.transform),
+                            "Click inside active release window must immediately trigger throw.");
+                        Assert.IsTrue(state.CounterReleased);
+                        Assert.IsFalse(state.CounterSlipped);
+                        Assert.IsTrue(missile.IsCounterReturned, "Timed click must launch projectile back toward shooter.");
+                        Assert.IsTrue(state.CounterLandingPending, "Release must arm independent Beat 2 landing roll recovery.");
+                        break;
+                    }
+                }
+
+                Assert.IsTrue(testedEarlySpinClick, "Test must verify early spin click rejection.");
+                Assert.IsTrue(clickedInWindow, "Test must reach and click inside active release window.");
+
+                for (int i = 0; i < 80 && missile.IsActive; i++) missile.Step(dt);
+                Assert.IsTrue(hitShooter, "Timed release must slam projectile into the shooter.");
+            }
+            finally
+            {
+                Object.DestroyImmediate(playerGo);
+                Object.DestroyImmediate(droneGo);
+                Object.DestroyImmediate(cubeGo);
+                Object.DestroyImmediate(counterClip);
+                Object.DestroyImmediate(slipClip);
+                Object.DestroyImmediate(cfg);
+                Object.DestroyImmediate(lib);
+            }
+        }
+
+        [Test]
+        public void PerfectCounterattack_MissedReleaseWindow_SlipsUnpredictably_AndRejectsLateClicks()
+        {
+            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
+            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            AnimationClip counterClip = new() { name = "Niko_PerfectCounterThrow" };
+            AnimationClip slipClip = new() { name = "Niko_PerfectCounterSlip" };
+            GameObject playerGo = new("SlipPlayer");
+            GameObject droneGo = new("SlipDrone");
+            GameObject cubeA = new("SlipCubeA");
+            GameObject cubeB = new("SlipCubeB");
+            try
+            {
+                counterClip.SetCurve("Hips", typeof(Transform), "localPosition.y", AnimationCurve.Linear(0f, 0.50f, 0.9833f, 0.50f));
+                slipClip.SetCurve("Hips", typeof(Transform), "localPosition.y", AnimationCurve.Linear(0f, 0.55f, 0.6500f, 0.55f));
+                lib.perfectCounterThrow = counterClip;
+                lib.perfectCounterThrowMirror = counterClip;
+                lib.perfectCounterSlip = slipClip;
+                lib.perfectCounterSlipMirror = slipClip;
+
+                Vector3 RunMissedCounter(GameObject cubeObj, Vector3 sideInput, float[] rngSeq, out bool hitShooter, out bool testedLateClick, out NikoLocoState outState)
+                {
+                    playerGo.transform.position = new Vector3(0f, 2.0f, 0f);
+                    droneGo.transform.position = new Vector3(0f, 0f, 18f);
+                    outState = new NikoLocoState { Airborne = true };
+                    PoseInertiaBridge inertia = new();
+                    NikoStrideClock stride = new(inertia, outState, lib);
+                    MoveDirectionClassifier dir = new(outState, cfg, inertia);
+                    MoveStopController stop = new(outState, cfg, lib, inertia, stride);
+                    MoveTurn180Controller turn = new(outState, cfg, lib, inertia, stride, dir);
+                    MoveLandingController land = new(outState, cfg, lib, inertia, stride);
+                    NikoPerfectCounterController counter = new(outState, cfg, lib, inertia, stop, turn, land);
+
+                    int rngIdx = 0;
+                    counter.Random01Provider = () => rngSeq[rngIdx++ % rngSeq.Length];
+
+                    Niko.DevGym.TestCubeMissile missile = cubeObj.AddComponent<Niko.DevGym.TestCubeMissile>();
+                    missile.Launch(droneGo.transform, playerGo.transform, null, null,
+                        new Vector3(0f, 2.0f, 6.0f), Vector3.back, 38f, 0f, 1.05f, 2.65f, 4.5f, 0, 2.15f);
+
+                    bool shooterHit = false;
+                    Vector3 recordedSlipVel = Vector3.zero;
+                    bool slipEventFired = false;
+                    counter.OnCounterGripSlipped += (_, v) => { slipEventFired = true; recordedSlipVel = v; };
+                    FakeCounterThreat threat = new() { OnHit = _ => shooterHit = true };
+                    CounterProjectileInfo info = new()
+                    {
+                        AttackId = 401,
+                        Projectile = missile,
+                        ShooterTransform = droneGo.transform,
+                        ShooterAimPoint = new Vector3(0f, 2.0f, 18f),
+                        ProjectileWorldPos = missile.WorldPosition,
+                        ProjectileSurfaceRadius = missile.SurfaceRadius,
+                        ReturnSpeed = 55f,
+                        WindowProgress01 = 0.6f,
+                    };
+
+                    Assert.IsTrue(counter.TryStart(null, playerGo.transform, threat, info, sideInput));
+
+                    const float dt = 1f / 60f;
+                    testedLateClick = false;
+                    for (int i = 0; i < 150 && !outState.CounterSlipped; i++)
+                    {
+                        counter.Step(null, playerGo.transform, dt, Vector3.zero, false, _ => 0f,
+                            d => playerGo.transform.position += d,
+                            y => { Vector3 p = playerGo.transform.position; p.y = y; playerGo.transform.position = p; });
+                        if (missile.IsActive) missile.Step(dt);
+
+                        // Late click AFTER window closed (during over-spin strain) must be strictly ignored!
+                        if (counter.IsSpinning && !counter.IsReleaseWindowOpen && counter.LiveSpinProgress01 > cfg.counterReleaseWindowEnd + 0.02f && !testedLateClick)
+                        {
+                            testedLateClick = true;
+                            Assert.IsFalse(counter.TryTriggerTimedRelease(null, playerGo.transform),
+                                "Late click after release window closes must NOT trigger a throw.");
+                            Assert.IsFalse(outState.CounterReleased);
+                        }
+                    }
+
+                    Assert.IsTrue(slipEventFired, "Missing the release window must trigger grip slip.");
+                    Assert.IsTrue(outState.CounterSlipped, "State must record CounterSlipped.");
+                    Assert.IsTrue(missile.IsCounterSlipped, "Projectile must enter slipped breakaway flight.");
+                    Assert.IsFalse(missile.IsCounterReturned, "Slipped projectile must NOT home onto the shooter.");
+                    Assert.IsTrue(outState.CounterLandingPending, "Grip slip must still arm independent Beat 2 landing roll window.");
+
+                    for (int i = 0; i < 60 && missile.IsActive; i++) missile.Step(dt);
+                    hitShooter = shooterHit;
+                    return recordedSlipVel;
+                }
+
+                // Right-side miss vs Left-side miss with distinct RNG streams -> unpredictable non-homing scatter!
+                Vector3 slipVelA = RunMissedCounter(cubeA, Vector3.right, new[] { 0.85f, 0.25f, 0.75f }, out bool hitA, out bool lateA, out NikoLocoState stateA);
+                Vector3 slipVelB = RunMissedCounter(cubeB, Vector3.left, new[] { 0.15f, 0.80f, 0.20f }, out bool hitB, out bool lateB, out NikoLocoState stateB);
+
+                Assert.IsTrue(lateA && lateB, "Both sides must reach post-window over-spin strain and reject late clicks.");
+                Assert.IsFalse(hitA, "Slipped projectile A must not auto-hit the shooter.");
+                Assert.IsFalse(hitB, "Slipped projectile B must not auto-hit the shooter.");
+                Assert.IsFalse(stateA.CounterMirror);
+                Assert.IsTrue(stateB.CounterMirror);
+
+                Vector3 flatA = new Vector3(slipVelA.x, 0f, slipVelA.z).normalized;
+                Vector3 flatB = new Vector3(slipVelB.x, 0f, slipVelB.z).normalized;
+                Assert.GreaterOrEqual(Vector3.Angle(Vector3.forward, flatA), cfg.counterSlipMinScatterYawDeg - 0.5f,
+                    "Slipped trajectory must scatter well away from shooter.");
+                Assert.GreaterOrEqual(Vector3.Angle(Vector3.forward, flatB), cfg.counterSlipMinScatterYawDeg - 0.5f,
+                    "Slipped trajectory must scatter well away from shooter.");
+                Assert.Greater(Vector3.Angle(slipVelA.normalized, slipVelB.normalized), 25f,
+                    "Different random draws must produce genuinely unpredictable distinct slip trajectories.");
+            }
+            finally
+            {
+                Object.DestroyImmediate(playerGo);
+                Object.DestroyImmediate(droneGo);
+                Object.DestroyImmediate(cubeA);
+                Object.DestroyImmediate(cubeB);
+                Object.DestroyImmediate(counterClip);
+                Object.DestroyImmediate(slipClip);
+                Object.DestroyImmediate(cfg);
+                Object.DestroyImmediate(lib);
+            }
+        }
+
+        [Test]
+        public void PerfectCounterattack_TimedLandingRoll_RequiresRollButtonInWindow_ElseHardLands_IndependentOfThrowOrSlip()
+        {
+            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
+            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            AnimationClip rollClip = new() { name = "MockRoll" };
+            AnimationClip hardClip = new() { name = "MockHardLand" };
+            AnimationClip jogClip = new() { name = "MockJog" };
+            GameObject rootGo = new("CounterLandingTestRoot");
+            try
+            {
+                rollClip.SetCurve("", typeof(Transform), "localPosition.x", AnimationCurve.Linear(0f, 0f, 1.1667f, 0f));
+                hardClip.SetCurve("", typeof(Transform), "localPosition.x", AnimationCurve.Linear(0f, 0f, 1.2333f, 0f));
+                jogClip.SetCurve("", typeof(Transform), "localPosition.x", AnimationCurve.Linear(0f, 0f, 0.65f, 0f));
+                lib.roll = rollClip;
+                lib.hardLand = hardClip;
+                lib.jog = jogClip;
+
+                const float dt = 1f / 60f;
+
+                // 1. Pre-touchdown early press rejected (while ascending / high above floor),
+                //    then timely press inside pre-touchdown window arms directional roll carrying momentum!
+                NikoLocoState state1 = new()
+                {
+                    Airborne = true,
+                    Falling = true,
+                    VelY = 2.0f,
+                    CounterLandingPending = true,
+                    CounterLandingCarryVel = new Vector3(7.5f, 0f, 0f),
+                    CounterLandingPeakY = 3.2f,
+                };
+                rootGo.transform.position = new Vector3(0f, 3.0f, 0f);
+                PoseInertiaBridge inertia1 = new();
+                NikoStrideClock clock1 = new(inertia1, state1, lib);
+                MoveLandingController land1 = new(state1, cfg, lib, inertia1, clock1);
+
+                MoveLandingController.UpdateCounterLandingPreWindow(state1, cfg, rootGo.transform.position.y, 0f);
+                Assert.IsFalse(state1.CounterLandingWindowOpen, "Window must NOT be open while still ascending high above floor.");
+                Assert.IsFalse(land1.TryAcceptCounterLandingRollInput(null, rootGo.transform, null, null, Vector3.right),
+                    "Early roll press high in the air must be strictly rejected.");
+
+                // Simulate ballistic fall until descending into the pre-touchdown window
+                bool armedInWindow = false;
+                for (int i = 0; i < 90 && rootGo.transform.position.y > 0.02f; i++)
+                {
+                    float nextY = rootGo.transform.position.y + state1.VelY * dt - 0.5f * cfg.fallGravity * dt * dt;
+                    state1.VelY -= cfg.fallGravity * dt;
+                    if (nextY <= 0f)
+                    {
+                        rootGo.transform.position = new Vector3(rootGo.transform.position.x, 0f, rootGo.transform.position.z);
+                        break;
+                    }
+                    rootGo.transform.position = new Vector3(rootGo.transform.position.x, nextY, rootGo.transform.position.z);
+                    MoveLandingController.UpdateCounterLandingPreWindow(state1, cfg, nextY, 0f);
+                    if (state1.CounterLandingWindowOpen && !armedInWindow)
+                    {
+                        armedInWindow = land1.TryAcceptCounterLandingRollInput(null, rootGo.transform, null, null, Vector3.zero);
+                    }
+                }
+                Assert.IsTrue(armedInWindow, "Timely pre-touchdown roll press must arm the directional landing roll.");
+                Assert.IsTrue(land1.StartCounterLanding(null, rootGo.transform, null, null, Mathf.Abs(state1.VelY), state1.CounterLandingCarryVel, Vector3.zero));
+                Assert.IsTrue(state1.HardLanding && state1.HardLandIsRoll, "Armed pre-touchdown roll must trigger directional landing roll on impact.");
+
+                Vector3 rollDisp = Vector3.zero;
+                for (int i = 0; i < 120 && land1.IsActive; i++)
+                {
+                    rollDisp += land1.StepHorizontalDelta(null, dt, Vector3.zero, out _);
+                }
+                Assert.Greater(rollDisp.x, 3.0f, "Timed counter landing roll must carry Niko's remaining +X momentum into travel.");
+
+                // 2. Post-touchdown impact grace press (ukemi right on impact <= counterLandRollPostWindowSec) converts HardLand -> Directional Roll!
+                NikoLocoState state2 = new()
+                {
+                    Airborne = true,
+                    Falling = true,
+                    CounterSlipped = true, // Independent of Beat 1 slip!
+                    CounterLandingPending = true,
+                    CounterLandingCarryVel = new Vector3(0f, 0f, -6.5f),
+                    CounterLandingPeakY = 2.8f,
+                };
+                rootGo.transform.position = Vector3.zero;
+                PoseInertiaBridge inertia2 = new();
+                NikoStrideClock clock2 = new(inertia2, state2, lib);
+                MoveLandingController land2 = new(state2, cfg, lib, inertia2, clock2);
+
+                Assert.IsTrue(land2.StartCounterLanding(null, rootGo.transform, null, null, 13.5f, state2.CounterLandingCarryVel, Vector3.zero));
+                Assert.IsTrue(state2.HardLanding && !state2.HardLandIsRoll, "Without pre-press, touchdown starts stationary HardLand with brief grace.");
+                Assert.IsTrue(state2.CounterLandingWindowOpen && state2.CounterLandingPostGraceT > 0f);
+                land2.StepHorizontalDelta(null, 0.04f, Vector3.zero, out _); // still inside 0.12s grace
+                Assert.IsTrue(land2.TryAcceptCounterLandingRollInput(null, rootGo.transform, null, null, Vector3.zero),
+                    "Pressing Roll inside post-touchdown ukemi grace must convert HardLand into Directional Roll even after a grip slip!");
+                Assert.IsTrue(state2.HardLanding && state2.HardLandIsRoll);
+                Assert.Less(state2.HardLandRollDir.z, -0.95f, "Converted roll must carry the -Z counter momentum.");
+
+                // 3. Missing BOTH pre-touchdown and post-touchdown grace -> locked into stationary HardLand; late press rejected!
+                NikoLocoState state3 = new()
+                {
+                    Airborne = true,
+                    Falling = true,
+                    CounterReleased = true,
+                    CounterSlipped = false, // Even after a successful throw!
+                    CounterLandingPending = true,
+                    CounterLandingCarryVel = new Vector3(6.0f, 0f, 0f),
+                    CounterLandingPeakY = 3.0f,
+                };
+                rootGo.transform.position = Vector3.zero;
+                PoseInertiaBridge inertia3 = new();
+                NikoStrideClock clock3 = new(inertia3, state3, lib);
+                MoveLandingController land3 = new(state3, cfg, lib, inertia3, clock3);
+
+                Assert.IsTrue(land3.StartCounterLanding(null, rootGo.transform, null, null, 14.0f, state3.CounterLandingCarryVel, Vector3.zero));
+                // Advance past the 0.18s post-impact grace without pressing Shift/Space/Roll
+                for (int i = 0; i < 15; i++)
+                {
+                    Vector3 d = land3.StepHorizontalDelta(null, dt, Vector3.zero, out _);
+                    Assert.AreEqual(0f, d.magnitude, 1e-4f, "Stationary HardLand must not roll horizontally.");
+                }
+                Assert.IsFalse(state3.CounterLandingPending, "Grace window must expire cleanly.");
+                Assert.IsFalse(state3.CounterLandingWindowOpen);
+                Assert.IsFalse(land3.TryAcceptCounterLandingRollInput(null, rootGo.transform, null, null, Vector3.right, "Shift"),
+                    "Late Shift/Space/Roll press after grace expires must be strictly rejected.");
+                Assert.IsTrue(state3.HardLanding && !state3.HardLandIsRoll, "Missed roll button must remain committed to Hard Landing animation.");
+            }
+            finally
+            {
+                Object.DestroyImmediate(rootGo);
+                Object.DestroyImmediate(rollClip);
+                Object.DestroyImmediate(hardClip);
+                Object.DestroyImmediate(jogClip);
+                Object.DestroyImmediate(cfg);
+                Object.DestroyImmediate(lib);
+            }
+        }
+
+        [Test]
+        public void PerfectCounterattack_LandingRollInputResolver_AcceptsFreshShiftSpaceOrRoll_NeverHeldWithoutPress()
+        {
+            Assert.IsTrue(
+                NikoLocomotionController.TryResolveCounterLandingRollTrigger(
+                    shiftJustPressed: true, jumpPressed: false, rollPressed: false, customDodgeKeyPressed: false, out string srcShift),
+                "Fresh Shift press must immediately trigger the timed counter landing roll.");
+            Assert.AreEqual("Shift", srcShift);
+
+            Assert.IsTrue(
+                NikoLocomotionController.TryResolveCounterLandingRollTrigger(
+                    shiftJustPressed: false, jumpPressed: true, rollPressed: false, customDodgeKeyPressed: false, out string srcSpace),
+                "Fresh Space press must immediately trigger the timed counter landing roll.");
+            Assert.AreEqual("Space", srcSpace);
+
+            Assert.IsTrue(
+                NikoLocomotionController.TryResolveCounterLandingRollTrigger(
+                    shiftJustPressed: false, jumpPressed: false, rollPressed: true, customDodgeKeyPressed: false, out string srcRoll),
+                "Dedicated Roll key (R / Gamepad East) must remain supported as an alias.");
+            Assert.AreEqual("Roll", srcRoll);
+
+            Assert.IsFalse(
+                NikoLocomotionController.TryResolveCounterLandingRollTrigger(
+                    shiftJustPressed: false, jumpPressed: false, rollPressed: false, customDodgeKeyPressed: false, out string srcNone),
+                "No fresh press (e.g. merely holding Shift from earlier) must NEVER auto-trigger the landing roll.");
+            Assert.IsNull(srcNone);
+        }
+
+        [Test]
+        public void PerfectCounterattack_UnlockedCursorAim_FliesStraightToCursorPoint_NeverAutoRedirectsToShooter()
+        {
+            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
+            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            AnimationClip counterClip = new() { name = "Niko_PerfectCounterThrow" };
+            GameObject playerGo = new("CursorAimPlayer");
+            GameObject droneGo = new("CursorAimDrone");
+            GameObject cubeGo = new("CursorAimCube");
+            try
+            {
+                counterClip.SetCurve("Hips", typeof(Transform), "localPosition.y", AnimationCurve.Linear(0f, 0.50f, 0.9833f, 0.50f));
+                lib.perfectCounterThrow = counterClip;
+                lib.perfectCounterThrowMirror = counterClip;
+
+                NikoLocoState state = new() { Airborne = true };
+                PoseInertiaBridge inertia = new();
+                NikoStrideClock stride = new(inertia, state, lib);
+                MoveDirectionClassifier dir = new(state, cfg, inertia);
+                MoveStopController stop = new(state, cfg, lib, inertia, stride);
+                MoveTurn180Controller turn = new(state, cfg, lib, inertia, stride, dir);
+                MoveLandingController land = new(state, cfg, lib, inertia, stride);
+                NikoPerfectCounterController counter = new(state, cfg, lib, inertia, stop, turn, land);
+
+                playerGo.transform.position = new Vector3(0f, 1.8f, 0f);
+                droneGo.transform.position = new Vector3(0f, 0f, 18f);
+
+                Niko.DevGym.TestCubeMissile missile = cubeGo.AddComponent<Niko.DevGym.TestCubeMissile>();
+                missile.Launch(droneGo.transform, playerGo.transform, null, null,
+                    new Vector3(0f, 1.8f, 6.0f), Vector3.back, 38f, 0f, 1.05f, 2.65f, 4.5f, 0, 2.15f);
+
+                bool hitOriginalShooter = false;
+                Vector3 releasePos = Vector3.zero;
+                Vector3 releaseDir = Vector3.zero;
+                counter.OnCounterThrowReleased += (p, d) => { releasePos = p; releaseDir = d; };
+                FakeCounterThreat threat = new() { OnHit = _ => hitOriginalShooter = true };
+                CounterProjectileInfo info = new()
+                {
+                    AttackId = 501,
+                    Projectile = missile,
+                    ShooterTransform = droneGo.transform,
+                    ShooterAimPoint = new Vector3(0f, 2.0f, 18f),
+                    ProjectileWorldPos = missile.WorldPosition,
+                    ProjectileSurfaceRadius = missile.SurfaceRadius,
+                    ReturnSpeed = 55f,
+                    WindowProgress01 = 0.6f,
+                };
+
+                Assert.IsTrue(counter.TryStart(null, playerGo.transform, threat, info, Vector3.right));
+
+                // Cursor aims far West & elevated (-18, 5.5, -8) — completely away from shooter at (0, 0, 18)!
+                Vector3 cursorAimPoint = new(-18f, 5.5f, -8f);
+                const float dt = 1f / 60f;
+                bool released = false;
+                for (int i = 0; i < 120 && !released; i++)
+                {
+                    counter.Step(null, playerGo.transform, dt, Vector3.zero, false, _ => 0f,
+                        d => playerGo.transform.position += d,
+                        y => { Vector3 p = playerGo.transform.position; p.y = y; playerGo.transform.position = p; });
+                    if (missile.IsActive) missile.Step(dt);
+
+                    if (counter.IsReleaseWindowOpen && state.CounterReleaseWindowProgress01 >= 0.50f)
+                    {
+                        released = counter.TryTriggerTimedRelease(
+                            null, playerGo.transform, null, null, CounterThrowAim.FreeAim(cursorAimPoint));
+                    }
+                }
+
+                Assert.IsTrue(released, "Timed click in release window must release toward cursor.");
+                Vector3 expectedDir = (cursorAimPoint - releasePos).normalized;
+                Assert.Less(Vector3.Angle(expectedDir, releaseDir), 0.5f,
+                    "Unlocked counter throw must launch strictly toward the cursor world aim point.");
+                Assert.Less(Vector3.Angle(expectedDir, missile.Velocity.normalized), 0.5f,
+                    "Projectile velocity must match the cursor aim vector immediately at release.");
+
+                // Step past the cursor point and verify ZERO homing toward the original shooter and NO mid-air detonation!
+                Vector3 launchVelDir = missile.Velocity.normalized;
+                bool stayedActivePastCursor = false;
+                for (int i = 0; i < 45 && missile.IsActive; i++)
+                {
+                    missile.Step(dt);
+                    Assert.Less(Vector3.Angle(launchVelDir, missile.Velocity.normalized), 0.1f,
+                        "Unlocked free-aim projectile must fly strictly straight without auto-redirecting toward shooter.");
+                    if (Vector3.Dot(missile.WorldPosition - cursorAimPoint, launchVelDir) > 1.0f)
+                    {
+                        stayedActivePastCursor = true;
+                    }
+                }
+
+                Assert.IsTrue(stayedActivePastCursor, "Free-aim projectile must continue flying past an empty cursor point rather than exploding in mid-air.");
+                Assert.IsFalse(hitOriginalShooter, "Unlocked cursor throw aimed away from shooter must NEVER hit the shooter.");
+            }
+            finally
+            {
+                Object.DestroyImmediate(playerGo);
+                Object.DestroyImmediate(droneGo);
+                Object.DestroyImmediate(cubeGo);
+                Object.DestroyImmediate(counterClip);
+                Object.DestroyImmediate(cfg);
+                Object.DestroyImmediate(lib);
+            }
+        }
+
+        [Test]
+        public void PerfectCounterattack_LockedTargetAim_PrioritizesLockedEnemyOverCursorAndOriginalShooter()
+        {
+            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
+            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            AnimationClip counterClip = new() { name = "Niko_PerfectCounterThrow" };
+            GameObject playerGo = new("LockAimPlayer");
+            GameObject shooterGo = new("OriginalShooterDrone");
+            GameObject lockedTargetGo = new("LockedOtherEnemy");
+            GameObject cubeGo = new("LockAimCube");
+            try
+            {
+                counterClip.SetCurve("Hips", typeof(Transform), "localPosition.y", AnimationCurve.Linear(0f, 0.50f, 0.9833f, 0.50f));
+                lib.perfectCounterThrow = counterClip;
+                lib.perfectCounterThrowMirror = counterClip;
+
+                NikoLocoState state = new() { Airborne = true, LockTargetActive = true };
+                PoseInertiaBridge inertia = new();
+                NikoStrideClock stride = new(inertia, state, lib);
+                MoveDirectionClassifier dir = new(state, cfg, inertia);
+                MoveStopController stop = new(state, cfg, lib, inertia, stride);
+                MoveTurn180Controller turn = new(state, cfg, lib, inertia, stride, dir);
+                MoveLandingController land = new(state, cfg, lib, inertia, stride);
+                NikoPerfectCounterController counter = new(state, cfg, lib, inertia, stop, turn, land);
+
+                playerGo.transform.position = new Vector3(0f, 1.8f, 0f);
+                shooterGo.transform.position = new Vector3(0f, 0f, 18f);
+                lockedTargetGo.transform.position = new Vector3(-14f, 0f, 4f);
+                Vector3 lockedFocus = new(-14f, 2.2f, 4f);
+
+                Niko.DevGym.TestCubeMissile missile = cubeGo.AddComponent<Niko.DevGym.TestCubeMissile>();
+                missile.Launch(shooterGo.transform, playerGo.transform, null, null,
+                    new Vector3(0f, 1.8f, 6.0f), Vector3.back, 38f, 0f, 1.05f, 2.65f, 4.5f, 0, 2.15f);
+
+                bool originalShooterNotified = false;
+                bool lockedTargetHit = false;
+                Vector3 hitPos = Vector3.zero;
+                missile.OnCounterHitTarget += (_, p) => { lockedTargetHit = true; hitPos = p; };
+                FakeCounterThreat threat = new() { OnHit = _ => originalShooterNotified = true };
+                CounterProjectileInfo info = new()
+                {
+                    AttackId = 502,
+                    Projectile = missile,
+                    ShooterTransform = shooterGo.transform,
+                    ShooterAimPoint = new Vector3(0f, 2.0f, 18f),
+                    ProjectileWorldPos = missile.WorldPosition,
+                    ProjectileSurfaceRadius = missile.SurfaceRadius,
+                    ReturnSpeed = 55f,
+                    WindowProgress01 = 0.6f,
+                };
+
+                Assert.IsTrue(counter.TryStart(null, playerGo.transform, threat, info, Vector3.right));
+
+                const float dt = 1f / 60f;
+                bool released = false;
+                for (int i = 0; i < 120 && !released; i++)
+                {
+                    counter.Step(null, playerGo.transform, dt, Vector3.zero, true, _ => 0f,
+                        d => playerGo.transform.position += d,
+                        y => { Vector3 p = playerGo.transform.position; p.y = y; playerGo.transform.position = p; });
+                    if (missile.IsActive) missile.Step(dt);
+
+                    if (counter.IsReleaseWindowOpen && state.CounterReleaseWindowProgress01 >= 0.50f)
+                    {
+                        released = counter.TryTriggerTimedRelease(
+                            null, playerGo.transform, null, null,
+                            CounterThrowAim.Locked(lockedTargetGo.transform, lockedFocus));
+                    }
+                }
+
+                Assert.IsTrue(released);
+                for (int i = 0; i < 80 && missile.IsActive; i++) missile.Step(dt);
+
+                Assert.IsTrue(lockedTargetHit, "Manual lock-on must prioritize and slam the projectile into the locked target.");
+                Assert.Less(Vector3.Distance(hitPos, lockedFocus), 2.5f, "Impact must occur at the locked target's position.");
+                Assert.IsFalse(originalShooterNotified, "Original shooter must not be notified when a different locked target was hit.");
+            }
+            finally
+            {
+                Object.DestroyImmediate(playerGo);
+                Object.DestroyImmediate(shooterGo);
+                Object.DestroyImmediate(lockedTargetGo);
+                Object.DestroyImmediate(cubeGo);
+                Object.DestroyImmediate(counterClip);
+                Object.DestroyImmediate(cfg);
+                Object.DestroyImmediate(lib);
+            }
+        }
+
+        [Test]
+        public void OrthographicCursorAim_ResolveAimPointFromRay_HandlesDistancesElevationsAndDirectTargetHits()
+        {
+            GameObject camGo = new("OrthoAimCam");
+            GameObject floorGo = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            GameObject cliffGo = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            GameObject enemyGo = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            try
+            {
+                Camera cam = camGo.AddComponent<Camera>();
+                cam.orthographic = true;
+                cam.orthographicSize = 7.75f;
+                cam.nearClipPlane = -40f;
+                cam.farClipPlane = 160f;
+                Vector3 anchor = new(0f, 1.2f, 0f);
+                Vector3 camOffset = CameraOrbitMath.ComputeOrbitOffset(225f, CameraOrbitMath.DefaultPitchDegrees, 16f);
+                camGo.transform.position = anchor + camOffset;
+                camGo.transform.LookAt(anchor, Vector3.up);
+
+                // Flat arena floor at y = 0, elevated cliff deck at y = 5.4, hovering targetable enemy at (4, 3.4, 8)
+                floorGo.transform.position = new Vector3(0f, -0.5f, 0f);
+                floorGo.transform.localScale = new Vector3(120f, 1f, 120f);
+                cliffGo.transform.position = new Vector3(-8f, 2.7f, 8f);
+                cliffGo.transform.localScale = new Vector3(10f, 5.4f, 10f);
+                enemyGo.transform.position = new Vector3(4f, 3.4f, 8f);
+                enemyGo.transform.localScale = Vector3.one * 2.0f;
+                enemyGo.AddComponent<CameraTargetable>();
+                Physics.SyncTransforms();
+
+                RaycastHit[] buf = new RaycastHit[16];
+
+                // 1. Direct ray aimed at the hovering targetable enemy resolves to the exact 3D enemy surface point
+                Vector3 enemyScreen = cam.WorldToScreenPoint(enemyGo.transform.position);
+                Assert.IsTrue(GameCameraController.ResolveAimPointFromRay(
+                    cam.ScreenPointToRay(enemyScreen),
+                    playerBaseY: 0f,
+                    fallbackAimPlaneY: 2.5f,
+                    ignoreRootA: null,
+                    ignoreRootB: null,
+                    raycastLayers: ~0,
+                    hitBuffer: buf,
+                    out Vector3 enemyAim));
+                Assert.Less(Vector3.Distance(enemyAim, enemyGo.transform.position), 1.15f,
+                    "Hovering cursor directly on an elevated enemy must resolve to that enemy's exact 3D position.");
+
+                // 2. Ray aimed at the 5.4m elevated cliff top deck pitches UP above the cliff surface
+                Vector3 cliffTopPt = new(-8f, 5.4f, 8f);
+                Vector3 cliffScreen = cam.WorldToScreenPoint(cliffTopPt);
+                Assert.IsTrue(GameCameraController.ResolveAimPointFromRay(
+                    cam.ScreenPointToRay(cliffScreen),
+                    playerBaseY: 0f,
+                    fallbackAimPlaneY: 2.5f,
+                    ignoreRootA: null,
+                    ignoreRootB: null,
+                    raycastLayers: ~0,
+                    hitBuffer: buf,
+                    out Vector3 cliffAim));
+                Assert.Greater(cliffAim.y, 5.8f, "Aiming up onto a 5.4m cliff deck must elevate the aim point cleanly above the deck.");
+
+                // 3. Ray aimed at same-level open ground (far away) stays level on fallbackAimPlaneY under the exact cursor pixel!
+                Vector3 openPlanePt = new(14f, 2.5f, -6f);
+                Vector3 openScreen = cam.WorldToScreenPoint(openPlanePt);
+                Assert.IsTrue(GameCameraController.ResolveAimPointFromRay(
+                    cam.ScreenPointToRay(openScreen),
+                    playerBaseY: 0f,
+                    fallbackAimPlaneY: 2.5f,
+                    ignoreRootA: null,
+                    ignoreRootB: null,
+                    raycastLayers: ~0,
+                    hitBuffer: buf,
+                    out Vector3 openAim));
+                Assert.AreEqual(2.5f, openAim.y, 0.02f, "Open same-level ground aim must keep level flight at release elevation.");
+                Assert.Less(Vector3.Distance(openAim, openPlanePt), 0.10f, "Orthographic open-ground aim must match the exact screen cursor ray.");
+
+                // 4. Aiming DOWN from the 5.4m cliff onto y=0 floor pitches down cleanly!
+                Vector3 lowerFloorPt = new(12f, 0f, -8f);
+                Vector3 lowerScreen = cam.WorldToScreenPoint(lowerFloorPt);
+                Assert.IsTrue(GameCameraController.ResolveAimPointFromRay(
+                    cam.ScreenPointToRay(lowerScreen),
+                    playerBaseY: 5.4f,
+                    fallbackAimPlaneY: 7.8f,
+                    ignoreRootA: null,
+                    ignoreRootB: null,
+                    raycastLayers: ~0,
+                    hitBuffer: buf,
+                    out Vector3 lowerAim));
+                Assert.Less(lowerAim.y, 1.5f, "Aiming down from an elevated cliff onto lower ground must pitch down cleanly.");
+            }
+            finally
+            {
+                Object.DestroyImmediate(camGo);
+                Object.DestroyImmediate(floorGo);
+                Object.DestroyImmediate(cliffGo);
+                Object.DestroyImmediate(enemyGo);
+            }
+        }
+
+        [Test]
+        public void DirectionlessPerfectDodge_DirectionalInputTransitionsToSmoothRoll_WhileNoInputStaysUnchanged()
+        {
+            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
+            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            AnimationClip duckClip = new() { name = "Niko_DodgeDuck" };
+            AnimationClip limboClip = new() { name = "Niko_DodgeLimbo" };
+            AnimationClip rollClip = new() { name = "Niko_Roll" };
+            AnimationClip jogClip = new() { name = "Niko_Jog" };
+            AnimationClip runClip = new() { name = "Niko_Run" };
+            GameObject rootGo = new("DirectionlessDodgeToRollRoot");
+            try
+            {
+                duckClip.SetCurve("Hips", typeof(Transform), "localPosition.y", AnimationCurve.Linear(0f, 0.45f, 1.3000f, 0.45f));
+                limboClip.SetCurve("Hips", typeof(Transform), "localPosition.y", AnimationCurve.Linear(0f, 0.42f, 1.3000f, 0.42f));
+                rollClip.SetCurve("Hips", typeof(Transform), "localPosition.y", AnimationCurve.Linear(0f, 0.40f, 1.1667f, 0.40f));
+                jogClip.SetCurve("Hips", typeof(Transform), "localPosition.y", AnimationCurve.Linear(0f, 0.50f, 0.65f, 0.50f));
+                runClip.SetCurve("Hips", typeof(Transform), "localPosition.y", AnimationCurve.Linear(0f, 0.50f, 0.55f, 0.50f));
+
+                lib.dodgeDuck = duckClip;
+                lib.dodgeDuckLastFrame = 78;
+                lib.dodgeDuckCancelFrame = 10;
+                lib.dodgeLimbo = limboClip;
+                lib.dodgeLimboLastFrame = 78;
+                lib.dodgeLimboCancelFrame = 10;
+                lib.roll = rollClip;
+                lib.jog = jogClip;
+                lib.run = runClip;
+
+                const float dt = 1f / 60f;
+                Vector3 threatPos = new(0f, 1.6f, 4f);
+
+                // Case 1: Directionless Perfect Dodge with NO subsequent directional input -> stays unchanged full dodge to idle
+                {
+                    NikoLocoState state = new();
+                    PoseInertiaBridge inertia = new();
+                    NikoStrideClock stride = new(inertia, state, lib);
+                    MoveDirectionClassifier dir = new(state, cfg, inertia);
+                    MoveStopController stop = new(state, cfg, lib, inertia, stride);
+                    MoveTurn180Controller turn = new(state, cfg, lib, inertia, stride, dir);
+                    MoveLandingController land = new(state, cfg, lib, inertia, stride);
+                    MoveDodgeController dodge = new(state, cfg, lib, inertia, stop, turn, land, stride);
+
+                    rootGo.transform.position = Vector3.zero;
+                    rootGo.transform.rotation = Quaternion.identity;
+                    FakeDodgeThreat threat = new() { WindowOpen = true, AttackId = 601 };
+
+                    Assert.IsTrue(dodge.Request(null, rootGo.transform, threatPos, Vector3.zero, hasLockTarget: false, threat, null, null));
+                    Assert.IsTrue(MoveDodgeController.IsDirectionlessPerfectDodge(state.DodgeMode));
+
+                    bool still = true;
+                    int frames = 0;
+                    for (int i = 0; i < 100 && still; i++)
+                    {
+                        dodge.StepHorizontalDelta(null, rootGo.transform, dt, Vector3.zero, out still);
+                        if (still)
+                        {
+                            Assert.AreNotEqual(NikoDodgeMode.DodgeRoll, state.DodgeMode,
+                                "Directionless Perfect Dodge with no movement input must never switch to a roll.");
+                        }
+                        frames++;
+                    }
+                    Assert.IsFalse(still, "Uninterrupted directionless dodge must complete naturally.");
+                    Assert.GreaterOrEqual(frames, 75, "Full 1.30s directionless dodge must play to completion without input.");
+                    Assert.AreEqual(0f, state.SpeedMeter, 1e-4f, "No input must finish cleanly to idle.");
+                }
+
+                // Case 2: Directionless Perfect Dodge followed by directional WASD input (West, -90 deg) before dodge ends ->
+                //         transitions smoothly into a directional roll with smooth yaw turn (no 1-frame snap), preserved
+                //         i-frames & Dodge Drive, full travel along -X, then smooth recovery into Jog/Run!
+                {
+                    NikoLocoState state = new() { ShiftHeld = true };
+                    PoseInertiaBridge inertia = new();
+                    NikoStrideClock stride = new(inertia, state, lib);
+                    MoveDirectionClassifier dir = new(state, cfg, inertia);
+                    MoveStopController stop = new(state, cfg, lib, inertia, stride);
+                    MoveTurn180Controller turn = new(state, cfg, lib, inertia, stride, dir);
+                    MoveLandingController land = new(state, cfg, lib, inertia, stride);
+                    MoveDodgeController dodge = new(state, cfg, lib, inertia, stop, turn, land, stride);
+
+                    rootGo.transform.position = Vector3.zero;
+                    rootGo.transform.rotation = Quaternion.identity;
+                    FakeDodgeThreat threat = new() { WindowOpen = true, AttackId = 602 };
+
+                    Assert.IsTrue(dodge.Request(null, rootGo.transform, threatPos, Vector3.zero, hasLockTarget: false, threat, null, null));
+                    Assert.IsTrue(MoveDodgeController.IsDirectionlessPerfectDodge(state.DodgeMode));
+                    float initialYawDeg = state.YawRad * Mathf.Rad2Deg;
+
+                    // Step 6 frames (~0.10s) neutral during initial duck snap
+                    for (int i = 0; i < 6; i++)
+                    {
+                        dodge.StepHorizontalDelta(null, rootGo.transform, dt, Vector3.zero, out bool stillInit);
+                        Assert.IsTrue(stillInit);
+                        Assert.IsTrue(MoveDodgeController.IsDirectionlessPerfectDodge(state.DodgeMode));
+                    }
+
+                    // Now player presses West (-X) while the directionless Perfect Dodge is still playing!
+                    bool transitionedToRoll = false;
+                    float maxSingleFrameYawStepDeg = 0f;
+                    float prevYawDeg = state.YawRad * Mathf.Rad2Deg;
+                    Vector3 totalRollTravel = Vector3.zero;
+                    bool stillDodging = true;
+                    bool sawInvulnDuringRoll = false;
+                    bool sawInvulnDropBeforeExit = false;
+
+                    for (int i = 0; i < 90 && stillDodging; i++)
+                    {
+                        Vector3 d = dodge.StepHorizontalDelta(null, rootGo.transform, dt, Vector3.left, out stillDodging);
+                        rootGo.transform.position += d;
+
+                        if (!transitionedToRoll && state.DodgeMode == NikoDodgeMode.DodgeRoll)
+                        {
+                            transitionedToRoll = true;
+                            Assert.IsTrue(stillDodging, "Directional input during directionless dodge must NOT exit to walking — must stay in DodgeRoll!");
+                            Assert.IsTrue(dodge.IsRollFromPerfectDodge);
+                            Assert.IsTrue(state.IsPerfectDodging, "Transition roll must preserve Perfect Dodge state.");
+                            Assert.IsTrue(state.DodgeInvulnerable, "Transition roll must preserve remaining Perfect Dodge invulnerability.");
+                            Assert.AreEqual(602, state.DodgeLastHitIndex, "Transition roll must preserve dodged attackId.");
+                            Assert.IsTrue(state.HasPerfectDodgeFollowUp, "Transition roll must keep Dodge Drive open.");
+                            Assert.AreEqual("dodge-to-roll", inertia.Kind, "Transition must use smooth S-curve dodge-to-roll PoseInertia blend.");
+                            Assert.AreEqual(initialYawDeg, state.YawRad * Mathf.Rad2Deg, 1.0f,
+                                "Transition frame must NOT snap root yaw by 90 degrees in a single frame.");
+                        }
+
+                        if (transitionedToRoll)
+                        {
+                            totalRollTravel += d;
+                            if (state.DodgeInvulnerable) sawInvulnDuringRoll = true;
+                            else sawInvulnDropBeforeExit = true;
+
+                            float curYawDeg = state.YawRad * Mathf.Rad2Deg;
+                            float yawStep = Mathf.Abs(Mathf.DeltaAngle(prevYawDeg, curYawDeg));
+                            maxSingleFrameYawStepDeg = Mathf.Max(maxSingleFrameYawStepDeg, yawStep);
+                            prevYawDeg = curYawDeg;
+                        }
+                    }
+
+                    Assert.IsTrue(transitionedToRoll, "WASD input before directionless dodge finishes must transition into DodgeRoll.");
+                    Assert.IsFalse(stillDodging, "Transition roll must finish cleanly into locomotion.");
+                    Assert.Less(maxSingleFrameYawStepDeg, 22f, "Root yaw pivot into the directional roll must be smooth (no abrupt snap).");
+                    Assert.AreEqual(-90f, Mathf.DeltaAngle(0f, state.YawRad * Mathf.Rad2Deg), 3.0f,
+                        "Roll must complete facing the newly requested West (-X) movement direction.");
+                    Assert.Less(totalRollTravel.x, -2.5f, "Roll must carry Niko cleanly along the newly requested -X direction.");
+                    Assert.AreEqual(0f, totalRollTravel.z, 0.10f);
+                    Assert.IsTrue(sawInvulnDuringRoll, "Preserved Perfect Dodge i-frames must remain active into the roll.");
+                    Assert.IsTrue(sawInvulnDropBeforeExit, "Preserved i-frames must expire naturally before the roll ends.");
+                    Assert.AreEqual(NikoGaitTier.Run, state.GaitTier, "Holding Shift on roll exit must smoothly recover into Run.");
+                    Assert.GreaterOrEqual(state.SpeedMeter, cfg.jogSpeed * 1.10f, "Roll exit must preserve carried locomotion momentum.");
+                    Assert.AreEqual("dodge-out", inertia.Kind, "Roll exit must blend smoothly into locomotion.");
+                }
+            }
+            finally
+            {
+                Object.DestroyImmediate(rootGo);
+                Object.DestroyImmediate(duckClip);
+                Object.DestroyImmediate(limboClip);
+                Object.DestroyImmediate(rollClip);
+                Object.DestroyImmediate(jogClip);
+                Object.DestroyImmediate(runClip);
                 Object.DestroyImmediate(cfg);
                 Object.DestroyImmediate(lib);
             }

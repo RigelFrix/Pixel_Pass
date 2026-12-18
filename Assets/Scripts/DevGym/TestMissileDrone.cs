@@ -312,8 +312,8 @@ namespace Niko.DevGym
             PruneDeadMissiles();
             if (activeMissiles.Count == 0) return false;
 
-            const float counterLeadSec = 0.42f;
-            float corridorRadius = Mathf.Max(2.65f, missileNearMissRadius);
+            const float counterLeadSec = 0.34f;
+            float corridorRadius = Mathf.Max(3.25f, missileNearMissRadius + missileCubeSize * 0.5f);
             Vector3 chestPos = playerPos + Vector3.up * 1.05f;
             float bestLead = float.PositiveInfinity;
             TrackedMissile best = null;
@@ -357,6 +357,7 @@ namespace Niko.DevGym
                 ShooterTransform = transform,
                 ShooterAimPoint = aimPoint,
                 ProjectileWorldPos = best.Missile.transform.position,
+                ProjectileSurfaceRadius = best.Missile.SurfaceRadius,
                 ReturnSpeed = Mathf.Max(46f, best.Missile.Speed * 1.45f),
                 WindowProgress01 = 1f - Mathf.Clamp01(Mathf.Max(0f, bestLead) / counterLeadSec),
             };

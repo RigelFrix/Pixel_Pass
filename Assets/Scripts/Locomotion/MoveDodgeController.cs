@@ -37,10 +37,23 @@ namespace Niko.Locomotion
         private readonly MoveLandingController landingLoco;
         private readonly NikoStrideClock strideClock;
         private readonly Dictionary<string, Quaternion> tempMatchQuats = new(16);
-        private bool skidMidDustFired;
         private bool macacoHandDustFired;
         private bool macacoSpringDustFired;
         private bool macacoLandDustFired;
+        private bool dodgeRollFromPerfectDodge;
+        private float dodgeRollInvulnEndTimer;
+        private float dodgeRollTurnFromYawRad;
+        private float dodgeRollTurnStartNorm;
+        private float dodgeRollTurnEndNorm;
+
+        public static bool IsDirectionlessPerfectDodge(NikoDodgeMode mode)
+        {
+            return mode == NikoDodgeMode.PerfectDuck ||
+                   mode == NikoDodgeMode.PerfectDuckAlt ||
+                   mode == NikoDodgeMode.PerfectLimbo;
+        }
+
+        public bool IsRollFromPerfectDodge => state.Dodging && state.DodgeMode == NikoDodgeMode.DodgeRoll && dodgeRollFromPerfectDodge;
 
         /// <summary>
         /// Fired once per confirmed Perfect Dodge right before root rotation changes,
@@ -262,7 +275,7 @@ namespace Niko.Locomotion
             return state.DodgeMode switch
             {
                 NikoDodgeMode.CenterBlock => cfg.blockCancelNorm,
-                NikoDodgeMode.DodgeRoll => cfg.lockRollCancelNorm,
+                NikoDodgeMode.DodgeRoll => dodgeRollFromPerfectDodge ? 0.28f : cfg.lockRollCancelNorm,
                 NikoDodgeMode.DirectionalStep => cfg.dodgeStepCancelNorm,
                 _ => cfg.dodgeCancelNorm,
             };
@@ -588,6 +601,11 @@ namespace Niko.Locomotion
             state.DodgeStepAlignedFwd = rollDir;
             state.DodgeStepFaceYawRad = rollYaw;
             state.DodgeStepPelvisYawRad = 0f;
+            dodgeRollFromPerfectDodge = false;
+            dodgeRollInvulnEndTimer = 0f;
+            dodgeRollTurnFromYawRad = rollYaw;
+            dodgeRollTurnStartNorm = 0f;
+            dodgeRollTurnEndNorm = 0f;
 
             NikoClipId chosenClip = ActiveClipId();
             float clipDur = library.GetDuration(chosenClip, 1.1667f);
@@ -610,6 +628,86 @@ namespace Niko.Locomotion
 
             DevLog.Action("Dodge", "DodgeRoll",
                 $"clip={chosenClip} dir=({rollDir.x:F2},{rollDir.z:F2}) yaw={rollYaw * Mathf.Rad2Deg:F0}deg dur={state.DodgeDur:F3}s");
+        }
+
+        /// <summary>
+        /// Smoothly transitions an active directionless Perfect Dodge (<see cref="NikoDodgeMode.PerfectDuck"/>,
+        /// <see cref="NikoDodgeMode.PerfectDuckAlt"/>, <see cref="NikoDodgeMode.PerfectLimbo"/>) into a
+        /// directional roll (<see cref="NikoDodgeMode.DodgeRoll"/> / <see cref="NikoClipId.Roll"/>) when the
+        /// player provides WASD input before the dodge finishes:
+        /// - Captures live pose BEFORE changing state and plays an S-curve <c>"dodge-to-roll"</c> blend.
+        /// - Smoothly pivots root yaw from the dodge facing into <paramref name="liveInput"/> over the roll's
+        ///   entry tuck (zero 1-frame world-space snap) and starts right at the low tuck phase (~0.08).
+        /// - Preserves remaining Perfect Dodge i-frames, attackId de-dup, and open Dodge Drive gauge.
+        /// </summary>
+        private void TransitionPerfectDodgeToRoll(
+            NikoRigController rig,
+            Transform root,
+            Vector3 liveInput,
+            float prevNorm,
+            float prevElapsed,
+            float prevDur,
+            CameraImpulseFeedback cameraImpulse,
+            NikoFootDustVfx footDust)
+        {
+            NikoDodgeMode prevMode = state.DodgeMode;
+            Vector3 rollDir = new(liveInput.x, 0f, liveInput.z);
+            if (rollDir.sqrMagnitude < 1e-4f)
+            {
+                rollDir = new Vector3(Mathf.Sin(state.YawRad), 0f, Mathf.Cos(state.YawRad));
+            }
+            rollDir.Normalize();
+
+            // 1. Capture live low duck/limbo bone pose BEFORE modifying root or dodge mode so the
+            //    S-curve PoseInertia bridge carries torso, hips, arms, and legs cleanly into the tuck.
+            poseInertia.CaptureLive(rig);
+
+            float startYaw = state.YawRad;
+            float rollYaw = Mathf.Atan2(rollDir.x, rollDir.z);
+
+            float prevInvulnCapSec = Mathf.Min(prevDur * cfg.dodgeInvulnNorm, 0.50f);
+            float remInvuln = Mathf.Max(0.18f, prevInvulnCapSec - prevElapsed);
+
+            float clipDur = library.GetDuration(NikoClipId.Roll, 1.1667f);
+            float scale = Mathf.Max(0.90f, cfg.lockStandardRollAnimScale);
+            float rollDur = clipDur / scale;
+            float entryNorm = Mathf.Clamp(cfg.dodgeToRollStartNorm, 0f, 0.16f);
+            float entryTime = entryNorm * rollDur;
+
+            state.DodgeMode = NikoDodgeMode.DodgeRoll;
+            state.DodgeStepKind = NikoDodgeStepDirKind.Forward;
+            state.DodgeStepUseFwdDiag = false;
+            state.DodgeUseLimbo = false;
+            state.DodgeMirror = false;
+            state.DodgeBlockActive = false;
+            state.DodgeIsPerfect = true;
+            state.DodgeStepDir = rollDir;
+            state.DodgeStepAlignedFwd = rollDir;
+            state.DodgeStepFaceYawRad = rollYaw;
+            state.DodgeStepPelvisYawRad = 0f;
+            state.MoveDir = rollDir;
+
+            state.Dodging = true;
+            state.DodgeDur = rollDur;
+            state.DodgeTimer = entryTime;
+            state.DodgeWeight = 1f;
+            state.DodgeInvulnerable = true;
+            // Preserve state.DodgeLastHitIndex and open Dodge Drive gauge seamlessly!
+
+            dodgeRollFromPerfectDodge = true;
+            dodgeRollInvulnEndTimer = entryTime + remInvuln;
+            dodgeRollTurnFromYawRad = startYaw;
+            dodgeRollTurnStartNorm = entryNorm;
+            dodgeRollTurnEndNorm = Mathf.Clamp(entryNorm + cfg.dodgeToRollYawTurnSpan, entryNorm + 0.08f, 0.45f);
+
+            poseInertia.Play("dodge-to-roll", cfg.dodgeToRollBlendIn);
+
+            footDust?.SpawnBurst(root != null ? root.position : Vector3.zero, NikoDustBurstKind.Land, -rollDir, 0.90f);
+            rig?.CloakPhysics?.AddCloakGust(0.85f);
+            cameraImpulse?.AddVerticalImpact(0.020f);
+
+            DevLog.Action("Dodge", "PerfectDodgeToRoll",
+                $"from={prevMode} fromNorm={prevNorm:F2} dir=({rollDir.x:F2},{rollDir.z:F2}) yawDelta={Mathf.DeltaAngle(startYaw * Mathf.Rad2Deg, rollYaw * Mathf.Rad2Deg):F0}deg dur={rollDur:F3}s remInvuln={remInvuln:F2}s");
         }
 
         private void StartDirectionalStep(
@@ -708,7 +806,10 @@ namespace Niko.Locomotion
                 threatSource?.NotifyAttackDodged(threat.AttackId);
             }
 
-            footDust?.SpawnBurst(root != null ? root.position : Vector3.zero, NikoDustBurstKind.Land, -stepDir, isPerfectDodge ? 1.25f : 0.90f);
+            if (!isPerfectDodge)
+            {
+                footDust?.SpawnBurst(root != null ? root.position : Vector3.zero, NikoDustBurstKind.Land, -stepDir, 0.90f);
+            }
             rig?.CloakPhysics?.AddCloakGust(isPerfectDodge ? 1.10f : 0.70f);
             cameraImpulse?.AddVerticalImpact(isPerfectDodge ? 0.032f : 0.018f);
 
@@ -863,8 +964,6 @@ namespace Niko.Locomotion
 
             threatSource?.NotifyAttackDodged(threat.AttackId);
 
-            Vector3 dustDir = useMirror ? -dodgeRight : dodgeRight;
-            footDust?.SpawnBurst(root.position, NikoDustBurstKind.Land, dustDir, 1.15f);
             rig?.CloakPhysics?.AddCloakGust(0.95f);
             cameraImpulse?.AddVerticalImpact(0.030f);
 
@@ -985,7 +1084,6 @@ namespace Niko.Locomotion
             state.DodgeStepAlignedFwd = dodgeFwd;
             state.DodgeStepFaceYawRad = faceYaw;
             state.DodgeStepPelvisYawRad = pelvisYawRad;
-            skidMidDustFired = false;
 
             NikoClipId chosenClip = ActiveClipId();
             float clipDur = library.GetDuration(chosenClip, 1.3000f);
@@ -1001,7 +1099,6 @@ namespace Niko.Locomotion
 
             threatSource?.NotifyAttackDodged(threat.AttackId);
 
-            footDust?.SpawnBurst(root.position, NikoDustBurstKind.Land, -skidDir, 1.35f);
             rig?.CloakPhysics?.AddCloakGust(1.10f);
             cameraImpulse?.AddVerticalImpact(0.035f);
 
@@ -1080,7 +1177,8 @@ namespace Niko.Locomotion
             float dt,
             Vector3 liveInput,
             out bool stillDodging,
-            NikoFootDustVfx footDust = null)
+            NikoFootDustVfx footDust = null,
+            CameraImpulseFeedback cameraImpulse = null)
         {
             stillDodging = false;
             if (!state.Dodging) return Vector3.zero;
@@ -1098,7 +1196,22 @@ namespace Niko.Locomotion
             if (state.DodgeMode == NikoDodgeMode.DodgeRoll)
             {
                 state.DodgeBlockActive = false;
-                state.DodgeInvulnerable = false;
+                state.DodgeInvulnerable = dodgeRollFromPerfectDodge && state.DodgeTimer <= dodgeRollInvulnEndTimer;
+
+                // Subtle directional steering during late stand-up recovery when unlocked so exiting flows into WASD
+                if (!state.LockTargetActive && norm >= 0.65f && liveInput.sqrMagnitude > 0.04f)
+                {
+                    Vector3 flatIn = new(liveInput.x, 0f, liveInput.z);
+                    if (flatIn.sqrMagnitude > 0.04f)
+                    {
+                        float curYaw = Mathf.Atan2(state.DodgeStepDir.x, state.DodgeStepDir.z);
+                        float wishYaw = Mathf.Atan2(flatIn.x, flatIn.z);
+                        float yawErr = NikoLocoState.WrapYawRad(wishYaw - curYaw);
+                        float nextYaw = NikoLocoState.WrapYawRad(curYaw + Mathf.Clamp(yawErr, -4.0f * dt, 4.0f * dt));
+                        state.DodgeStepDir = new Vector3(Mathf.Sin(nextYaw), 0f, Mathf.Cos(nextYaw)).normalized;
+                        state.DodgeStepFaceYawRad = nextYaw;
+                    }
+                }
 
                 float rollDist = Mathf.Max(1.5f, cfg.lockStandardRollDist * cfg.rollDistScale);
                 float prevProg = EvalRollTravel01(prevNorm);
@@ -1108,7 +1221,16 @@ namespace Niko.Locomotion
 
                 if (root != null)
                 {
-                    if (norm > 0.78f && state.LockTargetActive)
+                    if (dodgeRollFromPerfectDodge && norm < dodgeRollTurnEndNorm)
+                    {
+                        // Smoothly pivot root yaw from the directionless Perfect Dodge facing into the requested
+                        // roll direction across the entry tuck so there is ZERO 1-frame world-space snap!
+                        float turnU = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(dodgeRollTurnStartNorm, dodgeRollTurnEndNorm, norm));
+                        float yawDiff = NikoLocoState.WrapYawRad(state.DodgeStepFaceYawRad - dodgeRollTurnFromYawRad);
+                        state.YawRad = NikoLocoState.WrapYawRad(dodgeRollTurnFromYawRad + yawDiff * turnU);
+                        root.rotation = Quaternion.Euler(0f, state.YawRad * Mathf.Rad2Deg, 0f);
+                    }
+                    else if (norm > 0.78f && state.LockTargetActive)
                     {
                         Vector3 toTarget = state.LockTargetPos - root.position;
                         toTarget.y = 0f;
@@ -1190,12 +1312,6 @@ namespace Niko.Locomotion
                     float dSkid = (rCur.x - rPrev.x) * library.modelToWorldScale * cfg.dodgeSkidDistScale;
                     delta = state.DodgeStepDir * dSkid;
                     delta.y = 0f;
-                }
-
-                if (!skidMidDustFired && norm >= 0.14f && root != null)
-                {
-                    skidMidDustFired = true;
-                    footDust?.SpawnBurst(root.position, NikoDustBurstKind.Land, -state.DodgeStepDir, 0.95f);
                 }
 
                 if (root != null)
@@ -1396,6 +1512,21 @@ namespace Niko.Locomotion
 
             bool hasMove = liveInput.sqrMagnitude > 0.04f;
             bool cancelToMove = hasMove && norm >= ActiveMoveCancelNorm();
+
+            // Directionless Perfect Dodge (PerfectDuck / PerfectDuckAlt / PerfectLimbo) + WASD before the
+            // dodge animation ends -> smoothly transition into a directional roll carrying the newly requested
+            // movement direction and momentum instead of abruptly snapping into walking!
+            if (cancelToMove &&
+                norm < 1f &&
+                IsDirectionlessPerfectDodge(state.DodgeMode) &&
+                library != null &&
+                library.roll != null)
+            {
+                TransitionPerfectDodgeToRoll(rig, root, liveInput, norm, state.DodgeTimer, dur, cameraImpulse, footDust);
+                stillDodging = true;
+                return delta;
+            }
+
             if (norm >= 1f || cancelToMove)
             {
                 Finish(rig, root, hasMove, liveInput);
@@ -1430,6 +1561,11 @@ namespace Niko.Locomotion
             state.DodgeInvulnerable = false;
             state.DodgeLastHitIndex = 0;
             state.DodgeStepPelvisYawRad = 0f;
+            dodgeRollFromPerfectDodge = false;
+            dodgeRollInvulnEndTimer = 0f;
+            dodgeRollTurnFromYawRad = 0f;
+            dodgeRollTurnStartNorm = 0f;
+            dodgeRollTurnEndNorm = 0f;
         }
 
         /// <summary>
@@ -1550,6 +1686,8 @@ namespace Niko.Locomotion
         private void Finish(NikoRigController rig, Transform root, bool toMove, Vector3 liveInput)
         {
             NikoDodgeMode endedMode = state.DodgeMode;
+            bool wasRoll = endedMode == NikoDodgeMode.DodgeRoll;
+            float exitCarrySpeed = wasRoll ? state.SpeedMeter : 0f;
             float blendOut = ActiveBlendOut();
 
             state.Dodging = false;
@@ -1564,6 +1702,11 @@ namespace Niko.Locomotion
             state.DodgeInvulnerable = false;
             state.DodgeLastHitIndex = 0;
             state.DodgeStepPelvisYawRad = 0f;
+            dodgeRollFromPerfectDodge = false;
+            dodgeRollInvulnEndTimer = 0f;
+            dodgeRollTurnFromYawRad = 0f;
+            dodgeRollTurnStartNorm = 0f;
+            dodgeRollTurnEndNorm = 0f;
 
             Vector3 flatLive = new(liveInput.x, 0f, liveInput.z);
             if (!state.LockTargetActive && toMove && flatLive.sqrMagnitude > 0.04f)
@@ -1571,6 +1714,8 @@ namespace Niko.Locomotion
                 state.MoveDir = flatLive.normalized;
             }
 
+            NikoGaitTier matchGait = NikoGaitTier.Jog;
+            NikoClipId matchClip = NikoClipId.Jog;
             if (!toMove)
             {
                 state.DodgeDriveSprintActive = false;
@@ -1586,11 +1731,24 @@ namespace Niko.Locomotion
                 state.SprintMul = 1f;
                 state.SpeedMeter = 0f;
             }
+            else if (wasRoll && !state.LockTargetActive && state.SprintIntentActive)
+            {
+                // Carry roll momentum directly into Run when the player is holding Sprint on exit!
+                state.Walk = 1f;
+                state.Pace = 1f;
+                state.GaitLevel = Mathf.Max(state.GaitLevel, 1f);
+                state.GaitTier = NikoGaitTier.Run;
+                state.GaitSprint = false;
+                state.GaitMix = 0.5f;
+                state.SpeedMeter = Mathf.Max(exitCarrySpeed, cfg.jogSpeed * 1.18f);
+                matchGait = NikoGaitTier.Run;
+                matchClip = NikoClipId.Run;
+            }
             else
             {
                 state.SpeedMeter = state.LockTargetActive
-                    ? cfg.lockJogSpeed * 0.65f
-                    : cfg.jogSpeed * 0.85f;
+                    ? (state.ShiftHeld ? cfg.lockRunSpeed * 0.85f : cfg.lockJogSpeed * 0.80f)
+                    : (wasRoll ? Mathf.Max(cfg.jogSpeed * 0.92f, Mathf.Min(exitCarrySpeed, cfg.jogSpeed * 1.05f)) : cfg.jogSpeed * 0.85f);
                 if (!state.LockTargetActive)
                 {
                     state.Walk = 1f;
@@ -1606,12 +1764,12 @@ namespace Niko.Locomotion
             if (!state.LockTargetActive && toMove && strideClock != null && library != null && rig != null)
             {
                 poseInertia.ReadLiveMatchQuats(rig, tempMatchQuats);
-                float phase = poseInertia.MatchClipPhase(library, NikoClipId.Jog, tempMatchQuats);
-                strideClock.SyncStridesFrom(NikoGaitTier.Jog, phase);
+                float phase = poseInertia.MatchClipPhase(library, matchClip, tempMatchQuats);
+                strideClock.SyncStridesFrom(matchGait, phase);
             }
             poseInertia.Play("dodge-out", blendOut);
 
-            DevLog.Action("Dodge", "End", $"mode={endedMode} toMove={toMove}");
+            DevLog.Action("Dodge", "End", $"mode={endedMode} toMove={toMove} gait={matchGait}");
         }
     }
 }

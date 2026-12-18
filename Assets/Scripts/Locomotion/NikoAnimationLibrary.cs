@@ -99,6 +99,8 @@ namespace Niko.Locomotion
         LockAirEvade = 90,
         PerfectCounterThrow = 91,
         PerfectCounterThrowMirror = 92,
+        PerfectCounterSlip = 93,
+        PerfectCounterSlipMirror = 94,
     }
 
     [Serializable]
@@ -391,11 +393,16 @@ namespace Niko.Locomotion
         public Vector2[] lockAirEvadeRoot;
         public AnimationClip perfectCounterThrow;
         public AnimationClip perfectCounterThrowMirror;
-        public int perfectCounterThrowLastFrame = 49;
-        public int perfectCounterThrowCatchFrame = 4;
-        public int perfectCounterThrowReleaseFrame = 28;
-        public int perfectCounterThrowCancelFrame = 40;
+        public int perfectCounterThrowLastFrame = 59;
+        public int perfectCounterThrowCatchFrame = 8;
+        public int perfectCounterThrowReleaseFrame = 36;
+        public int perfectCounterThrowCancelFrame = 50;
         public Vector2[] perfectCounterThrowRoot;
+        public AnimationClip perfectCounterSlip;
+        public AnimationClip perfectCounterSlipMirror;
+        public int perfectCounterSlipLastFrame = 39;
+        public int perfectCounterSlipCancelFrame = 30;
+        public Vector2[] perfectCounterSlipRoot;
         public AnimationClip dodgeLimbo;
         public AnimationClip dodgeLimboMirror;
         public int dodgeLimboLastFrame = 78;
@@ -517,6 +524,8 @@ namespace Niko.Locomotion
                 case NikoClipId.LockAirEvade: return lockAirEvade;
                 case NikoClipId.PerfectCounterThrow: return perfectCounterThrow;
                 case NikoClipId.PerfectCounterThrowMirror: return perfectCounterThrowMirror;
+                case NikoClipId.PerfectCounterSlip: return perfectCounterSlip;
+                case NikoClipId.PerfectCounterSlipMirror: return perfectCounterSlipMirror;
                 case NikoClipId.DodgeLimbo: return dodgeLimbo;
                 case NikoClipId.DodgeLimboMirror: return dodgeLimboMirror;
                 case NikoClipId.BlockCenter: return blockCenter;

@@ -60,6 +60,7 @@ public sealed class GameCameraController : MonoBehaviour
 
     private const float LockOnAcquireGraceSec = 0.75f;
 
+    private readonly RaycastHit[] aimRaycastHits = new RaycastHit[16];
     private float targetYawDegrees;
     private float currentYawDegrees;
     private float lockOnManualYawOffset;
@@ -390,6 +391,132 @@ public sealed class GameCameraController : MonoBehaviour
 
         direction = rawDirection.normalized;
         return true;
+    }
+
+    /// <summary>
+    /// Resolves a 3D world-space cursor aim point from <paramref name="screenPoint"/> using the live
+    /// camera (angled orthographic or perspective), accurately handling different distances and elevations.
+    /// </summary>
+    public bool TryResolveAimPointAtScreenPoint(
+        Vector2 screenPoint,
+        float playerBaseY,
+        float fallbackAimPlaneY,
+        Transform ignoreRootA,
+        Transform ignoreRootB,
+        LayerMask raycastLayers,
+        out Vector3 worldAimPoint)
+    {
+        worldAimPoint = Vector3.zero;
+        Camera rayCam = drivenCamera != null ? drivenCamera : Camera.main;
+        if (rayCam == null || Screen.width <= 0 || Screen.height <= 0)
+        {
+            return false;
+        }
+
+        Ray ray = rayCam.ScreenPointToRay(screenPoint);
+        return ResolveAimPointFromRay(
+            ray,
+            playerBaseY,
+            fallbackAimPlaneY,
+            ignoreRootA,
+            ignoreRootB,
+            raycastLayers,
+            aimRaycastHits,
+            out worldAimPoint);
+    }
+
+    /// <summary>
+    /// Pure ray-to-world cursor aim resolver shared by live gameplay and EditMode tests:
+    /// 1. Direct ray hit on an enemy/targetable collider or vertical wall/obstacle -> exact 3D hit point.
+    /// 2. Floor/deck at a different elevation from <paramref name="playerBaseY"/> (or far below
+    ///    <paramref name="fallbackAimPlaneY"/>) -> ray intersection slightly above that deck surface.
+    /// 3. Same-elevation open ground or empty sky -> ray intersection on <paramref name="fallbackAimPlaneY"/>
+    ///    so projectiles travel cleanly through the exact screen cursor pixel at any distance.
+    /// </summary>
+    public static bool ResolveAimPointFromRay(
+        Ray ray,
+        float playerBaseY,
+        float fallbackAimPlaneY,
+        Transform ignoreRootA,
+        Transform ignoreRootB,
+        LayerMask raycastLayers,
+        RaycastHit[] hitBuffer,
+        out Vector3 worldAimPoint)
+    {
+        worldAimPoint = Vector3.zero;
+        if (ray.direction.sqrMagnitude < 1e-6f)
+        {
+            return false;
+        }
+
+        bool foundHit = false;
+        RaycastHit bestHit = default;
+        if (hitBuffer != null && hitBuffer.Length > 0 && raycastLayers.value != 0)
+        {
+            int hitCount = Physics.RaycastNonAlloc(ray, hitBuffer, 300f, raycastLayers, QueryTriggerInteraction.Ignore);
+            float bestDist = float.PositiveInfinity;
+            for (int i = 0; i < hitCount; i++)
+            {
+                RaycastHit h = hitBuffer[i];
+                if (h.collider == null || h.collider.isTrigger) continue;
+                Transform ht = h.collider.transform;
+                if (ignoreRootA != null && (ht == ignoreRootA || ht.IsChildOf(ignoreRootA))) continue;
+                if (ignoreRootB != null && (ht == ignoreRootB || ht.IsChildOf(ignoreRootB))) continue;
+                if (h.distance < bestDist)
+                {
+                    bestDist = h.distance;
+                    bestHit = h;
+                    foundHit = true;
+                }
+            }
+        }
+
+        if (foundHit)
+        {
+            Transform ht = bestHit.collider.transform;
+            bool isEnemyOrTarget =
+                ht.GetComponentInParent<CameraTargetable>() != null ||
+                ht.GetComponentInParent<ICameraCombatActor>() != null ||
+                ht.GetComponentInParent<Niko.Locomotion.IDodgeableThreat>() != null ||
+                ht.GetComponentInParent<Niko.Locomotion.ICounterableProjectileThreat>() != null;
+
+            if (isEnemyOrTarget || bestHit.normal.y < 0.55f)
+            {
+                worldAimPoint = bestHit.point;
+                return true;
+            }
+
+            bool differentElevation = Mathf.Abs(bestHit.point.y - playerBaseY) > 0.85f ||
+                                      (fallbackAimPlaneY - bestHit.point.y) > 4.20f;
+            if (differentElevation)
+            {
+                float elevPlaneY = bestHit.point.y + 0.85f;
+                Plane elevPlane = new Plane(Vector3.up, new Vector3(0f, elevPlaneY, 0f));
+                if (elevPlane.Raycast(ray, out float enterElev) && enterElev > 0f)
+                {
+                    worldAimPoint = ray.GetPoint(enterElev);
+                    return true;
+                }
+
+                worldAimPoint = bestHit.point + Vector3.up * 0.85f;
+                return true;
+            }
+        }
+
+        Plane aimPlane = new Plane(Vector3.up, new Vector3(0f, fallbackAimPlaneY, 0f));
+        if (aimPlane.Raycast(ray, out float enterAim) && enterAim > 0f)
+        {
+            worldAimPoint = ray.GetPoint(enterAim);
+            return true;
+        }
+
+        if (foundHit)
+        {
+            worldAimPoint = new Vector3(bestHit.point.x, fallbackAimPlaneY, bestHit.point.z);
+            return true;
+        }
+
+        return false;
     }
 
     /// <summary>Returns the live orthographic half-height (respecting PixelPerfectGrid when active).</summary>

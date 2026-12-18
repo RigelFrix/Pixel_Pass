@@ -158,7 +158,7 @@ namespace Niko.Locomotion.Editor
 
         #endregion
 
-        private const string SessionVerifiedKey = "NikoJsonClipImporter.VerifiedV120";
+        private const string SessionVerifiedKey = "NikoJsonClipImporter.VerifiedV122";
         private static bool bootstrapScheduled;
 
         private static bool IsLibraryNewerThanLocalJsonData()
@@ -380,11 +380,16 @@ namespace Niko.Locomotion.Editor
                     existingLib.lockAirEvadeCancelFrame == 34 &&
                     existingLib.perfectCounterThrow != null &&
                     existingLib.perfectCounterThrowMirror != null &&
-                    Mathf.Abs(existingLib.perfectCounterThrow.length - 0.8167f) < 0.05f &&
-                    existingLib.perfectCounterThrowLastFrame == 49 &&
-                    existingLib.perfectCounterThrowCatchFrame == 4 &&
-                    existingLib.perfectCounterThrowReleaseFrame == 28 &&
-                    existingLib.perfectCounterThrowCancelFrame == 40 &&
+                    Mathf.Abs(existingLib.perfectCounterThrow.length - 0.9833f) < 0.05f &&
+                    existingLib.perfectCounterThrowLastFrame == 59 &&
+                    existingLib.perfectCounterThrowCatchFrame == 8 &&
+                    existingLib.perfectCounterThrowReleaseFrame == 36 &&
+                    existingLib.perfectCounterThrowCancelFrame == 50 &&
+                    existingLib.perfectCounterSlip != null &&
+                    existingLib.perfectCounterSlipMirror != null &&
+                    Mathf.Abs(existingLib.perfectCounterSlip.length - 0.6500f) < 0.05f &&
+                    existingLib.perfectCounterSlipLastFrame == 39 &&
+                    existingLib.perfectCounterSlipCancelFrame == 30 &&
                     existingLib.dodgeLimbo != null &&
                     existingLib.dodgeLimboMirror != null &&
                     Mathf.Abs(existingLib.dodgeLimbo.length - 1.3000f) < 0.05f &&
@@ -644,6 +649,7 @@ namespace Niko.Locomotion.Editor
             ClipFileDto lockAirCorkscrewLandDto = LoadClipDto(localDataDir, "lock-air-corkscrew-land.json");
             ClipFileDto lockAirEvadeDto = LoadClipDto(localDataDir, "lock-air-evade.json");
             ClipFileDto perfectCounterThrowDto = LoadClipDto(localDataDir, "perfect-counter-throw.json");
+            ClipFileDto perfectCounterSlipDto = LoadClipDto(localDataDir, "perfect-counter-slip.json");
             ClipFileDto dodgeLimboDto = LoadClipDto(localDataDir, "dodge-limbo.json");
             ClipFileDto blockCenterDto = LoadClipDto(localDataDir, "block-center.json");
             ClipFileDto dodgeStepDto = LoadClipDto(localDataDir, "dodge-step.json");
@@ -755,6 +761,8 @@ namespace Niko.Locomotion.Editor
             AddClip(NikoClipId.LockAirEvade, "Niko_LockAirEvade", lockAirEvadeDto, loop: false, mirror: false);
             AddClip(NikoClipId.PerfectCounterThrow, "Niko_PerfectCounterThrow", perfectCounterThrowDto, loop: false, mirror: false);
             AddClip(NikoClipId.PerfectCounterThrowMirror, "Niko_PerfectCounterThrowMirror", perfectCounterThrowDto, loop: false, mirror: true);
+            AddClip(NikoClipId.PerfectCounterSlip, "Niko_PerfectCounterSlip", perfectCounterSlipDto, loop: false, mirror: false);
+            AddClip(NikoClipId.PerfectCounterSlipMirror, "Niko_PerfectCounterSlipMirror", perfectCounterSlipDto, loop: false, mirror: true);
             AddClip(NikoClipId.DodgeLimbo, "Niko_DodgeLimbo", dodgeLimboDto, loop: false, mirror: false);
             AddClip(NikoClipId.DodgeLimboMirror, "Niko_DodgeLimboMirror", dodgeLimboDto, loop: false, mirror: true);
             AddClip(NikoClipId.BlockCenter, "Niko_BlockCenter", blockCenterDto, loop: false, mirror: false);
@@ -853,6 +861,8 @@ namespace Niko.Locomotion.Editor
             MatchHemispherePair(converted, NikoClipId.LockAirEvade, NikoClipId.LockIdle);
             MatchHemispherePair(converted, NikoClipId.PerfectCounterThrow, NikoClipId.LockIdle);
             MatchHemispherePair(converted, NikoClipId.PerfectCounterThrowMirror, NikoClipId.LockIdle);
+            MatchHemispherePair(converted, NikoClipId.PerfectCounterSlip, NikoClipId.LockIdle);
+            MatchHemispherePair(converted, NikoClipId.PerfectCounterSlipMirror, NikoClipId.LockIdle);
             MatchHemispherePair(converted, NikoClipId.DodgeLimbo, NikoClipId.LockIdle);
             MatchHemispherePair(converted, NikoClipId.DodgeLimboMirror, NikoClipId.LockIdle);
             MatchHemispherePair(converted, NikoClipId.BlockCenter, NikoClipId.LockIdle);
@@ -1122,11 +1132,16 @@ namespace Niko.Locomotion.Editor
             library.lockAirEvadeRoot = ExtractRoot2D(lockAirEvadeDto?.root);
             library.perfectCounterThrow = GetSaved(savedClips, NikoClipId.PerfectCounterThrow);
             library.perfectCounterThrowMirror = GetSaved(savedClips, NikoClipId.PerfectCounterThrowMirror);
-            library.perfectCounterThrowLastFrame = perfectCounterThrowDto != null && perfectCounterThrowDto.lastFrame > 0 ? perfectCounterThrowDto.lastFrame : 49;
-            library.perfectCounterThrowCatchFrame = perfectCounterThrowDto != null && perfectCounterThrowDto.catchFrame > 0 ? perfectCounterThrowDto.catchFrame : 4;
-            library.perfectCounterThrowReleaseFrame = perfectCounterThrowDto != null && perfectCounterThrowDto.releaseFrame > 0 ? perfectCounterThrowDto.releaseFrame : 28;
-            library.perfectCounterThrowCancelFrame = perfectCounterThrowDto != null && perfectCounterThrowDto.cancelFrame > 0 ? perfectCounterThrowDto.cancelFrame : 40;
+            library.perfectCounterThrowLastFrame = perfectCounterThrowDto != null && perfectCounterThrowDto.lastFrame > 0 ? perfectCounterThrowDto.lastFrame : 59;
+            library.perfectCounterThrowCatchFrame = perfectCounterThrowDto != null && perfectCounterThrowDto.catchFrame > 0 ? perfectCounterThrowDto.catchFrame : 8;
+            library.perfectCounterThrowReleaseFrame = perfectCounterThrowDto != null && perfectCounterThrowDto.releaseFrame > 0 ? perfectCounterThrowDto.releaseFrame : 36;
+            library.perfectCounterThrowCancelFrame = perfectCounterThrowDto != null && perfectCounterThrowDto.cancelFrame > 0 ? perfectCounterThrowDto.cancelFrame : 50;
             library.perfectCounterThrowRoot = ExtractRoot2D(perfectCounterThrowDto?.root);
+            library.perfectCounterSlip = GetSaved(savedClips, NikoClipId.PerfectCounterSlip);
+            library.perfectCounterSlipMirror = GetSaved(savedClips, NikoClipId.PerfectCounterSlipMirror);
+            library.perfectCounterSlipLastFrame = perfectCounterSlipDto != null && perfectCounterSlipDto.lastFrame > 0 ? perfectCounterSlipDto.lastFrame : 39;
+            library.perfectCounterSlipCancelFrame = perfectCounterSlipDto != null && perfectCounterSlipDto.cancelFrame > 0 ? perfectCounterSlipDto.cancelFrame : 30;
+            library.perfectCounterSlipRoot = ExtractRoot2D(perfectCounterSlipDto?.root);
             library.dodgeLimbo = GetSaved(savedClips, NikoClipId.DodgeLimbo);
             library.dodgeLimboMirror = GetSaved(savedClips, NikoClipId.DodgeLimboMirror);
             library.dodgeLimboLastFrame = dodgeLimboDto != null && dodgeLimboDto.lastFrame > 0 ? dodgeLimboDto.lastFrame : 78;

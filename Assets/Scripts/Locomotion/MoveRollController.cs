@@ -295,7 +295,6 @@ namespace Niko.Locomotion
             state.OpenPerfectDodgeFollowUp(cfg.perfectDodgeFollowUpWindow);
             state.RollCooldownT = 0f;
 
-            footDust?.SpawnBurst(root != null ? root.position : Vector3.zero, NikoDustBurstKind.Takeoff, -state.RollDir, 1.35f);
             rig?.CloakPhysics?.AddCloakGust(1.35f);
             cameraImpulse?.AddVerticalImpact(0.045f);
 
@@ -617,7 +616,6 @@ namespace Niko.Locomotion
             state.OpenPerfectDodgeFollowUp(cfg.perfectDodgeFollowUpWindow);
             state.RollCooldownT = 0f;
 
-            footDust?.SpawnBurst(root != null ? root.position : Vector3.zero, NikoDustBurstKind.Takeoff, -state.RollDir, 1.30f);
             rig?.CloakPhysics?.AddCloakGust(1.35f);
             cameraImpulse?.AddVerticalImpact(0.038f);
 

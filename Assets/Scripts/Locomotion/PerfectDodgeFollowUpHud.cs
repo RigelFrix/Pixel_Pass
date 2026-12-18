@@ -61,8 +61,27 @@ namespace Niko.Locomotion
             }
 
             NikoLocoState s = locomotion.State;
-            bool hasOpen = s.HasPerfectDodgeFollowUp;
-            if (hasOpen)
+            if (s.CounterLandingPending && s.CounterLandingWindowOpen)
+            {
+                barRoot.SetActive(true);
+                labelText.text = $"LAND ROLL  [{locomotion.CounterLandRollKeyLabel}]";
+                // Pre-touchdown fills toward impact; post-touchdown grace drains to 0
+                float fill = s.HardLanding ? s.CounterLandingWindowProgress01 : (1f - s.CounterLandingWindowProgress01);
+                SetFill(Mathf.Clamp01(fill), BranchFill);
+            }
+            else if (s.CounterLandingPending && s.CounterLandingRollPressed)
+            {
+                barRoot.SetActive(true);
+                labelText.text = "LAND ROLL ARMED";
+                SetFill(1f, BranchFill);
+            }
+            else if (s.CounterAttacking && s.CounterReleaseWindowOpen)
+            {
+                barRoot.SetActive(true);
+                labelText.text = "THROW  [LMB]";
+                SetFill(1f - s.CounterReleaseWindowProgress01, FollowUpFill);
+            }
+            else if (s.HasPerfectDodgeFollowUp)
             {
                 barRoot.SetActive(true);
                 labelText.text = $"DODGE DRIVE  {s.PerfectDodgeFollowUpT:F1}s";

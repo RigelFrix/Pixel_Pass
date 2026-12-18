@@ -179,7 +179,7 @@ namespace Niko.Locomotion
             float s = u * u * (3f - 2f * u);
             bool isFastIn = Kind == "jump-in" || Kind == "roll-in" || Kind == "dodge-in" ||
                             Kind == "dodge-step-in" || Kind == "block-in" || Kind == "dodge-cancel" ||
-                            Kind == "attack-in";
+                            Kind == "attack-in" || Kind == "counter-in" || Kind == "counter-throw" || Kind == "counter-slip";
             bool isLinearSmooth = Kind == "jump-out" || Kind == "roll-out" || Kind == "lock-roll-in" || Kind == "dive-flip-in" ||
                                   Kind == "corkscrew-in" || Kind == "corkscrew-out" || Kind == "stop-in" ||
                                   Kind == "stop-out" || Kind == "move-in" || Kind == "climb-in" ||
@@ -187,7 +187,8 @@ namespace Niko.Locomotion
                                   Kind == "hardland-out" || Kind == "dodge-out" || Kind == "lock-in" ||
                                   Kind == "lock-out" || Kind == "lock-move-in" || Kind == "lock-dir" ||
                                   Kind == "lock-idle" || Kind == "stunt-in" || Kind == "stunt-out" ||
-                                  Kind == "attack-out";
+                                  Kind == "attack-out" || Kind == "counter-out" || Kind == "counter-fall" ||
+                                  Kind == "dodge-to-roll";
             float fastOut = 1f - (1f - u) * (1f - u);
             float wBody = isFastIn ? fastOut : (isLinearSmooth ? s : s * s * (3f - 2f * s));
             float wLeg = isFastIn ? fastOut : (isLinearSmooth ? s : Mathf.Pow(s, 1.55f));

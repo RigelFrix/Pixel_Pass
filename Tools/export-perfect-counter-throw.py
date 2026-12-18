@@ -1,21 +1,31 @@
 """
-Authors and exports Niko's stylistic Diagonal-Spin Aerial Perfect Counterattack animation
-(`perfect-counter-throw.json`, 56f / 0.9167s @ 60fps, catchFrame=4, releaseFrame=34, cancelFrame=46)
+Authors and exports Niko's Momentum-Coupled Aerial Perfect Counterattack animation
+(`perfect-counter-throw.json`, 59f / 0.9667s @ 60fps, catchFrame=8, releaseFrame=36, cancelFrame=49)
 on Niko's 65-bone refined all-quad rig (`Niko_Body.fbx`).
 
-Zero-Magnetism Diagonal Accelerating Wind-Up Choreography:
-  - Incoming bullet flies straight along `-X_g` past Niko's LEFT flank (`-Z_g`).
-  - `f00..f04` (`catchFrame=4`): Continuous non-braking side-slip RIGHT (`+Z_g`) off the bullet's
-    flight line, sweeping the cupped `SourceFBX/Restrain.fbx` f45 RightHand onto the bullet's
-    INNER SIDE FACE at `f04` (`+154 deg`, already rotating at `21 deg/f` — ZERO stop on grab!).
-  - `f04..f34` (30f / 0.500s): Accelerating 2.5+ turn (`940 deg`, `21 -> 41 deg/f`) CCW wind-up
-    spin on a stylized **32-deg DIAGONAL** aerial plane (`q_tilt(roll +32 deg, pitch +12 deg)`):
-    soaring high on the left swing and swooping low on the right swing while Niko counter-leans
-    harder into the centrifugal pull as rotational speed builds toward the throw!
-  - `f34..f36` (`releaseFrame=34` + 2f living emphasis): Explosive forehand whip-throw straight
-    back down `+X_g` at peak wind-up velocity.
-  - `f36..f55` (`cancelFrame=46`): Unified same-plane aerial kickback recoil (`f36..f44`) settling
-    smoothly into suspended mid-air exit (`f44..f55`, zero overhead arms, zero standing pose).
+Coupled Momentum-Preserving Choreography (Right-Side Catch; sagittal mirror = Left-Side Catch):
+  - Incoming projectile flies along `-X_g` (Unity `-Z`) while Niko intercepts onto its right-side
+    flank (`+Z_g` / Unity `+X`), drifting alongside its trajectory so there is ZERO stopping or magnetism.
+  - `f00..f08` (`catchFrame=8`): Directional aerial flank sweep & alongside-drift alignment.
+    Hips rotate smoothly from `+108 deg` into `+180 deg` (aligned with the incoming `-X_g` velocity!)
+    so the cupped `SourceFBX/Restrain.fbx` f45 RightHand extends naturally straight to 9 o'clock
+    (`-Z_g` / Unity `-X`, radius `~0.70m`) onto the projectile's flat right-side surface with ZERO
+    awkward cross-body twist.
+  - `f08..f36` (`releaseFrame=36`, 28f): Coupled accelerating 1.5-turn (`540 deg`, `phi(s) = 0.65*s + 0.35*s^2`)
+    CCW redirection on a C1-smooth `20 deg * sin^2(pi*s)` diagonal plane (exact 0 deg tilt & 0 deg/s
+    tilt slope at both catch and release!).
+      * `f08..f13`: Heavy momentum absorption on contact (torso/hips brace & counter-lean away from
+        the cube, shoulder absorbs the force, opposite arm counterbalances, legs coil cleanly).
+      * `f13..f36`: Progressive centrifugal counter-lean & accelerating torque as `hips_yaw` sweeps
+        from `+180 deg` (9 o'clock, moving `-X_g`) to `+720 deg == 0 deg` (facing shooter `+X_g`,
+        RightHand at EXACT 3 o'clock `+Z_g` with tangent straight down `+X_g`!).
+      * Runtime maps physical normalized angle `phi_phys(u) = theta(u)/540` directly onto `phi(s)`
+        so Niko's body and gripping hand stay locked 1:1 with the projectile's true curved trajectory!
+  - `f36..f40`: 4-frame explosive forehand whip follow-through from 3 o'clock tangential release straight
+    into the user's exact authored Blender throwing pose (`counter-recovery-pose-ref.json`)!
+  - `f40..f43`: Brief living follow-through emphasis.
+  - `f43..f58` (`cancelFrame=49`): Coherent same-plane aerial kickback recoil settling smoothly into
+    a suspended mid-air exit pose (zero standing pose, zero random limb flailing).
 
 Usage (Blender 5.2 headless):
   blender --background --python Tools/export-perfect-counter-throw.py
@@ -45,11 +55,19 @@ extract_mixamo_fbx = _mod.extract_mixamo_fbx
 build_hand_finger_deltas = _mod.build_hand_finger_deltas
 write_clip_json = _mod.write_clip_json
 
-TOTAL_FRAMES = 50       # 49 intervals / 60fps = 0.8167s
-CATCH_FRAME = 4         # Crisp high-contrast flank catch at +154 deg (-Z flank, moving -X)
-RELEASE_FRAME = 28      # Readable accelerating 1.5-turn diagonal swing -> user's exact throwing pose!
-CANCEL_FRAME = 40       # Early recovery cancel opens once recoil settles cleanly in mid-air
-AIR_HIPS_MODEL_Y = 0.56 # 0.56 * 2.155 = 1.21m world (clean clearance for stylized diagonal swing)
+TOTAL_FRAMES = 60       # 59 intervals / 60fps = 0.9833s
+CATCH_FRAME = 8         # Exact 9 o'clock (-X_u) flank surface contact at +159 deg yaw (drifting with -Z_u)
+RELEASE_FRAME = 36      # Exact 3 o'clock (+X_u) tangential release at +699 deg (coiled ready to whip into shooter)
+THROW_POSE_FRAME = 41   # 5f explosive follow-through whip into user's exact Blender throwing pose
+CANCEL_FRAME = 50       # Early recovery cancel once aerial kickback recoil settles
+AIR_HIPS_MODEL_Y = 0.50 # 0.50 * 2.155 = 1.078m world -> level grip palm ~1.35m above root, feet cleanly airborne
+
+# Exact shared spin & diagonal swing constants (mirrored 1:1 in NikoPerfectCounterController.cs!)
+SPIN_PHI_LINEAR = 0.65
+SPIN_PHI_QUAD = 0.35
+SPIN_TOTAL_DEG = 540.0
+MAX_DIAGONAL_TILT_DEG = 42.0       # Bold 42-deg low-catch -> high-throw diagonal slingshot plane
+RELEASE_DIAGONAL_TILT_DEG = 26.0   # Elevated overhand diagonal release (+26 deg above shoulder, tangent = +Z_u)
 
 RIGHT_HAND_AND_FINGERS = [
     "RightHand",
@@ -62,10 +80,36 @@ RIGHT_HAND_AND_FINGERS = [
 
 RIGHT_FINGERS_ONLY = RIGHT_HAND_AND_FINGERS[1:]
 
+CORE_BONES = ["Hips", "Spine", "Spine1", "Spine2"]
+HEAD_BONES = ["Neck", "Head"]
+LEG_BONES = [
+    "LeftUpLeg", "LeftLeg", "LeftFoot", "LeftToeBase",
+    "RightUpLeg", "RightLeg", "RightFoot", "RightToeBase",
+]
+ARM_BONES = [
+    "LeftShoulder", "LeftArm", "LeftForeArm", "LeftHand",
+    "LeftHandThumb1", "LeftHandThumb2", "LeftHandThumb3",
+    "LeftHandIndex1", "LeftHandIndex2", "LeftHandIndex3",
+    "LeftHandMiddle1", "LeftHandMiddle2", "LeftHandMiddle3",
+    "LeftHandRing1", "LeftHandRing2", "LeftHandRing3",
+    "LeftHandPinky1", "LeftHandPinky2", "LeftHandPinky3",
+    "RightShoulder", "RightArm", "RightForeArm", "RightHand",
+    "RightHandThumb1", "RightHandThumb2", "RightHandThumb3",
+    "RightHandIndex1", "RightHandIndex2", "RightHandIndex3",
+    "RightHandMiddle1", "RightHandMiddle2", "RightHandMiddle3",
+    "RightHandRing1", "RightHandRing2", "RightHandRing3",
+    "RightHandPinky1", "RightHandPinky2", "RightHandPinky3",
+]
+
 
 def smoothstep01(t):
     u = clamp(t, 0.0, 1.0)
     return u * u * (3.0 - 2.0 * u)
+
+
+def smootherstep01(t):
+    u = clamp(t, 0.0, 1.0)
+    return u * u * u * (u * (u * 6.0 - 15.0) + 10.0)
 
 
 def apply_world_overlays(q_local, order, parents, world_overlays):
@@ -121,131 +165,244 @@ def apply_bone_subset(dst_pose, src_pose, bone_names, weight):
     return out
 
 
-def rotate_pose_diagonal_spin(q_pose, yaw_deg, plane_roll_deg, plane_pitch_deg):
+def slerp_pose_staggered(pose_a, pose_b, order, u_core, u_legs, u_head, u_arms):
+    """Smooth overlapping-action transition: torso leads, legs follow, head tracks, arms settle last."""
+    out = slerp_pose(pose_a, pose_b, order, u_core)
+    out = apply_bone_subset(out, slerp_pose(pose_a, pose_b, order, u_legs), LEG_BONES, 1.0)
+    out = apply_bone_subset(out, slerp_pose(pose_a, pose_b, order, u_head), HEAD_BONES, 1.0)
+    out = apply_bone_subset(out, slerp_pose(pose_a, pose_b, order, u_arms), ARM_BONES, 1.0)
+    return out
+
+
+def rotate_pose_diagonal_spin(q_pose, yaw_deg, plane_roll_deg):
     """
-    Rotates Hips around a tilted DIAGONAL spin axis (`q_plane @ q_yaw`):
-      - `plane_roll_deg` (+32 deg around +X) tilts the spin plane diagonally (high on -Z left flank,
-        swooping low on +Z right flank) while preserving EXACT horizontal +-X tangency at catch/release!
-      - `plane_pitch_deg` (+12 deg around +Z) adds subtle 3D depth tilt (dipping behind, soaring in front)
-        so the diagonal halo reads explosively from our 45.71-deg orthographic gameplay camera!
+    Rotates Hips around the exact C1-smooth bold diagonal redirection plane (`q_plane_roll @ q_yaw`):
+      - `plane_roll_deg` is NEGATIVE for Right-side catch (`0 -> -42 deg -> -26 deg` around +X_g):
+        * Low on catch flank (`-Z_g` / Unity `-X_u`), soaring HIGH on throw flank (`+Z_g` / Unity `+X_u`)!
+        * Sagittal mirror (`MirrorGltfWorldDelta`) flips sign to `+42 deg -> +26 deg` for Left-side catch:
+          low on Left catch flank (`+X_u`), soaring HIGH on Left throw flank (`-X_u`)!
+      - Matches `NikoPerfectCounterController`'s exact `phi`-indexed orbital basis to 0.00 deg!
     """
     out = dict(q_pose)
-    q_plane = make_euler_gltf(pitch_deg=plane_pitch_deg, roll_deg=plane_roll_deg)
+    q_plane = make_euler_gltf(pitch_deg=0.0, roll_deg=plane_roll_deg)
     q_yaw = make_euler_gltf(yaw_deg=yaw_deg)
     out["Hips"] = (q_plane @ q_yaw @ q_pose["Hips"]).normalized()
     return out
 
 
-def make_centrifugal_spin_local_pose(rest_local, order, parents, restrain_f45, spin_u, catch_blend=0.0):
-    """
-    Body-frame aerial slingshot pose (before diagonal spin rotation) that progressively tightens
-    and leans deeper into the centrifugal pull as wind-up speed accelerates (`spin_u: 0 -> 1`):
-      - Right arm extends straight outward radially along body +Z so the cupped `Restrain.fbx` f45
-        palm rides flush on the projectile's INNER SIDE FACE across the full 2.5-turn diagonal halo!
-      - Torso leans progressively harder opposite the orbiting projectile (`roll -20 -> -34 deg`)
-        to sell the intensifying wind-up force!
-      - Tucked/scissored airborne legs pull tighter & sleeker as angular velocity accelerates!
-    """
-    # Progressive wind-up intensification: starts open & readable on catch, tightens & leans harder into peak whip!
-    wind = smoothstep01(spin_u)
-    wave = math.sin(math.pi * 4.0 * spin_u)
-    tilt_roll = -20.0 - 14.0 * wind + 4.0 * catch_blend
-    tilt_pitch = -15.0 - 8.0 * wind - 4.0 * wave + 5.0 * catch_blend
+def eval_spin_phi(s):
+    """Normalized accelerating angle phi(s) in [0, 1] across f08..f36."""
+    u = clamp(s, 0.0, 1.0)
+    return SPIN_PHI_LINEAR * u + SPIN_PHI_QUAD * (u * u)
 
-    hips_d = make_euler_gltf(pitch_deg=tilt_pitch, yaw_deg=0.0, roll_deg=tilt_roll)
+
+def eval_spin_yaw_deg(f):
+    """
+    Returns continuous body yaw (deg CCW around +Y_g) across f00..f36:
+      - Body yaw includes a -21 deg athletic torque lag so the slightly-forward gripping arm
+        (`Spine + Shoulder + RightArm + RightForeArm`) aligns its palm at EXACT 0 deg (9 o'clock `-X_u`)
+        at `f08` and EXACT 180 deg (3 o'clock `+X_u`, tangent = `+Z_u`) at `f36`!
+      - f00..f08 (approach & alongside-drift alignment):
+          Sweeps smoothly from +88 deg into +159 deg with exact C1 slope matching the start
+          of the spin (`d_yaw/df = 540 * 0.65 / 28 = 12.536 deg/f`) so there is ZERO kink at catch!
+      - f08..f36 (coupled 540-deg accelerating redirection):
+          `159 + 540 * (0.65*s + 0.35*s^2)` -> +159 deg at f08 (palm at exact 9 o'clock) to
+          +699 deg (== -21 deg coiled ready to whip into shooter) at f36 (palm at exact 3 o'clock!).
+    """
+    span_spin = float(RELEASE_FRAME - CATCH_FRAME)  # 28.0
+    slope_catch = SPIN_TOTAL_DEG * SPIN_PHI_LINEAR / span_spin  # 12.5357 deg/f
+    catch_yaw = 159.0
+
+    if f < CATCH_FRAME:
+        # Hermite smooth sweep from +88 deg (f00) arriving at catch_yaw (+159 deg, f08) with exact C1 slope
+        u = float(f) / float(CATCH_FRAME)  # 0..1
+        y0 = 88.0
+        y1 = catch_yaw
+        m0 = 5.5 * float(CATCH_FRAME)              # gentle initial turn-in (5.5 deg/f)
+        m1 = slope_catch * float(CATCH_FRAME)      # exact C1 match at catch (12.54 deg/f)
+        u2 = u * u
+        u3 = u2 * u
+        h00 = 2.0 * u3 - 3.0 * u2 + 1.0
+        h10 = u3 - 2.0 * u2 + u
+        h01 = -2.0 * u3 + 3.0 * u2
+        h11 = u3 - u2
+        return h00 * y0 + h10 * m0 + h01 * y1 + h11 * m1
+
+    s = clamp((float(f) - float(CATCH_FRAME)) / span_spin, 0.0, 1.0)
+    return catch_yaw + SPIN_TOTAL_DEG * eval_spin_phi(s)
+
+
+def eval_diagonal_tilt_mag_from_phi(phi):
+    """
+    C1-smooth diagonal plane tilt magnitude (deg) indexed directly by normalized spin angle `phi = theta / 540`:
+      - phi = 0.00 (catch): 0 deg & 0 deg/s (exact level horizontal interception!)
+      - phi in [0.00, 0.16]: rapid smooth ramp 0 -> 42 deg right as momentum curves into the diagonal!
+      - phi in [0.16, 0.78]: full bold 42 deg diagonal slash plateau spanning BOTH the high throw-flank
+        soar (theta=180 deg, phi=0.333) AND the low under-body swoop (theta=360 deg, phi=0.667)!
+      - phi in [0.78, 1.00]: smooth ramp 42 -> 26 deg arriving with 0 deg/s slope at high-diagonal release!
+    Mirrored 1:1 in `NikoPerfectCounterController.EvalDiagonalTiltDegFromPhi(phi)`.
+    """
+    p = clamp(phi, 0.0, 1.0)
+    if p <= 0.16:
+        return MAX_DIAGONAL_TILT_DEG * smootherstep01(p / 0.16)
+    if p <= 0.78:
+        return MAX_DIAGONAL_TILT_DEG
+    u_out = smootherstep01((p - 0.78) / 0.22)
+    return MAX_DIAGONAL_TILT_DEG + (RELEASE_DIAGONAL_TILT_DEG - MAX_DIAGONAL_TILT_DEG) * u_out
+
+
+def eval_diagonal_tilt_deg(f):
+    """
+    Returns signed glTF plane_roll_deg for Right-side catch (negative roll = low catch flank -> high throw flank):
+      - 0 deg across f00..f08 (level horizontal interception alongside the incoming projectile!)
+      - `-eval_diagonal_tilt_mag_from_phi(phi)` across f08..f36 -> arrives at `-26 deg` elevated overhand
+        diagonal release at f36!
+    """
+    if f <= CATCH_FRAME:
+        return 0.0
+    s = clamp((float(f) - float(CATCH_FRAME)) / float(RELEASE_FRAME - CATCH_FRAME), 0.0, 1.0)
+    return -eval_diagonal_tilt_mag_from_phi(eval_spin_phi(s))
+
+
+def make_approach_and_spin_local_pose(rest_local, order, parents, restrain_f45, f):
+    """
+    Body-frame pose (before `q_plane_roll @ q_yaw` spin rotation) covering BOTH:
+      - Approach & alongside-drift (`f00..f08`): Niko banks smoothly toward the flank, reaches his
+        cupped `Restrain.fbx` f45 RightHand outward toward the projectile's approaching side face,
+        head tracking the projectile, opposite arm compactly poised, legs in an athletic aerial glide.
+      - Contact absorption & accelerating redirection (`f08..f36`):
+          * `impact_env` (peaks right around `f08..f12`): absorbs the heavy incoming force through
+            shoulder/elbow/torso counter-lean so contact visibly HAS WEIGHT (no weightless magnet touch!).
+          * `wind` (`0 -> 1` across `f08..f36`): progressively intensifies centrifugal counter-lean,
+            spine twist torque, opposite-arm hikite counterbalance, and tucked aerodynamic aerial legs
+            while keeping the outstretched RightHand right in the body's equatorial spin plane at
+            constant anatomical reach `R_xz ~ 0.70m` (`ccw9 == theta(s)`)!
+    """
+    span_spin = float(RELEASE_FRAME - CATCH_FRAME)
+    u_app = clamp(float(f) / float(CATCH_FRAME), 0.0, 1.0)          # 0 at f00 -> 1 at f08
+    s_spin = clamp((float(f) - float(CATCH_FRAME)) / span_spin, 0.0, 1.0)
+    wind = smoothstep01(s_spin)
+
+    # Impact-absorption pulse right after contact (f08..f14): subtle elbow cushion + torso brace
+    if f < CATCH_FRAME:
+        impact_env = 0.0
+    else:
+        dt_imp = (float(f) - float(CATCH_FRAME)) / 4.2
+        impact_env = math.exp(-(dt_imp * dt_imp)) * smoothstep01((float(f) - float(CATCH_FRAME) + 1.0) / 2.0)
+
+    # Pre-contact reach ramp (f00 -> f08): arm sweeps from coiled ready (+32 deg bent) out to full contact grip
+    reach = smootherstep01(u_app)
+    pre_arm_bend = 1.0 - reach
+
+    # Release preparation flare (f33..f36): wrist opens slightly & chest opens forward for the tangential whip
+    rel_prep = smoothstep01((float(f) - 32.0) / 4.0)
+
+    # Body counter-lean away from the projectile (which sits along body +Z_g = Niko's Right!):
+    # Negative roll in glTF tilts Niko's torso toward -Z_g (AWAY from the projectile on +Z_g -> true centrifugal lean!)
+    # Starts gently during approach (-8 deg), braces hard on contact (-17 deg), deepens to -24 deg at peak whip!
+    hips_roll = -8.0 - 9.0 * reach - 3.5 * impact_env - 7.0 * wind + 5.0 * rel_prep
+    # Slight forward athletic pitch (lean into the momentum, straightening slightly into release)
+    hips_pitch = -14.0 - 4.0 * reach - 3.0 * impact_env - 4.0 * wind + 6.0 * rel_prep
+    hips_d = make_euler_gltf(pitch_deg=hips_pitch, yaw_deg=0.0, roll_deg=hips_roll)
+
+    # Spine counter-leans & coils torque smoothly (keep cumulative yaw constant across spin so palm stays
+    # locked onto exact theta(s) through release f36, then whips explosively across f36..f40!)
+    sp_roll = -2.0 - 1.5 * wind - 1.5 * impact_env
+    sp_yaw = -10.0 * pre_arm_bend + 3.0 * wind
+    sp_pitch = -2.0 - 1.5 * impact_env
+
+    # Head tracks the projectile on body +Z_g (right) during approach & catch, then snaps eyes onto
+    # the shooter (+X_g) as release approaches!
+    head_track_proj = (1.0 - smoothstep01((float(f) - 24.0) / 10.0))
+    head_yaw = -26.0 * head_track_proj + 14.0 * rel_prep
+    head_pitch = 10.0 + 4.0 * wind
+    head_roll = 8.0 + 6.0 * wind
+
+    # Right Arm (GRIPPING ARM — extends cleanly along body +Z_g into the projectile's flat side wall!):
+    # Compensate torso roll so the extended arm stays right in the equatorial plane (`R_xz ~ 0.70m`, level palm!)
+    arm_level_comp_roll = 20.0 + 10.0 * reach + 5.0 * impact_env + 11.0 * wind - 4.0 * rel_prep
+    # Keep arm yaw steady across f08..f36 so palm aligns to < 5 deg with theta(s) right through release f36!
+    r_arm_yaw = 20.0 * pre_arm_bend - 5.0 * impact_env - 2.0 * wind
+    r_arm_pitch = 6.0 * pre_arm_bend
+    r_forearm_yaw = 30.0 * pre_arm_bend + 12.0 * impact_env + 4.0 * (1.0 - wind)
+    r_forearm_roll = 4.0 * reach
+
+    # Left Arm (PURPOSEFUL COUNTERBALANCE — NEVER wing-flapping!):
+    # Bent martial counterweight opposite the cube, tightening into a strong ribcage *hikite* torque pull as spin speeds up!
+    l_sh_yaw = -12.0 - 8.0 * wind
+    l_arm_pitch = -18.0 - 14.0 * wind - 6.0 * impact_env
+    l_arm_yaw = -22.0 - 16.0 * wind - 10.0 * rel_prep
+    l_arm_roll = -28.0 - 16.0 * wind
+    l_forearm_yaw = -62.0 - 28.0 * wind - 12.0 * rel_prep
+
+    # Legs (COHESIVE CONTRAPPOSTO AERODYNAMIC SCISSOR — unified with THROW_REF's Left-lead / Right-trail throw!):
+    # Left leg (opposite the gripping Right arm!) tucks forward cleanly; Right leg sweeps back as athletic counterweight!
+    # Eliminates any leg flip-flop at f36->f41 and reads dramatically from the 45.71-deg overhead camera!
+    leg_wave = math.sin(math.pi * 2.0 * s_spin) * (1.0 - rel_prep)
+    l_upleg_pitch = 42.0 + 16.0 * reach + 12.0 * wind + 4.0 * leg_wave
+    l_leg_pitch = -72.0 - 16.0 * reach - 12.0 * wind
+    r_upleg_pitch = -18.0 - 12.0 * reach - 10.0 * wind - 4.0 * leg_wave
+    r_leg_pitch = -44.0 - 14.0 * reach - 12.0 * wind
+
     wd = {
-        # Torso counter-leans gracefully away from the heavy orbiting projectile and winds up tighter
-        "Spine": make_euler_gltf(pitch_deg=-2.5 - 1.5 * wind, yaw_deg=4.0 + 4.0 * wind, roll_deg=-3.5 - 2.0 * wind),
-        "Spine1": make_euler_gltf(pitch_deg=-2.5 - 1.5 * wind, yaw_deg=6.0 + 5.0 * wind, roll_deg=-3.5 - 2.0 * wind),
-        "Spine2": make_euler_gltf(pitch_deg=-2.0 - 1.0 * wind, yaw_deg=7.0 + 5.0 * wind, roll_deg=-2.5 - 1.5 * wind),
-        # Head tracks cleanly through the diagonal spin
-        "Neck": make_euler_gltf(pitch_deg=10.0 + 4.0 * wind, yaw_deg=-8.0, roll_deg=10.0 + 4.0 * wind),
-        "Head": make_euler_gltf(pitch_deg=10.0 + 4.0 * wind, yaw_deg=-10.0, roll_deg=10.0 + 4.0 * wind),
-        # Stylistic aerodynamic mid-air legs (tuck tighter & sleeker as wind-up accelerates!)
-        "RightUpLeg": make_euler_gltf(pitch_deg=56.0 + 16.0 * wind + 6.0 * wave, yaw_deg=-12.0, roll_deg=-14.0 - 6.0 * wind),
-        "RightLeg": make_euler_gltf(pitch_deg=-90.0 - 14.0 * wind),
-        "RightFoot": make_euler_gltf(pitch_deg=-34.0),
-        "RightToeBase": make_euler_gltf(pitch_deg=-12.0),
-        "LeftUpLeg": make_euler_gltf(pitch_deg=-20.0 - 12.0 * wind - 6.0 * wave, yaw_deg=16.0, roll_deg=22.0 + 6.0 * wind),
-        "LeftLeg": make_euler_gltf(pitch_deg=-60.0 - 20.0 * wind),
-        "LeftFoot": make_euler_gltf(pitch_deg=-38.0),
-        "LeftToeBase": make_euler_gltf(pitch_deg=-14.0),
-        # Right arm extended FULL-LENGTH WIDE radially outward along the diagonal swing plane!
-        # Wide open arm silhouette (+0.78m reach) makes catch -> swing unmistakably readable at 1x zoom!
-        "RightShoulder": make_euler_gltf(pitch_deg=3.0, yaw_deg=4.0 + 4.0 * wind, roll_deg=4.0 + 2.0 * wind),
-        "RightArm": make_euler_gltf(pitch_deg=6.0 + 6.0 * wind, yaw_deg=2.0 + 6.0 * catch_blend, roll_deg=28.0 + 12.0 * wind),
-        "RightForeArm": make_euler_gltf(pitch_deg=2.0, yaw_deg=4.0 + 8.0 * catch_blend, roll_deg=2.0),
-        # Left arm flared cleanly opposite on catch for wide readability, tucking tighter as swing accelerates!
-        "LeftShoulder": make_euler_gltf(pitch_deg=-8.0, yaw_deg=-14.0 - 6.0 * wind),
-        "LeftArm": make_euler_gltf(pitch_deg=-24.0 - 14.0 * wind, yaw_deg=-20.0 - 12.0 * wind, roll_deg=-22.0 - 16.0 * wind),
-        "LeftForeArm": make_euler_gltf(pitch_deg=-10.0, yaw_deg=-58.0 - 32.0 * wind, roll_deg=12.0),
+        "Spine": make_euler_gltf(pitch_deg=sp_pitch, yaw_deg=sp_yaw * 0.35, roll_deg=sp_roll),
+        "Spine1": make_euler_gltf(pitch_deg=sp_pitch, yaw_deg=sp_yaw * 0.45, roll_deg=sp_roll),
+        "Spine2": make_euler_gltf(pitch_deg=sp_pitch * 0.8, yaw_deg=sp_yaw * 0.50, roll_deg=sp_roll * 0.7),
+        "Neck": make_euler_gltf(pitch_deg=head_pitch * 0.48, yaw_deg=head_yaw * 0.45, roll_deg=head_roll * 0.48),
+        "Head": make_euler_gltf(pitch_deg=head_pitch * 0.52, yaw_deg=head_yaw * 0.55, roll_deg=head_roll * 0.52),
+        "RightUpLeg": make_euler_gltf(pitch_deg=r_upleg_pitch, yaw_deg=-12.0, roll_deg=-14.0 - 5.0 * wind),
+        "RightLeg": make_euler_gltf(pitch_deg=r_leg_pitch),
+        "RightFoot": make_euler_gltf(pitch_deg=-36.0),
+        "RightToeBase": make_euler_gltf(pitch_deg=-14.0),
+        "LeftUpLeg": make_euler_gltf(pitch_deg=l_upleg_pitch, yaw_deg=12.0, roll_deg=14.0 + 4.0 * wind),
+        "LeftLeg": make_euler_gltf(pitch_deg=l_leg_pitch),
+        "LeftFoot": make_euler_gltf(pitch_deg=-32.0),
+        "LeftToeBase": make_euler_gltf(pitch_deg=-12.0),
+        "RightShoulder": make_euler_gltf(pitch_deg=2.0, yaw_deg=4.0 + 4.0 * rel_prep, roll_deg=4.0 + 4.0 * wind),
+        "RightArm": make_euler_gltf(pitch_deg=r_arm_pitch, yaw_deg=r_arm_yaw, roll_deg=arm_level_comp_roll),
+        "RightForeArm": make_euler_gltf(pitch_deg=2.0, yaw_deg=r_forearm_yaw, roll_deg=r_forearm_roll),
+        "LeftShoulder": make_euler_gltf(pitch_deg=-6.0, yaw_deg=l_sh_yaw),
+        "LeftArm": make_euler_gltf(pitch_deg=l_arm_pitch, yaw_deg=l_arm_yaw, roll_deg=l_arm_roll),
+        "LeftForeArm": make_euler_gltf(pitch_deg=-10.0, yaw_deg=l_forearm_yaw, roll_deg=12.0),
     }
     wd.update(build_hand_finger_deltas("Left", fist_w=0.95, spread_w=0.0))
     pose = build_pose_from_deltas(rest_local, order, parents, wd, hips_d)
-    pose = apply_bone_subset(pose, restrain_f45, RIGHT_HAND_AND_FINGERS, 1.0)
+
+    # Apply the cupped open-palm Restrain.fbx f45 RightHand + 15 fingers seamlessly across approach -> grip -> release!
+    # At f00..f04 fingers open into the cupped catch shape; stay solidly planted on the cube side across f04..f35!
+    grip_w = 0.65 + 0.35 * smoothstep01(float(f) / 4.0)
+    pose = apply_bone_subset(pose, restrain_f45, RIGHT_HAND_AND_FINGERS, grip_w)
     return pose
-
-
-def make_throw_release_pose(rest_local, order, parents):
-    """
-    Beat 3 (`f34` — EXPLOSIVE FOREHAND SLINGSHOT WHIP-THROW RELEASE!):
-    Unleashes all 2.5 turns of diagonal wind-up momentum straight down `+X_g`!
-    """
-    hips_d = make_euler_gltf(pitch_deg=-28.0, yaw_deg=14.0, roll_deg=-14.0)
-    wd = {
-        "Spine": make_euler_gltf(pitch_deg=-8.0, yaw_deg=12.0, roll_deg=-5.0),
-        "Spine1": make_euler_gltf(pitch_deg=-10.0, yaw_deg=14.0, roll_deg=-5.0),
-        "Spine2": make_euler_gltf(pitch_deg=-8.0, yaw_deg=14.0, roll_deg=-3.0),
-        "Neck": make_euler_gltf(pitch_deg=20.0, yaw_deg=-24.0),
-        "Head": make_euler_gltf(pitch_deg=22.0, yaw_deg=-26.0),
-        "RightUpLeg": make_euler_gltf(pitch_deg=62.0, yaw_deg=-12.0, roll_deg=-14.0),
-        "RightLeg": make_euler_gltf(pitch_deg=-82.0),
-        "RightFoot": make_euler_gltf(pitch_deg=-32.0),
-        "RightToeBase": make_euler_gltf(pitch_deg=-12.0),
-        "LeftUpLeg": make_euler_gltf(pitch_deg=-34.0, yaw_deg=14.0, roll_deg=18.0),
-        "LeftLeg": make_euler_gltf(pitch_deg=-30.0),
-        "LeftFoot": make_euler_gltf(pitch_deg=-38.0),
-        "LeftToeBase": make_euler_gltf(pitch_deg=-14.0),
-        "RightShoulder": make_euler_gltf(pitch_deg=18.0, yaw_deg=28.0),
-        "RightArm": make_euler_gltf(pitch_deg=84.0, yaw_deg=12.0, roll_deg=8.0),
-        "RightForeArm": make_euler_gltf(pitch_deg=4.0, yaw_deg=8.0, roll_deg=-4.0),
-        "RightHand": make_euler_gltf(pitch_deg=-16.0, yaw_deg=6.0, roll_deg=-6.0),
-        "LeftShoulder": make_euler_gltf(pitch_deg=-14.0, yaw_deg=-22.0),
-        "LeftArm": make_euler_gltf(pitch_deg=-44.0, yaw_deg=-34.0, roll_deg=-44.0),
-        "LeftForeArm": make_euler_gltf(pitch_deg=-12.0, yaw_deg=-94.0, roll_deg=16.0),
-    }
-    wd.update(build_hand_finger_deltas("Right", fist_w=0.0, spread_w=1.0))
-    wd.update(build_hand_finger_deltas("Left", fist_w=0.95, spread_w=0.0))
-    return build_pose_from_deltas(rest_local, order, parents, wd, hips_d)
 
 
 def make_throw_follow_recoil_pose(rest_local, order, parents):
     """
-    Beat 4 (`f44` — COHERENT SAME-PLANE AERIAL RECOIL!):
-    Directly evolves out of `make_throw_release_pose` in the same forward-angled aerial plane.
+    Beat 4 (`f50` — COHERENT SAME-PLANE AERIAL KICKBACK RECOIL):
+    Evolves directly out of the user's throwing pose (`counter-recovery-pose-ref.json`) as Niko absorbs
+    the explosive backward kickback of hurling the heavy projectile downrange.
     """
-    hips_d = make_euler_gltf(pitch_deg=-14.0, yaw_deg=26.0, roll_deg=-14.0)
+    hips_d = make_euler_gltf(pitch_deg=-14.0, yaw_deg=24.0, roll_deg=-12.0)
     wd = {
         "Spine": make_euler_gltf(pitch_deg=-2.0, yaw_deg=10.0, roll_deg=-3.0),
-        "Spine1": make_euler_gltf(pitch_deg=-2.0, yaw_deg=12.0, roll_deg=-3.0),
-        "Spine2": make_euler_gltf(pitch_deg=-1.0, yaw_deg=10.0, roll_deg=-2.0),
-        "Neck": make_euler_gltf(pitch_deg=12.0, yaw_deg=-26.0),
-        "Head": make_euler_gltf(pitch_deg=12.0, yaw_deg=-26.0),
-        "RightUpLeg": make_euler_gltf(pitch_deg=68.0, yaw_deg=-12.0, roll_deg=-14.0),
-        "RightLeg": make_euler_gltf(pitch_deg=-94.0),
-        "RightFoot": make_euler_gltf(pitch_deg=-32.0),
-        "RightToeBase": make_euler_gltf(pitch_deg=-12.0),
-        "LeftUpLeg": make_euler_gltf(pitch_deg=-26.0, yaw_deg=14.0, roll_deg=18.0),
-        "LeftLeg": make_euler_gltf(pitch_deg=-52.0),
-        "LeftFoot": make_euler_gltf(pitch_deg=-38.0),
-        "LeftToeBase": make_euler_gltf(pitch_deg=-14.0),
-        "RightShoulder": make_euler_gltf(pitch_deg=10.0, yaw_deg=24.0),
-        "RightArm": make_euler_gltf(pitch_deg=28.0, yaw_deg=34.0, roll_deg=44.0),
-        "RightForeArm": make_euler_gltf(pitch_deg=12.0, yaw_deg=42.0, roll_deg=10.0),
+        "Spine1": make_euler_gltf(pitch_deg=-2.0, yaw_deg=10.0, roll_deg=-3.0),
+        "Spine2": make_euler_gltf(pitch_deg=-1.0, yaw_deg=8.0, roll_deg=-2.0),
+        "Neck": make_euler_gltf(pitch_deg=12.0, yaw_deg=-22.0),
+        "Head": make_euler_gltf(pitch_deg=12.0, yaw_deg=-22.0),
+        "RightUpLeg": make_euler_gltf(pitch_deg=-24.0, yaw_deg=-12.0, roll_deg=-14.0),
+        "RightLeg": make_euler_gltf(pitch_deg=-50.0),
+        "RightFoot": make_euler_gltf(pitch_deg=-36.0),
+        "RightToeBase": make_euler_gltf(pitch_deg=-14.0),
+        "LeftUpLeg": make_euler_gltf(pitch_deg=60.0, yaw_deg=12.0, roll_deg=14.0),
+        "LeftLeg": make_euler_gltf(pitch_deg=-88.0),
+        "LeftFoot": make_euler_gltf(pitch_deg=-32.0),
+        "LeftToeBase": make_euler_gltf(pitch_deg=-12.0),
+        "RightShoulder": make_euler_gltf(pitch_deg=10.0, yaw_deg=22.0),
+        "RightArm": make_euler_gltf(pitch_deg=32.0, yaw_deg=30.0, roll_deg=38.0),
+        "RightForeArm": make_euler_gltf(pitch_deg=10.0, yaw_deg=44.0, roll_deg=10.0),
         "RightHand": make_euler_gltf(pitch_deg=-10.0, yaw_deg=6.0, roll_deg=6.0),
-        "LeftShoulder": make_euler_gltf(pitch_deg=-14.0, yaw_deg=-20.0),
-        "LeftArm": make_euler_gltf(pitch_deg=-42.0, yaw_deg=-32.0, roll_deg=-42.0),
-        "LeftForeArm": make_euler_gltf(pitch_deg=-12.0, yaw_deg=-84.0, roll_deg=14.0),
+        "LeftShoulder": make_euler_gltf(pitch_deg=-12.0, yaw_deg=-18.0),
+        "LeftArm": make_euler_gltf(pitch_deg=-40.0, yaw_deg=-30.0, roll_deg=-38.0),
+        "LeftForeArm": make_euler_gltf(pitch_deg=-12.0, yaw_deg=-82.0, roll_deg=14.0),
     }
     wd.update(build_hand_finger_deltas("Right", fist_w=0.05, spread_w=0.95))
     wd.update(build_hand_finger_deltas("Left", fist_w=0.85, spread_w=0.05))
@@ -254,71 +411,51 @@ def make_throw_follow_recoil_pose(rest_local, order, parents):
 
 def make_aerial_exit_pose(rest_local, order, parents):
     """
-    Beat 5 (`f55` — COHERENT SUSPENDED AERIAL EXIT POSE!):
-    Direct continuation of `make_throw_follow_recoil_pose` in the same forward-angled aerial plane.
+    Beat 5 (`f58` — COHERENT SUSPENDED AERIAL EXIT POSE):
+    Poised mid-air fall/landing-gather continuation from recoil (zero standing pose, zero overhead arms).
     """
-    hips_d = make_euler_gltf(pitch_deg=-16.0, yaw_deg=16.0, roll_deg=-10.0)
+    hips_d = make_euler_gltf(pitch_deg=-16.0, yaw_deg=14.0, roll_deg=-8.0)
     wd = {
-        "Spine": make_euler_gltf(pitch_deg=-4.0, yaw_deg=6.0, roll_deg=-2.0),
-        "Spine1": make_euler_gltf(pitch_deg=-4.0, yaw_deg=6.0, roll_deg=-2.0),
-        "Spine2": make_euler_gltf(pitch_deg=-3.0, yaw_deg=6.0, roll_deg=-1.0),
-        "Neck": make_euler_gltf(pitch_deg=14.0, yaw_deg=-16.0),
-        "Head": make_euler_gltf(pitch_deg=14.0, yaw_deg=-16.0),
-        "RightUpLeg": make_euler_gltf(pitch_deg=62.0, yaw_deg=-12.0, roll_deg=-14.0),
-        "RightLeg": make_euler_gltf(pitch_deg=-96.0),
-        "RightFoot": make_euler_gltf(pitch_deg=-32.0),
-        "RightToeBase": make_euler_gltf(pitch_deg=-12.0),
-        "LeftUpLeg": make_euler_gltf(pitch_deg=-22.0, yaw_deg=14.0, roll_deg=18.0),
-        "LeftLeg": make_euler_gltf(pitch_deg=-74.0),
-        "LeftFoot": make_euler_gltf(pitch_deg=-36.0),
-        "LeftToeBase": make_euler_gltf(pitch_deg=-14.0),
-        "RightShoulder": make_euler_gltf(pitch_deg=8.0, yaw_deg=16.0),
-        "RightArm": make_euler_gltf(pitch_deg=38.0, yaw_deg=24.0, roll_deg=36.0),
+        "Spine": make_euler_gltf(pitch_deg=-4.0, yaw_deg=5.0, roll_deg=-2.0),
+        "Spine1": make_euler_gltf(pitch_deg=-4.0, yaw_deg=5.0, roll_deg=-2.0),
+        "Spine2": make_euler_gltf(pitch_deg=-3.0, yaw_deg=5.0, roll_deg=-1.0),
+        "Neck": make_euler_gltf(pitch_deg=14.0, yaw_deg=-14.0),
+        "Head": make_euler_gltf(pitch_deg=14.0, yaw_deg=-14.0),
+        "RightUpLeg": make_euler_gltf(pitch_deg=-18.0, yaw_deg=-10.0, roll_deg=-12.0),
+        "RightLeg": make_euler_gltf(pitch_deg=-68.0),
+        "RightFoot": make_euler_gltf(pitch_deg=-34.0),
+        "RightToeBase": make_euler_gltf(pitch_deg=-14.0),
+        "LeftUpLeg": make_euler_gltf(pitch_deg=54.0, yaw_deg=10.0, roll_deg=14.0),
+        "LeftLeg": make_euler_gltf(pitch_deg=-90.0),
+        "LeftFoot": make_euler_gltf(pitch_deg=-32.0),
+        "LeftToeBase": make_euler_gltf(pitch_deg=-12.0),
+        "RightShoulder": make_euler_gltf(pitch_deg=8.0, yaw_deg=14.0),
+        "RightArm": make_euler_gltf(pitch_deg=36.0, yaw_deg=22.0, roll_deg=34.0),
         "RightForeArm": make_euler_gltf(pitch_deg=12.0, yaw_deg=34.0, roll_deg=8.0),
         "RightHand": make_euler_gltf(pitch_deg=-6.0, yaw_deg=4.0),
-        "LeftShoulder": make_euler_gltf(pitch_deg=-12.0, yaw_deg=-16.0),
-        "LeftArm": make_euler_gltf(pitch_deg=-34.0, yaw_deg=-26.0, roll_deg=-40.0),
-        "LeftForeArm": make_euler_gltf(pitch_deg=-10.0, yaw_deg=-72.0, roll_deg=12.0),
+        "LeftShoulder": make_euler_gltf(pitch_deg=-10.0, yaw_deg=-14.0),
+        "LeftArm": make_euler_gltf(pitch_deg=-32.0, yaw_deg=-24.0, roll_deg=-36.0),
+        "LeftForeArm": make_euler_gltf(pitch_deg=-10.0, yaw_deg=-70.0, roll_deg=12.0),
     }
     wd.update(build_hand_finger_deltas("Right", fist_w=0.14, spread_w=0.75))
     wd.update(build_hand_finger_deltas("Left", fist_w=0.60, spread_w=0.25))
     return build_pose_from_deltas(rest_local, order, parents, wd, hips_d)
 
 
-def eval_spin_angle_deg(f):
-    """
-    Single C2-continuous readable accelerating 1.5-turn (`580 deg`) diagonal swing across `f00..f28`:
-      - `f00..f04`: Fast, crisp, readable side-catch entry (`+88 -> +154 deg`, `~16-17 deg/f`, ZERO stop!).
-      - `f04..f14` (first half-turn, `17 -> 23 deg/f`): Crystal-clear wide diagonal catch-to-backswing so
-        the player's eye unmistakably reads "caught on the side -> swinging it wide around!"
-      - `f14..f28` (accelerating wind-up turn, `23 -> 32 deg/f`): Smoothly whips up to peak speed right
-        into `+734 deg` (`+14 deg mod 360`) -> user's exact throwing pose at `f28`!
-    """
-    df = float(f) - float(CATCH_FRAME)
-    span = float(RELEASE_FRAME - CATCH_FRAME)  # 24.0 frames
-    # f=4 -> 154 deg (slope 17.5 deg/f), f=28 -> 734 deg (= +14 deg mod 360, slope 30.8 deg/f)
-    return 154.0 + 17.5 * df + (160.0 / (span * span)) * (df * df)
-
-
-def eval_diagonal_plane_tilt_deg(f):
-    """
-    Returns `(plane_roll_deg, plane_pitch_deg)` defining a clean, readable 26-deg diagonal swing plane:
-      - Enters near level at `f00..f04` (`roll +5 deg, pitch +2 deg`) so the incoming horizontal
-        bullet latches cleanly onto the outstretched palm with ZERO vertical snap!
-      - Tilts cleanly into a bold, readable **26-deg DIAGONAL** swing plane (`roll +26 deg, pitch +10 deg`:
-        high on the left swing, swooping low on the right swing) without inverting/blurring the silhouette!
-      - Flattens cleanly out of the diagonal right into user's throwing pose at `f28`!
-    """
-    ramp_in = smoothstep01((float(f) - 1.5) / 6.5)
-    ramp_out = 1.0 - smoothstep01((float(f) - 23.0) / 5.0)
-    env = ramp_in * ramp_out
-    plane_roll = 5.0 * (1.0 - env) + 26.0 * env
-    plane_pitch = 2.0 * (1.0 - env) + 10.0 * env
-    if f > 23:
-        u_end = smoothstep01((float(f) - 23.0) / 5.0)
-        plane_roll *= (1.0 - u_end)
-        plane_pitch *= (1.0 - u_end)
-    return plane_roll, plane_pitch
+def load_user_throw_pose(order, rest_local):
+    """Loads the user's exact authored Blender throwing follow-through pose from `counter-recovery-pose-ref.json`."""
+    with open(RECOVERY_POSE_REF_JSON, "r", encoding="utf-8") as fh:
+        data = json.load(fh)
+    bones_q = data.get("bonesLocalQ", {})
+    pose = {}
+    for bn in order:
+        arr = bones_q.get(bn)
+        if arr is not None and len(arr) == 4:
+            pose[bn] = Quaternion((arr[3], arr[0], arr[1], arr[2])).normalized()
+        else:
+            pose[bn] = rest_local[bn].copy()
+    print(f"Loaded user throwing pose from {RECOVERY_POSE_REF_JSON} ({len(bones_q)} bones).")
+    return pose
 
 
 def write_counter_clip_json(path, name, order, frames_q, frames_hips_pos, frames_root):
@@ -339,53 +476,6 @@ def write_counter_clip_json(path, name, order, frames_q, frames_hips_pos, frames
         json.dump(payload, fh, separators=(",", ":"))
 
 
-CORE_BONES = ["Hips", "Spine", "Spine1", "Spine2"]
-HEAD_BONES = ["Neck", "Head"]
-LEG_BONES = [
-    "LeftUpLeg", "LeftLeg", "LeftFoot", "LeftToeBase",
-    "RightUpLeg", "RightLeg", "RightFoot", "RightToeBase",
-]
-ARM_BONES = [
-    "LeftShoulder", "LeftArm", "LeftForeArm", "LeftHand",
-    "LeftHandThumb1", "LeftHandThumb2", "LeftHandThumb3",
-    "LeftHandIndex1", "LeftHandIndex2", "LeftHandIndex3",
-    "LeftHandMiddle1", "LeftHandMiddle2", "LeftHandMiddle3",
-    "LeftHandRing1", "LeftHandRing2", "LeftHandRing3",
-    "LeftHandPinky1", "LeftHandPinky2", "LeftHandPinky3",
-    "RightShoulder", "RightArm", "RightForeArm", "RightHand",
-    "RightHandThumb1", "RightHandThumb2", "RightHandThumb3",
-    "RightHandIndex1", "RightHandIndex2", "RightHandIndex3",
-    "RightHandMiddle1", "RightHandMiddle2", "RightHandMiddle3",
-    "RightHandRing1", "RightHandRing2", "RightHandRing3",
-    "RightHandPinky1", "RightHandPinky2", "RightHandPinky3",
-]
-
-
-def load_user_throw_pose(order, rest_local):
-    """Loads the user's exact authored Blender throwing release pose from `counter-recovery-pose-ref.json`."""
-    with open(RECOVERY_POSE_REF_JSON, "r", encoding="utf-8") as fh:
-        data = json.load(fh)
-    bones_q = data.get("bonesLocalQ", {})
-    pose = {}
-    for bn in order:
-        arr = bones_q.get(bn)
-        if arr is not None and len(arr) == 4:
-            pose[bn] = Quaternion((arr[3], arr[0], arr[1], arr[2])).normalized()
-        else:
-            pose[bn] = rest_local[bn].copy()
-    print(f"Loaded user throwing pose from {RECOVERY_POSE_REF_JSON} ({len(bones_q)} bones).")
-    return pose
-
-
-def slerp_pose_staggered(pose_a, pose_b, order, u_core, u_legs, u_head, u_arms):
-    """Smooth overlapping-action transition: torso leads, legs follow, head tracks, arms settle last."""
-    out = slerp_pose(pose_a, pose_b, order, u_core)
-    out = apply_bone_subset(out, slerp_pose(pose_a, pose_b, order, u_legs), LEG_BONES, 1.0)
-    out = apply_bone_subset(out, slerp_pose(pose_a, pose_b, order, u_head), HEAD_BONES, 1.0)
-    out = apply_bone_subset(out, slerp_pose(pose_a, pose_b, order, u_arms), ARM_BONES, 1.0)
-    return out
-
-
 def export_perfect_counter_throw():
     order, parents, rest_local, rest_world, rest_pos, scale_factor = load_rest_pose()
 
@@ -395,10 +485,15 @@ def export_perfect_counter_throw():
     restrain_f45 = r_raw_q[idx_r45]
     print(f"Loaded Restrain.fbx frame 45 (index={idx_r45}, f_start={r_start}) for cupped flank-grab palm.")
 
-    # 2. User's EXACT live Blender pose as throw release (`f34`) -> same-plane aerial recoil (`f44`) -> aerial exit (`f55`)
-    pose_release = load_user_throw_pose(order, rest_local)
+    # 2. User's EXACT live Blender pose as throw follow-through (`f40`) -> aerial recoil (`f50`) -> aerial exit (`f58`)
+    pose_throw_ref = load_user_throw_pose(order, rest_local)
     pose_recoil = make_throw_follow_recoil_pose(rest_local, order, parents)
     pose_aerial_exit = make_aerial_exit_pose(rest_local, order, parents)
+
+    # Pre-compute exact elevated diagonal tangential release pose at f36 (-26 deg plane roll!) so f36..f41
+    # whips explosively down-forward from the high overhand release straight into pose_throw_ref!
+    q_local_rel = make_approach_and_spin_local_pose(rest_local, order, parents, restrain_f45, RELEASE_FRAME)
+    pose_at_release = rotate_pose_diagonal_spin(q_local_rel, eval_spin_yaw_deg(RELEASE_FRAME), eval_diagonal_tilt_deg(RELEASE_FRAME))
 
     frames_q = []
     frames_hips_pos = []
@@ -406,76 +501,96 @@ def export_perfect_counter_throw():
 
     for f in range(TOTAL_FRAMES):
         if f <= RELEASE_FRAME:
-            yaw_deg = eval_spin_angle_deg(f)
-            plane_roll, plane_pitch = eval_diagonal_plane_tilt_deg(f)
-            u_spin = clamp((f - float(CATCH_FRAME)) / float(RELEASE_FRAME - CATCH_FRAME), 0.0, 1.0)
-            catch_blend = 1.0 - smoothstep01((f - 2.0) / 5.0)
+            yaw_deg = eval_spin_yaw_deg(f)
+            plane_roll = eval_diagonal_tilt_deg(f)
+            q_local = make_approach_and_spin_local_pose(rest_local, order, parents, restrain_f45, f)
+            q_pose = rotate_pose_diagonal_spin(q_local, yaw_deg, plane_roll)
 
-            q_local_spin = make_centrifugal_spin_local_pose(rest_local, order, parents, restrain_f45, u_spin, catch_blend)
-            q_pose = rotate_pose_diagonal_spin(q_local_spin, yaw_deg, plane_roll, plane_pitch)
+            # Counter-center Hips slightly laterally when tilted -42 deg so the chest/shoulders spin on-axis
+            # at (0, 1.35, 0) instead of wobbling off-axis -> < 6 cm raw pre-IK palm match to exact 42-deg orbit!
+            u_tot = float(f) / float(RELEASE_FRAME)
+            hips_y = AIR_HIPS_MODEL_Y + 0.02 * math.sin(math.pi * u_tot) + 0.03 * (1.0 - math.cos(math.radians(plane_roll)))
+            hips_z_gltf = 0.11 * math.sin(math.radians(-plane_roll))
+            root_fwd = 0.06 * u_tot
 
-            if f >= 23:
-                # Smooth 5-frame explosive diagonal whip-out straight into user's EXACT throwing pose at f28!
-                u_rel = smoothstep01((f - 23.0) / 5.0)
-                u_fing = smoothstep01((f - 26.0) / 2.0)
-                q_pose = slerp_pose(q_pose, pose_release, order, u_rel)
-                q_pose = apply_bone_subset(q_pose, restrain_f45, RIGHT_FINGERS_ONLY, 1.0 - u_fing)
-                q_pose = apply_bone_subset(q_pose, pose_release, RIGHT_FINGERS_ONLY, u_fing)
+        elif f <= THROW_POSE_FRAME:
+            # Beat 2 (f36..f41 — 5f EXPLOSIVE FOREHAND WHIP FOLLOW-THROUGH straight into user's exact throwing pose!)
+            # Hand has ALREADY released the projectile tangentially at f36 (3 o'clock, +26 deg high-diagonal, +Z_u tangent),
+            # and now whips down-forward to 12 o'clock (+Z_u) pointing after the launched projectile!
+            u_whip = smootherstep01((float(f) - float(RELEASE_FRAME)) / float(THROW_POSE_FRAME - RELEASE_FRAME))
+            u_fing = smoothstep01((float(f) - float(RELEASE_FRAME)) / 2.5)
+            q_pose = slerp_pose_staggered(
+                pose_at_release,
+                pose_throw_ref,
+                order,
+                u_core=smoothstep01(u_whip * 1.05),
+                u_legs=smoothstep01(u_whip * 0.98),
+                u_head=smoothstep01(u_whip * 1.08),
+                u_arms=u_whip,
+            )
+            q_pose = apply_bone_subset(q_pose, restrain_f45, RIGHT_FINGERS_ONLY, 1.0 - u_fing)
+            q_pose = apply_bone_subset(q_pose, pose_throw_ref, RIGHT_FINGERS_ONLY, u_fing)
+            rel_roll = eval_diagonal_tilt_deg(RELEASE_FRAME)
+            hips_y = AIR_HIPS_MODEL_Y + 0.03 * (1.0 - math.cos(math.radians(rel_roll))) * (1.0 - u_whip) + 0.045 * u_whip
+            hips_z_gltf = 0.11 * math.sin(math.radians(-rel_roll)) * (1.0 - u_whip)
+            root_fwd = 0.06 + 0.04 * u_whip
 
-            hips_y = AIR_HIPS_MODEL_Y + 0.03 * math.sin(math.pi * (f / float(RELEASE_FRAME)))
-            root_fwd = 0.08 * (f / float(RELEASE_FRAME))
+        elif f <= 44:
+            # 3-frame living follow-through emphasis showcasing the user's exact throwing pose!
+            u_hold = (float(f) - float(THROW_POSE_FRAME)) / 3.0
+            q_pose = slerp_pose(pose_throw_ref, pose_recoil, order, 0.08 * u_hold)
+            hips_y = AIR_HIPS_MODEL_Y + 0.045 - 0.015 * u_hold
+            hips_z_gltf = 0.0
+            root_fwd = 0.10 - 0.06 * u_hold
 
-        elif f <= 30:
-            # 2-frame living throw-release emphasis (f28..f30) showcasing user's exact throwing pose!
-            u_hold = (f - 28.0) / 2.0
-            q_pose = slerp_pose(pose_release, pose_recoil, order, 0.08 * u_hold)
-            hips_y = AIR_HIPS_MODEL_Y + 0.005 * u_hold
-            root_fwd = 0.08 - 0.04 * u_hold
-
-        elif f <= 38:
-            # Smooth overlapping aerial kickback recoil (f30..f38) absorbing the throw force!
-            t_rec = (f - 30.0) / 8.0
-            q_start = slerp_pose(pose_release, pose_recoil, order, 0.08)
+        elif f <= 51:
+            # Beat 3 (f44..f51 — Smooth overlapping aerial kickback recoil absorbing throw impulse!)
+            t_rec = (float(f) - 44.0) / 7.0
+            q_start = slerp_pose(pose_throw_ref, pose_recoil, order, 0.08)
             q_pose = slerp_pose_staggered(
                 q_start,
                 pose_recoil,
                 order,
                 u_core=smoothstep01(t_rec),
-                u_legs=smoothstep01(t_rec * 1.06),
+                u_legs=smoothstep01(t_rec * 1.04),
                 u_head=smoothstep01(t_rec * 0.96),
                 u_arms=smoothstep01(t_rec * 0.92),
             )
-            hips_y = AIR_HIPS_MODEL_Y + 0.005 + 0.025 * math.sin(math.pi * t_rec)
-            root_fwd = 0.04 - 0.42 * smoothstep01(t_rec)
+            hips_y = AIR_HIPS_MODEL_Y + 0.030 + 0.015 * math.sin(math.pi * t_rec)
+            hips_z_gltf = 0.0
+            root_fwd = 0.04 - 0.40 * smoothstep01(t_rec)
 
         else:
-            # Smooth staggered settle (f38..f49) into matching suspended aerial exit pose!
-            t_set = (f - 38.0) / 11.0
+            # Beat 4 (f51..f59 — Coherent suspended mid-air exit pose ready for fall/landing!)
+            t_exit = (float(f) - 51.0) / float(TOTAL_FRAMES - 1 - 51)
             q_pose = slerp_pose_staggered(
                 pose_recoil,
                 pose_aerial_exit,
                 order,
-                u_core=smoothstep01(t_set * 1.10),
-                u_legs=smoothstep01((t_set - 0.04) / 0.90),
-                u_head=smoothstep01((t_set - 0.04) / 0.92),
-                u_arms=smoothstep01((t_set - 0.08) / 0.92),
+                u_core=smoothstep01(t_exit),
+                u_legs=smoothstep01(t_exit * 0.96),
+                u_head=smoothstep01(t_exit * 1.02),
+                u_arms=smoothstep01(t_exit * 0.90),
             )
-            hips_y = AIR_HIPS_MODEL_Y + 0.005 * (1.0 - smoothstep01(t_set)) - 0.015 * smoothstep01(t_set)
-            root_fwd = -0.38 - 0.12 * smoothstep01(t_set)
+            hips_y = AIR_HIPS_MODEL_Y + 0.030 - 0.025 * smoothstep01(t_exit)
+            hips_z_gltf = 0.0
+            root_fwd = -0.36 - 0.10 * smoothstep01(t_exit)
 
         frames_q.append(q_pose)
-        frames_hips_pos.append(Vector((0.0, hips_y, 0.0)))
-        frames_root.append([round(root_fwd, 4), 0.0])
+        frames_hips_pos.append(Vector((0.0, hips_y, hips_z_gltf)))
+        frames_root.append((root_fwd, 0.0))
 
-    write_counter_clip_json(
-        OUT_JSON,
-        "Niko_PerfectCounterThrow",
-        order,
-        frames_q,
-        frames_hips_pos,
-        frames_root,
+    # Enforce strict per-bone quaternion hemisphere continuity across all 59 frames
+    for f in range(1, TOTAL_FRAMES):
+        for bn in order:
+            if frames_q[f][bn].dot(frames_q[f - 1][bn]) < 0.0:
+                frames_q[f][bn] = -frames_q[f][bn]
+
+    write_counter_clip_json(OUT_JSON, "perfect-counter-throw", order, frames_q, frames_hips_pos, frames_root)
+    print(
+        f"Exported {OUT_JSON}: {TOTAL_FRAMES}f ({(TOTAL_FRAMES - 1) / FPS:.4f}s @ 60fps), "
+        f"catch={CATCH_FRAME}, release={RELEASE_FRAME}, throwPose={THROW_POSE_FRAME}, cancel={CANCEL_FRAME}."
     )
-    print(f"Done! Exported {OUT_JSON} ({TOTAL_FRAMES}f / {(TOTAL_FRAMES - 1) / FPS:.4f}s @ 60fps, catch={CATCH_FRAME}, release={RELEASE_FRAME}, cancel={CANCEL_FRAME})")
 
 
 if __name__ == "__main__":

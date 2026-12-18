@@ -612,7 +612,7 @@ namespace Niko.Locomotion
                     float touchSpd = Mathf.Max(state.SpeedMeter, new Vector2(state.AirVel.x, state.AirVel.z).magnitude);
                     if (landingLoco.TryStartImpact(
                         rig, root, cameraImpulse, footDust, impactVy, netDrop, fallDist,
-                        state.JumpDir, touchSpd, state.JumpFromGait, state.FallMirror))
+                        state.JumpDir, touchSpd, state.JumpFromGait, state.FallMirror, liveInput))
                     {
                         return false;
                     }

@@ -321,6 +321,7 @@ namespace Niko.DevGym
                 ShooterTransform = transform,
                 ShooterAimPoint = aimPoint,
                 ProjectileWorldPos = best.Bullet.transform.position,
+                ProjectileSurfaceRadius = best.Bullet.SurfaceRadius,
                 ReturnSpeed = Mathf.Max(48f, best.Bullet.Speed * 1.45f),
                 WindowProgress01 = 1f - Mathf.Clamp01(Mathf.Max(0f, bestLead) / Mathf.Max(0.05f, counterLeadSec)),
             };

@@ -28,18 +28,35 @@ namespace Niko.Locomotion
     }
 
     /// <summary>
-    /// Decoupled contract for a physical projectile that Niko can snatch out of mid-air,
-    /// spin in his grabbing hand during the Aerial Perfect Counterattack, and hurl directly back
-    /// at its shooter.
+    /// Decoupled contract for a physical projectile that Niko can intercept from its side,
+    /// ride alongside while establishing a surface grip, spin with continuous momentum,
+    /// and hurl directly back at its shooter.
     /// </summary>
     public interface ICounterableProjectile
     {
         bool CanBeCounterCaught { get; }
+        bool IsCounterIntercepting { get; }
         Vector3 WorldPosition { get; }
         Vector3 Velocity { get; }
+        /// <summary>True physical half-extent / surface radius of the projectile's side wall from its center (meters).</summary>
+        float SurfaceRadius { get; }
+        /// <summary>
+        /// Claims the projectile for an active flank interception without altering, stopping, or
+        /// magnetizing its real flight velocity/trajectory (prevents player damage during the side-sweep).
+        /// </summary>
+        void BeginCounterIntercept();
+        /// <summary>Releases an interception claim if cancelled before physical side contact occurs.</summary>
+        void CancelCounterIntercept();
+        /// <summary>Transitions the projectile from real flight into the coupled rotational redirection at contact.</summary>
         void BeginCounterCatch(Vector3 catchWorldPos);
-        void UpdateCounterHold(Vector3 handWorldPos, Quaternion handWorldRot, float spinAngleDeg);
+        /// <summary>Updates the projectile's coupled world position, tangent-aligned rotation, and live orbital velocity.</summary>
+        void UpdateCounterHold(Vector3 worldPos, Quaternion worldRot, Vector3 orbitalVelocity, float spinAngleDeg);
         void ReleaseCounterThrow(Vector3 releaseWorldPos, Vector3 targetWorldPos, Transform targetRoot, float returnSpeed, System.Action<Vector3> onHitTarget = null);
+        /// <summary>
+        /// Releases a caught projectile when the player misses the timed throw window:
+        /// projectile breaks free along <paramref name="slipVelocity"/> with zero shooter homing and skips player self-hit.
+        /// </summary>
+        void ReleaseCounterSlip(Vector3 releaseWorldPos, Vector3 slipVelocity);
     }
 
     /// <summary>
@@ -52,6 +69,7 @@ namespace Niko.Locomotion
         public Transform ShooterTransform;
         public Vector3 ShooterAimPoint;
         public Vector3 ProjectileWorldPos;
+        public float ProjectileSurfaceRadius;
         public float ReturnSpeed;
         public float WindowProgress01;
     }

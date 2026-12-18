@@ -200,6 +200,130 @@ namespace Stylized.Vfx
             public Material materialOverride;
         }
 
+        [Serializable]
+        public sealed class SmokeBurstSettings
+        {
+            [Tooltip("Enables a controlled directional smoke-and-wind shockwave barrier exploding outward in the Perfect Dash direction.")]
+            public bool enabled = true;
+
+            [Header("Directional Shockwave Barrier")]
+            [Tooltip("Renders a curved 3D smoke-and-wind crescent barrier surging outward along the dash direction.")]
+            public bool enableShockwaveBarrier = true;
+
+            [Range(0.16f, 0.65f)]
+            [Tooltip("Short, punchy lifetime (seconds) of the directional smoke-and-wind shockwave barrier before breaking apart.")]
+            public float barrierLifetime = 0.34f;
+
+            [Range(0.8f, 4.0f)]
+            [Tooltip("Forward surge travel distance (meters) of the shockwave barrier along Niko's dash direction.")]
+            public float barrierSurgeDistance = 2.15f;
+
+            [Range(0.7f, 2.8f)]
+            [Tooltip("Peak crescent span radius (meters) of the shockwave wall across the dash trajectory.")]
+            public float barrierWidth = 1.55f;
+
+            [Range(0.45f, 2.0f)]
+            [Tooltip("Peak height (meters) of the curved smoke-and-wind barrier wall.")]
+            public float barrierHeight = 1.12f;
+
+            [Range(0.20f, 1.0f)]
+            [Tooltip("Peak opacity of the directional shockwave barrier.")]
+            public float barrierOpacity = 0.86f;
+
+            [Header("Controlled Forward-Arc Billows & Wind Flecks")]
+            [Range(0, 10)]
+            [Tooltip("Controlled count of sculpted smoke billows riding the forward shockwave arc (kept low to prevent cloud clutter).")]
+            public int billowCount = 5;
+
+            [Range(0, 8)]
+            [Tooltip("Crisp leading wind-shear flecks snapping ahead of the directional shockwave rim.")]
+            public int fleckCount = 4;
+
+            [Range(0.5f, 1.8f)]
+            [Tooltip("Global size/radius multiplier for the directional smoke shockwave.")]
+            public float globalScale = 1.0f;
+
+            [Range(1.5f, 9.0f)]
+            [Tooltip("Minimum initial lateral/outward shockwave spread speed (m/s).")]
+            public float minBlastSpeed = 2.6f;
+
+            [Range(2.5f, 12.0f)]
+            [Tooltip("Maximum initial lateral/outward shockwave spread speed (m/s).")]
+            public float maxBlastSpeed = 4.4f;
+
+            [Range(1.0f, 14.0f)]
+            [Tooltip("Primary directional surge speed (m/s) blasting the shockwave smoke forward along Niko's dash direction.")]
+            public float directionalPushSpeed = 7.4f;
+
+            [Range(3.0f, 12.0f)]
+            [Tooltip("Strong exponential drag rapidly braking the initial rupture so the wave punches sharply then breaks apart.")]
+            public float blastDrag = 6.8f;
+
+            [Range(0.0f, 2.0f)]
+            [Tooltip("Coupling multiplier applying the live environmental wind field from StylizedWindRibbons during dissipation.")]
+            public float windInfluence = 0.72f;
+
+            [Range(0.0f, 2.0f)]
+            [Tooltip("Subtle curl turbulence (m/s) tearing apart aging wisps during dissipation.")]
+            public float curlStrength = 0.55f;
+
+            [Range(0.0f, 1.0f)]
+            [Tooltip("Mild upward lift (m/s) keeping the shockwave tight instead of rising into a thick cloud.")]
+            public float buoyancy = 0.16f;
+
+            [Range(0.16f, 0.70f)]
+            [Tooltip("Shortest sculpted billow lifetime (seconds).")]
+            public float minLifetime = 0.24f;
+
+            [Range(0.22f, 0.85f)]
+            [Tooltip("Longest sculpted billow lifetime (seconds).")]
+            public float maxLifetime = 0.40f;
+
+            [Range(0.08f, 0.38f)]
+            [Tooltip("Initial size (meters) of each directional arc billow at rupture.")]
+            public float startSize = 0.16f;
+
+            [Range(0.28f, 1.05f)]
+            [Tooltip("Expanded size (meters) of each billow as it stretches and breaks apart.")]
+            public float endSize = 0.54f;
+
+            [Range(0.15f, 1.0f)]
+            [Tooltip("Peak opacity of the directional arc smoke billows.")]
+            public float peakOpacity = 0.70f;
+
+            [Range(0.10f, 0.45f)]
+            [Tooltip("Shortest crisp leading fleck lifetime (seconds).")]
+            public float fleckMinLifetime = 0.14f;
+
+            [Range(0.16f, 0.55f)]
+            [Tooltip("Longest crisp leading fleck lifetime (seconds).")]
+            public float fleckMaxLifetime = 0.25f;
+
+            [Range(0.05f, 0.20f)]
+            public float fleckMinSize = 0.09f;
+
+            [Range(0.10f, 0.30f)]
+            public float fleckMaxSize = 0.18f;
+
+            [Range(0.20f, 1.0f)]
+            public float fleckOpacity = 0.88f;
+
+            [Range(0.20f, 1.20f)]
+            [Tooltip("Clearance radius (meters) keeping Niko's silhouette legible near the burst origin.")]
+            public float silhouetteClearanceRadius = 0.52f;
+
+            [Range(0.05f, 1.0f)]
+            [Tooltip("URP soft depth-fade distance (meters) against ground and geometry.")]
+            public float depthFade = 0.26f;
+
+            [Range(2, 6)]
+            [Tooltip("Maximum simultaneously active pooled shockwave bursts.")]
+            public int burstPoolSize = 4;
+
+            [Tooltip("Optional material override using Stylized/Perfect Dodge Smoke. Auto-created from shader when empty.")]
+            public Material materialOverride;
+        }
+
         [Header("Character Afterimage")]
         public AfterimageSettings afterimage = new();
 
@@ -209,11 +333,15 @@ namespace Stylized.Vfx
         [Header("Directional Speed Lines")]
         public SpeedLineSettings speedLines = new();
 
+        [Header("Directional Smoke Shockwave Barrier")]
+        public SmokeBurstSettings smokeBurst = new();
+
         private void OnValidate()
         {
             afterimage ??= new AfterimageSettings();
             characterSmear ??= new CharacterSmearSettings();
             speedLines ??= new SpeedLineSettings();
+            smokeBurst ??= new SmokeBurstSettings();
 
             afterimage.lifetime = Mathf.Clamp(afterimage.lifetime, 0.10f, 0.95f);
             afterimage.fadeInSec = Mathf.Clamp(afterimage.fadeInSec, 0.0f, Mathf.Min(0.08f, afterimage.lifetime * 0.4f));
@@ -246,6 +374,27 @@ namespace Stylized.Vfx
             speedLines.minHeight = Mathf.Clamp(speedLines.minHeight, 0.05f, 0.80f);
             speedLines.maxHeight = Mathf.Clamp(Mathf.Max(speedLines.minHeight + 0.25f, speedLines.maxHeight), 1.00f, 2.30f);
             speedLines.burstPoolSize = Mathf.Clamp(speedLines.burstPoolSize, 2, 8);
+
+            smokeBurst.barrierLifetime = Mathf.Clamp(smokeBurst.barrierLifetime, 0.16f, 0.65f);
+            smokeBurst.barrierSurgeDistance = Mathf.Clamp(smokeBurst.barrierSurgeDistance, 0.8f, 4.0f);
+            smokeBurst.barrierWidth = Mathf.Clamp(smokeBurst.barrierWidth, 0.7f, 2.8f);
+            smokeBurst.barrierHeight = Mathf.Clamp(smokeBurst.barrierHeight, 0.45f, 2.0f);
+            smokeBurst.barrierOpacity = Mathf.Clamp(smokeBurst.barrierOpacity, 0.20f, 1.0f);
+            smokeBurst.billowCount = Mathf.Clamp(smokeBurst.billowCount, 0, 10);
+            smokeBurst.fleckCount = Mathf.Clamp(smokeBurst.fleckCount, 0, 8);
+            smokeBurst.globalScale = Mathf.Clamp(smokeBurst.globalScale, 0.5f, 1.8f);
+            smokeBurst.minBlastSpeed = Mathf.Clamp(smokeBurst.minBlastSpeed, 1.5f, 9.0f);
+            smokeBurst.maxBlastSpeed = Mathf.Clamp(Mathf.Max(smokeBurst.minBlastSpeed, smokeBurst.maxBlastSpeed), 2.5f, 12.0f);
+            smokeBurst.directionalPushSpeed = Mathf.Clamp(smokeBurst.directionalPushSpeed, 1.0f, 14.0f);
+            smokeBurst.minLifetime = Mathf.Clamp(smokeBurst.minLifetime, 0.16f, 0.70f);
+            smokeBurst.maxLifetime = Mathf.Clamp(Mathf.Max(smokeBurst.minLifetime, smokeBurst.maxLifetime), 0.22f, 0.85f);
+            smokeBurst.startSize = Mathf.Clamp(smokeBurst.startSize, 0.08f, 0.38f);
+            smokeBurst.endSize = Mathf.Clamp(Mathf.Max(smokeBurst.startSize + 0.08f, smokeBurst.endSize), 0.28f, 1.05f);
+            smokeBurst.fleckMinLifetime = Mathf.Clamp(smokeBurst.fleckMinLifetime, 0.10f, 0.45f);
+            smokeBurst.fleckMaxLifetime = Mathf.Clamp(Mathf.Max(smokeBurst.fleckMinLifetime, smokeBurst.fleckMaxLifetime), 0.16f, 0.55f);
+            smokeBurst.fleckMinSize = Mathf.Clamp(smokeBurst.fleckMinSize, 0.05f, 0.20f);
+            smokeBurst.fleckMaxSize = Mathf.Clamp(Mathf.Max(smokeBurst.fleckMinSize, smokeBurst.fleckMaxSize), 0.10f, 0.30f);
+            smokeBurst.burstPoolSize = Mathf.Clamp(smokeBurst.burstPoolSize, 2, 6);
         }
     }
 }

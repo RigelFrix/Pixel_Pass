@@ -1,6 +1,6 @@
 # Pixel_Pass Migration — Session Export & Machine Handoff
 
-- **Updated:** 2026-12-13
+- **Updated:** 2026-12-18
 - **Repository:** `Pixel_Pass` (`https://github.com/RigelFrix/Pixel_Pass.git`), branch `main`
 - **Source Reference Repo:** sibling folder `../RigelFrix.github.io` (Three.js Niko game prototype)
 - **Unity Version:** `6000.3.10f1` (URP `17.5.0`, Cinemachine `3.1.7`, Input System `1.20.0`, Test Framework `1.7.0`)
@@ -12,55 +12,40 @@
 
 When starting the next session or switching machines, read:
 
-> Read `.agents/rules/core-memory.md`, `.agents/rules/anim-migration-memory.md`, `Docs/animation-direction.md`, and `Docs/session-handoff.md`. Let Unity auto-reimport `NikoJsonClipImporter` (`VerifiedV91`, **82 `.anim` clips**) and `TestGunnerRobotSetupTool`, verify the full Lock-On **Dodge Drive** combat dodge/branching loop in `Assets/Scenes/MovementGym.unity` (against `TestGunnerRobot` and `ColossusBoss`), run EditMode tests (`LocomotionSystemTests`, `ColossusBossTests`, `TestMissileDroneTests`), and continue expanding combat dodges/follow-ups or Player Combat & Weapons.
+> Read `.agents/rules/core-memory.md`, `.agents/rules/anim-migration-memory.md`, `Docs/animation-direction.md`, and `Docs/session-handoff.md`. Focus Unity `6000.3.10f1` so `NikoJsonClipImporter` (`VerifiedV122`, **95 `.anim` clips**) auto-imports `Niko_PerfectCounterSlip.anim` / `Mirror`, run EditMode tests (`PerfectDodgeVfxTests`, `LocomotionSystemTests`, `CameraSystemTests`, `ColossusBossTests`, `TestMissileDroneTests`), and eye-check the refined Perfect Dash VFX (dark ground skid mark, directional smoke shockwave barrier, detached jet-wake wind lines) and two-beat interactive Aerial Perfect Counterattack in `Assets/Scenes/MovementGym.unity`.
 
 ---
 
-## 2. Latest Local Update Summary (2026-12-13 — Where We Left Off)
+## 2. Latest Local Update Summary (2026-12-18 — Where We Left Off)
 
-### A. Lock-On Target Strafing, Dedicated Speeds & No Arc/Evolved Drift
-- **8-Dir Lock-On Strafe Suite (`Tools/export-lockon-strafe.py`, `Tools/export-lockon-idle.py`):**
-  - Imported and stylized `LockIdle` (`121f / 2.000s`, orthodox guard), 8-way Jog strafes (`LockJogB/L/R/FL/FR/BL/BR`), and Run strafes (`LockRunF/B/L/R`) with live 3D head tracking toward the locked target (`NikoHeadAim`, automatically yielding to 0 during active dodges/specials).
-  - Distinct Lock-On speeds (`lockJogSpeed = 3.85`, `lockRunSpeed = 6.6`, side `0.94×`, back `0.84×`); Evolved Sprint and Arc Steering (`MoveDirectionClassifier.IsArcTurnEligible`) are completely disabled while locked on.
-- **Rebound `ScreenImpactTestTrigger`** from `F` → `G` so `F` is cleanly dedicated to Lock-On defense/dodging.
+### A. Perfect Dash VFX Architecture — Three Distinct, Visually Clean Systems
+1. **Ground Skid Mark — Dark, Thick Contact Streak (Zero Smoke Particles)** ([NikoSkidFootTrailVfx.cs](file:///c:/Users/User/Documents/personal/Pixel_Pass/Assets/Scripts/VFX/NikoSkidFootTrailVfx.cs), [StylizedGroundSkidMark.shader](file:///c:/Users/User/Documents/personal/Pixel_Pass/Assets/Shaders/Stylized/StylizedGroundSkidMark.shader)):
+   - Replaced the previous dust-billboard skid trail with a zero-GC pooled (`10` strips × `64` points) **ground-conforming ribbon mesh** renderer (`Stylized/Ground Skid Mark`, `Offset -2, -2`, longitudinal scrape grooves, organic rough borders, dry-grain fade dissolve).
+   - Wired post-IK in `NikoLocomotionController.LateUpdate()`; tracks `LeftFoot`/`LeftToeBase` and `RightFoot`/`RightToeBase` independently strictly during grounded `PerfectSkid` states (never activates on ordinary movement, non-perfect dodges, Corkscrew Evade, or aerial dodges).
+   - Raycasts the actual floor beneath each contacting sliding foot (ignoring Niko's own colliders) and extrudes along the true surface normal at `surfaceOffset = 0.014 m` (no floating, no Z-fighting). Width (`0.13 m → 0.27 m`) and dark scrape intensity scale with slide speed & duration; seals with a tapered tail the frame the foot lifts or skid ends, persists for `holdDuration = 1.65 s`, then fades over `fadeDuration = 1.15 s`.
+2. **Perfect Dash Smoke — Directional Smoke-and-Wind Shockwave Barrier** ([PerfectDodgeSmokeBurstModule.cs](file:///c:/Users/User/Documents/personal/Pixel_Pass/Assets/Scripts/VFX/PerfectDodgeSmokeBurstModule.cs), [StylizedPerfectDodgeSmoke.shader](file:///c:/Users/User/Documents/personal/Pixel_Pass/Assets/Shaders/Stylized/StylizedPerfectDodgeSmoke.shader), [PerfectDodgeVfxConfig.cs](file:///c:/Users/User/Documents/personal/Pixel_Pass/Assets/Scripts/VFX/PerfectDodgeVfxConfig.cs)):
+   - Replaced the bulky 16-puff 360° cloud burst with a short-lived, sculpted **curved 3D crescent shockwave barrier mesh** (`20×5` pooled mesh per burst, shader `Style = 2`) that erupts once at the dash origin and surges outward along Niko's exact dash direction (`0.34 s` life, `2.15 m` surge) with a bright sunlit shock crest over a cool slate undercut before tearing apart into wind-sheared wisps.
+   - Reduced accompanying billows/flecks to `5` compact forward-arc billows (`±58°`, `0.54 m`, `0.24–0.40 s`) + `4` leading wind flecks (`0.14–0.25 s`) stretched along the dash vector; directionless Perfect Dodges suppress the directional barrier wall.
+   - Removed stacked redundant `NikoFootDustVfx` bursts firing on frame 0 of Perfect Dodges/Skids in `MoveDodgeController.cs` and mid-air Perfect Dash launches (`AirCorkscrewLaunch`, `AirEvadeLaunch`) in `MoveRollController.cs`.
+3. **Environmental Wind Lines — Detached Jet-Like Wake** ([StylizedWindRibbons.cs](file:///c:/Users/User/Documents/personal/Pixel_Pass/Assets/Scripts/VFX/StylizedWindRibbons.cs)):
+   - Ambient solid-white wind lines stay purely environmental and never track Niko.
+   - Added `MaxJetWakeSlots = 8` dedicated wake slots + `WakePathSample[32]` trajectory recorder: during fast grounded and aerial Perfect Dashes, new independent wind lines form strictly behind and along Niko's real curved 3D traveled path (flanking wingtip streams on fast/aerial dashes), curl gently as airflow disperses, and wipe cleanly in world space with zero transform attachment once emitted.
+   - Publishes `EnvironmentalAirflowState` / `SampleAirflowVelocity` so shockwave wisps disperse coherently with the directional gust.
 
-### B. Complete Lock-On "Dodge Drive" Combat Dodge & Branching System (`MoveDodgeController.cs`, `MoveRollController.cs`, `NikoLocomotionController.cs`, `IDodgeableThreat.cs`, `PerfectDodgeFollowUpHud.cs`)
-1. **Grounded `F` (Parry-Timed Perfect Dodge vs. Standard Block):**
-   - **Neutral `F` at perfect timing** → Randomly selects (and alternates on chained Hit 1 → Hit 2) among 3 Cascadeur-authored Perfect Dodges (`Tools/export-dodge-lean-back.py`, all `79f / 1.300s`, `cancelFrame = 10` = source f0..5 snap with overwritable recovery tail):
-     - `DodgeDuck` / `Mirror` (`SourceFBX/dodge-lean-front.fbx`)
-     - `DodgeDuckAlt` / `Mirror` (`SourceFBX/dodge-lean-front-one-hand-down.fbx`)
-     - `DodgeLimbo` / `Mirror` (`SourceFBX/dodge-lean-back.fbx`)
-   - **Directional `WASD + F` at perfect timing** → Randomly selects **50/50** (and alternates on chained Hit 1 → Hit 2) between:
-     - **Perfect Skid** (`DodgeSkid` / `Mirror`, low one-hand-down directional skid; pure backward `S+F` rotates pelvis sideways `82°` and eases smoothly back to `0°` on stand-up).
-     - **Perfect Step** (`NikoDodgeMode.DirectionalStep`, upgraded into a full Perfect Dodge with frame-0 i-frames, whiff notification, and Dodge Drive unlock using 4-way target-facing clips `DodgeStep`/`Mirror`, `DodgeStepBack` + diagonal pelvis yaw, `DodgeStepFwd`/`Mirror`).
-   - **Any `F` (neutral OR directional) outside perfect timing** → Resolves strictly to **Standard `BlockCenter`** (`36f / 0.5833s`, `Tools/export-block-and-step.py`). Non-perfect directional step dashes are disabled.
-2. **Dodge Drive Meter (`PerfectDodgeFollowUpHud.cs`):**
-   - Landing any Perfect Dodge opens a minimal flat `220×28 px` **`DODGE DRIVE`** bar (`1.45s` window) unlocking airborne Jump Dodges on `Space`.
-3. **Lock-On `Space` (Jump Dodges Unlocked & Perfect Timing vs. Normal Actions):**
-   - **While Dodge Drive is unlocked AND fresh incoming threat is in perfect timing:**
-     - **Neutral `Space` (no direction)** → Reworked **Stylized Backflip Perfect Jump Dodge** (`NikoClipId.LockPerfectJump`, `Tools/export-lock-perfect-jump.py` retargeting `SourceFBX/perfect-jump-backflip.fbx` frames `9–65` → `lock-perfect-jump.json`, `52f / 0.8500s @ 60fps`, `lastFrame = 51`, `cancelFrame = 37`): snappy coil → explosive sky-arch (`~2.27m` hips) → exaggerated asymmetric V-scissors inverted apex with sweeping wing-arms → proud upright-chest martial landing catch (`f32`) → `LockIdle`.
-     - **Directional `WASD + Space`** → **Stylized Directional Front Twist Flip** (`NikoClipId.LockDiveTwistFlip`, `Tools/export-lock-dive-twist-flip.py` from `SourceFBX/front-twist-flip.fbx` f17–51 → `lock-dive-twist-flip.json`, `54f / 0.8833s @ 60fps`, `cancelFrame = 39`, `3.77m` directional travel).
-   - **Outside perfect timing (or before unlocking Dodge Drive):**
-     - **Neutral `Space`** → Regular free-aim vertical jump (`JumpIdle`).
-     - **Directional `WASD + Space`** → Standard directional Lock-On combat roll (`NikoClipId.Roll`).
-4. **Mid-Air Front Twist Flip Two-Way Perfect Dodge Branches (`norm 0.08..0.85` on fresh incoming threat):**
-   - **Press `Space` → 3-Phase Spliced High-Launch Acrobatic Corkscrew Drill** (`Tools/export-lock-air-corkscrew.py` spliced from `backflip-360.json` `f24.5..f52.5`):
-     1. **`LockAirCorkscrewStart`** (`lock-air-corkscrew-start.json`, `14f / 0.2167s`): Ball pose → snaps straight into corkscrew during explosive skyward launch (`corkscrewLaunchVelY = 16.5 m/s` under real world **`fallGravity = 28.0 m/s²`** & `terminalVel = -18.0 m/s` — shoots ~5.7m+ sky-high and drops with full crisp weight, zero floatiness!).
-     2. **`LockAirCorkscrew`** (`lock-air-corkscrew.json`, `13f / 0.2000s`, `loop: true`): Blazing-fast `5.0 rev/s` (`~30°/frame`) symmetric X-wrap chest-tuck acrobatic spin looping **indefinitely** while airborne until kinematic time-to-impact (`tti <= 0.2333s`, terminal-velocity-aware).
-     3. **`LockAirCorkscrewLand`** (`lock-air-corkscrew-land.json`, `35f / 0.5667s`, `touchdownFrame = 14`, `cancelFrame = 23`): Mid-air star open-out & leg whip down → exact floor-glued landing crouch (`f14..f20`) → athletic rebound with early cancel past `f23`.
-   - **Press `F` → Directional Perfect Dodge Dive-In Roll** (`NikoClipId.LockDiveRoll`, `64f / 1.050s`, `Tools/export-lock-dive-roll.py`): Smooth linear `0.10s` `PoseInertia` blend from mid-air Flip Twist down into the dive-in shoulder roll with optional directional redirect, immediate frame-0 evade i-frames, threat whiff notification, and Dodge Drive refresh (can rebound back into Twist Flip on another fresh timed `Space`).
+### B. Interactive Two-Beat Aerial Perfect Counterattack, Cursor Aim & Landing Roll
+1. **Physics-Continuous Directional Drift + Bold Diagonal Swing** ([NikoPerfectCounterController.cs](file:///c:/Users/User/Documents/personal/Pixel_Pass/Assets/Scripts/Combat/NikoPerfectCounterController.cs), [TestCubeMissile.cs](file:///c:/Users/User/Documents/personal/Pixel_Pass/Assets/Scripts/DevGym/TestCubeMissile.cs), [Tools/export-perfect-counter-throw.py](file:///c:/Users/User/Documents/personal/Pixel_Pass/Tools/export-perfect-counter-throw.py)):
+   - Eliminated magnetic projectile snapping: Stage 0 performs true real-flight flank interception (`0 m/s` speed warp) alongside the incoming projectile, smoothly coupling hand contact on the left/right flank (`LeftHand` vs `RightHand` mirrored choreography).
+   - Stage 1 transfers WASD input into full-body `C¹` aerial drift while driving an accelerating `42° → 26°` diagonal orbit swing readable from the angled orthographic camera.
+2. **Beat 1 — Timed `LMB` Release & Cursor Aiming When Unlocked** ([NikoPerfectCounterController.cs](file:///c:/Users/User/Documents/personal/Pixel_Pass/Assets/Scripts/Combat/NikoPerfectCounterController.cs), [GameCameraController.cs](file:///c:/Users/User/Documents/personal/Pixel_Pass/Assets/Scripts/Camera/GameCameraController.cs), [Tools/export-perfect-counter-slip.py](file:///c:/Users/User/Documents/personal/Pixel_Pass/Tools/export-perfect-counter-slip.py)):
+   - Player must click `LMB` during the accelerating spin window (`u in [0.36, 0.84]`; early/late inputs ignored) to whip-throw the projectile.
+   - **Cursor aiming when not locked on:** When manual Target Lock-On is active, throws prioritize the locked target; when unlocked, throws aim toward the mouse cursor via `GameCameraController.TryResolveCursorAimPoint` instead of auto-homing onto the shooter.
+   - Missing the release window builds over-spin grip-strain tremor → `ReleaseCounterSlip` unpredictable scatter + `PerfectCounterSlip`/`Mirror` (`40f / 0.650s`) off-balance reaction.
+3. **Beat 2 — Timed Post-Counterattack Landing Roll on `Shift` / `Space` / `R`** ([MoveLandingController.cs](file:///c:/Users/User/Documents/personal/Pixel_Pass/Assets/Scripts/Locomotion/MoveLandingController.cs), [NikoLocomotionController.cs](file:///c:/Users/User/Documents/personal/Pixel_Pass/Assets/Scripts/Locomotion/NikoLocomotionController.cs), [NikoLocoConfig.cs](file:///c:/Users/User/Documents/personal/Pixel_Pass/Assets/Scripts/Locomotion/NikoLocoConfig.cs), [PerfectDodgeFollowUpHud.cs](file:///c:/Users/User/Documents/personal/Pixel_Pass/Assets/Scripts/Locomotion/PerfectDodgeFollowUpHud.cs)):
+   - After an aerial counterattack, pressing **`Shift`**, **`Space`**, or **`R`** within the widened timing window (`counterLandRollPreWindowSec = 0.28 s` before impact / `counterLandRollPostWindowSec = 0.18 s` post-touchdown grace) smoothly converts into a momentum-carrying directional landing roll (`0.075 s` blend); missing the window commits to `HardLand`.
+   - Ordinary (non-counter) high falls automatically perform a directional falling-and-rolling recovery in the direction of movement/momentum (`MoveLandingController.StartHard`) instead of a stationary `HardLand`, while Normal/Medium falls remain unchanged.
 
-### C. Dev Gym Dodge-Testing Targets & Colossus Giant-Boss Polish
-- **Continuous-Fire Heavy Gunner Robot (`TestGunnerRobot.cs`, `TestGunnerRobotSetupTool.cs`, `MovementGymBuilder.cs`, `MovementGymHud.cs`):**
-  - Grounded ~3.3m mecha with ~4.6m cannon at `(48, 0, -34)` (`Gunner Bot` warp at `(62, 0, -20)`), `[F9]` toggle, firing continuous fast medium cube bullets (`42 m/s`, `0.65m`, `burstSpacing = 0.48s`, `continuousFire = true` — no cooldown pause between bursts), implementing `IDodgeableThreat` per in-flight bullet (`perfectDodgeLeadSec = 0.26s`).
-- **Colossal Titan Cube Drone (`TestMissileDrone.cs`, `TestCubeMissile.cs`, `TestMissileDroneSetupTool.cs`):**
-  - Giant drone hurling fast plain `2.15m` cubes (`38 m/s`, `[F8]` toggle) on SE Open Flat Motion Pad.
-- **Giant Colossus Boss Tuning (`ColossusBossConfig.cs`, `DefaultColossusBossConfig.asset`, `ColossusBossController.cs`):**
-  - Elden-Ring giant attack commitment (freezes root locomotion & slows turn rate during giant swings) with tuned faster swing cadence (`giantAttackSpeedScale = 1.05`, `punchDuration = 2.35`, `swingSpeedMultiplier = 1.32`) and full `IDodgeableThreat` integration.
-- **Other Assets:**
-  - `Art/Niko/Niko_Cascadeur.fbx` (`Tools/export-niko-for-cascadeur.py`): clean body-only Cascadeur export without hair mesh.
-  - `ComboTornadoKick` landing updated from user's custom `SourceFBX/landing pose.fbx` with dramatic 6-beat transition & open hands.
-  - `Key.B` stunt test key wired for `Niko_Backflip360`.
+### C. Directionless Perfect Dodge → Smooth Directional Roll Transition
+- In [MoveDodgeController.cs](file:///c:/Users/User/Documents/personal/Pixel_Pass/Assets/Scripts/Locomotion/MoveDodgeController.cs) & [NikoLocomotionController.cs](file:///c:/Users/User/Documents/personal/Pixel_Pass/Assets/Scripts/Locomotion/NikoLocomotionController.cs): pressing `WASD` while a directionless Perfect Dodge (`PerfectDuck` / `PerfectDuckAlt` / `PerfectLimbo`) is still playing now smoothly blends out into a directional `DodgeRoll` carrying the new directional momentum instead of abruptly snapping to walking.
 
 ---
 
@@ -68,25 +53,22 @@ When starting the next session or switching machines, read:
 
 ### Already Verified (Passed)
 - **`powershell -ExecutionPolicy Bypass -File Tools\compile-check.ps1`:**
-  - `Assembly-CSharp-check OK` (**96 files**, 0 errors)
-  - `Assembly-CSharp-Editor-check OK` (**28 files**, 0 errors)
-- **`NikoJsonClipImporter` bumped to `VerifiedV91` (**82 native `.anim` clips**; auto-imports on Unity Editor focus).**
-- **Blender 5.2 6-camera visual audits passed** for all new/reworked clips:
-  - 3-phase spliced Corkscrew (`lock-air-corkscrew-start.json` `14f`, `lock-air-corkscrew.json` `13f / 0.20s` loop, `lock-air-corkscrew-land.json` `35f` max step `<= 24.1°`).
-  - Reworked Backflip Neutral Perfect Jump (`lock-perfect-jump.json` `52f / 0.85s`, asymmetric split-whip inverted apex, proud upright landing catch).
-  - Front Twist Flip (`lock-dive-twist-flip.json` `54f`), Dive-In Roll (`lock-dive-roll.json` `64f`), Perfect Skid (`dodge-skid.json` `79f`), Cascadeur Perfect Dodges (`dodge-duck/alt/limbo`), Cascadeur Steps (`dodge-step/back/fwd`), `block-center.json`, 8-dir Lock-On strafes, and `lock-idle.json`.
+  - `Assembly-CSharp-check OK` (**111 files**, 0 errors, 0 warnings across all touched files)
+  - `Assembly-CSharp-Editor-check OK` (**29 files**, 0 errors)
+- **`NikoJsonClipImporter` bumped to `VerifiedV122`** (**95 native `.anim` clips** including `PerfectCounterThrow`/`Mirror` `60f` + `PerfectCounterSlip`/`Mirror` `40f`; auto-imports on Unity Editor focus).
+- **Unit tests expanded** in [PerfectDodgeVfxTests.cs](file:///c:/Users/User/Documents/personal/Pixel_Pass/Assets/Scripts/VFX/Editor/PerfectDodgeVfxTests.cs) (diagonal shockwave barrier surge, compact puff caps, non-trailing cleanup, detached 3D jet-wake wind ribbons, per-foot ground skid mark surface conformity, speed-scaled thickness, lift-off sealing, hold + fade) and [LocomotionSystemTests.cs](file:///c:/Users/User/Documents/personal/Pixel_Pass/Assets/Scripts/Locomotion/Editor/LocomotionSystemTests.cs) (two-beat counterattack release/slip, cursor aim vs lock-on, Shift/Space/R landing roll timing, directionless dodge → roll transition, directional high-fall roll).
 
 ### Pending in Unity Editor (First Check for Next Session)
-1. Focus Unity `6000.3.10f1` so `NikoJsonClipImporter` (`VerifiedV91`, **82 clips**) regenerates `Niko_LockAirCorkscrewStart.anim`, `Niko_LockAirCorkscrew.anim` (`loop: true`), `Niko_LockAirCorkscrewLand.anim`, and reworked `Niko_LockPerfectJump.anim`.
-2. Open **Window → General → Test Runner → EditMode** and run `LocomotionSystemTests`, `ColossusBossTests`, `TestMissileDroneTests`, `CameraSystemTests`, `LightingSystemTests`.
-3. Open `Assets/Scenes/MovementGym.unity`, warp to **`Gunner Bot`** and **`Boss Ring`**, lock on (`MMB`/`T`), and verify Play Mode feel of:
-   - Neutral `F` (Duck / DuckAlt / Limbo) & Directional `WASD + F` (50/50 randomized Perfect Skid / Perfect Step) + mistimed `F` → `CenterBlock`.
-   - Dodge Drive unlocked `Space`: neutral Backflip Perfect Jump, directional Front Twist Flip.
-   - Mid-Twist-Flip branches on fresh bullet/swing: **`Space`** → high-launch 3-phase fast Corkscrew (`0.20s/rev` under full `28 m/s²` gravity, indefinite loop until ground open-out + crouch) and **`F`** → Dive-In Roll Perfect Dodge.
+1. Focus Unity `6000.3.10f1` so `NikoJsonClipImporter` (`VerifiedV122`) generates `Niko_PerfectCounterSlip.anim` and `Niko_PerfectCounterSlipMirror.anim` from `Assets/Characters/Niko/Data/perfect-counter-slip.json`.
+2. Open **Window → General → Test Runner → EditMode** and run `PerfectDodgeVfxTests`, `LocomotionSystemTests`, `CameraSystemTests`, `ColossusBossTests`, and `TestMissileDroneTests`.
+3. Eye-check in `Assets/Scenes/MovementGym.unity` (against `Dodge Drone` `[F8]` & `Gunner Bot` `[F9]`):
+   - Grounded Perfect Skids (cardinal & diagonal, short & long): dark ground-hugging friction skid marks from the sliding boot(s) + short directional smoke-and-wind shockwave barrier + detached jet-wake wind lines.
+   - Aerial Perfect Dashes (`LockAirCorkscrew`, `LockAirEvade`, `CounterAttacking`): directional shockwave barrier + aerial 3D jet-wake wind lines, zero ground skid marks and zero mid-air ground dust bursts.
+   - Aerial Perfect Counterattack: Beat 1 timed `LMB` release (cursor-aimed unlocked / target-aimed locked) vs slip miss, and Beat 2 timed `Shift`/`Space` landing roll vs `HardLand`.
 
 ---
 
 ## 4. Next Milestones (Where to Pick Up)
-1. **Play Mode Tuning of the Dodge Drive Combat Loop:** Tune timing/feel of the reworked Backflip Perfect Jump, high-launch 3-phase Corkscrew (`corkscrewLaunchVelY`, `corkscrewGlideSpeed`), and Twist Flip → `[F]` Dive-In Roll / `[Space]` Corkscrew branches based on Play Mode testing against `TestGunnerRobot` & `ColossusBoss`.
-2. **Additional Dodge Drive Follow-Ups / Counterattacks:** Expand offensive counterattacks or aerial follow-ups out of Dodge Drive / Corkscrew / Dive-Roll, or continue migrating **Player Combat & Weapons** (remaining punch clips, Xiphos + Longsword grips, `ScreenImpactDirector` hitstop flashes, player attack damage into `ColossusBossController`).
-3. **Wardrobe UI & Audio Polish:** Runtime uGUI wardrobe switcher on `NikoWardrobe`, footsteps, wind/rain ambience, and combat impact SFX.
+1. **Play Mode Visual Tuning of Perfect Dash VFX:** Dial Inspector parameters on `NikoSkidFootTrailVfx` (`minMarkWidth`/`maxMarkWidth`, `coreColor`, `holdDuration`/`fadeDuration`), `PerfectDodgeVfxConfig.smokeBurst` (`barrierSurgeDistance`, `barrierWidth`, `barrierHeight`, `barrierOpacity`), and `StylizedWindRibbons` (`wakeEmitSpacing`, `wakeLifetime`) after Play Mode visual review.
+2. **Player Combat & Weapons:** Import remaining `punch*` clips, Xiphos + Longsword grips, arm/blade smear, `ScreenImpactDirector` hitstop flashes + `CameraImpulseFeedback.AddShake`, and wire player attack damage into `ColossusBossController`.
+3. **Wardrobe UI & Audio Polish:** Runtime uGUI wardrobe switcher on `NikoWardrobe`, footsteps/skid scrape SFX, shockwave/wind ambience, and combat impact SFX.

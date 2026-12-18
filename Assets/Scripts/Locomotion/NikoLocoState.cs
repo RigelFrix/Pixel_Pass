@@ -229,9 +229,12 @@ namespace Niko.Locomotion
         public bool MediumLandMirror;
         public Vector3 MedLandSlideVel;
         public bool HardLanding;
+        public bool HardLandIsRoll;
         public float HardLandTimer;
         public float HardLandDur = 1.2333f;
         public float HardLandWeight;
+        public Vector3 HardLandRollDir = Vector3.forward;
+        public float HardLandRollDist;
         public NikoLandingTier LandingTier = NikoLandingTier.None;
 
         // Forward Roll, Lock-On Standard Roll & Perfect-Dodge Follow-Up (Handstand Dive -> Twist Flip)
@@ -406,7 +409,8 @@ namespace Niko.Locomotion
             PerfectDodgeFollowUpSpentFlashT = Mathf.Max(0f, flashSec);
         }
 
-        // Aerial Perfect Counterattack (catch incoming projectile, B-Twist spin, whip-throw back + recoil; owned by NikoPerfectCounterController)
+        // Aerial Perfect Counterattack (catch incoming projectile, timed-release accelerating diagonal spin,
+        // whip-throw or grip-slip reaction, and independent timed landing roll recovery)
         public bool CounterAttacking;
         public float CounterTimer;
         public float CounterDur = 0.8167f;
@@ -414,9 +418,22 @@ namespace Niko.Locomotion
         public bool CounterInvulnerable;
         public bool CounterCaught;
         public bool CounterReleased;
+        public bool CounterSlipped;
+        public bool CounterReleaseWindowOpen;
+        public float CounterReleaseWindowProgress01;
+        public float CounterSlipFlashT;
         public bool CounterMirror;
         public float CounterHitstopT;
         public Vector3 CounterDir = Vector3.forward;
+
+        // Post-Counterattack Timed Landing Roll Recovery (independent timing window around touchdown)
+        public bool CounterLandingPending;
+        public bool CounterLandingWindowOpen;
+        public float CounterLandingWindowProgress01;
+        public bool CounterLandingRollPressed;
+        public float CounterLandingPostGraceT;
+        public Vector3 CounterLandingCarryVel;
+        public float CounterLandingPeakY;
 
         public bool Blocking => Dodging && DodgeMode == NikoDodgeMode.CenterBlock && DodgeBlockActive;
         public bool IsPerfectDodging => Dodging && DodgeIsPerfect;

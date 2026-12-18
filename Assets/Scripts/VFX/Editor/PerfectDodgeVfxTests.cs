@@ -136,6 +136,7 @@ namespace Stylized.Vfx.Tests
                 Assert.AreEqual(0, director.ActiveAfterimageCount, "Ordinary DodgeRoll must not spawn an afterimage.");
                 Assert.AreEqual(0, director.ActiveCharacterSmearCount, "Ordinary DodgeRoll must not spawn character smear.");
                 Assert.AreEqual(0, director.ActiveSpeedLineBurstCount, "Ordinary DodgeRoll must not spawn speed lines.");
+                Assert.AreEqual(0, director.ActiveSmokeBurstCount, "Ordinary DodgeRoll must not spawn an explosive Perfect Dodge smoke burst.");
                 dodge.Cancel();
 
                 Assert.IsTrue(dodge.Request(null, rootGo.transform, focus, Vector3.zero, hasLockTarget: true, threat, null, null));
@@ -167,6 +168,7 @@ namespace Stylized.Vfx.Tests
                     Assert.AreEqual(1, director.ActiveAfterimageCount, $"Directional Perfect Dodge ({dodgeDir}) must spawn an afterimage.");
                     Assert.AreEqual(1, director.ActiveCharacterSmearCount, $"Directional Perfect Dodge ({dodgeDir}) must activate character smear.");
                     Assert.AreEqual(1, director.ActiveSpeedLineBurstCount, $"Directional Perfect Dodge ({dodgeDir}) must spawn directional speed lines.");
+                    Assert.AreEqual(1, director.ActiveSmokeBurstCount, $"Directional Perfect Dodge ({dodgeDir}) must trigger an explosive smoke burst.");
                     Assert.AreEqual(1, spy.Received.Count, "Custom registered IPerfectDodgeVfxModule must receive confirmed Perfect Dodge events.");
                     Assert.IsTrue(spy.Received[0].IsDirectional);
                     Assert.AreEqual(new Vector3(2f, 0f, -1f), spy.Received[0].OriginPosition,
@@ -187,6 +189,8 @@ namespace Stylized.Vfx.Tests
                     "Non-directional Perfect Dodge must NOT spawn directional character smear.");
                 Assert.AreEqual(0, director.ActiveSpeedLineBurstCount,
                     "Non-directional Perfect Dodge must NOT spawn misleading directional speed lines.");
+                Assert.AreEqual(1, director.ActiveSmokeBurstCount,
+                    "Non-directional Perfect Dodge must still emit an outward radial explosive smoke burst.");
                 Assert.IsFalse(spy.Received[0].IsDirectional);
 
                 // Verification 7: Repeated Perfect Dodges stay strictly pool-bounded and clean up completely after lifetime!
@@ -204,6 +208,8 @@ namespace Stylized.Vfx.Tests
                     "Repeated Perfect Dodges must recycle pooled afterimages without unbounded accumulation.");
                 Assert.LessOrEqual(director.ActiveSpeedLineBurstCount, vfxCfg.speedLines.burstPoolSize,
                     "Repeated Perfect Dodges must recycle pooled speed-line bursts without unbounded accumulation.");
+                Assert.LessOrEqual(director.ActiveSmokeBurstCount, vfxCfg.smokeBurst.burstPoolSize,
+                    "Repeated Perfect Dodges must recycle pooled smoke bursts without unbounded accumulation.");
 
                 // Advance past max lifetime -> all active VFX must expire cleanly to 0
                 for (int i = 0; i < 60; i++)
@@ -213,6 +219,7 @@ namespace Stylized.Vfx.Tests
                 Assert.AreEqual(0, director.ActiveAfterimageCount, "All afterimages must expire and clean up cleanly.");
                 Assert.AreEqual(0, director.ActiveCharacterSmearCount, "Character smear must expire cleanly.");
                 Assert.AreEqual(0, director.ActiveSpeedLineBurstCount, "All speed-line bursts must expire and clean up cleanly.");
+                Assert.AreEqual(0, director.ActiveSmokeBurstCount, "Explosive smoke bursts must disperse and expire completely with zero lingering steam.");
             }
             finally
             {
@@ -297,6 +304,237 @@ namespace Stylized.Vfx.Tests
             Assert.Greater(smearVec.magnitude, 0.8f, "Active dodge smear should extend to a clear, distinguishable trail.");
             Assert.LessOrEqual(smearVec.magnitude, 1.45f + 1e-4f, "Smear length must respect maxLength cap.");
             Assert.Greater(smearAlpha, 0.5f);
+        }
+
+        [Test]
+        public void EnvironmentalWindRibbons_FormDetachedJetWakeAlongPerfectDashPath_AndCoupleWithExplosiveSmokeBurst()
+        {
+            // 1. State classifier: grounded & aerial Perfect Dashes qualify; normal locomotion / non-perfect dodge do not
+            NikoLocoState s = new();
+            Assert.IsFalse(StylizedWindRibbons.IsPerfectDashState(s, out _));
+
+            s.Dodging = true;
+            s.DodgeIsPerfect = true;
+            s.DodgeMode = NikoDodgeMode.PerfectSkid;
+            Assert.IsTrue(StylizedWindRibbons.IsPerfectDashState(s, out bool skidAirborne));
+            Assert.IsFalse(skidAirborne);
+
+            s.Dodging = false;
+            s.Rolling = true;
+            s.RollAirCorkscrew = true;
+            Assert.IsTrue(StylizedWindRibbons.IsPerfectDashState(s, out bool corkAirborne));
+            Assert.IsTrue(corkAirborne);
+
+            s.Rolling = false;
+            s.RollAirCorkscrew = false;
+            s.CounterAttacking = true;
+            Assert.IsTrue(StylizedWindRibbons.IsPerfectDashState(s, out bool counterAirborne));
+            Assert.IsTrue(counterAirborne);
+
+            // 2. Jet-wake environmental wind spawns along Niko's traveled path and remains completely detached afterward
+            GameObject windGo = new("TestEnvironmentalWind");
+            GameObject actorGo = new("TestSmokeActor");
+            PerfectDodgeVfxConfig cfg = ScriptableObject.CreateInstance<PerfectDodgeVfxConfig>();
+            try
+            {
+                StylizedWindRibbons wind = windGo.AddComponent<StylizedWindRibbons>();
+                wind.EnsureInitialized();
+
+                // Simulate an aerial curved Perfect Dash traveling along +X/+Z at y = 3.2m
+                Vector3 dashPos = new(0f, 3.2f, 0f);
+                wind.NotifyPerfectDodge(dashPos, Vector3.right, isDirectional: true, strengthScale: 1.0f);
+                Assert.IsTrue(wind.CurrentAirflowState.HasDodgeImpulse, "Perfect Dodge must trigger an environmental airflow impulse.");
+
+                Vector3 gustSample = wind.SampleAirflowVelocity(new Vector3(1.5f, 3.2f, 0f));
+                Assert.Greater(gustSample.x, 2.5f, "Shared airflow velocity must push strongly along the Perfect Dodge direction.");
+
+                float dt = 1f / 60f;
+                for (int i = 0; i < 18; i++)
+                {
+                    Vector3 vel = new(11.5f, 0.25f, i * 0.12f);
+                    dashPos += vel * dt;
+                    wind.RecordPerfectDashSample(dashPos, vel, floorY: 0f, airborne: true, isPerfectDash: true, dt: dt);
+                    wind.StepAndRender(dt, null);
+                }
+
+                Assert.GreaterOrEqual(wind.TotalJetWakesSpawned, 2, "Fast aerial Perfect Dash must spawn flanking environmental jet-wake wind formations.");
+                Assert.GreaterOrEqual(wind.ActiveJetWakeCount, 1);
+                Assert.IsTrue(wind.TryGetFirstJetWakeMidpoint(out Vector3 wakeMidBefore));
+                Assert.Greater(wakeMidBefore.y, 2.0f, "Aerial jet-wake wind formations must occupy the 3D altitude behind Niko's aerial trajectory.");
+
+                // End dash and move far away — already-emitted wind formations must stay in the environment and NEVER track Niko!
+                for (int i = 0; i < 15; i++)
+                {
+                    wind.RecordPerfectDashSample(new Vector3(85f + i * 0.5f, 0f, 40f), Vector3.zero, floorY: 0f, airborne: false, isPerfectDash: false, dt: dt);
+                    wind.StepAndRender(dt, null);
+                }
+                Assert.IsTrue(wind.TryGetFirstJetWakeMidpoint(out Vector3 wakeMidAfter));
+                Assert.Less(Vector3.Distance(wakeMidBefore, wakeMidAfter), 3.0f,
+                    "Emitted jet-wake wind lines must remain suspended in the environment where Niko passed, never following Niko.");
+
+                // 3. Directional smoke-and-wind shockwave barrier surges along a diagonal dash direction, stays compact, never trails Niko, and cleans up rapidly
+                PerfectDodgeSmokeBurstModule smoke = new(cfg.smokeBurst);
+                try
+                {
+                    Vector3 diagDir = new Vector3(1f, 0f, 1f).normalized;
+                    smoke.Trigger(new PerfectDodgeEvent(
+                        actorGo.transform,
+                        Vector3.zero,
+                        Quaternion.identity,
+                        diagDir,
+                        isDirectional: true,
+                        expectedDuration: 0.45f,
+                        attackId: 42,
+                        activatedDodgeDrive: true));
+
+                    int expectedPuffs = cfg.smokeBurst.billowCount + cfg.smokeBurst.fleckCount;
+                    Assert.LessOrEqual(expectedPuffs, 10, "Controlled directional shockwave must keep puff count compact (no heavy smoke cloud clutter).");
+                    Assert.AreEqual(1, smoke.ActiveCount);
+                    Assert.AreEqual(1, smoke.ActiveBarrierCount, "Directional Perfect Dash must spawn the curved 3D smoke-and-wind shockwave barrier.");
+                    Assert.AreEqual(expectedPuffs, smoke.ActivePuffCount);
+
+                    // Move actor far away while stepping — shockwave must surge strictly along diagDir and NEVER spawn trailing smoke
+                    for (int i = 0; i < 10; i++)
+                    {
+                        actorGo.transform.position += diagDir * 0.40f;
+                        wind.StepAndRender(dt, null);
+                        smoke.TickAndRender(dt, null, 0);
+                    }
+                    Assert.AreEqual(1, smoke.TotalBurstsSpawned, "Moving after a Perfect Dash must NEVER spawn continuous smoke trails.");
+                    Assert.IsTrue(smoke.TryGetActiveShockwaveCentroid(out Vector3 shockOrigin, out Vector3 barrierApex, out Vector3 avgPuffPos));
+                    Vector3 barrierDelta = barrierApex - shockOrigin;
+                    barrierDelta.y = 0f;
+                    Vector3 puffDelta = avgPuffPos - shockOrigin;
+                    puffDelta.y = 0f;
+                    Assert.Greater(barrierDelta.magnitude, 1.0f, "Shockwave barrier must visibly surge forward from the dash origin.");
+                    Assert.Greater(Vector3.Dot(barrierDelta.normalized, diagDir), 0.90f,
+                        "Directional smoke shockwave barrier must expand directly along Niko's dash direction (including diagonals).");
+                    Assert.Greater(Vector3.Dot(puffDelta.normalized, diagDir), 0.65f,
+                        "Sculpted shockwave smoke billows must expand directionally forward rather than forming a symmetric round cloud.");
+
+                    // Advance past short shockwave lifetime -> barrier & puffs break apart cleanly to 0
+                    for (int i = 0; i < 120; i++)
+                    {
+                        wind.StepAndRender(dt, null);
+                        smoke.TickAndRender(dt, null, 0);
+                    }
+                    Assert.AreEqual(0, smoke.ActiveCount);
+                    Assert.AreEqual(0, smoke.ActiveBarrierCount);
+                    Assert.AreEqual(0, smoke.ActivePuffCount);
+                    Assert.AreEqual(0, wind.ActiveJetWakeCount, "Jet-wake wind lines must expire cleanly after dispersing.");
+
+                    // Directionless Perfect Dodge must NOT spawn a directional barrier wall
+                    smoke.Trigger(new PerfectDodgeEvent(
+                        actorGo.transform,
+                        Vector3.zero,
+                        Quaternion.identity,
+                        Vector3.zero,
+                        isDirectional: false,
+                        expectedDuration: 0.35f,
+                        attackId: 43,
+                        activatedDodgeDrive: false));
+                    Assert.AreEqual(0, smoke.ActiveBarrierCount, "Directionless dodge must not spawn a directional wall barrier.");
+                    Assert.LessOrEqual(smoke.ActivePuffCount, 6);
+                }
+                finally
+                {
+                    smoke.Dispose();
+                }
+            }
+            finally
+            {
+                Object.DestroyImmediate(windGo);
+                Object.DestroyImmediate(actorGo);
+                Object.DestroyImmediate(cfg);
+            }
+        }
+
+        [Test]
+        public void GroundSkidMark_CarvesDarkSurfaceConformingLineFromContactFoot_ScalesWithSpeed_PersistsThenFades()
+        {
+            // 1. Grounded Perfect Skid state classifier (rejects ordinary movement, corkscrew, and aerial states)
+            NikoLocoState s = new();
+            Assert.IsFalse(NikoSkidFootTrailVfx.IsGroundedPerfectSkidState(s));
+
+            s.Dodging = true;
+            s.DodgeIsPerfect = true;
+            s.DodgeMode = NikoDodgeMode.DirectionalStep; // Corkscrew Evade is not a grounded skid
+            Assert.IsFalse(NikoSkidFootTrailVfx.IsGroundedPerfectSkidState(s));
+
+            s.DodgeMode = NikoDodgeMode.PerfectSkid;
+            Assert.IsTrue(NikoSkidFootTrailVfx.IsGroundedPerfectSkidState(s));
+
+            s.Airborne = true;
+            Assert.IsFalse(NikoSkidFootTrailVfx.IsGroundedPerfectSkidState(s), "Aerial Perfect Dashes must never generate ground skid marks.");
+            s.Airborne = false;
+
+            // 2. Contact-foot trajectory carving, surface conformity, force-scaled width, persistence, and gradual fade
+            GameObject go = new("TestGroundSkidMark");
+            try
+            {
+                NikoSkidFootTrailVfx skid = go.AddComponent<NikoSkidFootTrailVfx>();
+                skid.EnsureInitialized();
+
+                float dt = 1f / 60f;
+                float groundY = 0f;
+
+                // Short slow skid with ONLY Left foot planted (Right foot lifted)
+                Vector3 leftPos = new(0f, 0.08f, -0.15f);
+                Vector3 rightPos = new(0f, 0.65f, 0.15f);
+                skid.StepDirectFootPositions(skidEligible: false, leftPos, rightPos, groundY, dt, null);
+                Assert.AreEqual(0, skid.TotalMarksCreated);
+
+                for (int i = 0; i < 6; i++)
+                {
+                    leftPos.x += 2.6f * dt;
+                    rightPos.x += 2.6f * dt;
+                    skid.StepDirectFootPositions(skidEligible: true, leftPos, rightPos, groundY, dt, null);
+                }
+
+                Assert.AreEqual(1, skid.LeftFootMarkCount, "Planted sliding Left foot must carve a ground skid mark.");
+                Assert.AreEqual(0, skid.RightFootMarkCount, "Lifted non-contacting Right foot must NEVER carve a ground mark.");
+                Assert.IsTrue(skid.TryGetLatestMarkInfo(out Vector3 slowStart, out Vector3 slowEnd, out float slowWidth, out float slowElev, out bool slowRec));
+                Assert.IsTrue(slowRec);
+                Assert.Greater(slowEnd.x - slowStart.x, 0.15f, "Skid mark must follow the sliding foot's true trajectory.");
+                Assert.LessOrEqual(slowElev, 0.04f, "Ground skid mark must hug the ground surface instead of floating above it.");
+
+                // Lift Left foot off ground -> mark immediately seals and stops recording
+                leftPos.y = 0.60f;
+                skid.StepDirectFootPositions(skidEligible: true, leftPos, rightPos, groundY, dt, null);
+                Assert.IsTrue(skid.TryGetLatestMarkInfo(out _, out _, out _, out _, out bool afterLiftRec));
+                Assert.IsFalse(afterLiftRec, "Lifting the foot off the ground must immediately stop extending the skid mark.");
+
+                // Fast sustained diagonal skid on Left foot -> thicker mark than slow light skid
+                leftPos = new Vector3(4f, 0.08f, 0f);
+                rightPos = new Vector3(4f, 0.65f, 0.3f);
+                skid.StepDirectFootPositions(skidEligible: false, leftPos, rightPos, groundY, dt, null);
+                Vector3 diag = new Vector3(1f, 0f, 1f).normalized;
+                for (int i = 0; i < 16; i++)
+                {
+                    leftPos += diag * (9.5f * dt);
+                    rightPos += diag * (9.5f * dt);
+                    skid.StepDirectFootPositions(skidEligible: true, leftPos, rightPos, groundY, dt, null);
+                }
+                Assert.IsTrue(skid.TryGetLatestMarkInfo(out Vector3 fastStart, out Vector3 fastEnd, out float fastWidth, out float fastElev, out _));
+                Assert.Greater(fastWidth, slowWidth, "Faster, sustained skids must carve a visibly thicker friction mark.");
+                Assert.Greater(Vector3.Dot((fastEnd - fastStart).normalized, diag), 0.98f, "Diagonal skid mark must trace the exact diagonal foot trajectory.");
+                Assert.LessOrEqual(fastElev, 0.04f);
+
+                // End skid -> mark persists visibly on the ground for hold duration after Niko moves away
+                skid.StepDirectFootPositions(skidEligible: false, new Vector3(30f, 0.08f, 30f), new Vector3(30f, 0.08f, 30f), groundY, 0.60f, null);
+                Assert.GreaterOrEqual(skid.ActiveMarkCount, 1, "Finished skid marks must remain on the ground after Niko moves away.");
+
+                // Advance past hold + fade duration -> all skid marks gradually fade away completely to 0
+                for (int i = 0; i < 20; i++)
+                {
+                    skid.StepDirectFootPositions(skidEligible: false, new Vector3(30f, 0.08f, 30f), new Vector3(30f, 0.08f, 30f), groundY, 0.20f, null);
+                }
+                Assert.AreEqual(0, skid.ActiveMarkCount, "Skid marks must fade out completely after hold + fade duration.");
+            }
+            finally
+            {
+                Object.DestroyImmediate(go);
+            }
         }
     }
 }

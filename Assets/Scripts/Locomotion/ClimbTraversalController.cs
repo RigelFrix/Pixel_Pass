@@ -763,7 +763,10 @@ namespace Niko.Locomotion
             state.Rolling = false;
             state.RollWeight = 0f;
             state.HardLanding = false;
+            state.HardLandIsRoll = false;
             state.HardLandWeight = 0f;
+            state.HardLandRollDist = 0f;
+            MoveLandingController.ClearCounterLandingState(state);
             state.MediumLanding = false;
             state.MediumLandWeight = 0f;
             state.LedgeHanging = false;

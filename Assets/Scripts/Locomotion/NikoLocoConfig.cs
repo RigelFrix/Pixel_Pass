@@ -52,6 +52,12 @@ namespace Niko.Locomotion
         [Range(0.01f, 0.12f)] public float dodgeBlendIn = 0.045f;
         [Tooltip("Exit pose-inertia blend duration (seconds) returning into lock-on idle or strafe.")]
         [Range(0.04f, 0.22f)] public float dodgeBlendOut = 0.11f;
+        [Tooltip("Smooth S-curve pose-inertia blend duration (seconds) transitioning from a directionless Perfect Dodge into a directional roll on WASD input.")]
+        [Range(0.06f, 0.22f)] public float dodgeToRollBlendIn = 0.13f;
+        [Tooltip("Normalized Niko_Roll entry offset when flowing out of a low directionless Perfect Dodge crouch/limbo so hips stay low into the shoulder tuck.")]
+        [Range(0.0f, 0.16f)] public float dodgeToRollStartNorm = 0.08f;
+        [Tooltip("Normalized roll progress span over which root yaw smoothly pivots from the dodge facing into the newly requested WASD roll direction.")]
+        [Range(0.08f, 0.35f)] public float dodgeToRollYawTurnSpan = 0.22f;
         [Tooltip("Normalized clip progress after which movement or a chained second Perfect Dodge can cancel recovery.")]
         [Range(0.45f, 0.90f)] public float dodgeCancelNorm = 0.60f;
         [Tooltip("Normalized clip progress during which Niko is invulnerable to the dodged enemy strike.")]
@@ -188,6 +194,14 @@ namespace Niko.Locomotion
         public float hardLandMinImpactVy = 11.6f;
         public float hardLandCameraPunch = 0.24f;
         public float hardLandCloakGust = 1.0f;
+        [Tooltip("Playback scale for directional high-fall roll (NikoClipId.Roll) replacing stationary HardLand.")]
+        [Range(0.75f, 1.80f)] public float hardFallRollAnimScale = 1.32f;
+        [Tooltip("Minimum horizontal roll distance (meters) on a high fall so the landing carries physical forward tumble.")]
+        [Range(1.5f, 5.0f)] public float hardFallRollMinDist = 2.85f;
+        [Tooltip("Maximum horizontal roll distance (meters) when high-falling with high horizontal speed.")]
+        [Range(3.5f, 8.0f)] public float hardFallRollMaxDist = 5.80f;
+        [Tooltip("Normalized high-fall roll progress after which movement input can smoothly cancel stand-up into Jog/Run.")]
+        [Range(0.45f, 0.92f)] public float hardFallRollCancelNorm = 0.72f;
 
         [Header("Forward Roll & Lock-On Directional Roll (move-roll.js)")]
         public float rollAnimScale = 1.08f;
@@ -264,6 +278,26 @@ namespace Niko.Locomotion
         [Range(0.03f, 0.14f)] public float counterBlendIn = 0.055f;
         [Tooltip("PoseInertia blend-out duration (seconds) exiting PerfectCounterThrow into landing/fall.")]
         [Range(0.06f, 0.22f)] public float counterBlendOut = 0.12f;
+        [Tooltip("Minimum accelerating spin duration (seconds) before grip breaks so the player has a fair, reactive click window.")]
+        [Range(0.45f, 1.10f)] public float counterSpinMinDur = 0.64f;
+        [Tooltip("Maximum accelerating spin duration (seconds) before centrifugal over-spin tears the projectile free.")]
+        [Range(0.55f, 1.30f)] public float counterSpinMaxDur = 0.82f;
+        [Tooltip("Normalized spin progress [0..1] when the timed LMB release window opens (earlier clicks are ignored).")]
+        [Range(0.18f, 0.60f)] public float counterReleaseWindowStart = 0.36f;
+        [Tooltip("Normalized spin progress [0..1] when the timed LMB release window closes and over-spin grip strain begins (later clicks are ignored).")]
+        [Range(0.60f, 0.92f)] public float counterReleaseWindowEnd = 0.84f;
+        [Tooltip("Minimum horizontal scatter yaw (deg) away from shooter when grip slips unpredictably.")]
+        [Range(15f, 60f)] public float counterSlipMinScatterYawDeg = 28f;
+        [Tooltip("Maximum horizontal scatter yaw (deg) away from shooter when grip slips unpredictably.")]
+        [Range(40f, 120f)] public float counterSlipMaxScatterYawDeg = 78f;
+        [Tooltip("Minimum vertical pitch scatter (deg) when a slipped projectile breaks loose.")]
+        [Range(-20f, 10f)] public float counterSlipMinPitchDeg = -6f;
+        [Tooltip("Maximum vertical pitch scatter (deg) when a slipped projectile breaks loose.")]
+        [Range(8f, 45f)] public float counterSlipMaxPitchDeg = 26f;
+        [Tooltip("Pre-touchdown timing window (seconds before floor impact while descending) when pressing Shift/Space/Roll arms the directional counter landing roll.")]
+        [Range(0.10f, 0.45f)] public float counterLandRollPreWindowSec = 0.28f;
+        [Tooltip("Post-touchdown ukemi grace window (seconds during initial Hard Landing impact) when pressing Shift/Space/Roll still converts into the directional counter landing roll.")]
+        [Range(0.04f, 0.30f)] public float counterLandRollPostWindowSec = 0.18f;
 
         [Header("Traversal Capabilities (Feature Gates)")]
         [Tooltip("Enable ledge grabbing, hanging idle, horizontal shimmy, 180-degree push-off jump, and drop-off (LedgeHangController).")]

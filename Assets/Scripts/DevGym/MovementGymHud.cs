@@ -176,10 +176,53 @@ namespace Niko.DevGym
             speedMarkRect.anchorMax = new Vector2(markPct, 1f);
             speedMarkRect.anchoredPosition = Vector2.zero;
 
-            if (s.CounterAttacking)
+            if (s.CounterLandingPending && s.CounterLandingWindowOpen)
             {
-                armText.text = s.CounterReleased ? "PERFECT COUNTER — THROW RECOIL!" : "PERFECT COUNTER — CATCH & SPIN!";
+                armText.text = $"LANDING ROLL — PRESS [{locomotion.CounterLandRollKeyLabel}] NOW!";
                 armText.color = GoldAccent;
+                armText.fontStyle = FontStyle.Bold;
+            }
+            else if (s.CounterLandingPending && s.CounterLandingRollPressed)
+            {
+                armText.text = "LANDING ROLL ARMED!";
+                armText.color = GoldAccent;
+                armText.fontStyle = FontStyle.Bold;
+            }
+            else if (s.CounterAttacking)
+            {
+                if (s.CounterSlipped)
+                {
+                    armText.text = $"GRIP SLIPPED! — TIME [{locomotion.CounterLandRollKeyLabel}] ON LAND";
+                    armText.color = TurningRed;
+                }
+                else if (s.CounterReleased)
+                {
+                    armText.text = $"PERFECT COUNTER THROW! — TIME [{locomotion.CounterLandRollKeyLabel}] ON LAND";
+                    armText.color = GoldAccent;
+                }
+                else if (s.CounterReleaseWindowOpen)
+                {
+                    armText.text = s.LockTargetActive
+                        ? "RELEASE WINDOW — CLICK [LMB] TO THROW AT TARGET!"
+                        : "RELEASE WINDOW — CLICK [LMB] TO THROW AT CURSOR!";
+                    armText.color = GoldAccent;
+                }
+                else if (s.CounterCaught)
+                {
+                    armText.text = "PERFECT COUNTER — SPIN ACCELERATING...";
+                    armText.color = TextMuted;
+                }
+                else
+                {
+                    armText.text = "PERFECT COUNTER — FLANK CATCH!";
+                    armText.color = GoldAccent;
+                }
+                armText.fontStyle = FontStyle.Bold;
+            }
+            else if (s.CounterSlipFlashT > 0f)
+            {
+                armText.text = "GRIP SLIPPED!";
+                armText.color = TurningRed;
                 armText.fontStyle = FontStyle.Bold;
             }
             else if (s.HasPerfectDodgeFollowUp && s.LockTargetActive)
@@ -283,8 +326,8 @@ namespace Niko.DevGym
                     _ => "CLIMB",
                 };
             }
-            else if (s.CounterAttacking) tag = s.CounterReleased ? "PERFECT COUNTER (RECOIL)" : (s.CounterCaught ? "PERFECT COUNTER (SPIN)" : "PERFECT COUNTER (CATCH)");
-            else if (s.HardLanding) tag = "HARD LAND";
+            else if (s.CounterAttacking) tag = s.CounterSlipped ? "PERFECT COUNTER (GRIP SLIP)" : (s.CounterReleased ? "PERFECT COUNTER (THROW RECOIL)" : (s.CounterReleaseWindowOpen ? "PERFECT COUNTER (CLICK LMB!)" : (s.CounterCaught ? "PERFECT COUNTER (SPIN)" : "PERFECT COUNTER (CATCH)")));
+            else if (s.HardLanding) tag = s.HardLandIsRoll ? "ROLL LAND" : "HARD LAND";
             else if (s.MediumLanding) tag = "MED LAND";
             else if (s.Falling || (s.Jumping && s.JumpFalling)) tag = s.FallFastMix > 0.5f ? "FALL-RUN" : "FALL-IDLE";
             else if (s.Jumping) tag = $"JUMP ({s.JumpVariant.ToString().ToUpperInvariant()})";
@@ -293,7 +336,7 @@ namespace Niko.DevGym
                 tag = s.DodgeMode switch
                 {
                     NikoDodgeMode.CenterBlock => "CENTER BLOCK",
-                    NikoDodgeMode.DodgeRoll => "DODGE ROLL",
+                    NikoDodgeMode.DodgeRoll => s.DodgeIsPerfect ? "PERFECT DODGE ROLL" : "DODGE ROLL",
                     NikoDodgeMode.DirectionalStep => s.DodgeMirror ? "CORKSCREW EVADE (R)" : "CORKSCREW EVADE (L)",
                     NikoDodgeMode.PerfectSkid => s.DodgeMirror ? "PERFECT SKID (R)" : "PERFECT SKID (L)",
                     NikoDodgeMode.PerfectMacaco => "HANDSTAND DIVE",
