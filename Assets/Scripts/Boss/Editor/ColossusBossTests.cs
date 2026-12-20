@@ -576,6 +576,9 @@ namespace Niko.Boss.Editor
             var cfg = UnityEditor.AssetDatabase.LoadAssetAtPath<ColossusBossConfig>(ColossusBossSetupTool.BossConfigPath);
             Assert.IsNotNull(prefab);
             Assert.IsNotNull(cfg);
+            Assert.IsNotNull(cfg.knockbackSmearPreset,
+                "DefaultColossusBossConfig must reference the dedicated BossKnockback_SpikyStreakSmear.asset preset.");
+            Assert.AreEqual("BossKnockback_SpikyStreakSmear", cfg.knockbackSmearPreset.name);
             Assert.IsTrue(cfg.allowHeavyStaggerInterruptDuringSwing,
                 "DefaultColossusBossConfig must allow confirmed Nuke Punch heavy stagger to override active swings.");
 
@@ -637,32 +640,73 @@ namespace Niko.Boss.Editor
                 Assert.Greater(Quaternion.Angle(preHitSpineRot, spineBone.localRotation), 10.0f,
                     "Boss skeleton must immediately snap out of its swing pose on frame 0 rather than blending lazily.");
                 Assert.GreaterOrEqual(ctrl.TotalKnockbackSmearTriggers, 1,
-                    "Heavy boss knockback must trigger trailing boss-colored motion smear strands.");
-                Assert.GreaterOrEqual(ctrl.TotalKnockbackStreakBursts, 1,
-                    "Heavy boss knockback must emit directional anime streaklines along the knockback wake.");
-                Assert.GreaterOrEqual(cfg.knockbackCameraEdgeSketch, 0.8f,
-                    "DefaultColossusBossConfig must enable camera-edge ragged sketch mode on knockback smears.");
-                Assert.GreaterOrEqual(cfg.knockbackCharacterColorBlend, 0.75f,
-                    "DefaultColossusBossConfig must blend knockback streaklines directly into the boss's surface colors.");
-                Assert.IsFalse(Stylized.Vfx.PerfectDodgeAfterimageModule.ShouldIncludeRenderer("TargetRingVisual", "URP/Lit"),
-                    "Boss lock-on target ring must stay excluded from knockback character smear meshes.");
+                    "Heavy boss knockback must trigger the hand-smear-adapted GPU Bezier knockback smear.");
+                Assert.IsNotNull(ctrl.KnockbackSmearVfx);
+                Assert.IsTrue(ctrl.KnockbackSmearVfx.IsBound, "BossKnockbackSmearVfx must bind cleanly to the Boss SkinnedMeshRenderer.");
+                Assert.IsTrue(ctrl.KnockbackSmearVfx.HasBoneMatrixTextures, "BossKnockbackSmearVfx must allocate Curr/Mid/Lag 4x80 GPU bone textures.");
 
-                // Step through stagger skid & recovery -> verify smear + streaklines stay alive mid-slide, then clear cleanly!
-                bool sawActiveSmearMidSlide = false;
-                bool sawActiveStreaksMidSlide = false;
+                // Pure velocity responsiveness & bone-region weight checks
+                Assert.Greater(BossKnockbackSmearVfx.ClassifyKnockbackBoneWeight("RightShoulder"),
+                    BossKnockbackSmearVfx.ClassifyKnockbackBoneWeight("RightFoot"),
+                    "Upper silhouette bones must smear farther than scraping feet.");
+                Assert.Greater(BossKnockbackSmearVfx.EvaluateVelocityStrength(16f, 2.0f, 16.5f),
+                    BossKnockbackSmearVfx.EvaluateVelocityStrength(5f, 2.0f, 16.5f),
+                    "Knockback smear must be strongest during initial launch and taper smoothly as velocity drops.");
+                Assert.AreEqual(0f, BossKnockbackSmearVfx.EvaluateVelocityStrength(0.4f, 2.0f, 16.5f), 1e-5f,
+                    "Knockback smear must reach zero cleanly at rest.");
+
+                // Step through stagger skid & recovery -> verify stepped sakuga jitter advances,
+                // strong early launch spikes & directional motion blur erupt, then taper & clear cleanly as momentum fades!
+                BossKnockbackSmearPreset.ResolvedSettings resolvedPreset = BossKnockbackSmearPreset.Resolve(cfg);
+                Assert.IsTrue(resolvedPreset.MotionBlurEnabled,
+                    "Dedicated Boss knockback preset must enable directional motion blur by default.");
+                Assert.Greater(resolvedPreset.MotionBlurSpan, 0.5f,
+                    "Directional motion blur span must be wide enough to read cleanly during knockback.");
+
+                float initSteppedSeed = ctrl.KnockbackSmearVfx.CurrentSteppedSeed;
+                float earlyPeakStretch = 0f;
+                float earlyPeakLag = 0f;
+                float earlyPeakBlurSpan = 0f;
+                float earlyPeakBlurIntensity = 0f;
+                float lateSlideStretch = 0f;
+                float lateSlideBlurSpan = 0f;
+                bool sawSteppedSeedAdvance = false;
                 for (int i = 0; i < 120; i++)
                 {
                     ctrl.StepBoss(1f / 60f, 1.0f + i * (1f / 60f));
-                    if (i >= 10 && i <= 32)
+                    if (i >= 6 && i <= 18)
                     {
-                        if (ctrl.HasActiveKnockbackSmear) sawActiveSmearMidSlide = true;
-                        if (ctrl.ActiveKnockbackStreakBurstCount > 0) sawActiveStreaksMidSlide = true;
+                        earlyPeakStretch = Mathf.Max(earlyPeakStretch, ctrl.KnockbackSmearVfx.CurrentStretchValue);
+                        earlyPeakLag = Mathf.Max(earlyPeakLag, ctrl.KnockbackSmearVfx.CurrentMaxLagDistance);
+                        earlyPeakBlurSpan = Mathf.Max(earlyPeakBlurSpan, ctrl.KnockbackSmearVfx.CurrentMotionBlurSpan);
+                        earlyPeakBlurIntensity = Mathf.Max(earlyPeakBlurIntensity, ctrl.KnockbackSmearVfx.CurrentMotionBlurIntensity);
+                        if (ctrl.KnockbackSmearVfx.CurrentSteppedSeed > initSteppedSeed + 0.5f) sawSteppedSeedAdvance = true;
+                    }
+                    else if (i >= 45 && i <= 55)
+                    {
+                        lateSlideStretch = Mathf.Max(lateSlideStretch, ctrl.KnockbackSmearVfx.CurrentStretchValue);
+                        lateSlideBlurSpan = Mathf.Max(lateSlideBlurSpan, ctrl.KnockbackSmearVfx.CurrentMotionBlurSpan);
                     }
                 }
-                Assert.IsTrue(sawActiveSmearMidSlide, "Boss knockback smear must remain active visibly across the fast slide.");
-                Assert.IsTrue(sawActiveStreaksMidSlide, "Boss knockback streaklines must remain active visibly across the fast slide.");
-                Assert.IsFalse(ctrl.HasActiveKnockbackSmear, "Boss knockback smear must expire cleanly by end of stagger.");
-                Assert.AreEqual(0, ctrl.ActiveKnockbackStreakBurstCount, "Boss knockback streaklines must expire cleanly by end of stagger.");
+                Assert.IsTrue(sawSteppedSeedAdvance,
+                    "Spiky knockback smear must advance its stepped ~22fps sakuga seed so spikes crackle instead of gliding smoothly.");
+                Assert.Greater(earlyPeakStretch, 0.55f,
+                    "Spiky smear stretch must surge strongly during initial launch & early knockback flight.");
+                Assert.Greater(earlyPeakLag, 1.05f,
+                    "Per-bone world-space Bezier lag wake must visibly trail behind the launched Boss.");
+                Assert.Greater(earlyPeakBlurSpan, 0.70f,
+                    "Directional knockback motion blur span must surge strongly toward the knockback origin on launch release.");
+                Assert.Greater(earlyPeakBlurIntensity, 0.45f,
+                    "Directional knockback motion blur intensity must be clearly visible during peak knockback launch.");
+                Assert.Less(lateSlideStretch, earlyPeakStretch * 0.65f,
+                    "Knockback smear stretch must visibly taper as the Boss slows down.");
+                Assert.Less(lateSlideBlurSpan, earlyPeakBlurSpan * 0.65f,
+                    "Directional motion blur span must smoothly contract back to crisp Boss as knockback slows down.");
+                Assert.IsFalse(ctrl.HasActiveKnockbackSmear, "Boss knockback smear must deactivate cleanly once knockback settles.");
+                Assert.AreEqual(0f, ctrl.KnockbackSmearVfx.CurrentMotionBlurSpan, 1e-5f,
+                    "Directional motion blur span must reset cleanly to 0 at rest.");
+                Assert.AreEqual(0f, ctrl.KnockbackSmearVfx.CurrentMotionBlurIntensity, 1e-5f,
+                    "Directional motion blur intensity must reset cleanly to 0 at rest.");
                 Assert.Less(bossGo.transform.position.z, -4.0f,
                     "Interrupted heavy stagger must still deliver dramatic grounded knockback.");
                 Assert.IsFalse(ctrl.IsStaggered, "Boss must exit stagger naturally once staggerDuration completes.");

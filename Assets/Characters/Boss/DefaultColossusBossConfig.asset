@@ -70,20 +70,23 @@ MonoBehaviour:
   skidRockSpawnRate: 30
   skidRockSizeScale: 1
   skidRockLaunchSpeed: 6.2
+  knockbackSmearPreset: {fileID: 11400000, guid: 9c7d2e5a4b1f4803a6e8d3c9f2b14750, type: 2}
   enableKnockbackSmearAndStreaks: 1
-  knockbackMotionMinSpeed: 3.5
-  knockbackSmearDuration: 0.74
-  knockbackSmearMaxLength: 2.85
-  knockbackSmearOpacity: 0.88
-  knockbackCameraEdgeSketch: 1
-  knockbackCharacterColorBlend: 0.88
-  knockbackSketchInkMix: 0.74
-  knockbackRimAccentMix: 0.22
-  knockbackStreakLineCount: 14
-  knockbackStreakDuration: 0.68
-  knockbackStreakOpacity: 0.86
-  knockbackStreakCoreColor: {r: 1, g: 0.78, b: 0.48, a: 1}
-  knockbackStreakEdgeColor: {r: 0.08, g: 0.06, b: 0.07, a: 1}
+  knockbackMotionMinSpeed: 2
+  knockbackSmearPeakSpeed: 16.5
+  knockbackSmearMaxLength: 3.25
+  knockbackSmearLagRate: 4.2
+  knockbackSmearStretch: 1.48
+  knockbackSmearNoiseScale: 9.2
+  knockbackSmearNoisePower: 2.85
+  knockbackSmearIrregularity: 0.9
+  knockbackSmearTaperPinch: 0.24
+  knockbackBreakupStrength: 0.78
+  knockbackSketchInkMix: 0.82
+  knockbackSheenStrength: 0.58
+  knockbackSmearOpacity: 0.96
+  knockbackStreakCoreColor: {r: 1, g: 0.72, b: 0.36, a: 1}
+  knockbackStreakEdgeColor: {r: 0.05, g: 0.04, b: 0.07, a: 1}
   smearLagWeight: 6.8
   smearStretch: 1.48
   smearNoiseScale: 8.5

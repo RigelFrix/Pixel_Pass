@@ -57,11 +57,7 @@ namespace Niko.Boss
         private Vector3 lastPalm;
         private RegentRiftVisual rift;
         private BossGroundSkidVfx groundSkidVfx;
-        private PerfectDodgeCharacterSmearModule knockbackSmearModule;
-        private PerfectDodgeSpeedLineModule knockbackStreakModule;
-        private PerfectDodgeVfxConfig.CharacterSmearSettings knockbackSmearSettings;
-        private PerfectDodgeVfxConfig.SpeedLineSettings knockbackStreakSettings;
-        private int knockbackVfxSeq;
+        private BossKnockbackSmearVfx knockbackSmearVfx;
         private MaterialPropertyBlock fissureBlock;
         private Vector3 riftCentre;
         private bool riftPlaced;
@@ -114,10 +110,9 @@ namespace Niko.Boss
         public float StaggerProgress01 => staggerActive && staggerDuration > 0.01f ? Mathf.Clamp01(staggerTimer / staggerDuration) : 0f;
         public bool IsInImpactRecoil => staggerActive || impactRecoilIntensity01 > 0.02f || impactPushVelocity.sqrMagnitude > 0.01f;
         public BossGroundSkidVfx GroundSkidVfx => groundSkidVfx;
-        public bool HasActiveKnockbackSmear => knockbackSmearModule != null && knockbackSmearModule.ActiveCount > 0;
-        public int ActiveKnockbackStreakBurstCount => knockbackStreakModule != null ? knockbackStreakModule.ActiveCount : 0;
-        public int TotalKnockbackSmearTriggers => knockbackSmearModule != null ? knockbackSmearModule.TotalTriggers : 0;
-        public int TotalKnockbackStreakBursts => knockbackStreakModule != null ? knockbackStreakModule.TotalBurstsSpawned : 0;
+        public BossKnockbackSmearVfx KnockbackSmearVfx => knockbackSmearVfx;
+        public bool HasActiveKnockbackSmear => knockbackSmearVfx != null && knockbackSmearVfx.IsActive;
+        public int TotalKnockbackSmearTriggers => knockbackSmearVfx != null ? knockbackSmearVfx.TotalTriggers : 0;
 
         public void Configure(ColossusBossConfig bossConfig, GameObject ringVisual, Transform focusPt)
         {
@@ -172,8 +167,7 @@ namespace Niko.Boss
             rift?.Dispose();
             rift = null;
             groundSkidVfx?.ClearAll();
-            knockbackSmearModule?.ClearAll();
-            knockbackStreakModule?.ClearAll();
+            knockbackSmearVfx?.Clear();
             attackActive = targetLocked = riftPlaced = false;
             punchTime = -1f;
             impactPushVelocity = Vector3.zero;
@@ -195,10 +189,8 @@ namespace Niko.Boss
         {
             groundSkidVfx?.Dispose();
             groundSkidVfx = null;
-            knockbackSmearModule?.Dispose();
-            knockbackSmearModule = null;
-            knockbackStreakModule?.Dispose();
-            knockbackStreakModule = null;
+            knockbackSmearVfx?.Dispose();
+            knockbackSmearVfx = null;
         }
 
         private void Start()
@@ -209,6 +201,11 @@ namespace Niko.Boss
                 bossAnimator.Bind(transform);
             }
             EnsureSolidBodyCollider();
+            if (BossKnockbackSmearPreset.Resolve(config).AnyEnabled)
+            {
+                knockbackSmearVfx ??= new BossKnockbackSmearVfx();
+                knockbackSmearVfx.Bind(transform);
+            }
         }
 
         private void ResolveSceneReferences()
@@ -681,7 +678,7 @@ namespace Niko.Boss
                 ? GameCameraController.Active.DrivenCamera
                 : (Camera.main != null ? Camera.main : (Camera.allCamerasCount > 0 ? Camera.allCameras[0] : null));
 
-            StepKnockbackMotionVfx(dt, inHitFreeze, activeCam);
+            StepKnockbackMotionVfx(dt, bodyScale, inHitFreeze, activeCam);
 
             if (config != null && !config.enableGroundSkidVfx && (groundSkidVfx == null || !groundSkidVfx.HasActiveEffects))
             {
@@ -709,90 +706,25 @@ namespace Niko.Boss
                 gameObject.layer);
         }
 
-        private void TriggerKnockbackMotionVfx(Vector3 originWorldPos, Vector3 pushDir, float bodyScale, float impulse)
+        private void TriggerKnockbackMotionVfx(Vector3 pushDir, float initialSpeed, float bodyScale, float impulse)
         {
-            float scale = Mathf.Max(0.75f, bodyScale);
-            float impScale = Mathf.Lerp(0.82f, 1.18f, Mathf.InverseLerp(0.60f, 1.45f, impulse));
-            float smearDur = config != null ? Mathf.Clamp(config.knockbackSmearDuration, 0.20f, 1.40f) : 0.74f;
-            float streakDur = config != null ? Mathf.Clamp(config.knockbackStreakDuration, 0.20f, 1.20f) : 0.68f;
-            float smearMaxLen = (config != null ? Mathf.Clamp(config.knockbackSmearMaxLength, 0.8f, 6.0f) : 2.85f) * scale * impScale;
-            float smearOpacity = config != null ? Mathf.Clamp01(config.knockbackSmearOpacity) : 0.88f;
-            float camEdgeSketch = config != null ? Mathf.Clamp01(config.knockbackCameraEdgeSketch) : 1.0f;
-            float charColorBlend = config != null ? Mathf.Clamp01(config.knockbackCharacterColorBlend) : 0.88f;
-            float sketchInkMix = config != null ? Mathf.Clamp01(config.knockbackSketchInkMix) : 0.74f;
-            float rimAccentMix = config != null ? Mathf.Clamp01(config.knockbackRimAccentMix) : 0.22f;
-            int lineCount = config != null ? Mathf.Clamp(config.knockbackStreakLineCount, 3, 18) : 14;
-            float streakOpacity = config != null ? Mathf.Clamp01(config.knockbackStreakOpacity) : 0.86f;
-            Color coreCol = config != null ? config.knockbackStreakCoreColor : new Color(1.0f, 0.78f, 0.48f, 1f);
-            Color edgeCol = config != null ? config.knockbackStreakEdgeColor : new Color(0.08f, 0.06f, 0.07f, 1f);
-
-            knockbackSmearSettings ??= new PerfectDodgeVfxConfig.CharacterSmearSettings();
-            knockbackSmearSettings.enabled = true;
-            knockbackSmearSettings.duration = smearDur;
-            knockbackSmearSettings.maxLength = smearMaxLen;
-            knockbackSmearSettings.minDisplacementToShow = 0.20f * Mathf.Lerp(1f, scale, 0.4f);
-            knockbackSmearSettings.lagFollowRate = 4.6f;
-            knockbackSmearSettings.streakDensity = Mathf.Clamp(6.2f / Mathf.Sqrt(scale), 3.6f, 10.5f);
-            knockbackSmearSettings.thinness = 0.32f;
-            knockbackSmearSettings.lengthVariation = 0.64f;
-            knockbackSmearSettings.tailFadePower = 0.88f;
-            knockbackSmearSettings.colorDesaturate = 0.08f;
-            knockbackSmearSettings.tipBrighten = 0.18f;
-            knockbackSmearSettings.peakOpacity = smearOpacity;
-            knockbackSmearSettings.cameraEdgeSketchMode = camEdgeSketch;
-            knockbackSmearSettings.edgeRimPower = 1.65f;
-            knockbackSmearSettings.sketchInkMix = sketchInkMix;
-            knockbackSmearSettings.sketchInkColor = edgeCol;
-            knockbackSmearSettings.accentRimColor = coreCol;
-            knockbackSmearSettings.accentRimMix = rimAccentMix;
-
-            knockbackStreakSettings ??= new PerfectDodgeVfxConfig.SpeedLineSettings();
-            knockbackStreakSettings.enabled = true;
-            knockbackStreakSettings.lineCount = lineCount;
-            knockbackStreakSettings.minDisplacementToShow = 0.28f * Mathf.Lerp(1f, scale, 0.4f);
-            knockbackStreakSettings.minLifetime = streakDur * 0.62f;
-            knockbackStreakSettings.maxLifetime = streakDur;
-            knockbackStreakSettings.trackDurationSec = streakDur * 0.84f;
-            knockbackStreakSettings.headLeadFraction = 0.96f;
-            knockbackStreakSettings.minLineLengthFraction = 0.48f;
-            knockbackStreakSettings.maxLineLengthFraction = 0.94f;
-            float thickScale = Mathf.Lerp(1f, scale, 0.62f);
-            knockbackStreakSettings.minThickness = 0.036f * thickScale;
-            knockbackStreakSettings.maxThickness = 0.092f * thickScale;
-            knockbackStreakSettings.lateralSpread = 0.78f * scale;
-            knockbackStreakSettings.minHeight = 0.32f * scale;
-            knockbackStreakSettings.maxHeight = 2.28f * scale;
-            knockbackStreakSettings.peakOpacity = streakOpacity;
-            knockbackStreakSettings.coreColor = coreCol;
-            knockbackStreakSettings.edgeColor = edgeCol;
-            knockbackStreakSettings.characterColorBlend = charColorBlend;
-            knockbackStreakSettings.raggedSketchStyle = camEdgeSketch;
-            knockbackStreakSettings.burstPoolSize = 3;
-
-            knockbackSmearModule ??= new PerfectDodgeCharacterSmearModule(knockbackSmearSettings);
-            knockbackStreakModule ??= new PerfectDodgeSpeedLineModule(knockbackStreakSettings);
-
-            var evt = new PerfectDodgeEvent(
-                characterRoot: transform,
-                originPosition: originWorldPos,
-                originRotation: transform.rotation,
-                dodgeDirection: pushDir,
-                isDirectional: true,
-                expectedDuration: Mathf.Max(smearDur, streakDur) + 0.12f,
-                attackId: ++knockbackVfxSeq,
-                activatedDodgeDrive: false,
-                isAerial: false);
-
-            knockbackSmearModule.Trigger(in evt);
-            knockbackStreakModule.Trigger(in evt);
+            knockbackSmearVfx ??= new BossKnockbackSmearVfx();
+            knockbackSmearVfx.OnKnockbackImpact(transform, pushDir, initialSpeed, impulse, bodyScale);
         }
 
-        private void StepKnockbackMotionVfx(float dt, bool inHitFreeze, Camera activeCam)
+        private void StepKnockbackMotionVfx(float dt, float bodyScale, bool inHitFreeze, Camera activeCam)
         {
-            if (knockbackSmearModule == null && knockbackStreakModule == null) return;
-            float motionDt = inHitFreeze ? dt * 0.12f : dt;
-            knockbackSmearModule?.TickAndRender(motionDt, activeCam, gameObject.layer);
-            knockbackStreakModule?.TickAndRender(motionDt, activeCam, gameObject.layer);
+            if (knockbackSmearVfx == null || !knockbackSmearVfx.IsActive) return;
+            knockbackSmearVfx.StepAndRender(
+                dt,
+                transform,
+                inPlace ? Vector3.zero : impactPushVelocity,
+                estimatedBossVelocity,
+                bodyScale,
+                inHitFreeze,
+                config,
+                activeCam,
+                gameObject.layer);
         }
 
         private void SweepPalm(float previous, float current, Vector3 playerPos)
@@ -913,12 +845,6 @@ namespace Niko.Boss
             float initialSpeed = Mathf.Clamp(pushDist * decay, 0f, 26f);
             impactPushVelocity = flatDir * initialSpeed;
 
-            float minKnockbackVfxSpeed = config != null ? config.knockbackMotionMinSpeed : 3.5f;
-            if (!inPlace && (config == null || config.enableKnockbackSmearAndStreaks) && initialSpeed >= minKnockbackVfxSpeed)
-            {
-                TriggerKnockbackMotionVfx(transform.position, flatDir, bodyScale, impulse);
-            }
-
             // Compute directional & struck-side asymmetric recoil kick in Three.js boss-pose axes (+X left, +Y up, +Z fwd)
             Vector3 localForce = transform.InverseTransformDirection(flatDir);
             Vector3 localContact = transform.InverseTransformPoint(hit.ContactWorldPos);
@@ -963,6 +889,14 @@ namespace Niko.Boss
                         Mathf.Clamp01(initialSpeed / 14f));
                     bossAnimator.ApplyPose(frame0Stagger, 0f, 0.016f, false, 0f, 0f);
                 }
+            }
+
+            // Anchor knockback speedline-smear lag pose right AFTER the frame-0 shock override so strands
+            // grow seamlessly out of the stunned boss silhouette the moment launch accelerates out of hitstop.
+            BossKnockbackSmearPreset.ResolvedSettings smearCfg = BossKnockbackSmearPreset.Resolve(config);
+            if (!inPlace && smearCfg.AnyEnabled && initialSpeed >= smearCfg.MinSpeed)
+            {
+                TriggerKnockbackMotionVfx(flatDir, initialSpeed, bodyScale, impulse);
             }
 
             float recoilW = Mathf.Clamp(Mathf.Lerp(0.72f, 1.24f, 1f - resistance * 0.50f) * impulse, 0.50f, 1.48f);

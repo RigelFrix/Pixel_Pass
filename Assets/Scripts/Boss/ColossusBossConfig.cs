@@ -141,35 +141,53 @@ namespace Niko.Boss
         [Tooltip("Upward and forward launch speed scale for kicked-up rocks (m/s).")]
         [Range(2.0f, 12.0f)] public float skidRockLaunchSpeed = 6.2f;
 
-        [Header("Knockback Motion Smear & Streaklines")]
-        [Tooltip("Streams character-colored motion smear strands and directional anime streaklines behind the boss during heavy knockback slides.")]
+        [Header("Knockback Spiky Streak Character Smear")]
+        [Tooltip("Dedicated saved spiky smear preset asset (BossKnockback_SpikyStreakSmear.asset). When assigned, overrides the inline fallback parameters below.")]
+        public BossKnockbackSmearPreset knockbackSmearPreset;
+        [Tooltip("Renders a single anchored GPU-skinned character smear behind the opaque Boss (zero detached afterimages) using ridged 3D FBM spikes, sharp streak carving, and stepped anime jitter.")]
         public bool enableKnockbackSmearAndStreaks = true;
-        [Tooltip("Minimum initial knockback push speed (m/s) required to trigger knockback smear & streaklines.")]
-        [Range(1.0f, 12.0f)] public float knockbackMotionMinSpeed = 3.5f;
-        [Tooltip("Active duration (seconds) of the trailing boss-colored knockback smear strands.")]
-        [Range(0.20f, 1.40f)] public float knockbackSmearDuration = 0.74f;
-        [Tooltip("Base maximum knockback smear trail length at 1.0x boss scale (meters; scales automatically with giant scale).")]
-        [Range(0.8f, 6.0f)] public float knockbackSmearMaxLength = 2.85f;
-        [Tooltip("Peak opacity of the trailing boss-colored knockback smear strands.")]
-        [Range(0.15f, 1.0f)] public float knockbackSmearOpacity = 0.88f;
-        [Tooltip("Enables Mob-Psycho-style camera-silhouette ragged sketched ink & color-fused edge smears without deforming the boss body.")]
-        [Range(0f, 1f)] public float knockbackCameraEdgeSketch = 1.0f;
-        [Tooltip("Blends the trailing speedlines directly into the boss's actual surface texture & color (0 = pure core/edge tint, 0.88 = seamless body-color blend).")]
-        [Range(0f, 1f)] public float knockbackCharacterColorBlend = 0.88f;
-        [Tooltip("How darkly the ragged silhouette ink sketches deepen the boss's pigment.")]
-        [Range(0f, 1f)] public float knockbackSketchInkMix = 0.74f;
-        [Tooltip("Subtle warm kinetic accent strength along inner edge-smear spines.")]
-        [Range(0f, 1f)] public float knockbackRimAccentMix = 0.22f;
-        [Tooltip("Number of camera-facing directional anime streaklines framing the boss's knockback trajectory.")]
-        [Range(3, 18)] public int knockbackStreakLineCount = 14;
-        [Tooltip("Maximum lifetime (seconds) of the knockback streaklines trailing behind the sliding boss.")]
-        [Range(0.20f, 1.20f)] public float knockbackStreakDuration = 0.68f;
-        [Tooltip("Peak opacity of the knockback streaklines.")]
-        [Range(0.15f, 1.0f)] public float knockbackStreakOpacity = 0.86f;
-        [Tooltip("Warm highlight blend color mixed subtly into the character-matched knockback streak cores.")]
-        public Color knockbackStreakCoreColor = new(1.0f, 0.78f, 0.48f, 1f);
-        [Tooltip("Dark charcoal ink edge tint blended with the boss's pigment along ragged sketch edges.")]
-        public Color knockbackStreakEdgeColor = new(0.08f, 0.06f, 0.07f, 1f);
+        [Tooltip("Minimum knockback push speed (m/s) required to drive the spiky knockback smear.")]
+        [Range(0.5f, 12.0f)] public float knockbackMotionMinSpeed = 2.0f;
+        [Tooltip("Knockback speed (m/s) at which the spiky smear reaches full elongation and intensity.")]
+        [Range(6.0f, 32.0f)] public float knockbackSmearPeakSpeed = 16.5f;
+        [Tooltip("Base maximum spiky smear trail reach at 1.0x boss scale (meters; scales automatically with giant scale).")]
+        [Range(0.8f, 6.5f)] public float knockbackSmearMaxLength = 3.25f;
+        [Tooltip("Exponential catch-up rate of trailing bone lag (lower = longer elongated spikes; accelerates as the boss slows down).")]
+        [Range(1.5f, 16.0f)] public float knockbackSmearLagRate = 4.2f;
+        [Tooltip("Quadratic-Bezier stretch multiplier on the Boss's spiky GPU-skinned smear.")]
+        [Range(0.2f, 2.2f)] public float knockbackSmearStretch = 1.48f;
+        [Tooltip("Bind-pose ridged 3D FBM frequency controlling how many sharp spikes erupt off the Boss silhouette.")]
+        [Range(1.5f, 20.0f)] public float knockbackSmearNoiseScale = 9.2f;
+        [Tooltip("Ridged 3D FBM spike exponent (higher = narrower, sharper, more aggressive needle spikes).")]
+        [Range(0.6f, 4.5f)] public float knockbackSmearNoisePower = 2.85f;
+        [Tooltip("Strength of jagged spike-length variation and uneven streak spacing.")]
+        [Range(0f, 1f)] public float knockbackSmearIrregularity = 0.90f;
+        [Tooltip("Inward taper pinch tightening elongated spikes into taut directional spears.")]
+        [Range(0f, 0.85f)] public float knockbackSmearTaperPinch = 0.24f;
+        [Tooltip("Tip chop breakup snapping needle tips into jagged shards as the boss decelerates.")]
+        [Range(0f, 1f)] public float knockbackBreakupStrength = 0.78f;
+        [Tooltip("Charcoal ink edge weight wrapping every jagged spike blade.")]
+        [Range(0f, 1f)] public float knockbackSketchInkMix = 0.82f;
+        [Tooltip("Velocity-scaled kinetic ridge sheen slicing down razor spike centerlines.")]
+        [Range(0f, 1f)] public float knockbackSheenStrength = 0.58f;
+        [Tooltip("Peak graphic opacity inside the crisp cut-out spiky streaks.")]
+        [Range(0.15f, 1.0f)] public float knockbackSmearOpacity = 0.96f;
+        [Tooltip("Warm kinetic ridge sheen highlight color along fast-launch spike spines.")]
+        public Color knockbackStreakCoreColor = new(1.0f, 0.72f, 0.36f, 1f);
+        [Tooltip("Dark charcoal ink tint blended with the boss's own pigment along spike edges and root teeth.")]
+        public Color knockbackStreakEdgeColor = new(0.05f, 0.04f, 0.07f, 1f);
+        [Tooltip("Enables one-sided directional motion blur on the Boss streaking back toward where the knockback came from (overridden by knockbackSmearPreset when assigned).")]
+        public bool enableKnockbackMotionBlur = true;
+        [Tooltip("World-space directional motion blur span at 1.0x boss scale at peak knockback speed (meters).")]
+        [Range(0.15f, 3.2f)] public float knockbackMotionBlurSpan = 1.35f;
+        [Tooltip("Peak master intensity of the Boss's directional knockback motion blur.")]
+        [Range(0f, 1f)] public float knockbackMotionBlurIntensity = 0.90f;
+        [Tooltip("How strongly the directional motion blur smears across the Boss's body while keeping its leading silhouette sharp.")]
+        [Range(0f, 1f)] public float knockbackMotionBlurBodyMix = 0.78f;
+        [Tooltip("Trailing blur wake skirt reach behind the Boss toward the knockback origin (fraction of span).")]
+        [Range(0f, 1.35f)] public float knockbackMotionBlurWakeTail = 0.90f;
+        [Tooltip("Opacity of the directional motion-blur wake fading off the Boss's trailing edge.")]
+        [Range(0f, 1f)] public float knockbackMotionBlurTailOpacity = 0.85f;
 
         [Header("RigelFrix Per-Bone Claw Smear (world-smear.js)")]
         public float smearLagWeight = 6.8f;
