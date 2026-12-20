@@ -2,16 +2,17 @@ using System.Collections.Generic;
 using System.IO;
 using PixelPass.Grass;
 using PixelPass.World;
-using Stylized.Lighting;
-using Stylized.Vfx;
+using EtherealStar.Lighting;
+using EtherealStar.Vfx;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 using UnityEngine.SceneManagement;
+using EtherealStar.Diagnostics;
 
-namespace Niko.Character.Editor
+namespace EtherealStar.Character.Editor
 {
     /// <summary>
     /// Native Unity Editor asset builder for:
@@ -32,7 +33,7 @@ namespace Niko.Character.Editor
         private const string MaterialsDir = NikoRoot + "/Materials";
         private const string PrefabsDir = NikoRoot + "/Prefabs";
         private const string WardrobePrefabsDir = PrefabsDir + "/Wardrobe";
-        private const string CatalogPath = NikoRoot + "/NikoWardrobeCatalog.asset";
+        private const string CatalogPath = NikoRoot + "/CharacterWardrobeCatalog.asset";
         private const string NikoPrefabPath = PrefabsDir + "/Niko.prefab";
 
         private const string LightingSettingsDir = "Assets/Settings/Lighting";
@@ -46,7 +47,7 @@ namespace Niko.Character.Editor
         private const string PlayerControllerPath = "Assets/Characters/Player Animation.controller";
 
         private const string CharacterShaderName = "Stylized/Character Lit";
-        private const string EyesShaderName = "Stylized/Niko Eyes";
+        private const string EyesShaderName = "Stylized/Character Eyes";
 
         // User-verified Niko_Hair fit under Armature/.../Head in Unity (matches SampleScene alignment).
         private static readonly Vector3 VerifiedHairLocalPosition = new(-0.017f, -0.03f, 0.009f);
@@ -91,13 +92,13 @@ namespace Niko.Character.Editor
             BuildAllInternal(saveActiveScene: true, silentIfAlreadyWired: true);
         }
 
-        [MenuItem("Tools/RigelFrix/Build Niko Prefabs & Apply Scene Lighting")]
+        [MenuItem("Tools/Ethereal Star/Build Niko Prefabs & Apply Scene Lighting")]
         public static void BuildAllMenu()
         {
             BuildAllInternal(saveActiveScene: true, silentIfAlreadyWired: false);
         }
 
-        [MenuItem("Tools/RigelFrix/Build Niko Prefabs Only")]
+        [MenuItem("Tools/Ethereal Star/Build Niko Prefabs Only")]
         public static void BuildNikoPrefabsMenu()
         {
             BuildNikoPrefabs();
@@ -106,7 +107,7 @@ namespace Niko.Character.Editor
             Debug.Log("[RigelFrixSetupTool] Built Niko materials, wardrobe prefabs, catalog, and Niko.prefab.");
         }
 
-        [MenuItem("Tools/RigelFrix/Apply Exact RigelFrix Lighting to Active Scene")]
+        [MenuItem("Tools/Ethereal Star/Apply Exact RigelFrix Lighting to Active Scene")]
         public static void ApplyLightingMenu()
         {
             ApplyPostAndShadowSettings();
@@ -736,23 +737,23 @@ namespace Niko.Character.Editor
                     { "Cape_Tassels", capeGold },
                 });
 
-            // Build NikoWardrobeCatalog.asset
-            NikoWardrobeCatalog catalog = AssetDatabase.LoadAssetAtPath<NikoWardrobeCatalog>(CatalogPath);
+            // Build CharacterWardrobeCatalog.asset
+            CharacterWardrobeCatalog catalog = AssetDatabase.LoadAssetAtPath<CharacterWardrobeCatalog>(CatalogPath);
             if (catalog == null)
             {
-                catalog = ScriptableObject.CreateInstance<NikoWardrobeCatalog>();
+                catalog = ScriptableObject.CreateInstance<CharacterWardrobeCatalog>();
                 AssetDatabase.CreateAsset(catalog, CatalogPath);
             }
             catalog.defaultTopId = "adventurer-tunic";
             catalog.defaultBottomId = "explorer-shorts";
             catalog.defaultShoesId = "explorer-boots";
             catalog.defaultCapeId = "wanderer-cape";
-            catalog.items = new List<NikoWardrobeItem>
+            catalog.items = new List<WardrobeItem>
             {
-                new() { id = "adventurer-tunic", label = "Adventurer Tunic", slot = NikoWardrobeSlot.Top, prefab = topPrefab, primarySwatch = Hex("#f2e9d8"), accentSwatch = Hex("#d8a45c") },
-                new() { id = "explorer-shorts", label = "Explorer Shorts", slot = NikoWardrobeSlot.Bottom, prefab = bottomPrefab, primarySwatch = Hex("#463631"), accentSwatch = Hex("#efe5d3") },
-                new() { id = "explorer-boots", label = "Explorer Boots", slot = NikoWardrobeSlot.Shoes, prefab = shoesPrefab, primarySwatch = Hex("#4e372c"), accentSwatch = Hex("#efe5d3") },
-                new() { id = "wanderer-cape", label = "Starlight Cape", slot = NikoWardrobeSlot.Cape, prefab = capePrefab, primarySwatch = Hex("#48568a"), accentSwatch = Hex("#deb065") },
+                new() { id = "adventurer-tunic", label = "Adventurer Tunic", slot = WardrobeSlot.Top, prefab = topPrefab, primarySwatch = Hex("#f2e9d8"), accentSwatch = Hex("#d8a45c") },
+                new() { id = "explorer-shorts", label = "Explorer Shorts", slot = WardrobeSlot.Bottom, prefab = bottomPrefab, primarySwatch = Hex("#463631"), accentSwatch = Hex("#efe5d3") },
+                new() { id = "explorer-boots", label = "Explorer Boots", slot = WardrobeSlot.Shoes, prefab = shoesPrefab, primarySwatch = Hex("#4e372c"), accentSwatch = Hex("#efe5d3") },
+                new() { id = "wanderer-cape", label = "Starlight Cape", slot = WardrobeSlot.Cape, prefab = capePrefab, primarySwatch = Hex("#48568a"), accentSwatch = Hex("#deb065") },
             };
             EditorUtility.SetDirty(catalog);
 
@@ -870,12 +871,12 @@ namespace Niko.Character.Editor
                 wardrobeRoot.transform.SetParent(nikoRoot.transform, false);
 
                 // Attach modular Niko components
-                NikoCloakPhysics cloakPhysics = nikoRoot.AddComponent<NikoCloakPhysics>();
-                NikoEyeController eyeController = nikoRoot.AddComponent<NikoEyeController>();
+                CharacterCloakPhysics cloakPhysics = nikoRoot.AddComponent<CharacterCloakPhysics>();
+                CharacterEyeController eyeController = nikoRoot.AddComponent<CharacterEyeController>();
                 eyeController.SetHeadRenderer(headSmr != null ? headSmr : bodySmr);
                 eyeController.SetEyeRenderers(eyeLRenderer, eyeRRenderer);
-                NikoRigController rigController = nikoRoot.AddComponent<NikoRigController>();
-                NikoWardrobe wardrobe = nikoRoot.AddComponent<NikoWardrobe>();
+                CharacterRigController rigController = nikoRoot.AddComponent<CharacterRigController>();
+                CharacterWardrobe wardrobe = nikoRoot.AddComponent<CharacterWardrobe>();
 
                 wardrobe.Configure(catalog, armatureRoot, wardrobeRoot.transform, cloakPhysics, rigController);
                 rigController.Configure(armatureRoot, bodySmr, hairTransform, wardrobe, cloakPhysics, eyeController);

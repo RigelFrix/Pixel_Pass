@@ -1,6 +1,7 @@
 using UnityEngine;
+using EtherealStar.Vfx;
 
-namespace Niko.Boss
+namespace EtherealStar.Boss
 {
     public enum ColossusBossMode
     {
@@ -25,7 +26,7 @@ namespace Niko.Boss
     /// Developer-editable ScriptableObject tuning for the Colossus Boss
     /// and the Ashen Regent dodge drills.
     /// </summary>
-    [CreateAssetMenu(menuName = "Niko/Boss/Colossus Boss Config", fileName = "DefaultColossusBossConfig")]
+    [CreateAssetMenu(menuName = "Ethereal Star/Boss/Colossus Boss Config", fileName = "DefaultColossusBossConfig")]
     public sealed class ColossusBossConfig : ScriptableObject
     {
         [Header("Locomotion & Arena Engagement (world-boss.js)")]
@@ -123,27 +124,29 @@ namespace Niko.Boss
         [Tooltip("Brief combat grace cooldown after recovering from a full stagger before initiating the next combo (seconds).")]
         [Min(0f)] public float staggerRecoveryCooldown = 0.40f;
 
-        [Header("Ground Skidding, Gouge Marks & Lifting Rocks")]
-        [Tooltip("Carves heavy creature ground-gouge marks and kicks up rocks/debris from both feet during knockback skids.")]
+        [Header("Ground Furrow Trail, Lifted Ground Cubes & Lifting Rocks")]
+        [Tooltip("Carves a single continuous excavated ground crater/furrow lined with lifted 3D ground cube slabs along both sides and kicks up rocks during knockback skids.")]
         public bool enableGroundSkidVfx = true;
-        [Tooltip("Minimum horizontal knockback slide speed (m/s) required to carve ground gouges and kick up rocks.")]
+        [Tooltip("Minimum horizontal knockback slide speed (m/s) required to carve the ground furrow and erupt lifted ground cubes.")]
         [Range(0.5f, 6.0f)] public float skidMinSpeed = 1.8f;
-        [Tooltip("Base ground-gouge trench width per foot at 1.0x scale (meters; scales automatically with boss scale).")]
-        [Range(0.18f, 1.20f)] public float skidMarkWidth = 0.58f;
-        [Tooltip("Seconds carved ground-gouge trenches remain crisp before fading away.")]
-        [Range(0.5f, 8.0f)] public float skidMarkHoldSec = 3.2f;
-        [Tooltip("Seconds over which ground-gouge trenches gradually dust away.")]
+        [Tooltip("Unified continuous ground furrow total width at 1.0x scale (meters; scales automatically with boss scale).")]
+        [Range(0.65f, 3.20f)] public float skidMarkWidth = 1.55f;
+        [Tooltip("Target lifted ground cube height/thickness along both crater sides at 1.0x scale (meters; scales automatically with boss scale).")]
+        [Range(0.10f, 0.70f)] public float skidBermHeight = 0.34f;
+        [Tooltip("Seconds the carved ground crater and lifted ground cubes remain crisp before sinking back into the terrain.")]
+        [Range(0.5f, 8.0f)] public float skidMarkHoldSec = 3.4f;
+        [Tooltip("Seconds over which the ground crater fades and lifted ground cubes sink back into the floor.")]
         [Range(0.5f, 6.0f)] public float skidMarkFadeSec = 2.0f;
-        [Tooltip("Peak rocks/clods kicked up per second across both skidding feet at high knockback speed.")]
-        [Range(4f, 60f)] public float skidRockSpawnRate = 30f;
-        [Tooltip("Scale multiplier for ground-displaced rock chunks and pebbles.")]
+        [Tooltip("Peak ballistic rocks/shards kicked up per second along both furrow sides at high knockback speed.")]
+        [Range(4f, 60f)] public float skidRockSpawnRate = 26f;
+        [Tooltip("Scale multiplier for lifted ground cubes and kicked-up rock shards.")]
         [Range(0.5f, 2.0f)] public float skidRockSizeScale = 1.0f;
         [Tooltip("Upward and forward launch speed scale for kicked-up rocks (m/s).")]
         [Range(2.0f, 12.0f)] public float skidRockLaunchSpeed = 6.2f;
 
         [Header("Knockback Spiky Streak Character Smear")]
-        [Tooltip("Dedicated saved spiky smear preset asset (BossKnockback_SpikyStreakSmear.asset). When assigned, overrides the inline fallback parameters below.")]
-        public BossKnockbackSmearPreset knockbackSmearPreset;
+        [Tooltip("Dedicated saved spiky smear preset asset (KnockbackSmear_SpikyStreak.asset). When assigned, overrides the inline fallback parameters below.")]
+        public KnockbackSmearPreset knockbackSmearPreset;
         [Tooltip("Renders a single anchored GPU-skinned character smear behind the opaque Boss (zero detached afterimages) using ridged 3D FBM spikes, sharp streak carving, and stepped anime jitter.")]
         public bool enableKnockbackSmearAndStreaks = true;
         [Tooltip("Minimum knockback push speed (m/s) required to drive the spiky knockback smear.")]
@@ -188,6 +191,49 @@ namespace Niko.Boss
         [Range(0f, 1.35f)] public float knockbackMotionBlurWakeTail = 0.90f;
         [Tooltip("Opacity of the directional motion-blur wake fading off the Boss's trailing edge.")]
         [Range(0f, 1f)] public float knockbackMotionBlurTailOpacity = 0.85f;
+
+        public HeavyGroundSkidSettings ResolveGroundSkidSettings()
+        {
+            return new HeavyGroundSkidSettings(
+                enableGroundSkidVfx,
+                skidMinSpeed,
+                skidMarkWidth,
+                skidMarkHoldSec,
+                skidMarkFadeSec,
+                skidRockSpawnRate,
+                skidRockSizeScale,
+                skidRockLaunchSpeed,
+                skidBermHeight);
+        }
+
+        public KnockbackSmearSettings ResolveKnockbackSmearSettings()
+        {
+            KnockbackSmearSettings fallback = new(
+                enableKnockbackSmearAndStreaks,
+                knockbackMotionMinSpeed,
+                knockbackSmearPeakSpeed,
+                knockbackSmearMaxLength,
+                knockbackSmearLagRate,
+                knockbackSmearStretch,
+                knockbackSmearNoiseScale,
+                knockbackSmearNoisePower,
+                knockbackSmearIrregularity,
+                knockbackSmearTaperPinch,
+                knockbackBreakupStrength,
+                knockbackSketchInkMix,
+                knockbackSheenStrength,
+                knockbackSmearOpacity,
+                22f,
+                knockbackStreakCoreColor,
+                knockbackStreakEdgeColor,
+                enableKnockbackSmearAndStreaks && enableKnockbackMotionBlur,
+                knockbackMotionBlurSpan,
+                knockbackMotionBlurIntensity,
+                knockbackMotionBlurBodyMix,
+                knockbackMotionBlurWakeTail,
+                knockbackMotionBlurTailOpacity);
+            return KnockbackSmearPreset.Resolve(knockbackSmearPreset, in fallback, enableKnockbackSmearAndStreaks);
+        }
 
         [Header("RigelFrix Per-Bone Claw Smear (world-smear.js)")]
         public float smearLagWeight = 6.8f;

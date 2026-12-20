@@ -1,8 +1,10 @@
+using EtherealStar.Boss.Editor;
 using NUnit.Framework;
-using Stylized.Vfx;
+using EtherealStar.Vfx;
 using UnityEngine;
+using EtherealStar.Combat;
 
-namespace Niko.Boss.Editor
+namespace EtherealStar.Boss.Tests
 {
     public sealed class ColossusBossTests
     {
@@ -384,7 +386,7 @@ namespace Niko.Boss.Editor
                 Quaternion spineIdleRot = spineGo.transform.localRotation;
                 Quaternion headIdleRot = headGo.transform.localRotation;
 
-                var punchHit = new Niko.Combat.CombatImpactHit
+                var punchHit = new EtherealStar.Combat.CombatImpactHit
                 {
                     ContactWorldPos = new Vector3(0.25f, 1.5f, 0.7f),
                     SurfaceNormal = Vector3.forward,
@@ -509,7 +511,7 @@ namespace Niko.Boss.Editor
                 ctrl.Mode = ColossusBossMode.Idle;
                 ctrl.StepBoss(0.02f, 0.02f);
 
-                var nukePunch = new Niko.Combat.CombatImpactHit
+                var nukePunch = new EtherealStar.Combat.CombatImpactHit
                 {
                     ContactWorldPos = new Vector3(0.45f, 2.2f, 1.1f),
                     SurfaceNormal = Vector3.forward,
@@ -545,13 +547,23 @@ namespace Niko.Boss.Editor
                     $"Giant boss total knockback on Nuke Punch must be dramatically stronger (got {dispAfterSkid:F2}m).");
                 Assert.IsTrue(ctrl.IsStaggered, "Boss must remain in weighty stagger struggle during recovery rather than snapping back immediately.");
 
-                Assert.IsNotNull(ctrl.GroundSkidVfx, "BossGroundSkidVfx must activate during knockback skid.");
-                Assert.GreaterOrEqual(ctrl.GroundSkidVfx.ActiveGougeStripCount, 2,
-                    "Both sliding giant feet must carve ground-gouge friction trenches along the terrain.");
+                Assert.IsNotNull(ctrl.GroundSkidVfx, "HeavyGroundSkidVfx must activate during knockback skid.");
+                Assert.AreEqual(1, ctrl.GroundSkidVfx.ActiveGougeStripCount,
+                    "Heavy knockback skid must carve ONE unified continuous ground crater/furrow rather than separate per-foot trails.");
+                Assert.GreaterOrEqual(ctrl.GroundSkidVfx.ActiveFurrowMaxWidth, 2.0f,
+                    $"Unified giant boss furrow width must span the boss's full plowing stance (got {ctrl.GroundSkidVfx.ActiveFurrowMaxWidth:F2}m).");
+                Assert.IsTrue(ctrl.GroundSkidVfx.ActiveFurrowHasBothSideLiftedCubes,
+                    "Continuous ground crater must generate lifted 3D ground cube models along BOTH left and right sides.");
+                Assert.GreaterOrEqual(ctrl.GroundSkidVfx.ActiveLeftSideCubeCount, 4,
+                    "Left crater edge must generate multiple lifted ground cubes along the skid.");
+                Assert.GreaterOrEqual(ctrl.GroundSkidVfx.ActiveRightSideCubeCount, 4,
+                    "Right crater edge must generate multiple lifted ground cubes along the skid.");
+                Assert.GreaterOrEqual(ctrl.GroundSkidVfx.ActiveFurrowMaxLiftedHeight, 0.35f,
+                    $"Lifted ground cubes along both crater sides must visibly rise above floor level (got {ctrl.GroundSkidVfx.ActiveFurrowMaxLiftedHeight:F2}m).");
                 Assert.GreaterOrEqual(ctrl.GroundSkidVfx.TotalGougePointsRecorded, 8,
-                    "Ground gouges must record elongated foot trajectories across the skid.");
+                    "Continuous ground furrow must record an elongated trajectory across the skid.");
                 Assert.GreaterOrEqual(ctrl.GroundSkidVfx.TotalRocksSpawned, 6,
-                    "Skidding giant feet must displace and kick up rocks/debris from the ground.");
+                    "Plowing through the ground must displace and kick up lifting rocks/debris from the furrow.");
                 Assert.Greater(ctrl.GroundSkidVfx.MaxRockElevationObserved, 0.20f,
                     "Displaced rocks must visibly lift upward off the terrain rather than staying flat.");
 
@@ -577,8 +589,8 @@ namespace Niko.Boss.Editor
             Assert.IsNotNull(prefab);
             Assert.IsNotNull(cfg);
             Assert.IsNotNull(cfg.knockbackSmearPreset,
-                "DefaultColossusBossConfig must reference the dedicated BossKnockback_SpikyStreakSmear.asset preset.");
-            Assert.AreEqual("BossKnockback_SpikyStreakSmear", cfg.knockbackSmearPreset.name);
+                "DefaultColossusBossConfig must reference the dedicated KnockbackSmear_SpikyStreak.asset preset.");
+            Assert.AreEqual("KnockbackSmear_SpikyStreak", cfg.knockbackSmearPreset.name);
             Assert.IsTrue(cfg.allowHeavyStaggerInterruptDuringSwing,
                 "DefaultColossusBossConfig must allow confirmed Nuke Punch heavy stagger to override active swings.");
 
@@ -621,7 +633,7 @@ namespace Niko.Boss.Editor
                 Quaternion preHitSpineRot = spineBone.localRotation;
 
                 // Confirmed Nuke Punch with ForceHeavyStaggerOverride = true must interrupt active swing decisively
-                var nukeOverrideHit = new Niko.Combat.CombatImpactHit
+                var nukeOverrideHit = new EtherealStar.Combat.CombatImpactHit
                 {
                     ContactWorldPos = new Vector3(0.35f, 2.2f, 1.2f),
                     SurfaceNormal = Vector3.forward,
@@ -642,22 +654,22 @@ namespace Niko.Boss.Editor
                 Assert.GreaterOrEqual(ctrl.TotalKnockbackSmearTriggers, 1,
                     "Heavy boss knockback must trigger the hand-smear-adapted GPU Bezier knockback smear.");
                 Assert.IsNotNull(ctrl.KnockbackSmearVfx);
-                Assert.IsTrue(ctrl.KnockbackSmearVfx.IsBound, "BossKnockbackSmearVfx must bind cleanly to the Boss SkinnedMeshRenderer.");
-                Assert.IsTrue(ctrl.KnockbackSmearVfx.HasBoneMatrixTextures, "BossKnockbackSmearVfx must allocate Curr/Mid/Lag 4x80 GPU bone textures.");
+                Assert.IsTrue(ctrl.KnockbackSmearVfx.IsBound, "KnockbackSmearVfx must bind cleanly to the Boss SkinnedMeshRenderer.");
+                Assert.IsTrue(ctrl.KnockbackSmearVfx.HasBoneMatrixTextures, "KnockbackSmearVfx must allocate Curr/Mid/Lag 4x80 GPU bone textures.");
 
                 // Pure velocity responsiveness & bone-region weight checks
-                Assert.Greater(BossKnockbackSmearVfx.ClassifyKnockbackBoneWeight("RightShoulder"),
-                    BossKnockbackSmearVfx.ClassifyKnockbackBoneWeight("RightFoot"),
+                Assert.Greater(KnockbackSmearVfx.ClassifyKnockbackBoneWeight("RightShoulder"),
+                    KnockbackSmearVfx.ClassifyKnockbackBoneWeight("RightFoot"),
                     "Upper silhouette bones must smear farther than scraping feet.");
-                Assert.Greater(BossKnockbackSmearVfx.EvaluateVelocityStrength(16f, 2.0f, 16.5f),
-                    BossKnockbackSmearVfx.EvaluateVelocityStrength(5f, 2.0f, 16.5f),
+                Assert.Greater(KnockbackSmearVfx.EvaluateVelocityStrength(16f, 2.0f, 16.5f),
+                    KnockbackSmearVfx.EvaluateVelocityStrength(5f, 2.0f, 16.5f),
                     "Knockback smear must be strongest during initial launch and taper smoothly as velocity drops.");
-                Assert.AreEqual(0f, BossKnockbackSmearVfx.EvaluateVelocityStrength(0.4f, 2.0f, 16.5f), 1e-5f,
+                Assert.AreEqual(0f, KnockbackSmearVfx.EvaluateVelocityStrength(0.4f, 2.0f, 16.5f), 1e-5f,
                     "Knockback smear must reach zero cleanly at rest.");
 
                 // Step through stagger skid & recovery -> verify stepped sakuga jitter advances,
                 // strong early launch spikes & directional motion blur erupt, then taper & clear cleanly as momentum fades!
-                BossKnockbackSmearPreset.ResolvedSettings resolvedPreset = BossKnockbackSmearPreset.Resolve(cfg);
+                KnockbackSmearSettings resolvedPreset = cfg.ResolveKnockbackSmearSettings();
                 Assert.IsTrue(resolvedPreset.MotionBlurEnabled,
                     "Dedicated Boss knockback preset must enable directional motion blur by default.");
                 Assert.Greater(resolvedPreset.MotionBlurSpan, 0.5f,
@@ -725,6 +737,75 @@ namespace Niko.Boss.Editor
                 Object.DestroyImmediate(bossGo);
                 Object.DestroyImmediate(playerGo);
                 Object.DestroyImmediate(floor);
+            }
+        }
+
+        [Test]
+        public void HeavyGroundSkidVfx_UnifiedContinuousFurrow_GeneratesBothSideLiftedGroundCubes_AndSinksCleanlyAfterFade()
+        {
+            GameObject actor = new("FurrowTestActor");
+            GameObject leftFoot = new("LeftFoot");
+            GameObject rightFoot = new("RightFoot");
+            leftFoot.transform.SetParent(actor.transform, false);
+            rightFoot.transform.SetParent(actor.transform, false);
+            leftFoot.transform.localPosition = new Vector3(-0.65f, 0.08f, 0.22f);
+            rightFoot.transform.localPosition = new Vector3(0.65f, 0.08f, -0.22f);
+
+            var vfx = new HeavyGroundSkidVfx();
+            var settings = new HeavyGroundSkidSettings(
+                enabled: true,
+                minSpeed: 1.8f,
+                markWidth: 1.55f,
+                markHoldSec: 0.6f,
+                markFadeSec: 0.5f,
+                rockSpawnRate: 24f,
+                rockSizeScale: 1.0f,
+                rockLaunchSpeed: 6.0f,
+                liftedCubeHeight: 0.34f);
+
+            HeavyGroundSkidVfx.GroundSampleFunc flatGround = (Vector3 probe, float _, out Vector3 gPos, out Vector3 gNrm) =>
+            {
+                gPos = new Vector3(probe.x, 0f, probe.z);
+                gNrm = Vector3.up;
+                return true;
+            };
+
+            try
+            {
+                float dt = 1f / 60f;
+                // Simulate 0.65s continuous heavy drag across ~5.5m
+                for (int i = 0; i < 40; i++)
+                {
+                    float speed = Mathf.Lerp(14f, 2.5f, i / 39f);
+                    Vector3 vel = Vector3.back * speed;
+                    actor.transform.position += vel * dt;
+                    vfx.StepAndRender(dt, actor.transform, leftFoot.transform, rightFoot.transform, vel, 1.95f, in settings, flatGround, null, 0);
+                }
+
+                Assert.AreEqual(1, vfx.ActiveGougeStripCount, "Continuous slide must emit exactly ONE unified ground crater/furrow.");
+                Assert.GreaterOrEqual(vfx.TotalGougePointsRecorded, 10);
+                Assert.GreaterOrEqual(vfx.ActiveFurrowMaxWidth, 2.2f);
+                Assert.IsTrue(vfx.ActiveFurrowHasBothSideLiftedCubes, "Crater must spawn lifted ground cube models on BOTH left and right sides.");
+                Assert.GreaterOrEqual(vfx.ActiveLeftSideCubeCount, 6);
+                Assert.GreaterOrEqual(vfx.ActiveRightSideCubeCount, 6);
+                Assert.GreaterOrEqual(vfx.ActiveFurrowMaxLiftedHeight, 0.35f);
+
+                // Stop sliding -> spawns front braking rim cubes, seals furrow, holds, and sinks/clears cleanly to zero
+                for (int i = 0; i < 160; i++)
+                {
+                    vfx.StepAndRender(dt, actor.transform, leftFoot.transform, rightFoot.transform, Vector3.zero, 1.95f, in settings, flatGround, null, 0);
+                }
+
+                Assert.AreEqual(0, vfx.ActiveGougeStripCount, "Sealed furrow strip must expire cleanly after hold + fade.");
+                Assert.AreEqual(0, vfx.ActiveLiftedCubeCount, "Lifted ground cubes must sink and clear cleanly in sync with their parent crater.");
+                Assert.AreEqual(0, vfx.ActiveRockCount, "Ballistic rocks must expire cleanly.");
+                Assert.AreEqual(0, vfx.ActiveDustCount, "Skid dust wisps must expire cleanly.");
+                Assert.IsFalse(vfx.HasActiveEffects);
+            }
+            finally
+            {
+                vfx.Dispose();
+                Object.DestroyImmediate(actor);
             }
         }
     }

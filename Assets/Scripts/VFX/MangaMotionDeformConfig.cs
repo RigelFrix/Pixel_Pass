@@ -1,7 +1,7 @@
 using System;
 using UnityEngine;
 
-namespace Stylized.Vfx
+namespace EtherealStar.Vfx
 {
     public enum MangaDeformActionKind
     {
@@ -25,7 +25,7 @@ namespace Stylized.Vfx
     /// dodges, Perfect Dodges, punches, kicks, and aerial movement remain untouched unless explicitly
     /// opted-in for a selected future animation sequence.
     /// </summary>
-    [CreateAssetMenu(menuName = "Niko/VFX/Manga Motion Deformation Config", fileName = "DefaultMangaMotionDeformConfig")]
+    [CreateAssetMenu(menuName = "Ethereal Star/VFX/Manga Motion Deformation Config", fileName = "DefaultMangaMotionDeformConfig")]
     public sealed class MangaMotionDeformConfig : ScriptableObject
     {
         [Serializable]

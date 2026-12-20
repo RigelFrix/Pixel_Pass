@@ -11,7 +11,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: c4a91000000040008000000000000010, type: 3}
   m_Name: MovementGymCameraSettings
-  m_EditorClassIdentifier: Assembly-CSharp::CameraRigSettings
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.CameraRig.CameraRigSettings
   pitchDegrees: 45.710594
   initialYawDegrees: 225
   followDistance: 16

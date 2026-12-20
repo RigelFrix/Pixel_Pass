@@ -1,13 +1,13 @@
 using System;
 using UnityEngine;
 
-namespace Stylized.Vfx
+namespace EtherealStar.Vfx
 {
     /// <summary>
     /// Inspector-editable configuration asset for Niko's Perfect Dodge VFX suite:
     /// subtle character afterimage ghosting and stylized directional speed lines.
     /// </summary>
-    [CreateAssetMenu(fileName = "DefaultPerfectDodgeVfxConfig", menuName = "Niko/Perfect Dodge VFX Config")]
+    [CreateAssetMenu(fileName = "DefaultPerfectDodgeVfxConfig", menuName = "Ethereal Star/VFX/Perfect Dodge VFX Config")]
     public sealed class PerfectDodgeVfxConfig : ScriptableObject
     {
         [Serializable]

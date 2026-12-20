@@ -11,7 +11,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 3d1f7a3af79f19548ad3358caa5a0961, type: 3}
   m_Name: NikoAnimationLibrary
-  m_EditorClassIdentifier: Assembly-CSharp::Niko.Locomotion.NikoAnimationLibrary
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Locomotion.CharacterAnimationLibrary
   modelToWorldScale: 2.15501
   idle: {fileID: 7400000, guid: aaae208c4f66caa4dbe6a5c3186374c9, type: 2}
   jog: {fileID: 7400000, guid: 1ae441478dee2e340a21e17c10b85664, type: 2}

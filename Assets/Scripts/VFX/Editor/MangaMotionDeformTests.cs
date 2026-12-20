@@ -1,7 +1,8 @@
 using NUnit.Framework;
 using UnityEngine;
+using EtherealStar.Character;
 
-namespace Stylized.Vfx.Tests
+namespace EtherealStar.Vfx.Tests
 {
     public sealed class MangaMotionDeformTests
     {
@@ -37,7 +38,7 @@ namespace Stylized.Vfx.Tests
                     MangaDeformActionKind.HighSpeedAcceleration,
                 };
 
-                NikoMangaMotionDeformController ctrl = nikoGo.AddComponent<NikoMangaMotionDeformController>();
+                CharacterMangaMotionDeformController ctrl = nikoGo.AddComponent<CharacterMangaMotionDeformController>();
                 ctrl.Configure(cfg);
 
                 for (int i = 0; i < disabledByDefault.Length; i++)
@@ -81,7 +82,7 @@ namespace Stylized.Vfx.Tests
             GameObject shadowGo = new("ContactShadowDisc");
             Mesh dummyMesh = BuildDummyMesh();
             Material bodyMat = CreateOptionalMaterial("Stylized/Character Lit");
-            Material eyeMat = CreateOptionalMaterial("Stylized/Niko Eyes");
+            Material eyeMat = CreateOptionalMaterial("Stylized/Character Eyes");
             MangaMotionDeformConfig cfg = ScriptableObject.CreateInstance<MangaMotionDeformConfig>();
 
             try
@@ -116,19 +117,19 @@ namespace Stylized.Vfx.Tests
                 eyeRend.SetPropertyBlock(preEyes);
 
                 // Verify envelope shape: 0 at start -> peaks in main swing -> tapers toward release
-                Assert.AreEqual(0f, NikoMangaMotionDeformController.EvaluateCounterSpinEnvelope(0f, cfg), 1e-4f);
-                float envMid = NikoMangaMotionDeformController.EvaluateCounterSpinEnvelope(0.40f, cfg);
-                float envPreRelease = NikoMangaMotionDeformController.EvaluateCounterSpinEnvelope(0.88f, cfg);
+                Assert.AreEqual(0f, CharacterMangaMotionDeformController.EvaluateCounterSpinEnvelope(0f, cfg), 1e-4f);
+                float envMid = CharacterMangaMotionDeformController.EvaluateCounterSpinEnvelope(0.40f, cfg);
+                float envPreRelease = CharacterMangaMotionDeformController.EvaluateCounterSpinEnvelope(0.88f, cfg);
                 Assert.Greater(envMid, 0.95f, "Mid-spin swing must reach peak deformation envelope.");
                 Assert.Less(envPreRelease, 0.45f, "Approaching projectile release must smoothly taper deformation.");
                 Assert.Greater(envMid, envPreRelease * 2.0f);
 
-                NikoMangaMotionDeformController ctrl = nikoGo.AddComponent<NikoMangaMotionDeformController>();
+                CharacterMangaMotionDeformController ctrl = nikoGo.AddComponent<CharacterMangaMotionDeformController>();
                 ctrl.Configure(cfg);
 
-                Assert.IsTrue(NikoMangaMotionDeformController.ShouldApplyToRenderer(bodyRend));
-                Assert.IsTrue(NikoMangaMotionDeformController.ShouldApplyToRenderer(eyeRend));
-                Assert.IsFalse(NikoMangaMotionDeformController.ShouldApplyToRenderer(shadowRend));
+                Assert.IsTrue(CharacterMangaMotionDeformController.ShouldApplyToRenderer(bodyRend));
+                Assert.IsTrue(CharacterMangaMotionDeformController.ShouldApplyToRenderer(eyeRend));
+                Assert.IsFalse(CharacterMangaMotionDeformController.ShouldApplyToRenderer(shadowRend));
 
                 // Drive rotational spin-and-swing sequence across a 360-degree diagonal orbit
                 float peakObservedIntensity = 0f;
@@ -147,7 +148,7 @@ namespace Stylized.Vfx.Tests
                         Mathf.Sin(theta) * 0.45f,
                         Mathf.Sin(theta)).normalized;
 
-                    float env = NikoMangaMotionDeformController.EvaluateCounterSpinEnvelope(u, cfg);
+                    float env = CharacterMangaMotionDeformController.EvaluateCounterSpinEnvelope(u, cfg);
                     bool captureEcho = (i == 6 || i == 11 || i == 15);
                     Assert.IsTrue(ctrl.DriveSequenceFrame(MangaDeformActionKind.ProjectileCounterSpin, rotTangent, env, captureEcho));
                     ctrl.StepDeformation(1f / 60f, cam);
@@ -189,7 +190,7 @@ namespace Stylized.Vfx.Tests
                 Assert.Greater(readEyes.GetVector(DeformParamsId).x, 0.15f,
                     "Eyes must stay synchronized with head deformation during spin.");
                 Assert.AreEqual(0.50f, readEyes.GetFloat(EyeShutId), 1e-4f,
-                    "Existing NikoEyeController MPB values must remain untouched.");
+                    "Existing CharacterEyeController MPB values must remain untouched.");
 
                 // Release & recovery: stop driving sequence -> smooth restore to exact 0 with zero artifacts
                 for (int i = 0; i < 45; i++)
@@ -224,7 +225,7 @@ namespace Stylized.Vfx.Tests
 
             try
             {
-                NikoMangaMotionDeformController ctrl = nikoGo.AddComponent<NikoMangaMotionDeformController>();
+                CharacterMangaMotionDeformController ctrl = nikoGo.AddComponent<CharacterMangaMotionDeformController>();
                 ctrl.Configure(cfg);
 
                 // Disabled by default -> refused

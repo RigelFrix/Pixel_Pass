@@ -1,14 +1,14 @@
 using System;
 using UnityEngine;
 
-namespace Niko.Island
+namespace EtherealStar.World.Island
 {
     /// <summary>
     /// Pre-baked GPU-instanced grass layout for the RigelFrix Island (exact world-island.js scatter).
     /// Raw 32-byte-per-tuft instance payload lives in a compact binary TextAsset so scene load stays
     /// instantaneous (< 5 ms) with zero YAML bloat.
     /// </summary>
-    [CreateAssetMenu(menuName = "Niko/Island/Island Grass Data", fileName = "IslandGrassData")]
+    [CreateAssetMenu(menuName = "Ethereal Star/Island/Island Grass Data", fileName = "IslandGrassData")]
     public sealed class IslandGrassData : ScriptableObject
     {
         [Serializable]

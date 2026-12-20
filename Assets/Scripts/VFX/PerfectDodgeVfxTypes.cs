@@ -1,6 +1,7 @@
 using UnityEngine;
+using EtherealStar.Locomotion;
 
-namespace Stylized.Vfx
+namespace EtherealStar.Vfx
 {
     /// <summary>
     /// Immutable payload emitted once per confirmed Perfect Dodge (never for ordinary dodges).

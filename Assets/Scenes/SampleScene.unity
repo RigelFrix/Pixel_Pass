@@ -20,9 +20,9 @@ RenderSettings:
   m_FogDensity: 0.01
   m_LinearFogStart: 0
   m_LinearFogEnd: 300
-  m_AmbientSkyColor: {r: 0.61, g: 0.75, b: 0.96, a: 1}
-  m_AmbientEquatorColor: {r: 0.4756, g: 0.534, b: 0.69119996, a: 1}
-  m_AmbientGroundColor: {r: 0.33, g: 0.3, b: 0.4, a: 1}
+  m_AmbientSkyColor: {r: 0.48990172, g: 0.6046179, b: 0.77669215, a: 1}
+  m_AmbientEquatorColor: {r: 0.37977424, g: 0.42762724, b: 0.5564371, a: 1}
+  m_AmbientGroundColor: {r: 0.2604694, g: 0.23588738, b: 0.31782746, a: 1}
   m_AmbientIntensity: 1
   m_AmbientMode: 1
   m_SubtractiveShadowColor: {r: 0.42, g: 0.478, b: 0.627, a: 1}
@@ -420,7 +420,7 @@ Camera:
   m_Enabled: 1
   serializedVersion: 2
   m_ClearFlags: 2
-  m_BackGroundColor: {r: 0.08235294, g: 0.09019608, b: 0.16078432, a: 1}
+  m_BackGroundColor: {r: 0.44, g: 0.71, b: 0.92, a: 1}
   m_projectionMatrixMode: 1
   m_GateFitMode: 2
   m_FOVAxisMode: 0
@@ -552,7 +552,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 4d2b98ec7f194b34a87c0f640f0cb1a1, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::CameraZoomController
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.CameraRig.CameraZoomController
   pixelPerfectGrid: {fileID: 330585548}
   targetCamera: {fileID: 330585545}
   inputHandler: {fileID: 1384687528}
@@ -1407,7 +1407,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: c4a91000000040008000000000000011, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::GameCameraController
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.CameraRig.GameCameraController
   settings: {fileID: 11400000, guid: c4a91000000040008000000000000020, type: 2}
   followTarget: {fileID: 826943299}
   playerRoot: {fileID: 1927298815}
@@ -1417,6 +1417,7 @@ MonoBehaviour:
   inputHandler: {fileID: 1384687528}
   impulseFeedback: {fileID: 1384687530}
   occlusionBroadcaster: {fileID: 1384687531}
+  contextDirector: {fileID: 0}
 --- !u!114 &1384687528
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1428,7 +1429,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: c4a91000000040008000000000000012, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::CameraInputHandler
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.CameraRig.CameraInputHandler
   lockOnKey: 34
   blockPointerActionsOverUI: 1
 --- !u!114 &1384687530
@@ -1442,7 +1443,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: c4a91000000040008000000000000014, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::CameraImpulseFeedback
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.CameraRig.CameraImpulseFeedback
   enableVerticalImpact: 1
   verticalImpactScale: 0.45
   verticalImpactDecayRate: 9.5
@@ -1462,7 +1463,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: c4a91000000040008000000000000017, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::CameraOcclusionBroadcaster
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.CameraRig.CameraOcclusionBroadcaster
   chestHeight: 0.95
   seeThroughRadius: 1.35
 --- !u!1 &1390405345
@@ -1589,7 +1590,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: dcb1e8ca9824b5a418efd4b6ee1d7075, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::CameraTargetable
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.CameraRig.CameraTargetable
   focusPoint: {fileID: 0}
   focusOffset: {x: 0, y: 0, z: 0}
 --- !u!1 &1405890927
@@ -1848,6 +1849,8 @@ GameObject:
   - component: {fileID: 1927298822}
   - component: {fileID: 1927298821}
   - component: {fileID: 1927298823}
+  - component: {fileID: 1927298825}
+  - component: {fileID: 1927298824}
   m_Layer: 0
   m_Name: Player
   m_TagString: Untagged
@@ -1988,7 +1991,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 1a8f0eb74a594da4a81b0ad46cdf5960, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::PlayerMotor
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Locomotion.PlayerMotor
   walkSpeed: 4.5
   sprintSpeed: 7
   acceleration: 12
@@ -2008,7 +2011,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: e005291edb8c35b428126bc36cf322ea, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::CameraTargeting
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.CameraRig.CameraTargeting
   currentTarget: {fileID: 0}
   targetingCamera: {fileID: 330585545}
   targetableLayers:
@@ -2027,7 +2030,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 516a5011e28f3284784e692951caaf29, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::AnimationManager
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Locomotion.AnimatorLocomotionBridge
   blendSmoothTime: 0.1
 --- !u!95 &1927298820
 Animator:
@@ -2062,7 +2065,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 93c3f07d27e042c196ae2e9af1adfb8c, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::ScreenImpactTestTrigger
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.ScreenImpact.ScreenImpactTestTrigger
   preset: {fileID: 11400000, guid: 9ea7ee994d08370449776a0c20ec6ed6, type: 2}
   director: {fileID: 1927298822}
   impactCenter: {fileID: 826943299}
@@ -2080,7 +2083,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 826eaea18f2a45aca9794cf9695bc025, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::ScreenImpactDirector
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.ScreenImpact.ScreenImpactDirector
   impactCamera: {fileID: 330585545}
 --- !u!114 &1927298823
 MonoBehaviour:
@@ -2093,21 +2096,69 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: e5815fa90c694fc4b9b05d6842e03600, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::Niko.Locomotion.NikoLocomotionController
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Locomotion.CharacterLocomotionController
   config: {fileID: 11400000, guid: 5cadf7fc8f0e95249a6189b881585961, type: 2}
-  animationLibrary: {fileID: 11400000, guid: 53afa4a7175ee864fafb1ea6c094b8c0, type: 2}
+  animationLibrary: {fileID: 11400000, guid: f63a7ab09372acc44890b77d046e8f3e, type: 2}
   rigController: {fileID: 2102360665}
   characterAnimator: {fileID: 2102360668}
   targeting: {fileID: 1927298818}
   cameraImpulse: {fileID: 1384687530}
+  footDustVfx: {fileID: 0}
+  sprintWindTearVfx: {fileID: 0}
+  perfectDodgeVfx: {fileID: 0}
+  footSkidMarkVfx: {fileID: 0}
+  meleeImpactVfx: {fileID: 0}
+  mangaMotionDeform: {fileID: 0}
   movementCamera: {fileID: 0}
+  useRightMouseForDodge: 0
+  dodgeKey: 51
+  shiftDodgeTapMaxSec: 0.2
+  dodgeDriveDoubleTapWindowSec: 0.28
   rollKey: 32
+  dropClimbKey: 38
   groundLayers:
     serializedVersion: 2
     m_Bits: 4294967295
   floorProbeUp: 1
   floorProbeDown: 12
   maxStepUpHeight: 0.5
+  testAttackKey: 35
+  testPunchKey: 24
+  testLmbAnimeImpactPunch: 1
+  testBackflipKey: 16
+--- !u!114 &1927298824
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1927298811}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a4e9bf371499a3e428892a018907e17f, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Vfx.SprintWindTearVfx
+  windTearMaterial: {fileID: 0}
+  enableWindTears: 1
+  globalScale: 1
+  densityScale: 1
+--- !u!114 &1927298825
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1927298811}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: beb96f1301e72a345a32652c9549a75a, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Vfx.FootDustVfx
+  dustMaterial: {fileID: 0}
+  ringMaterial: {fileID: 0}
+  speckMaterial: {fileID: 0}
+  enableVfx: 1
+  globalScale: 1
 --- !u!1 &1970891923
 GameObject:
   m_ObjectHideFlags: 0
@@ -2340,7 +2391,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 2947e55290d07204aaae8cc67ad737b2, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::Niko.Character.NikoRigController
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Character.CharacterRigController
 --- !u!95 &2102360668 stripped
 Animator:
   m_CorrespondingSourceObject: {fileID: 5800944262771071584, guid: eb000ebc881c93149bf4b69a6376730b, type: 3}

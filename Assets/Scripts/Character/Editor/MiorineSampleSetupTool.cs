@@ -7,7 +7,7 @@ using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.SceneManagement;
 
-namespace Niko.Character.Editor
+namespace EtherealStar.Character.Editor
 {
     /// <summary>
     /// Ensures Miorine.fbx and Miorine_Palette.png import cleanly with Humanoid Avatar,
@@ -55,7 +55,7 @@ namespace Niko.Character.Editor
         private void OnPostprocessModel(GameObject root)
         {
             if (assetPath != MiorineModelPath || root == null) return;
-            NikoSmoothOutlineNormals.BakeHierarchy(root.transform);
+            SmoothOutlineNormals.BakeHierarchy(root.transform);
         }
 
         private static void OnPostprocessAllAssets(
@@ -218,7 +218,7 @@ namespace Niko.Character.Editor
             BuildAndPlaceInMovementGym(interactive: false);
         }
 
-        [MenuItem("Tools/RigelFrix/Setup Miorine DevGym Sample")]
+        [MenuItem("Tools/Ethereal Star/Setup Miorine DevGym Sample")]
         public static void BuildFromMenu()
         {
             BuildAndPlaceInMovementGym(interactive: true);
@@ -543,7 +543,7 @@ namespace Niko.Character.Editor
                 anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
 
                 // Grounding contact shadow matching Niko & Dev Gym aesthetic
-                NikoContactShadow contactShadow = root.AddComponent<NikoContactShadow>();
+                CharacterContactShadow contactShadow = root.AddComponent<CharacterContactShadow>();
                 Material shadowMat = AssetDatabase.LoadAssetAtPath<Material>(ContactShadowMatPath);
                 if (shadowMat != null)
                 {

@@ -11,7 +11,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 6b535f06f405793498180260fb211ebc, type: 3}
   m_Name: DefaultDaylightPreset
-  m_EditorClassIdentifier: Assembly-CSharp::Stylized.Lighting.StylizedLightingPreset
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Lighting.StylizedLightingPreset
   defaultHour: 9.5
   defaultWeather: 0
   autoAdvanceDay: 0

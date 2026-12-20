@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
-using Niko.Character;
+using EtherealStar.Character;
 using UnityEngine;
+using EtherealStar.Diagnostics;
+using EtherealStar.Vfx;
 
-namespace Niko.Locomotion
+namespace EtherealStar.Locomotion
 {
     /// <summary>
     /// Independent low-obstacle hurdle vault controller (knee/hip/waist height obstacles:
@@ -15,20 +17,20 @@ namespace Niko.Locomotion
     /// </summary>
     public sealed class LedgeVaultController
     {
-        private readonly NikoLocoState state;
-        private readonly NikoLocoConfig config;
-        private readonly NikoAnimationLibrary library;
+        private readonly CharacterLocomotionState state;
+        private readonly CharacterLocomotionConfig config;
+        private readonly CharacterAnimationLibrary library;
         private readonly PoseInertiaBridge poseInertia;
-        private readonly NikoStrideClock strideClock;
+        private readonly CharacterStrideClock strideClock;
         private readonly ClimbSurfaceProbe probe;
         private readonly Dictionary<string, Quaternion> tempMatchQuats = new(16);
 
         public LedgeVaultController(
-            NikoLocoState locoState,
-            NikoLocoConfig locoConfig,
-            NikoAnimationLibrary animLibrary,
+            CharacterLocomotionState locoState,
+            CharacterLocomotionConfig locoConfig,
+            CharacterAnimationLibrary animLibrary,
             PoseInertiaBridge inertia,
-            NikoStrideClock clock,
+            CharacterStrideClock clock,
             ClimbSurfaceProbe surfaceProbe)
         {
             state = locoState;
@@ -39,7 +41,7 @@ namespace Niko.Locomotion
             probe = surfaceProbe;
         }
 
-        private float ClipDuration(NikoClipId id, float fallback)
+        private float ClipDuration(CharacterClipId id, float fallback)
         {
             return library != null ? library.GetDuration(id, fallback) : fallback;
         }
@@ -57,9 +59,9 @@ namespace Niko.Locomotion
         /// and initiates an athletic height-scaled vault when clear and within reach.
         /// </summary>
         public bool TryAttach(
-            NikoRigController rig,
+            CharacterRigController rig,
             Transform rootTransform,
-            NikoFootDustVfx dustVfx,
+            FootDustVfx dustVfx,
             Vector3 approachDir,
             bool fromJump,
             bool fromFall,
@@ -113,9 +115,9 @@ namespace Niko.Locomotion
         }
 
         public bool StartVault(
-            NikoRigController rig,
+            CharacterRigController rig,
             Transform rootTransform,
-            NikoFootDustVfx dustVfx,
+            FootDustVfx dustVfx,
             in ClimbLedgeHit hit)
         {
             bool wasAirborne = state.Jumping || state.Falling || state.Airborne;
@@ -124,7 +126,7 @@ namespace Niko.Locomotion
             poseInertia?.CaptureLive(rig);
             ClearConflictingStates(hit);
 
-            float clipDur = ClipDuration(NikoClipId.ClimbVault, 0.56f);
+            float clipDur = ClipDuration(CharacterClipId.ClimbVault, 0.56f);
             float heightRatio = Mathf.Clamp(entryDy / 0.85f, 0.72f, 1.15f);
             float dur = clipDur * Mathf.Lerp(0.80f, 1.08f, (heightRatio - 0.72f) / 0.43f);
 
@@ -141,7 +143,7 @@ namespace Niko.Locomotion
             poseInertia?.Play("climb-in", 0.15f);
             if (dustVfx != null)
             {
-                dustVfx.SpawnBurst(new Vector3(hit.LipX, hit.TopY, hit.LipZ), NikoDustBurstKind.Land, hit.WallOut, wasAirborne ? 0.50f : 0.32f);
+                dustVfx.SpawnBurst(new Vector3(hit.LipX, hit.TopY, hit.LipZ), DustBurstKind.Land, hit.WallOut, wasAirborne ? 0.50f : 0.32f);
             }
 
             DevLog.Action("LedgeVault", "Start", $"dy={entryDy:F2} dur={dur:F2} topY={hit.TopY:F2} obsH={hit.Height:F2}");
@@ -149,7 +151,7 @@ namespace Niko.Locomotion
         }
 
         public bool Step(
-            NikoRigController rig,
+            CharacterRigController rig,
             float dt,
             Vector3 liveInput,
             Action<Vector3> setRootPos)
@@ -165,8 +167,8 @@ namespace Niko.Locomotion
             float norm = Mathf.Clamp01(state.VaultTimer / dur);
             int lastF = library != null && library.climbVaultLastFrame > 0 ? library.climbVaultLastFrame : 34;
             float fFloat = norm * lastF;
-            float uY = NikoAnimationLibrary.SampleCurveByFrame(library?.climbVaultUpCurve, fFloat, norm);
-            float uFwd = NikoAnimationLibrary.SampleCurveByFrame(library?.climbVaultFwdCurve, fFloat, norm);
+            float uY = CharacterAnimationLibrary.SampleCurveByFrame(library?.climbVaultUpCurve, fFloat, norm);
+            float uFwd = CharacterAnimationLibrary.SampleCurveByFrame(library?.climbVaultFwdCurve, fFloat, norm);
 
             Vector3 nextPos = new Vector3(
                 Mathf.Lerp(state.VaultStartPos.x, state.VaultTopPos.x, uFwd),
@@ -189,16 +191,16 @@ namespace Niko.Locomotion
             return true;
         }
 
-        public void ApplyAnimation(NikoAnimationDriver animDriver, float weight)
+        public void ApplyAnimation(CharacterAnimationDriver animDriver, float weight)
         {
             if (animDriver == null || weight <= 0.001f) return;
             float norm = Mathf.Clamp01(state.VaultTimer / Mathf.Max(0.001f, state.VaultDur));
-            float dur = animDriver.GetClipDuration(NikoClipId.ClimbVault, 0.56f);
-            animDriver.SetClip(NikoClipId.ClimbVault, weight, norm * dur, loop: false);
+            float dur = animDriver.GetClipDuration(CharacterClipId.ClimbVault, 0.56f);
+            animDriver.SetClip(CharacterClipId.ClimbVault, weight, norm * dur, loop: false);
         }
 
         private void FinishExit(
-            NikoRigController rig,
+            CharacterRigController rig,
             bool hasInput,
             Vector3 dir,
             Action<Vector3> setRootPos)
@@ -221,7 +223,7 @@ namespace Niko.Locomotion
                 state.MoveDir = dir;
                 state.YawRad = Mathf.Atan2(dir.x, dir.z);
                 state.GaitLevel = Mathf.Max(state.GaitLevel, 1f);
-                state.GaitTier = NikoGaitTier.Run;
+                state.GaitTier = LocomotionGaitTier.Run;
                 state.GaitMix = 0.75f;
                 state.SpeedMeter = Mathf.Max(config.runSpeed * 0.85f, config.jogSpeed * 1.20f);
             }
@@ -231,14 +233,14 @@ namespace Niko.Locomotion
                 state.MoveDir = dir;
                 state.YawRad = Mathf.Atan2(dir.x, dir.z);
                 state.GaitLevel = 0f;
-                state.GaitTier = NikoGaitTier.Jog;
+                state.GaitTier = LocomotionGaitTier.Jog;
                 state.GaitMix = 0f;
                 state.SpeedMeter = config.jogSpeed * 0.95f;
             }
             else
             {
                 state.GaitLevel = 0f;
-                state.GaitTier = NikoGaitTier.Jog;
+                state.GaitTier = LocomotionGaitTier.Jog;
                 state.GaitMix = 0f;
                 state.SpeedMeter = 0f;
                 state.Walk = 0f;
@@ -252,16 +254,16 @@ namespace Niko.Locomotion
                     poseInertia.ReadLiveMatchQuats(rig, tempMatchQuats);
                     if (enterRun && library != null && library.run != null)
                     {
-                        float p = poseInertia.MatchClipPhase(library, NikoClipId.Run, tempMatchQuats);
-                        strideClock?.SyncStridesFrom(NikoGaitTier.Run, p);
+                        float p = poseInertia.MatchClipPhase(library, CharacterClipId.Run, tempMatchQuats);
+                        strideClock?.SyncStridesFrom(LocomotionGaitTier.Run, p);
                     }
                     else if (library != null && library.jog != null)
                     {
-                        float p = poseInertia.MatchClipPhase(library, NikoClipId.Jog, tempMatchQuats);
-                        strideClock?.SyncStridesFrom(NikoGaitTier.Jog, p);
+                        float p = poseInertia.MatchClipPhase(library, CharacterClipId.Jog, tempMatchQuats);
+                        strideClock?.SyncStridesFrom(LocomotionGaitTier.Jog, p);
                     }
                 }
-                else if (!poseInertia.CaptureClipEnd(library, NikoClipId.ClimbVault) && rig != null)
+                else if (!poseInertia.CaptureClipEnd(library, CharacterClipId.ClimbVault) && rig != null)
                 {
                     poseInertia.CaptureLive(rig);
                 }
@@ -301,11 +303,11 @@ namespace Niko.Locomotion
             state.MediumLanding = false;
             state.MediumLandWeight = 0f;
             state.LedgeHanging = false;
-            state.LedgeHangStage = NikoLedgeHangStage.None;
+            state.LedgeHangStage = LedgeHangStage.None;
             state.LedgeHangWeight = 0f;
             state.Climbing = false;
-            state.ClimbMode = NikoClimbMode.None;
-            state.ClimbStage = NikoClimbStage.None;
+            state.ClimbMode = ClimbMode.None;
+            state.ClimbStage = ClimbStage.None;
             state.ClimbWeight = 0f;
             state.Bank = 0f;
             state.TurnLead = 0f;

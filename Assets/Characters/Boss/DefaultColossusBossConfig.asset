@@ -11,7 +11,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: bd4abb90f32488443ab774d5e8e72ba6, type: 3}
   m_Name: DefaultColossusBossConfig
-  m_EditorClassIdentifier: Assembly-CSharp::Niko.Boss.ColossusBossConfig
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Boss.ColossusBossConfig
   runSpeed: 3.1
   attackRange: 1.89
   pursuitStopDist: 1.6
@@ -64,10 +64,11 @@ MonoBehaviour:
   staggerRecoveryCooldown: 0.4
   enableGroundSkidVfx: 1
   skidMinSpeed: 1.8
-  skidMarkWidth: 0.58
-  skidMarkHoldSec: 3.2
+  skidMarkWidth: 1.55
+  skidBermHeight: 0.34
+  skidMarkHoldSec: 3.4
   skidMarkFadeSec: 2
-  skidRockSpawnRate: 30
+  skidRockSpawnRate: 26
   skidRockSizeScale: 1
   skidRockLaunchSpeed: 6.2
   knockbackSmearPreset: {fileID: 11400000, guid: 9c7d2e5a4b1f4803a6e8d3c9f2b14750, type: 2}

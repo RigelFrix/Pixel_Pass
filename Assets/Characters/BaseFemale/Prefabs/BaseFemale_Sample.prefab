@@ -45,7 +45,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 8a0222a3fcb7f6d448b0ef7cd2871fad, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::Niko.Character.NikoContactShadow
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Character.CharacterContactShadow
   shadowMaterial: {fileID: 2100000, guid: 6618c7c4e8719ce42b0f4cfa5d24cd4f, type: 2}
   baseDiameter: 1.28
   groundOffset: 0.035

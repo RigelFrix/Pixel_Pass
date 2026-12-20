@@ -1,6 +1,6 @@
 using UnityEngine;
 
-namespace Niko.Island
+namespace EtherealStar.World.Island
 {
     /// <summary>
     /// Exact 1:1 C# port of RigelFrix.github.io's world-map.js + world-ground.js terrain layout,

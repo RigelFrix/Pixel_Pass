@@ -59,8 +59,8 @@ float4 _ImpactProcSpatial;
 float4 _ImpactProcSpaceDir;
 
 // Vefects Overview (Pass 2, Stage 7) & Hybrid (Pass 1, Stage 6) shared uniforms:
-//   Stage 7: ParamsA = (warpStrength, ringAmplitude, ringSpikes, zapIntensity), ParamsB = (chromaSplit, domeGlow, worldContrast, 0)
-//   Stage 6 Hybrid: ParamsA = (charStreakWarp, fineSize, chunkySize, charStreakChroma), ParamsB = (afterglow, sceneReadability, 0, 1)
+//   Stage 7: ParamsA = (warpStrength, ringAmplitude, ringSpikes, zapIntensity), ParamsB = (chromaSplit, domeGlow, worldContrast, dirBlurCohesion)
+//   Stage 6 Hybrid: ParamsA = (charStreakWarp, fineSize, chunkySize, charStreakChroma), ParamsB = (afterglow, sceneReadability, dirBlurCohesion, 1)
 float4 _ImpactVefectsParamsA;
 float4 _ImpactVefectsParamsB;
 float4 _ImpactVefectsZapColor;
@@ -389,6 +389,106 @@ float3 SiCompositeAnimeSubject(float3 fieldColor, float2 uv, float3 inkCol, floa
     return inkCol;
 }
 
+// Interleaved Gradient Noise (Jorge Jimenez) for silky, zero-banding directional motion blur taps.
+float SiDirectionalIGN(float2 uv, float seed)
+{
+    float2 px = uv * max(_ImpactSilhouetteTexel.zw, float2(640.0, 360.0)) + float2(seed * 19.7, seed * 37.3);
+    return frac(52.9829189 * frac(dot(px, float2(0.06711056, 0.00583715))));
+}
+
+// 10-tap IGN-jittered punch-axis directional motion blur.
+// Positive oneSidedBias gathers preferentially along +blurVecUV so features streak cleanly backward
+// toward the impact origin (-punchDir), matching Stylized/Knockback Motion Blur 1:1.
+float3 SiSampleDirectionalMotionBlur(
+    float2 baseUV,
+    float2 blurVecUV,
+    float oneSidedBias,
+    float seed,
+    float chromaRatio)
+{
+    float3 result = SAMPLE_TEXTURE2D_X_LOD(_SourceTexture, sampler_LinearClamp, baseUV, 0).rgb;
+    float spanLen = length(blurVecUV);
+    if (spanLen > 0.00025)
+    {
+        // Clamp max UV streak reach safely so extreme close-ups stay readable
+        const float maxBlurUV = 0.095;
+        if (spanLen > maxBlurUV)
+        {
+            blurVecUV *= (maxBlurUV / spanLen);
+        }
+
+        float jitter = SiDirectionalIGN(baseUV, seed);
+        float bias = clamp(oneSidedBias, -1.0, 1.0);
+        // Asymmetric tap window: at bias=+0.78 -> t in [-0.10 .. +1.12]; at bias=0 -> t in [-0.55 .. +0.55]
+        float tMin = lerp(-0.55, -0.10, saturate(bias)) - saturate(-bias) * 0.45;
+        float tMax = lerp(0.55, 1.12, saturate(bias)) - saturate(-bias) * 0.45;
+
+        const int DIR_TAPS = 10;
+        float3 accum = float3(0.0, 0.0, 0.0);
+        float weightSum = 0.0;
+
+        UNITY_UNROLL
+        for (int i = 0; i < DIR_TAPS; i++)
+        {
+            float fracPos = ((float)i + jitter) / (float)DIR_TAPS;
+            float t = lerp(tMin, tMax, fracPos);
+            float2 tapUV = ScreenImpactMirrorUV(baseUV + blurVecUV * t);
+            // Velocity-shutter kernel: crisp anchor near t=0 with smooth elongated directional trail
+            float w = exp(-1.55 * abs(t));
+            accum += SAMPLE_TEXTURE2D_X_LOD(_SourceTexture, sampler_LinearClamp, tapUV, 0).rgb * w;
+            weightSum += w;
+        }
+
+        float3 blurred = accum / max(weightSum, 1e-4);
+
+        if (chromaRatio > 0.005)
+        {
+            float2 cOff = blurVecUV * (0.28 * saturate(chromaRatio));
+            float rS = SAMPLE_TEXTURE2D_X_LOD(_SourceTexture, sampler_LinearClamp, ScreenImpactMirrorUV(baseUV + cOff), 0).r;
+            float bS = SAMPLE_TEXTURE2D_X_LOD(_SourceTexture, sampler_LinearClamp, ScreenImpactMirrorUV(baseUV - cOff), 0).b;
+            blurred = lerp(blurred, float3(rS, blurred.g, bS), saturate(chromaRatio * 0.55));
+        }
+
+        result = blurred;
+    }
+
+    return result;
+}
+
+// Lightweight 6-tap IGN directional background streak sampler for Beat 2A/2B impact frames.
+float3 SiSampleDirectionalSceneStreak(float2 baseUV, float2 blurVecUV, float seed)
+{
+    float3 result = SAMPLE_TEXTURE2D_X_LOD(_SourceTexture, sampler_LinearClamp, baseUV, 0).rgb;
+    float spanLen = length(blurVecUV);
+    if (spanLen > 0.0003)
+    {
+        const float maxBgUV = 0.068;
+        if (spanLen > maxBgUV)
+        {
+            blurVecUV *= (maxBgUV / spanLen);
+        }
+
+        float jitter = SiDirectionalIGN(baseUV, seed);
+        const int BG_TAPS = 6;
+        float3 accum = float3(0.0, 0.0, 0.0);
+        float wSum = 0.0;
+
+        UNITY_UNROLL
+        for (int i = 0; i < BG_TAPS; i++)
+        {
+            float t = (((float)i + jitter) / (float)BG_TAPS - 0.35) * 1.15;
+            float2 tapUV = ScreenImpactMirrorUV(baseUV + blurVecUV * t);
+            float w = exp(-1.20 * abs(t));
+            accum += SAMPLE_TEXTURE2D_X_LOD(_SourceTexture, sampler_LinearClamp, tapUV, 0).rgb * w;
+            wSum += w;
+        }
+
+        result = accum / max(wSum, 1e-4);
+    }
+
+    return result;
+}
+
 // =============================================================================
 // PASS 1: ORIGINAL STAGE 6 PROCEDURAL KINETIC INK FRACTURE (PRESERVED VERBATIM)
 //         + UNIFIED HYBRID MODE (VEFECTS READABILITY + CHARACTER STREAKS)
@@ -480,7 +580,12 @@ float3 ScreenImpactEvaluateProceduralAnime(float2 uv, float3 identityRgb)
     float sweepStart = 0.445 + (SiHash21(float2(seed, 11.7)) - 0.5) * 0.025 * variation;
     float sweepEnd = 0.685;
 
-    // 1. Live UV kinetic distortion: inward compression pinch -> outward shockwave ripple
+    float2 dirUV = float2(dir.x / aspect, dir.y);
+    float dirBlurStrength = max(0.0, _ImpactAnimeDir.z);
+    float dirBlurCohesion = clamp(_ImpactVefectsParamsB.z, 0.0, 1.5);
+    float dirBiasNorm = saturate(dirBlurCohesion);
+
+    // 1. Live UV kinetic distortion: directional punch compression snap -> shockwave ripple + launch surge
     float2 warpedUV = uv;
     float shockWaveR = 0.0;
     float shockRingBand = 0.0;
@@ -489,9 +594,12 @@ float3 ScreenImpactEvaluateProceduralAnime(float2 uv, float3 identityRgb)
         if (u < cutStart)
         {
             float pIn = saturate(u / max(0.01, cutStart));
-            float pinch = sin(pIn * 3.14159265) * distortStr * 0.85 * intensity * exp(-rad * 3.4);
+            float pinchEnv = sin(pIn * 3.14159265) * distortStr * intensity;
+            float pinch = pinchEnv * 0.72 * exp(-rad * 3.4);
             float2 pullVec = rad > 1e-4 ? (delta / rad) : float2(0.0, 0.0);
-            warpedUV = ScreenImpactMirrorUV(uv + float2(pullVec.x / aspect, pullVec.y) * pinch);
+            // Directional impact compression snap pulls imagery along the actual punch vector
+            float dirPullAmp = pinchEnv * 0.85 * dirBlurCohesion * exp(-rad * 2.1) * smoothstep(-0.35, 0.25, fwd);
+            warpedUV = ScreenImpactMirrorUV(uv + float2(pullVec.x / aspect, pullVec.y) * pinch + dirUV * dirPullAmp);
         }
         else
         {
@@ -503,40 +611,17 @@ float3 ScreenImpactEvaluateProceduralAnime(float2 uv, float3 identityRgb)
             float ringWobble = (SiAnimeAngularSpikes(ang, 5.5, seed * 3.7 + wT * 1.4) - 0.5) * 0.045;
             shockRingBand = exp(-((ringDelta + ringWobble) * (ringDelta + ringWobble)) / 0.0038) * (1.0 - wT);
             float2 pushVec = rad > 1e-4 ? (delta / rad) : dir;
-            float pushAmp = shockRingBand * distortStr * 1.35 * intensity;
-            warpedUV = ScreenImpactMirrorUV(uv - float2(pushVec.x / aspect, pushVec.y) * pushAmp);
-        }
-    }
-
-    // Sample base live 3D color (with directional snap-back velocity blur + subtle chromatic split on return)
-    float3 liveCol = SAMPLE_TEXTURE2D_X_LOD(_SourceTexture, sampler_LinearClamp, warpedUV, 0).rgb;
-    if (u >= sweepStart)
-    {
-        float relU = saturate((u - sweepStart) / max(0.05, 1.0 - sweepStart));
-        float relDecay = 1.0 - relU;
-        float blurAmt = max(0.0, _ImpactAnimeDir.z) * (relDecay * relDecay) * lerp(0.85, 1.25, saturate(intensity - 0.5));
-        if (blurAmt > 0.0002)
-        {
-            float2 radialOut = uv - epicenter;
-            float2 blurVec = radialOut * (blurAmt * 1.85) + float2(dir.x / aspect, dir.y) * (blurAmt * 0.80);
-            float3 accum = liveCol * 0.28;
-            accum += SAMPLE_TEXTURE2D_X_LOD(_SourceTexture, sampler_LinearClamp, ScreenImpactMirrorUV(warpedUV - blurVec * 0.35), 0).rgb * 0.22;
-            accum += SAMPLE_TEXTURE2D_X_LOD(_SourceTexture, sampler_LinearClamp, ScreenImpactMirrorUV(warpedUV + blurVec * 0.35), 0).rgb * 0.18;
-            accum += SAMPLE_TEXTURE2D_X_LOD(_SourceTexture, sampler_LinearClamp, ScreenImpactMirrorUV(warpedUV - blurVec * 0.78), 0).rgb * 0.14;
-            accum += SAMPLE_TEXTURE2D_X_LOD(_SourceTexture, sampler_LinearClamp, ScreenImpactMirrorUV(warpedUV + blurVec * 0.78), 0).rgb * 0.10;
-            accum += SAMPLE_TEXTURE2D_X_LOD(_SourceTexture, sampler_LinearClamp, ScreenImpactMirrorUV(warpedUV - blurVec * 1.20), 0).rgb * 0.08;
-
-            float2 chromaOff = float2(dir.x / aspect, dir.y) * (blurAmt * 0.32 * relDecay);
-            float rSplit = SAMPLE_TEXTURE2D_X_LOD(_SourceTexture, sampler_LinearClamp, ScreenImpactMirrorUV(warpedUV + chromaOff), 0).r;
-            float bSplit = SAMPLE_TEXTURE2D_X_LOD(_SourceTexture, sampler_LinearClamp, ScreenImpactMirrorUV(warpedUV - chromaOff), 0).b;
-            liveCol = lerp(accum, float3(rSplit, accum.g, bSplit), 0.42 * relDecay);
+            float pushAmp = shockRingBand * distortStr * 1.25 * intensity;
+            // Subtle directional knockback surge pushes the downrange shock corridor along +punchDir
+            float corridorBand = smoothstep(-0.12, 0.22, fwd) * exp(-abs(side) * 2.6);
+            float launchPush = (1.0 - wT) * (1.0 - wT) * distortStr * 0.72 * dirBlurCohesion * corridorBand * intensity;
+            warpedUV = ScreenImpactMirrorUV(uv - float2(pushVec.x / aspect, pushVec.y) * pushAmp - dirUV * launchPush);
         }
     }
 
     // 2. Dual-actor silhouette sampling (Attacker = R, Target = G, NdotV = B)
-    //    When animeCharStreakWarp > 0 (Hybrid preset), applies Vefects polar blue-noise radial tearing
-    //    and readable Vefects-style inverted characters & live scene
-    //    while preserving the pure Original Anime path verbatim at 0!
+    //    Evaluated BEFORE base directional motion blur so Niko stays razor-sharp while the struck
+    //    target & knockback corridor receive punch-aligned directional launch blur!
     float charStreakWarp = clamp(_ImpactVefectsParamsA.x, 0.0, 0.12);
     float charFineSize   = _ImpactVefectsParamsA.y > 0.05 ? _ImpactVefectsParamsA.y : 1.05;
     float charChunkySize = _ImpactVefectsParamsA.z > 0.05 ? _ImpactVefectsParamsA.z : 0.30;
@@ -548,12 +633,13 @@ float3 ScreenImpactEvaluateProceduralAnime(float2 uv, float3 identityRgb)
 
     float shudderPhase = max(0.0, u - 0.035);
     float shudderWave = sin(shudderPhase * 105.0 + seed * 13.7) * exp(-shudderPhase * 6.2);
-    float recoilPush = sin(saturate(shudderPhase / 0.34) * 3.14159265) * 0.011;
+    float recoilPush = sin(saturate(shudderPhase / 0.38) * 3.14159265) * (0.011 + 0.008 * dirBiasNorm);
     float shudderMag = (shudderWave * 0.012 + recoilPush) * intensity * targetEmphasis * step(0.035, u) * (1.0 - smoothstep(0.46, 0.68, u));
-    float2 targetBaseUV = saturate(uv - float2(dir.x / aspect, dir.y) * shudderMag);
+    float2 targetBaseUV = saturate(uv - dirUV * shudderMag);
     float2 attackerSampleUV = uv;
     float2 targetSampleUV = targetBaseUV;
     float2 charWarpUVOffset = float2(0.0, 0.0);
+    float2 targetCharWarpUVOffset = float2(0.0, 0.0);
     float streakDetailLine = 0.0;
 
     if (charStreakWarp > 0.0005)
@@ -584,21 +670,33 @@ float3 ScreenImpactEvaluateProceduralAnime(float2 uv, float3 identityRgb)
                                                    rad * 0.012 - animT * 0.13));
         float2 sNoiseB = SiSampleNoiseLodXY(float2(ang01 * (charNoiseSize * 2.60) + seed * 0.19 - animT * 0.08,
                                                    rad * 0.025 + animT * 0.09));
+        // Punch-axis longitudinal streak noise so torn target silhouettes whip strongly along the launch vector!
+        float2 dNoise = SiSampleNoiseLodXY(float2(side * (charNoiseSize * 3.8) + seed * 0.23,
+                                                  fwd * 0.12 - animT * 0.55));
 
         float radPull = (sNoiseA.x - 0.5) * 1.50 + (sNoiseB.x - 0.5) * 0.54;
         float tanZig  = (sNoiseA.y - 0.5) * 0.36 + (sNoiseB.y - 0.5) * 0.16;
         float radialGate = saturate(1.0 - rad / 1.95) * smoothstep(0.010, 0.065, rad);
         float effCharWarp = charStreakWarp * charWarpAmp * radialGate * lerp(0.88, 1.24, saturate(intensity - 0.5));
-        float2 charWarpDelta = (radialDir * radPull + tangDir * tanZig) * effCharWarp;
-        charWarpUVOffset = float2(charWarpDelta.x / aspect, charWarpDelta.y);
 
-        // High-frequency radial ink scratch detail along the stretched filaments
-        streakDetailLine = smoothstep(0.58, 0.78, sNoiseB.y);
+        float2 radialWarpDelta = (radialDir * radPull + tangDir * tanZig) * effCharWarp;
+        // Directional streak bias: blends cleanly into punch/knockback axis (stronger on struck target launch!)
+        float dirStreakSigned = ((dNoise.x - 0.32) * 1.55 + (sNoiseB.x - 0.5) * 0.45);
+        float2 dirWarpDelta = (dir * dirStreakSigned + perp * ((dNoise.y - 0.5) * 0.18)) * effCharWarp;
+
+        float2 atkWarpDelta = lerp(radialWarpDelta, dirWarpDelta, 0.26 * dirBiasNorm);
+        float2 tgtWarpDelta = lerp(radialWarpDelta, dirWarpDelta * 1.22, 0.54 * dirBiasNorm);
+
+        charWarpUVOffset = float2(atkWarpDelta.x / aspect, atkWarpDelta.y);
+        targetCharWarpUVOffset = float2(tgtWarpDelta.x / aspect, tgtWarpDelta.y);
+
+        // High-frequency directional + radial ink scratch detail along stretched filaments
+        streakDetailLine = smoothstep(0.56, 0.78, lerp(sNoiseB.y, dNoise.y, 0.42 * dirBiasNorm));
 
         if (useCharStreaks)
         {
-            attackerSampleUV = ScreenImpactMirrorUV(uv + charWarpUVOffset * 0.88);
-            targetSampleUV = ScreenImpactMirrorUV(targetBaseUV + charWarpUVOffset * 1.15);
+            attackerSampleUV = ScreenImpactMirrorUV(uv + charWarpUVOffset * 0.84);
+            targetSampleUV = ScreenImpactMirrorUV(targetBaseUV + targetCharWarpUVOffset * 1.15);
         }
     }
 
@@ -613,14 +711,61 @@ float3 ScreenImpactEvaluateProceduralAnime(float2 uv, float3 identityRgb)
     float attackerFresnel = saturate(1.0 - saturate(actorRaw.b));
     float targetFresnel = saturate(1.0 - saturate(targetRaw.b));
 
-    float atkStreakOnly = useCharStreaks ? saturate(isAttacker - step(0.5, unwarpedRaw.r)) : 0.0;
-    float tgtStreakOnly = useCharStreaks ? saturate(isTarget - step(0.5, unwarpedRaw.g)) : 0.0;
+    float unwarpedAttacker = step(0.5, unwarpedRaw.r);
+    float unwarpedTarget = step(0.5, unwarpedRaw.g);
+    float atkStreakOnly = useCharStreaks ? saturate(isAttacker - unwarpedAttacker) : 0.0;
+    float tgtStreakOnly = useCharStreaks ? saturate(isTarget - unwarpedTarget) : 0.0;
 
-    // Whisper-thin electric cyan chromatic micro-glint along the outer radial tips of streaked silhouettes
+    // Sample base live 3D color with COHESIVE PUNCH-VECTOR DIRECTIONAL MOTION BLUR:
+    //   - Phase 1 (Contact Snap): tight forward punch-axis blur pulling into collision while protecting Niko.
+    //   - Phase 3 (Release Wipe -> Target Launch): silky 10-tap IGN one-sided directional launch blur
+    //     aligned strictly along +dirUV (smearing backward toward contact, matching Knockback Motion Blur 1:1!),
+    //     protecting Niko's crisp pose while launching the Boss and knockback corridor cleanly into gameplay!
+    float3 liveCol = SAMPLE_TEXTURE2D_X_LOD(_SourceTexture, sampler_LinearClamp, warpedUV, 0).rgb;
+    if (u < cutStart && dirBlurStrength > 0.0002 && dirBlurCohesion > 0.01)
+    {
+        float pIn = saturate(u / max(0.01, cutStart));
+        float contactBlurAmt = dirBlurStrength * 0.56 * dirBlurCohesion * pow(pIn, 1.15) * lerp(0.88, 1.22, saturate(intensity - 0.5));
+        float corridorFocus = lerp(0.45, 1.25, smoothstep(-0.22, 0.20, fwd) * exp(-abs(side) * 2.4));
+        // Keep Niko sharp during fist contact while streaking background & struck target edge along punch vector
+        float atkGuard = lerp(1.0, 0.16, unwarpedAttacker);
+        float2 snapBlurVec = dirUV * (contactBlurAmt * corridorFocus * atkGuard);
+        liveCol = SiSampleDirectionalMotionBlur(warpedUV, snapBlurVec, -0.55, seed + u * 19.0, 0.16 * pIn);
+    }
+    else if (u >= sweepStart && dirBlurStrength > 0.0002)
+    {
+        float relU = saturate((u - sweepStart) / max(0.05, 1.0 - sweepStart));
+        float relDecay = 1.0 - relU;
+        // Smooth launch curve: punchy right as Beat 2B wipes open, settling gracefully to 0.0 at u=1.0
+        float blurEnv = relDecay * relDecay * (1.0 + 0.36 * relU);
+        float blurAmt = dirBlurStrength * blurEnv * lerp(0.88, 1.26, saturate(intensity - 0.5));
+
+        // Spatial launch-corridor weighting:
+        //   - Strongest on the launching target & forward knockback path (+dir)
+        //   - Moderate coherent directional sweep across arena surroundings
+        //   - Tightly protected on Niko so Niko remains crisp and heroic in follow-through!
+        float downrangeFocus = smoothstep(-0.10, 0.18, fwd) * exp(-abs(side) * 1.95);
+        float nearTargetBoost = 1.0 - smoothstep(targetR * 0.85, targetR * 2.35 + 0.14, rT);
+        float corridorWeight = lerp(0.50, 1.38, saturate(max(downrangeFocus, nearTargetBoost * 1.12)));
+        float attackerProtect = lerp(1.0, 0.12, saturate(unwarpedAttacker + (1.0 - smoothstep(0.035, 0.095, rA)) * 0.65));
+        float spatialMul = lerp(1.0, corridorWeight * attackerProtect, saturate(0.45 + 0.55 * dirBiasNorm));
+
+        // Primarily punch/knockback direction (~88%) with only subtle peripheral radial convergence (~12%)
+        float2 radialHint = (uv - epicenter) * (0.16 * (1.0 - 0.35 * dirBiasNorm));
+        float2 launchBlurVec = (dirUV * lerp(0.92, 1.38, dirBiasNorm) + radialHint) * (blurAmt * spatialMul);
+        liveCol = SiSampleDirectionalMotionBlur(
+            warpedUV,
+            launchBlurVec,
+            lerp(0.25, 0.78, dirBiasNorm),
+            seed + u * 29.0,
+            0.24 * relDecay);
+    }
+
+    // Whisper-thin electric cyan chromatic micro-glint along the outer radial/directional tips of streaked silhouettes
     float actorChromaTip = 0.0;
     if (useCharStreaks && charStreakChroma > 0.01)
     {
-        float2 cOff = charWarpUVOffset * (0.18 * charStreakChroma);
+        float2 cOff = targetCharWarpUVOffset * (0.18 * charStreakChroma);
         float4 cR = SiSampleSilhouette(ScreenImpactMirrorUV(targetSampleUV + cOff));
         float4 cB = SiSampleSilhouette(ScreenImpactMirrorUV(targetSampleUV - cOff));
         float covR = max(step(0.5, cR.r), step(0.5, cR.g));
@@ -813,7 +958,9 @@ float3 ScreenImpactEvaluateProceduralAnime(float2 uv, float3 identityRgb)
             float sEase = 1.0 - invS * invS * invS * invS;
             float wipeBaseR = lerp(0.03, 1.85, sEase);
             float wipeJagged = (SiAnimeAngularSpikes(ang, 6.2, seed * 5.1 + sT * 2.2) - 0.35) * (0.24 * max(0.35, spikeAmp)) * (1.0 - sT * 0.55);
-            float wipeDist = length(float2(fwd * 0.78, side * 1.12));
+            // Elongate the organic wipe opening along +punchDir so release tears forward with the launched target!
+            float fwdWipeScale = fwd >= 0.0 ? lerp(0.78, 0.58, dirBiasNorm) : lerp(0.84, 0.96, dirBiasNorm);
+            float wipeDist = length(float2(fwd * fwdWipeScale, side * 1.14));
             float edgeR = wipeBaseR + wipeJagged;
             graphicMask = smoothstep(edgeR - 0.008, edgeR + 0.008, wipeDist);
             wipeRim = (1.0 - smoothstep(0.0, 0.034, abs(wipeDist - edgeR))) * (1.0 - sT * 0.65);
@@ -945,10 +1092,13 @@ float3 ScreenImpactEvaluateProceduralAnime(float2 uv, float3 identityRgb)
 
         if (useHybridReadability)
         {
-            // Vefects-readable warped high-contrast inverted scene canvas: preserves arena geometry,
-            // shadows, floor lines & depth underneath the Original Anime graphic fracture polarity!
-            float2 sceneWarpedUV = ScreenImpactMirrorUV(warpedUV + charWarpUVOffset * 0.48);
-            float3 sceneRgb = SAMPLE_TEXTURE2D_X_LOD(_SourceTexture, sampler_LinearClamp, sceneWarpedUV, 0).rgb;
+            // Vefects-readable warped high-contrast inverted scene canvas WITH punch-axis directional speed blur:
+            // arena geometry, shadows & floor lines streak parallel to +punchDir like a manga launch panel!
+            float2 sceneWarpedUV = ScreenImpactMirrorUV(warpedUV + charWarpUVOffset * 0.44);
+            float2 bgStreakVec = dirUV * (dirBlurStrength * lerp(0.0, 1.35, dirBlurCohesion) * lerp(0.85, 1.25, saturate(intensity - 0.5)));
+            float3 sceneRgb = dirBlurCohesion > 0.02
+                ? SiSampleDirectionalSceneStreak(sceneWarpedUV, bgStreakVec, seed + flipped * 13.1)
+                : SAMPLE_TEXTURE2D_X_LOD(_SourceTexture, sampler_LinearClamp, sceneWarpedUV, 0).rgb;
             float sceneLuma = dot(sceneRgb, float3(0.299, 0.587, 0.114));
 
             float2 envStep = _ImpactSilhouetteTexel.xy * 4.5;
@@ -965,14 +1115,15 @@ float3 ScreenImpactEvaluateProceduralAnime(float2 uv, float3 identityRgb)
             if (isBwBeat)
             {
                 // Brief stark high-contrast Black & White impact beat (flipStart .. sweepStart):
-                // pure ink & pure paper punch so the eye reads the graphic impact, fractures & silhouettes
-                // instantaneously while arena edges & shadows remain etched in crisp 2-tone manga B&W!
+                // pure ink & paper etched with parallel directional speed-streak lines along +punchDir!
                 float bwPaperInk = saturate(max(smoothstep(0.24, 0.58, envEdge) * 0.94,
                                                 (1.0 - smoothstep(0.14, 0.34, sceneLuma)) * 0.96));
                 float bwInkEdge = saturate(max(smoothstep(0.26, 0.62, envEdge) * 0.90,
                                                smoothstep(0.76, 0.94, sceneLuma) * 0.72));
-                float3 bwLightScene = lerp(paperCol, inkCol, bwPaperInk);
-                float3 bwDarkScene = lerp(inkCol, paperCol, bwInkEdge);
+                float dirHatchN = SiValueNoise(float2(side * 68.0 + seed * 17.3, fwd * 2.8 - gT * 8.5));
+                float dirHatchMask = smoothstep(0.76, 0.92, dirHatchN) * smoothstep(-0.28, 0.24, fwd) * dirBiasNorm * 0.65;
+                float3 bwLightScene = lerp(paperCol, inkCol, saturate(max(bwPaperInk, dirHatchMask * 0.75)));
+                float3 bwDarkScene = lerp(inkCol, paperCol, saturate(max(bwInkEdge, dirHatchMask * 0.72)));
                 readableField = lerp(bwLightScene, bwDarkScene, pixelIsDark);
                 gCol = lerp(gCol, readableField, saturate(sceneReadability * 0.92));
                 overlayOp = lerp(1.0, 0.88, sceneReadability);
@@ -1356,6 +1507,8 @@ float3 ScreenImpactEvaluateVefectsOverview(float2 uv, float3 identityRgb)
     float chromaSplit  = clamp(_ImpactVefectsParamsB.x, 0.0, 1.2);
     float domeGlowInt  = clamp(_ImpactVefectsParamsB.y, 0.0, 2.0);
     float worldContrast = clamp(_ImpactVefectsParamsB.z, 1.0, 14.0);
+    float vefectsDirBlurCohesion = clamp(_ImpactVefectsParamsB.w, 0.0, 1.5);
+    float vefectsBlurStrength = max(0.0, _ImpactAnimeDir.z);
 
     float3 pitchBlack = _ImpactAnimeInk.rgb;
     float3 starkWhite = _ImpactAnimePaper.rgb;
@@ -1405,12 +1558,13 @@ float3 ScreenImpactEvaluateVefectsOverview(float2 uv, float3 identityRgb)
     float2 warpNoiseB = SiSampleNoiseLodXY(float2(ang01 * (noiseSizeX * 2.55) + seed * 0.19 - animT * 0.08,
                                                   rad * 0.026 + animT * 0.09));
 
-    // Strongly radial displacement with controlled angular zigzag kinks
+    // Strongly radial displacement with subtle punch-axis directional momentum lean
     float radPull = ((warpNoiseA.x - 0.5) * 1.48 + (warpNoiseB.x - 0.5) * 0.52);
     float tanZig  = ((warpNoiseA.y - 0.5) * 0.38 + (warpNoiseB.y - 0.5) * 0.18);
     float radialGate = saturate(1.0 - rad / 1.95) * smoothstep(0.012, 0.075, rad);
     float effWarp = warpStrength * warpBeatAmp * radialGate * lerp(0.88, 1.24, saturate(intensity - 0.5));
-    float2 warpDelta = (radialDir * radPull + tangDir * tanZig) * effWarp;
+    float2 biasedAxis = normalize(lerp(radialDir, dir, 0.24 * saturate(vefectsDirBlurCohesion)));
+    float2 warpDelta = (biasedAxis * radPull + tangDir * tanZig) * effWarp;
 
     float2 warpedUV = ScreenImpactMirrorUV(uv + float2(warpDelta.x / aspect, warpDelta.y));
 
@@ -1515,8 +1669,21 @@ float3 ScreenImpactEvaluateVefectsOverview(float2 uv, float3 identityRgb)
     }
     else if (isBeat3 > 0.5)
     {
-        // BEAT 3 (f_0039): HARD FLIP BACK TO MOODY DARKENED LIVE 3D + FINE WHITE RADIAL SILHOUETTE SCRATCHES!
+        // BEAT 3 (f_0039): HARD FLIP BACK TO MOODY DARKENED LIVE 3D + PUNCH-ALIGNED DIRECTIONAL LAUNCH BLUR!
+        float2 dirUV = float2(dir.x / aspect, dir.y);
+        float rawAtk3 = hasActors > 0.5 ? step(0.5, SiSampleSilhouette(uv).r) : 0.0;
+        float rawTgt3 = hasActors > 0.5 ? step(0.5, SiSampleSilhouette(uv).g) : 0.0;
+        float rawUnwarped = max(rawAtk3, rawTgt3);
         float3 darkLive = warpedScene;
+        if (vefectsBlurStrength > 0.0002 && vefectsDirBlurCohesion > 0.01)
+        {
+            float fwd3 = dot(delta, dir);
+            float side3 = dot(delta, perp);
+            float corr3 = lerp(0.55, 1.32, smoothstep(-0.12, 0.22, fwd3) * exp(-abs(side3) * 2.0));
+            float atkProtect3 = lerp(1.0, 0.16, rawAtk3);
+            float2 b3Vec = dirUV * (vefectsBlurStrength * 1.15 * vefectsDirBlurCohesion * corr3 * atkProtect3);
+            darkLive = SiSampleDirectionalMotionBlur(warpedUV, b3Vec, 0.72, seed + u * 21.0, 0.18);
+        }
         float dLuma = dot(darkLive, float3(0.299, 0.587, 0.114));
         float3 monoDark = lerp(darkLive, dLuma.xxx, 0.92);
         // Dramatic dark low-key arena look matching f_0039 (dark floor, readable bright actors/landmarks)
@@ -1524,7 +1691,6 @@ float3 ScreenImpactEvaluateVefectsOverview(float2 uv, float3 identityRgb)
         col = gradedDark;
 
         // Bright high-contrast live actors with crisp fine white radial needle-scratches ripping off their edges
-        float rawUnwarped = hasActors > 0.5 ? max(step(0.5, SiSampleSilhouette(uv).r), step(0.5, SiSampleSilhouette(uv).g)) : 0.0;
         float edgeScratch = saturate(anyActor - rawUnwarped);
         if (rawUnwarped > 0.5)
         {
@@ -1536,16 +1702,30 @@ float3 ScreenImpactEvaluateVefectsOverview(float2 uv, float3 identityRgb)
     }
     else
     {
-        // BEAT 4 (f_0040): CLEAN RELEASE — live 3D color returns while delicate radial scratches decay to 0!
+        // BEAT 4 (f_0040): CLEAN RELEASE — live 3D color returns with decaying punch-vector directional blur!
         float b4T = saturate((u - 0.870) / 0.130);
+        float b4Decay = 1.0 - b4T;
         float desatAmt = (1.0 - smoothstep(0.0, 0.85, b4T)) * 0.82;
+        float rawAtk4 = hasActors > 0.5 ? step(0.5, SiSampleSilhouette(uv).r) : 0.0;
+        float rawTgt4 = hasActors > 0.5 ? step(0.5, SiSampleSilhouette(uv).g) : 0.0;
+        float rawUnwarped4 = max(rawAtk4, rawTgt4);
+
         float3 wLive = lerp(warpedScene, liveBase, smoothstep(0.20, 0.95, b4T));
+        if (vefectsBlurStrength > 0.0002 && vefectsDirBlurCohesion > 0.01)
+        {
+            float2 dirUV = float2(dir.x / aspect, dir.y);
+            float fwd4 = dot(delta, dir);
+            float side4 = dot(delta, perp);
+            float corr4 = lerp(0.48, 1.28, smoothstep(-0.12, 0.22, fwd4) * exp(-abs(side4) * 2.0));
+            float atkProtect4 = lerp(1.0, 0.14, rawAtk4);
+            float2 b4Vec = dirUV * (vefectsBlurStrength * 1.05 * vefectsDirBlurCohesion * (b4Decay * b4Decay) * corr4 * atkProtect4);
+            wLive = SiSampleDirectionalMotionBlur(lerp(warpedUV, uv, b4T), b4Vec, 0.78, seed + u * 27.0, 0.16 * b4Decay);
+        }
         float l4 = dot(wLive, float3(0.299, 0.587, 0.114));
         col = lerp(wLive, l4.xxx, desatAmt);
 
         // Residual fine radial edge scratches on actor silhouettes fading smoothly away
-        float rawUnwarped4 = hasActors > 0.5 ? max(step(0.5, SiSampleSilhouette(uv).r), step(0.5, SiSampleSilhouette(uv).g)) : 0.0;
-        float edgeScratch4 = saturate(anyActor - rawUnwarped4) * (1.0 - b4T);
+        float edgeScratch4 = saturate(anyActor - rawUnwarped4) * b4Decay;
         col = lerp(col, starkWhite, edgeScratch4 * 0.55);
     }
 
@@ -1718,15 +1898,10 @@ float3 ScreenImpactEvaluateAnimeImpact(float2 uv, float3 identityRgb)
 
         if (blurAmt > 0.0002)
         {
-            float2 toOut = (uv - epicenter);
-            float2 blurVec = toOut * blurAmt * 2.2 + float2(dir.x / aspect, dir.y) * (blurAmt * 0.45);
-            float3 accum = identityRgb * 0.28;
-            accum += SAMPLE_TEXTURE2D_X(_SourceTexture, sampler_LinearClamp, ScreenImpactMirrorUV(uv - blurVec * 0.35)).rgb * 0.22;
-            accum += SAMPLE_TEXTURE2D_X(_SourceTexture, sampler_LinearClamp, ScreenImpactMirrorUV(uv + blurVec * 0.35)).rgb * 0.18;
-            accum += SAMPLE_TEXTURE2D_X(_SourceTexture, sampler_LinearClamp, ScreenImpactMirrorUV(uv - blurVec * 0.75)).rgb * 0.14;
-            accum += SAMPLE_TEXTURE2D_X(_SourceTexture, sampler_LinearClamp, ScreenImpactMirrorUV(uv + blurVec * 0.75)).rgb * 0.10;
-            accum += SAMPLE_TEXTURE2D_X(_SourceTexture, sampler_LinearClamp, ScreenImpactMirrorUV(uv - blurVec * 1.15)).rgb * 0.08;
-            col = accum;
+            float2 dirUV = float2(dir.x / aspect, dir.y);
+            float2 radialHint = (uv - epicenter) * 0.18;
+            float2 blurVec = (dirUV * 1.25 + radialHint) * blurAmt;
+            col = SiSampleDirectionalMotionBlur(uv, blurVec, 0.72, stepNorm * 17.3, 0.20 * decay);
         }
 
         float coreBloom = exp(-rad * 3.1) * (decay * decay * decay) * 0.62;

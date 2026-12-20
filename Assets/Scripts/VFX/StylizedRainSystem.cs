@@ -1,8 +1,9 @@
-using Stylized.Lighting;
+using EtherealStar.Lighting;
 using UnityEngine;
 using UnityEngine.Rendering;
+using EtherealStar.CameraRig;
 
-namespace Stylized.Vfx
+namespace EtherealStar.Vfx
 {
     /// <summary>
     /// Streamlined 100% GPU-procedural rain streak renderer + lightweight ground splashes.
@@ -14,7 +15,7 @@ namespace Stylized.Vfx
     /// - Zero draw calls and zero CPU work when rain < 0.03.
     /// </summary>
     [DisallowMultipleComponent]
-    [AddComponentMenu("Stylized/Weather Rain System")]
+    [AddComponentMenu("Ethereal Star/VFX/Weather Rain System")]
     public sealed class StylizedRainSystem : MonoBehaviour
     {
         private const int MaxDropsCap = 1200;

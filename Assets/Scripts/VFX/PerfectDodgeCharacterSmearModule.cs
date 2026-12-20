@@ -1,8 +1,9 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
+using EtherealStar.Locomotion;
 
-namespace Stylized.Vfx
+namespace EtherealStar.Vfx
 {
     /// <summary>
     /// Zero-GC live character smear module implementing <see cref="IPerfectDodgeVfxModule"/>.

@@ -1,7 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-namespace Niko.Boss
+namespace EtherealStar.Boss
 {
     public struct ColossusBossPose
     {

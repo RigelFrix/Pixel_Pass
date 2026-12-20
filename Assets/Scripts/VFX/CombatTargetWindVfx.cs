@@ -1,8 +1,8 @@
-using Niko.Combat;
+using EtherealStar.Combat;
 using UnityEngine;
 using UnityEngine.Rendering;
 
-namespace Stylized.Vfx
+namespace EtherealStar.Vfx
 {
     /// <summary>
     /// Zero-GC pooled target-reactive wind lines that visualize the violent displacement of air

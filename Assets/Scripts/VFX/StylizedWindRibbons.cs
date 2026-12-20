@@ -1,10 +1,12 @@
-using Niko.Character;
-using Niko.Locomotion;
-using Stylized.Lighting;
+using EtherealStar.Character;
+using EtherealStar.Locomotion;
+using EtherealStar.Lighting;
 using UnityEngine;
 using UnityEngine.Rendering;
+using EtherealStar.CameraRig;
+using EtherealStar.Diagnostics;
 
-namespace Stylized.Vfx
+namespace EtherealStar.Vfx
 {
     /// <summary>
     /// Shared snapshot of environmental wind and decaying aerial dodge air displacement used by
@@ -62,7 +64,7 @@ namespace Stylized.Vfx
     /// </summary>
     [DisallowMultipleComponent]
     [DefaultExecutionOrder(225)]
-    [AddComponentMenu("Stylized/Ambient Wind Ribbons")]
+    [AddComponentMenu("Ethereal Star/VFX/Ambient Wind Ribbons")]
     public sealed class StylizedWindRibbons : MonoBehaviour
     {
         private const int Points = 80;
@@ -169,8 +171,8 @@ namespace Stylized.Vfx
 
         private Material runtimeMaterial;
         private Camera cachedMainCamera;
-        private NikoLocomotionController cachedLocomotion;
-        private NikoRigController cachedRig;
+        private CharacterLocomotionController cachedLocomotion;
+        private CharacterRigController cachedRig;
         private float spawnWait = 0.6f;
 
         private Vector3 prevActorPos;
@@ -440,7 +442,7 @@ namespace Stylized.Vfx
         /// should progressively draw silhouette-anchored world-space wind formations.
         /// Strictly rejects grounded Perfect Dodges, ordinary movement, and non-dodge jumps/falls.
         /// </summary>
-        public static bool IsPerfectDashState(NikoLocoState state, out bool isAirborne)
+        public static bool IsPerfectDashState(CharacterLocomotionState state, out bool isAirborne)
         {
             isAirborne = false;
             if (state == null) return false;
@@ -453,7 +455,7 @@ namespace Stylized.Vfx
 
             if (state.Rolling)
             {
-                bool activeAirCorkscrew = state.RollAirCorkscrew && state.RollAirCorkscrewStage != NikoAirCorkscrewStage.Land;
+                bool activeAirCorkscrew = state.RollAirCorkscrew && state.RollAirCorkscrewStage != AirCorkscrewStage.Land;
                 bool activeAirFlip = state.RollBranchedFlip && !state.RollFlipLandFxFired;
                 bool activeAirPerfectJump = state.RollPerfectJump && !state.RollFlipLandFxFired;
                 bool activeAirFollowUp = state.RollIsPerfectFollowUp && state.Airborne;
@@ -464,7 +466,7 @@ namespace Stylized.Vfx
                 }
             }
 
-            if (state.Dodging && state.DodgeIsPerfect && state.DodgeMode != NikoDodgeMode.CenterBlock && state.Airborne)
+            if (state.Dodging && state.DodgeIsPerfect && state.DodgeMode != DodgeMode.CenterBlock && state.Airborne)
             {
                 isAirborne = true;
                 return true;
@@ -481,7 +483,7 @@ namespace Stylized.Vfx
         /// faster aerial dodges scale up into <see cref="WindFormationTier.PerfectDash"/>.
         /// </summary>
         public static WindFormationTier ClassifyFormationTier(
-            NikoLocoState state,
+            CharacterLocomotionState state,
             float speed,
             float subtleAirMinSpeed,
             float highSpeedMin,
@@ -515,7 +517,7 @@ namespace Stylized.Vfx
             WindSilhouetteAnchor anchor,
             Vector3 actorPos,
             Vector3 moveDir,
-            NikoRigController rig = null)
+            CharacterRigController rig = null)
         {
             Vector3 fwd = moveDir.sqrMagnitude > 1e-4f ? moveDir.normalized : Vector3.forward;
             Vector3 refUp = Mathf.Abs(fwd.y) > 0.90f ? Vector3.right : Vector3.up;
@@ -598,7 +600,7 @@ namespace Stylized.Vfx
             };
         }
 
-        private static bool IsAirborneState(NikoLocoState s)
+        private static bool IsAirborneState(CharacterLocomotionState s)
         {
             return s.Airborne ||
                    s.Falling ||
@@ -808,7 +810,7 @@ namespace Stylized.Vfx
             WindFormationTier tier,
             bool airborne,
             float dt,
-            NikoRigController rig = null)
+            CharacterRigController rig = null)
         {
             EnsureInitialized();
             if (!enableRibbons || !enableJetWake || dt <= 1e-6f) return;
@@ -1039,7 +1041,7 @@ namespace Stylized.Vfx
                 smoothedHipsVel = Vector3.zero;
             }
 
-            NikoLocoState state = cachedLocomotion != null ? cachedLocomotion.State : null;
+            CharacterLocomotionState state = cachedLocomotion != null ? cachedLocomotion.State : null;
             bool isAerialDodge = IsPerfectDashState(state, out bool isAirborne);
             Vector3 effectiveVel = (isAerialDodge && smoothedHipsVel.sqrMagnitude > smoothedActorVel.sqrMagnitude)
                 ? smoothedHipsVel
@@ -1060,7 +1062,7 @@ namespace Stylized.Vfx
             float floorY,
             WindFormationTier tier,
             bool airborne,
-            NikoRigController rig)
+            CharacterRigController rig)
         {
             RibbonSlot slot = AcquireJetWakeSlot();
             if (slot == null) return;
@@ -1140,7 +1142,7 @@ namespace Stylized.Vfx
             float floorY,
             bool airborne,
             float dt,
-            NikoRigController rig)
+            CharacterRigController rig)
         {
             slot.DrawTime += dt;
             slot.FloorClampY = Mathf.Min(slot.FloorClampY, floorY + 0.16f);
@@ -1521,14 +1523,14 @@ namespace Stylized.Vfx
             {
                 if (cachedLocomotion == null)
                 {
-                    cachedLocomotion = focusTarget.GetComponent<NikoLocomotionController>()
-                        ?? focusTarget.GetComponentInParent<NikoLocomotionController>()
-                        ?? focusTarget.GetComponentInChildren<NikoLocomotionController>(true);
+                    cachedLocomotion = focusTarget.GetComponent<CharacterLocomotionController>()
+                        ?? focusTarget.GetComponentInParent<CharacterLocomotionController>()
+                        ?? focusTarget.GetComponentInChildren<CharacterLocomotionController>(true);
                 }
                 if (cachedRig == null)
                 {
                     Transform rigRoot = cachedLocomotion != null ? cachedLocomotion.transform : focusTarget;
-                    cachedRig = rigRoot.GetComponent<NikoRigController>() ?? rigRoot.GetComponentInChildren<NikoRigController>(true);
+                    cachedRig = rigRoot.GetComponent<CharacterRigController>() ?? rigRoot.GetComponentInChildren<CharacterRigController>(true);
                 }
                 return cachedLocomotion != null ? cachedLocomotion.transform : focusTarget;
             }
@@ -1536,34 +1538,34 @@ namespace Stylized.Vfx
             {
                 if (cachedRig == null)
                 {
-                    cachedRig = cachedLocomotion.GetComponent<NikoRigController>()
-                        ?? cachedLocomotion.GetComponentInChildren<NikoRigController>(true);
+                    cachedRig = cachedLocomotion.GetComponent<CharacterRigController>()
+                        ?? cachedLocomotion.GetComponentInChildren<CharacterRigController>(true);
                 }
                 return cachedLocomotion.transform;
             }
             if (GameCameraController.Active != null && GameCameraController.Active.FollowTarget != null)
             {
                 // FollowTarget often points to a child model pivot (e.g. Player/PlayerModel) while
-                // NikoLocomotionController lives on the parent Player root — walk parent/children so
+                // CharacterLocomotionController lives on the parent Player root — walk parent/children so
                 // aerial dodge state is always resolved cleanly.
                 Transform t = GameCameraController.Active.FollowTarget;
-                cachedLocomotion = t.GetComponent<NikoLocomotionController>()
-                    ?? t.GetComponentInParent<NikoLocomotionController>()
-                    ?? t.GetComponentInChildren<NikoLocomotionController>(true);
+                cachedLocomotion = t.GetComponent<CharacterLocomotionController>()
+                    ?? t.GetComponentInParent<CharacterLocomotionController>()
+                    ?? t.GetComponentInChildren<CharacterLocomotionController>(true);
                 if (cachedLocomotion == null)
                 {
-                    cachedLocomotion = FindAnyObjectByType<NikoLocomotionController>();
+                    cachedLocomotion = FindAnyObjectByType<CharacterLocomotionController>();
                 }
                 Transform rigRoot = cachedLocomotion != null ? cachedLocomotion.transform : t;
-                cachedRig = rigRoot.GetComponent<NikoRigController>()
-                    ?? rigRoot.GetComponentInChildren<NikoRigController>(true);
+                cachedRig = rigRoot.GetComponent<CharacterRigController>()
+                    ?? rigRoot.GetComponentInChildren<CharacterRigController>(true);
                 return cachedLocomotion != null ? cachedLocomotion.transform : t;
             }
-            cachedLocomotion = FindAnyObjectByType<NikoLocomotionController>();
+            cachedLocomotion = FindAnyObjectByType<CharacterLocomotionController>();
             if (cachedLocomotion != null)
             {
-                cachedRig = cachedLocomotion.GetComponent<NikoRigController>()
-                    ?? cachedLocomotion.GetComponentInChildren<NikoRigController>(true);
+                cachedRig = cachedLocomotion.GetComponent<CharacterRigController>()
+                    ?? cachedLocomotion.GetComponentInChildren<CharacterRigController>(true);
                 return cachedLocomotion.transform;
             }
             return null;

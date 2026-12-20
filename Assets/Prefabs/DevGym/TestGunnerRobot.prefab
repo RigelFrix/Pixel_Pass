@@ -569,7 +569,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: dcb1e8ca9824b5a418efd4b6ee1d7075, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::CameraTargetable
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.CameraRig.CameraTargetable
   focusPoint: {fileID: 0}
   focusOffset: {x: 0, y: 2.05, z: 0}
 --- !u!114 &7935666605823930853
@@ -583,7 +583,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: ea75052526b88df49b00deecb7130b17, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::Niko.DevGym.TestGunnerRobot
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.DevGym.TestGunnerRobot
   playerTarget: {fileID: 0}
   firingEnabled: 1
   toggleFiringKey: 102

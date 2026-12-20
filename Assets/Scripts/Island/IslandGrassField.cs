@@ -1,10 +1,10 @@
 using System;
 using System.Runtime.InteropServices;
-using Niko.Locomotion;
-using Stylized.Lighting;
+using EtherealStar.Locomotion;
+using EtherealStar.Lighting;
 using UnityEngine;
 
-namespace Niko.Island
+namespace EtherealStar.World.Island
 {
     /// <summary>
     /// High-performance 1:1 port of RigelFrix.github.io's world-island.js grass field:
@@ -15,7 +15,7 @@ namespace Niko.Island
     /// </summary>
     [ExecuteAlways]
     [DisallowMultipleComponent]
-    [AddComponentMenu("Niko/Island/Island Grass Field")]
+    [AddComponentMenu("Ethereal Star/Island/Island Grass Field")]
     public sealed class IslandGrassField : MonoBehaviour
     {
         [StructLayout(LayoutKind.Sequential)]
@@ -207,7 +207,7 @@ namespace Niko.Island
 
             if (trampleTarget == null)
             {
-                NikoLocomotionController loco = FindAnyObjectByType<NikoLocomotionController>();
+                CharacterLocomotionController loco = FindAnyObjectByType<CharacterLocomotionController>();
                 if (loco != null) trampleTarget = loco.transform;
             }
 
@@ -224,7 +224,7 @@ namespace Niko.Island
 
             if (trampleTarget == null)
             {
-                NikoLocomotionController loco = FindAnyObjectByType<NikoLocomotionController>();
+                CharacterLocomotionController loco = FindAnyObjectByType<CharacterLocomotionController>();
                 if (loco != null) trampleTarget = loco.transform;
             }
 

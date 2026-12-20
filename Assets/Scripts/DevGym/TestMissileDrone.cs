@@ -1,13 +1,15 @@
 using System;
 using System.Collections.Generic;
-using Niko.Character;
-using Niko.Combat;
-using Niko.Locomotion;
+using EtherealStar.Character;
+using EtherealStar.Combat;
+using EtherealStar.Locomotion;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.Rendering;
+using EtherealStar.CameraRig;
+using EtherealStar.Diagnostics;
 
-namespace Niko.DevGym
+namespace EtherealStar.DevGym
 {
     public enum TestDroneState
     {
@@ -24,7 +26,7 @@ namespace Niko.DevGym
     /// hurls the giant group of cubes at high speed directly onto the player model.
     /// </summary>
     [DisallowMultipleComponent]
-    [AddComponentMenu("Niko/Dev Gym/Test Missile Drone")]
+    [AddComponentMenu("Ethereal Star/Dev Gym/Test Missile Drone")]
     public sealed class TestMissileDrone : MonoBehaviour, ICameraCombatActor, IDodgeableThreat, ICounterableProjectileThreat, ICombatImpactReceiver
     {
         private sealed class TrackedMissile
@@ -38,7 +40,7 @@ namespace Niko.DevGym
         private static readonly Color CoreWindupColor = new(1.0f, 0.14f, 0.12f, 1f);
 
         [Header("Target & Activation")]
-        [Tooltip("Optional explicit player transform. Auto-resolves NikoLocomotionController or 'Player' tag at runtime.")]
+        [Tooltip("Optional explicit player transform. Auto-resolves CharacterLocomotionController or 'Player' tag at runtime.")]
         [SerializeField] private Transform playerTarget;
         [Tooltip("Enables or pauses throwing huge cube clusters (also toggleable in Play Mode via toggleFiringKey).")]
         [SerializeField] private bool firingEnabled = true;
@@ -115,8 +117,8 @@ namespace Niko.DevGym
 
         private readonly List<TrackedMissile> activeMissiles = new(8);
         private int nextAttackId = 5000;
-        private NikoLocomotionController playerLoco;
-        private NikoHitboxes playerHitboxes;
+        private CharacterLocomotionController playerLoco;
+        private CharacterHitboxes playerHitboxes;
         private CameraImpulseFeedback cameraImpulse;
         private MaterialPropertyBlock eyeMpb;
         private Material runtimeFallbackMat;
@@ -425,11 +427,11 @@ namespace Niko.DevGym
         /// <summary>
         /// Explicitly injects dependencies (useful for EditMode tests or custom spawners).
         /// </summary>
-        public void ConfigureTarget(Transform target, NikoHitboxes hitboxes = null, CameraImpulseFeedback impulse = null)
+        public void ConfigureTarget(Transform target, CharacterHitboxes hitboxes = null, CameraImpulseFeedback impulse = null)
         {
             playerTarget = target;
-            playerHitboxes = hitboxes != null ? hitboxes : (target != null ? target.GetComponentInChildren<NikoHitboxes>() : null);
-            playerLoco = target != null ? target.GetComponentInChildren<NikoLocomotionController>() : null;
+            playerHitboxes = hitboxes != null ? hitboxes : (target != null ? target.GetComponentInChildren<CharacterHitboxes>() : null);
+            playerLoco = target != null ? target.GetComponentInChildren<CharacterLocomotionController>() : null;
             cameraImpulse = impulse;
             if (target != null)
             {
@@ -672,7 +674,7 @@ namespace Niko.DevGym
         {
             if (playerTarget == null)
             {
-                playerLoco = FindAnyObjectByType<NikoLocomotionController>();
+                playerLoco = FindAnyObjectByType<CharacterLocomotionController>();
                 if (playerLoco != null)
                 {
                     playerTarget = playerLoco.transform;
@@ -689,7 +691,7 @@ namespace Niko.DevGym
 
             if (playerTarget != null && playerHitboxes == null)
             {
-                playerHitboxes = playerTarget.GetComponentInChildren<NikoHitboxes>();
+                playerHitboxes = playerTarget.GetComponentInChildren<CharacterHitboxes>();
             }
 
             if (cameraImpulse == null)

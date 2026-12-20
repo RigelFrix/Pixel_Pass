@@ -1,19 +1,21 @@
 using System;
-using Niko.Character;
-using Niko.Locomotion;
+using EtherealStar.Character;
+using EtherealStar.Locomotion;
 using UnityEngine;
+using EtherealStar.CameraRig;
+using EtherealStar.Diagnostics;
 
-namespace Niko.DevGym
+namespace EtherealStar.DevGym
 {
     /// <summary>
     /// Fast, plain huge cube projectile launched by <see cref="TestMissileDrone"/> directly toward the player
-    /// for dodge-mechanic prototyping. Uses swept-segment 15-OBB hurtbox detection (<see cref="NikoHitboxes"/>)
+    /// for dodge-mechanic prototyping. Uses swept-segment 15-OBB hurtbox detection (<see cref="CharacterHitboxes"/>)
     /// with cylinder fallback, world collision, near-miss tracking, and an optional
     /// <see cref="CanHitPlayerPredicate"/> hook for dodge invulnerability frames.
     /// Implements <see cref="ICounterableProjectile"/> so Niko can snatch it mid-air, spin it, and hurl it back.
     /// </summary>
     [DisallowMultipleComponent]
-    [AddComponentMenu("Niko/Dev Gym/Test Cube Missile")]
+    [AddComponentMenu("Ethereal Star/Dev Gym/Test Cube Missile")]
     public sealed class TestCubeMissile : MonoBehaviour, ICounterableProjectile
     {
         private const float FallbackPlayerRadius = 0.42f;
@@ -59,7 +61,7 @@ namespace Niko.DevGym
 
         private Transform ownerRoot;
         private Transform playerRoot;
-        private NikoHitboxes playerHitboxes;
+        private CharacterHitboxes playerHitboxes;
         private CameraImpulseFeedback cameraImpulse;
         private TrailRenderer counterTrail;
         private Vector3 velocity;
@@ -185,7 +187,7 @@ namespace Niko.DevGym
         public void LaunchWithVelocity(
             Transform owner,
             Transform targetPlayer,
-            NikoHitboxes targetHitboxes,
+            CharacterHitboxes targetHitboxes,
             CameraImpulseFeedback impulse,
             Vector3 launchOrigin,
             Vector3 initialVelocity,
@@ -248,7 +250,7 @@ namespace Niko.DevGym
         public void Launch(
             Transform owner,
             Transform targetPlayer,
-            NikoHitboxes targetHitboxes,
+            CharacterHitboxes targetHitboxes,
             CameraImpulseFeedback impulse,
             Vector3 launchOrigin,
             Vector3 launchDirection,

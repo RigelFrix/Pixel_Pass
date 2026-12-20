@@ -1,14 +1,14 @@
 using UnityEngine;
 using UnityEngine.UI;
 
-namespace Niko.Locomotion
+namespace EtherealStar.Locomotion
 {
     /// <summary>
     /// Minimal test HUD meter showing the active Perfect Dodge Follow-Up window
     /// (and the post-dive Front Twist Flip branch window). Plain flat bar, no flash/pulse effects.
     /// </summary>
     [DisallowMultipleComponent]
-    [AddComponentMenu("Niko/Perfect Dodge Follow-Up HUD")]
+    [AddComponentMenu("Ethereal Star/Locomotion/Perfect Dodge Follow-Up HUD")]
     public sealed class PerfectDodgeFollowUpHud : MonoBehaviour
     {
         private static readonly Color BgColor = new(0f, 0f, 0f, 0.55f);
@@ -17,7 +17,7 @@ namespace Niko.Locomotion
         private static readonly Color BranchFill = new(0.45f, 0.85f, 0.98f, 0.92f);
         private static readonly Color TextColor = new(0.94f, 0.94f, 0.96f, 0.95f);
 
-        [SerializeField] private NikoLocomotionController locomotion;
+        [SerializeField] private CharacterLocomotionController locomotion;
         [SerializeField] private bool showHud = true;
 
         private Canvas overlayCanvas;
@@ -26,7 +26,7 @@ namespace Niko.Locomotion
         private RectTransform fillRect;
         private Image fillImage;
 
-        public void Bind(NikoLocomotionController controller)
+        public void Bind(CharacterLocomotionController controller)
         {
             locomotion = controller;
         }
@@ -35,7 +35,7 @@ namespace Niko.Locomotion
         {
             if (locomotion == null)
             {
-                locomotion = GetComponent<NikoLocomotionController>() ?? FindAnyObjectByType<NikoLocomotionController>();
+                locomotion = GetComponent<CharacterLocomotionController>() ?? FindAnyObjectByType<CharacterLocomotionController>();
             }
             BuildHierarchy();
         }
@@ -60,7 +60,7 @@ namespace Niko.Locomotion
                 return;
             }
 
-            NikoLocoState s = locomotion.State;
+            CharacterLocomotionState s = locomotion.State;
             if (s.CounterLandingPending && s.CounterLandingWindowOpen)
             {
                 barRoot.SetActive(true);

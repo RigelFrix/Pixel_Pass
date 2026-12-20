@@ -1,18 +1,21 @@
 using System;
 using System.Collections.Generic;
-using Niko.Character;
+using EtherealStar.Character;
 using UnityEngine;
+using EtherealStar.CameraRig;
+using EtherealStar.Diagnostics;
+using EtherealStar.Vfx;
 
-namespace Niko.Locomotion
+namespace EtherealStar.Locomotion
 {
     /// <summary>
     /// Independent ledge-hanging controller owning the ledge-hang lifecycle:
-    /// - Valid ledge-grab attachment and grab-to-hang settle (<see cref="NikoLedgeHangStage.Grab"/>)
-    /// - Stable hanging idle and horizontal left/right shimmy (<see cref="NikoLedgeHangStage.Hang"/>)
+    /// - Valid ledge-grab attachment and grab-to-hang settle (<see cref="LedgeHangStage.Grab"/>)
+    /// - Stable hanging idle and horizontal left/right shimmy (<see cref="LedgeHangStage.Hang"/>)
     ///   driven strictly by directional input alone (never auto-triggering pull-up)
-    /// - Intentional 180-degree Ledge Push-Off Jump (<see cref="NikoLedgeHangStage.PushOff"/>) via
+    /// - Intentional 180-degree Ledge Push-Off Jump (<see cref="LedgeHangStage.PushOff"/>) via
     ///   Space + clear camera-relative direction away from the wall
-    /// - Intentional Pull-Up onto the ledge deck (<see cref="NikoLedgeHangStage.PullUp"/>) via
+    /// - Intentional Pull-Up onto the ledge deck (<see cref="LedgeHangStage.PullUp"/>) via
     ///   neutral Space (hanging idle) or Space + clear camera-relative direction toward the platform,
     ///   exiting via Jog -&gt; Run -&gt; Evolved
     /// - Explicit drop-off (R / X) into falling or grounded locomotion.
@@ -21,20 +24,20 @@ namespace Niko.Locomotion
     /// - Completely independent of vertical wall climbing (<see cref="ClimbTraversalController"/>)
     ///   and low-obstacle vaulting (<see cref="LedgeVaultController"/>).
     /// - Directional input alone ONLY shimmies or idles; neutral Space or Space + toward triggers Pull-Up
-    ///   when <see cref="NikoLocoConfig.enableLedgePullUp"/> is on; Space + away triggers 180-deg Push-Off;
+    ///   when <see cref="CharacterLocomotionConfig.enableLedgePullUp"/> is on; Space + away triggers 180-deg Push-Off;
     ///   purely lateral or ambiguous diagonal Space presses are ignored cleanly.
     /// - Short walls (&lt; lipOffsetY + 0.02m) are rejected so overhead hang never clamps hands above the floor.
     /// </summary>
     public readonly struct LedgeHangInputClassification
     {
-        public readonly NikoLedgeHangIntent Intent;
+        public readonly LedgeHangIntent Intent;
         public readonly float TowardDot;
         public readonly float SideDot;
         public readonly float AwayDot;
         public readonly float ShimmySpeedFactor;
 
         public LedgeHangInputClassification(
-            NikoLedgeHangIntent intent,
+            LedgeHangIntent intent,
             float towardDot,
             float sideDot,
             float awayDot,
@@ -55,11 +58,11 @@ namespace Niko.Locomotion
         private const float GrabToHangBlend = 0.22f;
         private const float ShimmySettleDur = 0.22f;
 
-        private readonly NikoLocoState state;
-        private readonly NikoLocoConfig config;
-        private readonly NikoAnimationLibrary library;
+        private readonly CharacterLocomotionState state;
+        private readonly CharacterLocomotionConfig config;
+        private readonly CharacterAnimationLibrary library;
         private readonly PoseInertiaBridge poseInertia;
-        private readonly NikoStrideClock strideClock;
+        private readonly CharacterStrideClock strideClock;
         private readonly ClimbSurfaceProbe probe;
         private readonly MoveLandingController landingLoco;
         private readonly Dictionary<string, Quaternion> tempMatchQuats = new(16);
@@ -103,12 +106,12 @@ namespace Niko.Locomotion
         private CornerTransitionState corner;
 
         public LedgeHangController(
-            NikoLocoState locoState,
-            NikoLocoConfig locoConfig,
-            NikoAnimationLibrary animLibrary,
+            CharacterLocomotionState locoState,
+            CharacterLocomotionConfig locoConfig,
+            CharacterAnimationLibrary animLibrary,
             PoseInertiaBridge inertia,
             ClimbSurfaceProbe surfaceProbe,
-            NikoStrideClock clock = null,
+            CharacterStrideClock clock = null,
             MoveLandingController landingController = null)
         {
             state = locoState;
@@ -125,7 +128,7 @@ namespace Niko.Locomotion
         private float SideStrideMeters => library != null && library.climbSideStrideMeters > 0.1f ? library.climbSideStrideMeters : 0.541f;
         private float GrabContactTime => library != null && library.climbGrabContactTime > 0.02f ? library.climbGrabContactTime : (7f / 30f);
 
-        private float ClipDuration(NikoClipId id, float fallback)
+        private float ClipDuration(CharacterClipId id, float fallback)
         {
             return library != null ? library.GetDuration(id, fallback) : fallback;
         }
@@ -150,20 +153,20 @@ namespace Niko.Locomotion
         public float SamplePushOffYaw(float norm)
         {
             float fallback = SmoothStep01(norm);
-            return NikoAnimationLibrary.SampleCurve(library != null ? library.ledgePushOffYawCurve : null, norm, fallback);
+            return CharacterAnimationLibrary.SampleCurve(library != null ? library.ledgePushOffYawCurve : null, norm, fallback);
         }
 
-        public NikoClipId ActivePushOffClipId()
+        public CharacterClipId ActivePushOffClipId()
         {
             if (state.LedgePushOffMirror && library != null && library.ledgePushOffMirror != null)
             {
-                return NikoClipId.LedgePushOffMirror;
+                return CharacterClipId.LedgePushOffMirror;
             }
             if (library != null && library.ledgePushOff != null)
             {
-                return NikoClipId.LedgePushOff;
+                return CharacterClipId.LedgePushOff;
             }
-            return state.LedgePushOffMirror ? NikoClipId.JumpWalkMirror : NikoClipId.JumpWalk;
+            return state.LedgePushOffMirror ? CharacterClipId.JumpWalkMirror : CharacterClipId.JumpWalk;
         }
 
         public void TickCooldown(float dt)
@@ -180,9 +183,9 @@ namespace Niko.Locomotion
         /// hang-fit invariants are all satisfied.
         /// </summary>
         public bool TryAttach(
-            NikoRigController rig,
+            CharacterRigController rig,
             Transform rootTransform,
-            NikoFootDustVfx dustVfx,
+            FootDustVfx dustVfx,
             Vector3 approachDir,
             bool fromJump,
             bool fromFall,
@@ -244,9 +247,9 @@ namespace Niko.Locomotion
         }
 
         public bool StartGrab(
-            NikoRigController rig,
+            CharacterRigController rig,
             Transform rootTransform,
-            NikoFootDustVfx dustVfx,
+            FootDustVfx dustVfx,
             in ClimbLedgeHit hit)
         {
             float lipY = LipY;
@@ -256,7 +259,7 @@ namespace Niko.Locomotion
             }
 
             bool wasAirborne = state.Jumping || state.Falling || state.Airborne || state.IsLedgePushingOff;
-            float entryYaw = NikoLocoState.WrapYawRad(state.YawRad);
+            float entryYaw = CharacterLocomotionState.WrapYawRad(state.YawRad);
             poseInertia?.CaptureLive(rig);
             ClearConflictingStates(hit);
             ApplyHitToState(hit);
@@ -273,11 +276,11 @@ namespace Niko.Locomotion
                 hit.LipZ + hit.WallOut.z * LipOut);
 
             state.LedgeHanging = true;
-            state.LedgeHangStage = NikoLedgeHangStage.Grab;
-            state.LedgeHangIntent = NikoLedgeHangIntent.Idle;
-            state.LedgeHangMotion = NikoClipId.ClimbGrab;
+            state.LedgeHangStage = LedgeHangStage.Grab;
+            state.LedgeHangIntent = LedgeHangIntent.Idle;
+            state.LedgeHangMotion = CharacterClipId.ClimbGrab;
             state.LedgeHangTimer = 0f;
-            state.LedgeHangDur = ClipDuration(NikoClipId.ClimbGrab, 0.5667f) / animScale;
+            state.LedgeHangDur = ClipDuration(CharacterClipId.ClimbGrab, 0.5667f) / animScale;
             state.LedgeHangWeight = 1f;
             state.LedgeHangT = 0f;
             state.LedgeHangHoldFwdT = 0f;
@@ -318,14 +321,14 @@ namespace Niko.Locomotion
             Vector3 wallIn,
             bool wasShimmying,
             int activeShimmySign,
-            NikoLocoConfig cfg)
+            CharacterLocomotionConfig cfg)
         {
             float deadzone = cfg != null ? Mathf.Clamp(cfg.ledgeHangInputDeadzone, 0.05f, 0.50f) : 0.20f;
             Vector3 flat = new Vector3(cameraRelativeInput.x, 0f, cameraRelativeInput.z);
             float mag = flat.magnitude;
             if (mag < deadzone)
             {
-                return new LedgeHangInputClassification(NikoLedgeHangIntent.Idle, 0f, 0f, 0f, 0f);
+                return new LedgeHangInputClassification(LedgeHangIntent.Idle, 0f, 0f, 0f, 0f);
             }
 
             Vector3 dir = flat / mag;
@@ -351,13 +354,13 @@ namespace Niko.Locomotion
             // 1. Deliberate Pull-Up cone strictly toward the top surface (dominates lateral component)
             if (toward >= pullDot && toward > absSide * 1.25f)
             {
-                return new LedgeHangInputClassification(NikoLedgeHangIntent.PullUp, toward, side, away, 0f);
+                return new LedgeHangInputClassification(LedgeHangIntent.PullUp, toward, side, away, 0f);
             }
 
             // 2. Straight-away cone reserved for neutral hang / 180-degree push-off preparation
             if (away >= awayIdleDot && away > absSide * 1.25f)
             {
-                return new LedgeHangInputClassification(NikoLedgeHangIntent.Away, toward, side, away, 0f);
+                return new LedgeHangInputClassification(LedgeHangIntent.Away, toward, side, away, 0f);
             }
 
             // 3. Wide lateral shimmy sector (left/right along the actual ledge tangent)
@@ -365,7 +368,7 @@ namespace Niko.Locomotion
             {
                 int sign = side < 0f ? -1 : 1;
                 float speedScale = Mathf.Clamp(absSide / 0.7071f, 0.45f, 1.0f) * Mathf.Clamp01(mag);
-                NikoLedgeHangIntent intent = sign < 0 ? NikoLedgeHangIntent.ShimmyLeft : NikoLedgeHangIntent.ShimmyRight;
+                LedgeHangIntent intent = sign < 0 ? LedgeHangIntent.ShimmyLeft : LedgeHangIntent.ShimmyRight;
                 return new LedgeHangInputClassification(intent, toward, side, away, sign * speedScale);
             }
 
@@ -374,31 +377,31 @@ namespace Niko.Locomotion
             {
                 int sign = side < 0f ? -1 : (side > 0f ? 1 : activeShimmySign);
                 float speedScale = Mathf.Clamp(absSide / 0.7071f, 0.40f, 1.0f) * Mathf.Clamp01(mag);
-                NikoLedgeHangIntent intent = sign < 0 ? NikoLedgeHangIntent.ShimmyLeft : NikoLedgeHangIntent.ShimmyRight;
+                LedgeHangIntent intent = sign < 0 ? LedgeHangIntent.ShimmyLeft : LedgeHangIntent.ShimmyRight;
                 return new LedgeHangInputClassification(intent, toward, side, away, sign * speedScale);
             }
 
-            return new LedgeHangInputClassification(NikoLedgeHangIntent.Idle, toward, side, away, 0f);
+            return new LedgeHangInputClassification(LedgeHangIntent.Idle, toward, side, away, 0f);
         }
 
         /// <summary>
         /// Pure geometric classifier for explicit Spacebar-driven hanging actions using camera-relative
         /// directional input resolved against the actual ledge orientation (<paramref name="wallIn"/>):
-        /// - Clear direction away from the ledge -> <see cref="NikoLedgeHangIntent.Away"/> (180-deg Push-Off).
+        /// - Clear direction away from the ledge -> <see cref="LedgeHangIntent.Away"/> (180-deg Push-Off).
         /// - Neutral (no direction), Forward, Forward + Left/Right, or lateral non-away shimmy input
-        ///   (including isometric W+D / W+A along rotated walls) -> <see cref="NikoLedgeHangIntent.PullUp"/>.
-        /// - Ambiguous away-diagonals -> <see cref="NikoLedgeHangIntent.Idle"/> (no action triggered).
+        ///   (including isometric W+D / W+A along rotated walls) -> <see cref="LedgeHangIntent.PullUp"/>.
+        /// - Ambiguous away-diagonals -> <see cref="LedgeHangIntent.Idle"/> (no action triggered).
         /// </summary>
-        public static NikoLedgeHangIntent ClassifyJumpAction(
+        public static LedgeHangIntent ClassifyJumpAction(
             Vector3 cameraRelativeInput,
             Vector3 wallIn,
-            NikoLocoConfig cfg)
+            CharacterLocomotionConfig cfg)
         {
             float deadzone = cfg != null ? Mathf.Clamp(cfg.ledgeHangInputDeadzone, 0.05f, 0.50f) : 0.20f;
             Vector3 flat = new Vector3(cameraRelativeInput.x, 0f, cameraRelativeInput.z);
             if (flat.sqrMagnitude < deadzone * deadzone)
             {
-                return NikoLedgeHangIntent.PullUp;
+                return LedgeHangIntent.PullUp;
             }
 
             Vector3 dir = flat.normalized;
@@ -414,7 +417,7 @@ namespace Niko.Locomotion
             float pushDot = cfg != null ? Mathf.Clamp(cfg.ledgePushOffOutDot, 0.55f, 0.90f) : 0.60f;
             if (away >= pushDot && away > absSide * 1.10f)
             {
-                return NikoLedgeHangIntent.Away;
+                return LedgeHangIntent.Away;
             }
 
             // 2. Forward, Forward + Left/Right, or non-away lateral input + Space -> Ledge Pull-Up
@@ -423,17 +426,17 @@ namespace Niko.Locomotion
             float pullDot = cfg != null ? Mathf.Clamp(cfg.ledgeJumpPullUpTowardDot, -0.35f, 0.55f) : -0.15f;
             if (toward >= pullDot)
             {
-                return NikoLedgeHangIntent.PullUp;
+                return LedgeHangIntent.PullUp;
             }
 
             // Ambiguous away-diagonal -> remain hanging safely
-            return NikoLedgeHangIntent.Idle;
+            return LedgeHangIntent.Idle;
         }
 
         /// <summary>
         /// Evaluates Spacebar (Jump) press while hanging using actual ledge orientation and camera-relative input:
         /// - Neutral Space (hanging idle), Space + Forward, or Space + Left/Right + Forward (when
-        ///   <see cref="NikoLocoConfig.enableLedgePullUp"/> is on): triggers Pull-Up from the character's
+        ///   <see cref="CharacterLocomotionConfig.enableLedgePullUp"/> is on): triggers Pull-Up from the character's
         ///   actual position along the ledge.
         /// - Space + clear direction away from the ledge: triggers the 180-degree Ledge Push-Off Jump.
         /// - Purely lateral Space, ambiguous away-diagonals, incomplete grab catch, or mid-corner wrap:
@@ -441,14 +444,14 @@ namespace Niko.Locomotion
         /// - Already pushing off or pulling up: ignored cleanly (prevents repeat triggers when spamming Space).
         /// </summary>
         public bool OnJumpPressed(
-            NikoRigController rig,
+            CharacterRigController rig,
             Transform rootTransform,
-            NikoFootDustVfx dustVfx,
+            FootDustVfx dustVfx,
             Vector3 cameraRelativeInput)
         {
             if (!state.LedgeHanging || rootTransform == null) return false;
 
-            if (state.LedgeHangStage == NikoLedgeHangStage.PushOff || state.LedgeHangStage == NikoLedgeHangStage.PullUp)
+            if (state.LedgeHangStage == LedgeHangStage.PushOff || state.LedgeHangStage == LedgeHangStage.PullUp)
             {
                 return true;
             }
@@ -457,7 +460,7 @@ namespace Niko.Locomotion
             // during the jump that originally grabbed the ledge) so holding Space + Forward works seamlessly.
             spacePressedDuringHang = true;
 
-            if (state.LedgeHangStage == NikoLedgeHangStage.Grab && !IsGrabCatchComplete())
+            if (state.LedgeHangStage == LedgeHangStage.Grab && !IsGrabCatchComplete())
             {
                 return false;
             }
@@ -474,14 +477,14 @@ namespace Niko.Locomotion
                 ? new Vector3(state.LedgeWallOut.x, 0f, state.LedgeWallOut.z).normalized
                 : -wallIn;
 
-            NikoLedgeHangIntent jumpAction = ClassifyJumpAction(cameraRelativeInput, wallIn, config);
-            if (jumpAction == NikoLedgeHangIntent.Away)
+            LedgeHangIntent jumpAction = ClassifyJumpAction(cameraRelativeInput, wallIn, config);
+            if (jumpAction == LedgeHangIntent.Away)
             {
                 Vector3 flatIn = new Vector3(cameraRelativeInput.x, 0f, cameraRelativeInput.z).normalized;
                 return StartPushOff(rig, rootTransform, dustVfx, flatIn, wallOut);
             }
 
-            if (jumpAction == NikoLedgeHangIntent.PullUp && config.enableLedgePullUp)
+            if (jumpAction == LedgeHangIntent.PullUp && config.enableLedgePullUp)
             {
                 return StartPullUp(rig, rootTransform);
             }
@@ -494,10 +497,10 @@ namespace Niko.Locomotion
         /// optional config-gated PullUp.
         /// </summary>
         public bool Step(
-            NikoRigController rig,
+            CharacterRigController rig,
             Transform rootTransform,
             CameraImpulseFeedback cameraImpulse,
-            NikoFootDustVfx dustVfx,
+            FootDustVfx dustVfx,
             float dt,
             Vector3 liveInput,
             MoveJumpController.FloorProbeFunc probeFloor,
@@ -522,7 +525,7 @@ namespace Niko.Locomotion
             if (hasInput) dir.Normalize();
 
             // 1. Grab-to-Hang settle transition
-            if (state.LedgeHangStage == NikoLedgeHangStage.Grab)
+            if (state.LedgeHangStage == LedgeHangStage.Grab)
             {
                 state.LedgeHangTimer += dt;
                 float dur = Mathf.Max(0.04f, state.LedgeHangDur);
@@ -537,8 +540,8 @@ namespace Niko.Locomotion
                 setRootPos?.Invoke(pos);
 
                 state.ClimbLookWeight = 0f;
-                float yawDelta = NikoLocoState.WrapYawRad(state.LedgeWallYaw - grabStartYaw);
-                state.YawRad = NikoLocoState.WrapYawRad(grabStartYaw + yawDelta * alignEase);
+                float yawDelta = CharacterLocomotionState.WrapYawRad(state.LedgeWallYaw - grabStartYaw);
+                state.YawRad = CharacterLocomotionState.WrapYawRad(grabStartYaw + yawDelta * alignEase);
                 state.MoveDir = state.LedgeWallIn;
                 state.LedgeHangWeight = 1f;
                 state.SpeedMeter = 0f;
@@ -556,19 +559,19 @@ namespace Niko.Locomotion
                             poseInertia.CaptureLive(rig);
                             captured = poseInertia.SnapshotQuats.Count >= 8;
                             poseInertia.ReadLiveMatchQuats(rig, tempMatchQuats);
-                            float matchedPhase = poseInertia.MatchClipPhase(library, NikoClipId.ClimbHang, tempMatchQuats);
-                            matchedIdleTime = matchedPhase * ClipDuration(NikoClipId.ClimbHang, 2.4f);
+                            float matchedPhase = poseInertia.MatchClipPhase(library, CharacterClipId.ClimbHang, tempMatchQuats);
+                            matchedIdleTime = matchedPhase * ClipDuration(CharacterClipId.ClimbHang, 2.4f);
                         }
                         if (!captured)
                         {
-                            poseInertia.CaptureClipEnd(library, NikoClipId.ClimbGrab);
+                            poseInertia.CaptureClipEnd(library, CharacterClipId.ClimbGrab);
                         }
                         poseInertia.Play("climb-in", GrabToHangBlend);
                     }
 
-                    state.LedgeHangStage = NikoLedgeHangStage.Hang;
-                    state.LedgeHangIntent = NikoLedgeHangIntent.Idle;
-                    state.LedgeHangMotion = NikoClipId.ClimbHang;
+                    state.LedgeHangStage = LedgeHangStage.Hang;
+                    state.LedgeHangIntent = LedgeHangIntent.Idle;
+                    state.LedgeHangMotion = CharacterClipId.ClimbHang;
                     state.LedgeHangTimer = 0f;
                     state.LedgeHangT = 0f;
                     state.LedgeHangHoldFwdT = 0f;
@@ -587,13 +590,13 @@ namespace Niko.Locomotion
             }
 
             // 2. 180-Degree Ledge Push-Off Jump (synchronized pose, 180-deg yaw curve, ballistic launch & handoff)
-            if (state.LedgeHangStage == NikoLedgeHangStage.PushOff)
+            if (state.LedgeHangStage == LedgeHangStage.PushOff)
             {
                 return StepPushOff(rig, rootTransform, cameraImpulse, dustVfx, dt, dir, hasInput, probeFloor, moveRoot, snapRootY);
             }
 
             // 3. Optional config-gated PullUp onto the ledge deck
-            if (state.LedgeHangStage == NikoLedgeHangStage.PullUp)
+            if (state.LedgeHangStage == LedgeHangStage.PullUp)
             {
                 return StepPullUp(rig, dt, dir, hasInput, setRootPos);
             }
@@ -616,7 +619,7 @@ namespace Niko.Locomotion
             // Allow holding Space (pressed while hanging) together with Forward or Left/Right + Forward
             // to initiate Pull-Up seamlessly from either stationary hanging or active shimmying.
             if (jumpHeld && spacePressedDuringHang && config.enableLedgePullUp &&
-                ClassifyJumpAction(liveInput, state.LedgeWallIn, config) == NikoLedgeHangIntent.PullUp)
+                ClassifyJumpAction(liveInput, state.LedgeWallIn, config) == LedgeHangIntent.PullUp)
             {
                 return StartPullUp(rig, rootTransform);
             }
@@ -631,12 +634,12 @@ namespace Niko.Locomotion
             float movedDist = 0f;
             float phaseDist = 0f;
             bool blockedByEndpoint = false;
-            bool wantsShimmy = cls.Intent == NikoLedgeHangIntent.ShimmyLeft || cls.Intent == NikoLedgeHangIntent.ShimmyRight;
+            bool wantsShimmy = cls.Intent == LedgeHangIntent.ShimmyLeft || cls.Intent == LedgeHangIntent.ShimmyRight;
 
             // Lateral shimmy takes priority across the wide sideways sector along the actual ledge geometry
             if (wantsShimmy && probe != null)
             {
-                int sideSign = cls.Intent == NikoLedgeHangIntent.ShimmyLeft ? -1 : 1;
+                int sideSign = cls.Intent == LedgeHangIntent.ShimmyLeft ? -1 : 1;
                 Vector3 sideDir = right * sideSign;
                 float dSide = cls.ShimmySpeedFactor * config.climbShimmySpeed * dt;
                 float absDSide = Mathf.Abs(dSide);
@@ -693,7 +696,7 @@ namespace Niko.Locomotion
 
                 if (stepped)
                 {
-                    NikoClipId wantClip = sideSign < 0 ? NikoClipId.ClimbShimmyLeft : NikoClipId.ClimbShimmyRight;
+                    CharacterClipId wantClip = sideSign < 0 ? CharacterClipId.ClimbShimmyLeft : CharacterClipId.ClimbShimmyRight;
                     if (state.LedgeHangShimmyClip != wantClip && state.LedgeHangShimmyBlend > 0.25f)
                     {
                         poseInertia?.CaptureLive(rig);
@@ -720,7 +723,7 @@ namespace Niko.Locomotion
                 if (shimmyGraceT <= 0f)
                 {
                     activeShimmySign = 0;
-                    state.LedgeHangMotion = NikoClipId.ClimbHang;
+                    state.LedgeHangMotion = CharacterClipId.ClimbHang;
                 }
             }
 
@@ -732,7 +735,7 @@ namespace Niko.Locomotion
             {
                 shimmySettleStartBlend = 0f;
                 shimmySettleT = 0f;
-                state.LedgeHangShimmyBlend = NikoLocoState.Damp(state.LedgeHangShimmyBlend, 1f, 14f, dt);
+                state.LedgeHangShimmyBlend = CharacterLocomotionState.Damp(state.LedgeHangShimmyBlend, 1f, 14f, dt);
             }
             else
             {
@@ -746,9 +749,9 @@ namespace Niko.Locomotion
 
                     if (poseInertia != null && rig != null)
                     {
-                        NikoClipId targetIdleClip = state.LedgeRightReleaseWeight >= 0.5f
-                            ? NikoClipId.ClimbHangOneHandL
-                            : (state.LedgeLeftReleaseWeight >= 0.5f ? NikoClipId.ClimbHangOneHandR : NikoClipId.ClimbHang);
+                        CharacterClipId targetIdleClip = state.LedgeRightReleaseWeight >= 0.5f
+                            ? CharacterClipId.ClimbHangOneHandL
+                            : (state.LedgeLeftReleaseWeight >= 0.5f ? CharacterClipId.ClimbHangOneHandR : CharacterClipId.ClimbHang);
                         poseInertia.ReadLiveMatchQuats(rig, tempMatchQuats);
                         float matchedPhase = poseInertia.MatchClipPhase(library, targetIdleClip, tempMatchQuats);
                         state.LedgeHangIdleTime = matchedPhase * ClipDuration(targetIdleClip, 2.4f);
@@ -789,15 +792,15 @@ namespace Niko.Locomotion
             // Drive authored one-handed release weights smoothly from physical ledge boundaries so the
             // PlayableGraph owns the full release/idle pose and hand IK cleanly yields to it.
             int activeShimmySideSign = (wantsShimmy && !blockedByEndpoint)
-                ? (cls.Intent == NikoLedgeHangIntent.ShimmyLeft ? -1 : 1)
+                ? (cls.Intent == LedgeHangIntent.ShimmyLeft ? -1 : 1)
                 : 0;
             UpdateOneHandReleaseWeights(dt, inCorner: false, activeShimmySideSign);
 
             if (!shimmyActive)
             {
-                if (state.LedgeRightReleaseWeight >= 0.5f) state.LedgeHangMotion = NikoClipId.ClimbHangOneHandL;
-                else if (state.LedgeLeftReleaseWeight >= 0.5f) state.LedgeHangMotion = NikoClipId.ClimbHangOneHandR;
-                else state.LedgeHangMotion = NikoClipId.ClimbHang;
+                if (state.LedgeRightReleaseWeight >= 0.5f) state.LedgeHangMotion = CharacterClipId.ClimbHangOneHandL;
+                else if (state.LedgeLeftReleaseWeight >= 0.5f) state.LedgeHangMotion = CharacterClipId.ClimbHangOneHandR;
+                else state.LedgeHangMotion = CharacterClipId.ClimbHang;
             }
 
             state.YawRad = state.LedgeWallYaw;
@@ -905,7 +908,7 @@ namespace Niko.Locomotion
             }
 
             // Smooth vertical height tracking on uneven/sloped ledges
-            nextPos.y = NikoLocoState.Damp(prevPos.y, targetHangY, 18f, dt);
+            nextPos.y = CharacterLocomotionState.Damp(prevPos.y, targetHangY, 18f, dt);
 
             refreshed.WallIn = smoothWallIn;
             refreshed.WallOut = smoothWallOut;
@@ -1107,7 +1110,7 @@ namespace Niko.Locomotion
         }
 
         private bool StepCornerTransition(
-            NikoRigController rig,
+            CharacterRigController rig,
             Transform rootTransform,
             float dt,
             Vector3 liveInput,
@@ -1121,8 +1124,8 @@ namespace Niko.Locomotion
             LedgeHangInputClassification entryCls = ClassifyHangInput(
                 liveInput, corner.StartWallIn, wasShimmying: true, activeShimmySign: corner.SideSign, config);
 
-            NikoLedgeHangIntent fwdIntent = corner.SideSign < 0 ? NikoLedgeHangIntent.ShimmyLeft : NikoLedgeHangIntent.ShimmyRight;
-            NikoLedgeHangIntent revIntent = corner.SideSign < 0 ? NikoLedgeHangIntent.ShimmyRight : NikoLedgeHangIntent.ShimmyLeft;
+            LedgeHangIntent fwdIntent = corner.SideSign < 0 ? LedgeHangIntent.ShimmyLeft : LedgeHangIntent.ShimmyRight;
+            LedgeHangIntent revIntent = corner.SideSign < 0 ? LedgeHangIntent.ShimmyRight : LedgeHangIntent.ShimmyLeft;
 
             float baseSpeed = config.climbShimmySpeed * Mathf.Clamp(config.ledgeCornerArcSpeedScale, 0.50f, 1.25f);
             float dirStep = 0f;
@@ -1225,7 +1228,7 @@ namespace Niko.Locomotion
             setRootPos?.Invoke(pos);
 
             // Advance shimmy phase strictly at constant arc-step speed (zero acceleration or restarts!)
-            NikoClipId wantClip = travelSign < 0 ? NikoClipId.ClimbShimmyLeft : NikoClipId.ClimbShimmyRight;
+            CharacterClipId wantClip = travelSign < 0 ? CharacterClipId.ClimbShimmyLeft : CharacterClipId.ClimbShimmyRight;
             if (state.LedgeHangShimmyClip != wantClip && state.LedgeHangShimmyBlend > 0.25f)
             {
                 poseInertia?.CaptureLive(rig);
@@ -1238,7 +1241,7 @@ namespace Niko.Locomotion
             AdvanceShimmyPhase(actualArcStep, SideStrideMeters);
 
             lastFrameShimmyActive = true;
-            state.LedgeHangShimmyBlend = NikoLocoState.Damp(state.LedgeHangShimmyBlend, 1f, 14f, dt);
+            state.LedgeHangShimmyBlend = CharacterLocomotionState.Damp(state.LedgeHangShimmyBlend, 1f, 14f, dt);
             UpdateOneHandReleaseWeights(dt, inCorner: true, activeShimmySideSign: travelSign);
             state.SpeedMeter = actualArcStep / Mathf.Max(1e-4f, dt);
             state.LedgeHangWeight = 1f;
@@ -1323,9 +1326,9 @@ namespace Niko.Locomotion
             if (wantLeftRelease && state.LedgeRightReleaseWeight > 0.05f) wantLeftRelease = false;
             if (wantRightRelease && state.LedgeLeftReleaseWeight > 0.05f) wantRightRelease = false;
 
-            state.LedgeLeftReleaseWeight = NikoLocoState.Damp(
+            state.LedgeLeftReleaseWeight = CharacterLocomotionState.Damp(
                 state.LedgeLeftReleaseWeight, wantLeftRelease ? 1f : 0f, wantLeftRelease ? 10f : 14f, dt);
-            state.LedgeRightReleaseWeight = NikoLocoState.Damp(
+            state.LedgeRightReleaseWeight = CharacterLocomotionState.Damp(
                 state.LedgeRightReleaseWeight, wantRightRelease ? 1f : 0f, wantRightRelease ? 10f : 14f, dt);
 
             if (!wantLeftRelease && state.LedgeLeftReleaseWeight < 0.005f) state.LedgeLeftReleaseWeight = 0f;
@@ -1354,7 +1357,7 @@ namespace Niko.Locomotion
         {
             float a0 = Mathf.Atan2(from.x, from.z);
             float a1 = Mathf.Atan2(to.x, to.z);
-            float delta = NikoLocoState.WrapYawRad(a1 - a0);
+            float delta = CharacterLocomotionState.WrapYawRad(a1 - a0);
             float a = a0 + delta * Mathf.Clamp01(t);
             return new Vector3(Mathf.Sin(a), 0f, Mathf.Cos(a));
         }
@@ -1364,13 +1367,13 @@ namespace Niko.Locomotion
         /// Ignored once a dedicated Push-Off Jump or Pull-Up has committed so actions stay coherent.
         /// </summary>
         public void DropOff(
-            NikoRigController rig,
+            CharacterRigController rig,
             Transform rootTransform,
             Func<Vector3, float> sampleFloor,
             Action<Vector3> setRootPos)
         {
             if (!state.LedgeHanging || rootTransform == null) return;
-            if (state.LedgeHangStage == NikoLedgeHangStage.PushOff || state.LedgeHangStage == NikoLedgeHangStage.PullUp) return;
+            if (state.LedgeHangStage == LedgeHangStage.PushOff || state.LedgeHangStage == LedgeHangStage.PullUp) return;
 
             poseInertia?.CaptureLive(rig);
 
@@ -1378,8 +1381,8 @@ namespace Niko.Locomotion
             setRootPos?.Invoke(pos);
 
             state.LedgeHanging = false;
-            state.LedgeHangStage = NikoLedgeHangStage.None;
-            state.LedgeHangIntent = NikoLedgeHangIntent.Idle;
+            state.LedgeHangStage = LedgeHangStage.None;
+            state.LedgeHangIntent = LedgeHangIntent.Idle;
             state.LedgeHangWeight = 0f;
             state.LedgeHangTimer = 0f;
             state.LedgeHangT = 0f;
@@ -1423,47 +1426,47 @@ namespace Niko.Locomotion
 
         /// <summary>
         /// Drives the active ledge-hang, smooth hang-to-shimmy crossfade, pull-up, or push-off clip
-        /// on Niko's single-clock <see cref="NikoAnimationDriver"/>.
+        /// on Niko's single-clock <see cref="CharacterAnimationDriver"/>.
         /// </summary>
-        public void ApplyAnimation(NikoAnimationDriver animDriver, float weight)
+        public void ApplyAnimation(CharacterAnimationDriver animDriver, float weight)
         {
             if (animDriver == null || weight <= 0.001f) return;
 
-            if (state.LedgeHangStage == NikoLedgeHangStage.Grab)
+            if (state.LedgeHangStage == LedgeHangStage.Grab)
             {
                 float norm = Mathf.Clamp01(state.LedgeHangTimer / Mathf.Max(0.001f, state.LedgeHangDur));
-                float dur = animDriver.GetClipDuration(NikoClipId.ClimbGrab, 0.5667f);
-                animDriver.SetClip(NikoClipId.ClimbGrab, weight, norm * dur, loop: false);
+                float dur = animDriver.GetClipDuration(CharacterClipId.ClimbGrab, 0.5667f);
+                animDriver.SetClip(CharacterClipId.ClimbGrab, weight, norm * dur, loop: false);
                 return;
             }
 
-            if (state.LedgeHangStage == NikoLedgeHangStage.PushOff)
+            if (state.LedgeHangStage == LedgeHangStage.PushOff)
             {
-                NikoClipId pushClip = ActivePushOffClipId();
+                CharacterClipId pushClip = ActivePushOffClipId();
                 float norm = Mathf.Clamp01(state.LedgeHangTimer / Mathf.Max(0.001f, state.LedgeHangDur));
                 float dur = animDriver.GetClipDuration(pushClip, 0.7333f);
                 animDriver.SetClip(pushClip, weight, norm * dur, loop: false);
                 return;
             }
 
-            if (state.LedgeHangStage == NikoLedgeHangStage.PullUp)
+            if (state.LedgeHangStage == LedgeHangStage.PullUp)
             {
                 float norm = Mathf.Clamp01(state.LedgeHangTimer / Mathf.Max(0.001f, state.LedgeHangDur));
-                float dur = animDriver.GetClipDuration(NikoClipId.ClimbUp, 1.541f);
-                animDriver.SetClip(NikoClipId.ClimbUp, weight, PullUpClipTime(norm, dur), loop: false);
+                float dur = animDriver.GetClipDuration(CharacterClipId.ClimbUp, 1.541f);
+                animDriver.SetClip(CharacterClipId.ClimbUp, weight, PullUpClipTime(norm, dur), loop: false);
                 return;
             }
 
-            float hangDur = animDriver.GetClipDuration(NikoClipId.ClimbHang, 2.4f);
+            float hangDur = animDriver.GetClipDuration(CharacterClipId.ClimbHang, 2.4f);
             float hangTime = state.LedgeHangIdleTime % Mathf.Max(0.01f, hangDur);
             float shimmyW = Mathf.Clamp01(state.LedgeHangShimmyBlend);
-            NikoClipId shimmyClip = state.LedgeHangShimmyClip == NikoClipId.ClimbShimmyLeft
-                ? NikoClipId.ClimbShimmyLeft
-                : NikoClipId.ClimbShimmyRight;
+            CharacterClipId shimmyClip = state.LedgeHangShimmyClip == CharacterClipId.ClimbShimmyLeft
+                ? CharacterClipId.ClimbShimmyLeft
+                : CharacterClipId.ClimbShimmyRight;
 
             // ClimbHangOneHandL = Left gripping / Right released; ClimbHangOneHandR = Right gripping / Left released
-            float oneHandLW = animDriver.HasClip(NikoClipId.ClimbHangOneHandL) ? Mathf.Clamp01(state.LedgeRightReleaseWeight) : 0f;
-            float oneHandRW = animDriver.HasClip(NikoClipId.ClimbHangOneHandR) ? Mathf.Clamp01(state.LedgeLeftReleaseWeight) : 0f;
+            float oneHandLW = animDriver.HasClip(CharacterClipId.ClimbHangOneHandL) ? Mathf.Clamp01(state.LedgeRightReleaseWeight) : 0f;
+            float oneHandRW = animDriver.HasClip(CharacterClipId.ClimbHangOneHandR) ? Mathf.Clamp01(state.LedgeLeftReleaseWeight) : 0f;
             float oneHandTotal = Mathf.Clamp01(oneHandLW + oneHandRW);
 
             // Smoothly coordinate shimmy vs one-handed endpoint idle on the shared clock:
@@ -1481,17 +1484,17 @@ namespace Niko.Locomotion
 
             if (twoHandHangW > 0.002f)
             {
-                animDriver.SetClip(NikoClipId.ClimbHang, twoHandHangW, hangTime, loop: true);
+                animDriver.SetClip(CharacterClipId.ClimbHang, twoHandHangW, hangTime, loop: true);
             }
             if (clipOneHandLW > 0.002f)
             {
-                float durL = animDriver.GetClipDuration(NikoClipId.ClimbHangOneHandL, hangDur);
-                animDriver.SetClip(NikoClipId.ClimbHangOneHandL, clipOneHandLW, state.LedgeHangIdleTime % Mathf.Max(0.01f, durL), loop: true);
+                float durL = animDriver.GetClipDuration(CharacterClipId.ClimbHangOneHandL, hangDur);
+                animDriver.SetClip(CharacterClipId.ClimbHangOneHandL, clipOneHandLW, state.LedgeHangIdleTime % Mathf.Max(0.01f, durL), loop: true);
             }
             if (clipOneHandRW > 0.002f)
             {
-                float durR = animDriver.GetClipDuration(NikoClipId.ClimbHangOneHandR, hangDur);
-                animDriver.SetClip(NikoClipId.ClimbHangOneHandR, clipOneHandRW, state.LedgeHangIdleTime % Mathf.Max(0.01f, durR), loop: true);
+                float durR = animDriver.GetClipDuration(CharacterClipId.ClimbHangOneHandR, hangDur);
+                animDriver.SetClip(CharacterClipId.ClimbHangOneHandR, clipOneHandRW, state.LedgeHangIdleTime % Mathf.Max(0.01f, durR), loop: true);
             }
             if (clipShimmyW > 0.002f)
             {
@@ -1501,9 +1504,9 @@ namespace Niko.Locomotion
         }
 
         private bool StartPushOff(
-            NikoRigController rig,
+            CharacterRigController rig,
             Transform rootTransform,
-            NikoFootDustVfx dustVfx,
+            FootDustVfx dustVfx,
             Vector3 outwardInput,
             Vector3 wallOut)
         {
@@ -1528,9 +1531,9 @@ namespace Niko.Locomotion
             float baseSign = -Mathf.Sign(baseDeg);
             float wantSign = mirror ? -baseSign : baseSign;
 
-            float startYaw = NikoLocoState.WrapYawRad(state.LedgeWallYaw);
+            float startYaw = CharacterLocomotionState.WrapYawRad(state.LedgeWallYaw);
             float targetYaw = Mathf.Atan2(pushDir.x, pushDir.z);
-            float yawDelta = NikoLocoState.WrapYawRad(targetYaw - startYaw);
+            float yawDelta = CharacterLocomotionState.WrapYawRad(targetYaw - startYaw);
             if (Mathf.Abs(Mathf.Abs(yawDelta) - Mathf.PI) < 0.05f)
             {
                 yawDelta = wantSign * Mathf.PI;
@@ -1550,12 +1553,12 @@ namespace Niko.Locomotion
             pushOffOriginLipPos = state.LedgeLipPos;
 
             state.LedgePushOffMirror = mirror;
-            NikoClipId pushClip = ActivePushOffClipId();
+            CharacterClipId pushClip = ActivePushOffClipId();
             float clipDur = ClipDuration(pushClip, 0.7333f);
 
             state.LedgeHanging = true;
-            state.LedgeHangStage = NikoLedgeHangStage.PushOff;
-            state.LedgeHangIntent = NikoLedgeHangIntent.Away;
+            state.LedgeHangStage = LedgeHangStage.PushOff;
+            state.LedgeHangIntent = LedgeHangIntent.Away;
             state.LedgeHangMotion = pushClip;
             state.LedgeHangTimer = 0f;
             state.LedgeHangDur = clipDur;
@@ -1587,10 +1590,10 @@ namespace Niko.Locomotion
         }
 
         private bool StepPushOff(
-            NikoRigController rig,
+            CharacterRigController rig,
             Transform rootTransform,
             CameraImpulseFeedback cameraImpulse,
-            NikoFootDustVfx dustVfx,
+            FootDustVfx dustVfx,
             float dt,
             Vector3 dir,
             bool hasInput,
@@ -1605,7 +1608,7 @@ namespace Niko.Locomotion
 
             // 1. Synchronize root yaw 1:1 with the clip's authored 180-degree yawCurve
             float yawFrac = SamplePushOffYaw(norm);
-            state.YawRad = NikoLocoState.WrapYawRad(state.LedgePushOffStartYawRad + state.LedgePushOffYawDeltaRad * yawFrac);
+            state.YawRad = CharacterLocomotionState.WrapYawRad(state.LedgePushOffStartYawRad + state.LedgePushOffYawDeltaRad * yawFrac);
 
             // 2. Coil push (0..ReleaseNorm) -> ballistic launch -> parabolic flight + subtle air steer
             float dy = 0f;
@@ -1639,7 +1642,7 @@ namespace Niko.Locomotion
                     StepTowardAirVel(dir.x * maxAirSpd, dir.z * maxAirSpd, steerAccel * dt);
                 }
 
-                dy = NikoGravityPhysics.IntegrateVertical(state.VelY, config.fallGravity, config.terminalVel, dt, out float nextVy);
+                dy = CharacterGravityPhysics.IntegrateVertical(state.VelY, config.fallGravity, config.terminalVel, dt, out float nextVy);
                 state.VelY = nextVy;
                 horizDelta = new Vector3(state.AirVel.x * dt, 0f, state.AirVel.z * dt);
                 state.SpeedMeter = new Vector2(state.AirVel.x, state.AirVel.z).magnitude;
@@ -1673,7 +1676,7 @@ namespace Niko.Locomotion
                 if (hasFloor && state.VelY <= 0f)
                 {
                     bool touched =
-                        NikoGravityPhysics.HasTouchedFloor(beforePos.y, rootTransform.position.y, state.VelY, true, floorY) ||
+                        CharacterGravityPhysics.HasTouchedFloor(beforePos.y, rootTransform.position.y, state.VelY, true, floorY) ||
                         ((moveFlags & CollisionFlags.Below) != 0 && rootTransform.position.y <= floorY + 0.05f);
                     if (touched)
                     {
@@ -1710,9 +1713,9 @@ namespace Niko.Locomotion
         /// rejecting the origin ledge and any obstacle too low to hang from.
         /// </summary>
         private bool TryCatchLedgeDuringPushOff(
-            NikoRigController rig,
+            CharacterRigController rig,
             Transform rootTransform,
-            NikoFootDustVfx dustVfx)
+            FootDustVfx dustVfx)
         {
             if (!config.enableLedgeHang || probe == null || rootTransform == null)
             {
@@ -1775,16 +1778,16 @@ namespace Niko.Locomotion
             return StartGrab(rig, rootTransform, dustVfx, hit);
         }
 
-        private void FinishPushOffToAirborne(NikoRigController rig, Transform rootTransform)
+        private void FinishPushOffToAirborne(CharacterRigController rig, Transform rootTransform)
         {
-            float endYaw = NikoLocoState.WrapYawRad(state.LedgePushOffStartYawRad + state.LedgePushOffYawDeltaRad);
+            float endYaw = CharacterLocomotionState.WrapYawRad(state.LedgePushOffStartYawRad + state.LedgePushOffYawDeltaRad);
             Vector3 moveDir = state.AirVel.sqrMagnitude > 0.04f
                 ? new Vector3(state.AirVel.x, 0f, state.AirVel.z).normalized
                 : state.LedgePushOffDir;
             float speed = new Vector2(state.AirVel.x, state.AirVel.z).magnitude;
 
             state.LedgeHanging = false;
-            state.LedgeHangStage = NikoLedgeHangStage.None;
+            state.LedgeHangStage = LedgeHangStage.None;
             state.LedgeHangWeight = 0f;
             state.LedgeHangTimer = 0f;
             state.LedgeHangCooldownT = 0f;
@@ -1829,10 +1832,10 @@ namespace Niko.Locomotion
         }
 
         private void FinishPushOffLanding(
-            NikoRigController rig,
+            CharacterRigController rig,
             Transform rootTransform,
             CameraImpulseFeedback cameraImpulse,
-            NikoFootDustVfx dustVfx,
+            FootDustVfx dustVfx,
             float floorY,
             Action<float> snapRootY)
         {
@@ -1847,7 +1850,7 @@ namespace Niko.Locomotion
             snapRootY?.Invoke(floorY);
 
             state.LedgeHanging = false;
-            state.LedgeHangStage = NikoLedgeHangStage.None;
+            state.LedgeHangStage = LedgeHangStage.None;
             state.LedgeHangWeight = 0f;
             state.LedgeHangTimer = 0f;
             state.LedgeHangCooldownT = 0.30f;
@@ -1862,7 +1865,7 @@ namespace Niko.Locomotion
                 return;
             }
 
-            state.LandingTier = NikoLandingTier.Normal;
+            state.LandingTier = LandingTier.Normal;
             state.VelY = 0f;
             state.Airborne = false;
             state.Falling = false;
@@ -1881,7 +1884,7 @@ namespace Niko.Locomotion
             DevLog.Action("LedgeHang", "PushOffLanded", $"vy={impactVy:F2} y={floorY:F2}");
         }
 
-        private bool StartPullUp(NikoRigController rig, Transform rootTransform)
+        private bool StartPullUp(CharacterRigController rig, Transform rootTransform)
         {
             bool fromDynamicPose = state.LedgeHangShimmyBlend > 0.20f ||
                                    state.LedgeLeftReleaseWeight > 0.20f ||
@@ -1906,20 +1909,20 @@ namespace Niko.Locomotion
             if (toeFloor != null && toeFloor.Length > 1)
             {
                 while (startF < lastF - 1 &&
-                       fullHangY + NikoAnimationLibrary.SampleCurveByFrame(toeFloor, startF, 0f) < state.LedgeBaseY + 0.015f)
+                       fullHangY + CharacterAnimationLibrary.SampleCurveByFrame(toeFloor, startF, 0f) < state.LedgeBaseY + 0.015f)
                 {
                     startF += 1f;
                 }
             }
 
-            float clipDur = ClipDuration(NikoClipId.ClimbUp, 1.541f);
+            float clipDur = ClipDuration(CharacterClipId.ClimbUp, 1.541f);
             float rootStartTime = (rootTimes != null && rootTimes.Length > 1)
-                ? NikoAnimationLibrary.SampleCurveByFrame(rootTimes, startF, 0f)
+                ? CharacterAnimationLibrary.SampleCurveByFrame(rootTimes, startF, 0f)
                 : (startF / Mathf.Max(1, lastF)) * clipDur;
             rootStartTime = Mathf.Clamp(rootStartTime, 0f, Mathf.Max(0f, clipDur - 0.12f));
 
-            float fwd0 = NikoAnimationLibrary.SampleCurveByFrame(fwdCurve, startF, 0f);
-            float up0 = NikoAnimationLibrary.SampleCurveByFrame(upCurve, startF, 0f);
+            float fwd0 = CharacterAnimationLibrary.SampleCurveByFrame(fwdCurve, startF, 0f);
+            float up0 = CharacterAnimationLibrary.SampleCurveByFrame(upCurve, startF, 0f);
             Vector3 curvePos0 = new Vector3(
                 Mathf.Lerp(fullHangX, state.LedgeTopPos.x, fwd0),
                 Mathf.Lerp(fullHangY, state.LedgeTopPos.y, up0),
@@ -1929,9 +1932,9 @@ namespace Niko.Locomotion
             float scale = Mathf.Max(0.25f, config.climbMantleAnimScale);
 
             state.LedgeHanging = true;
-            state.LedgeHangStage = NikoLedgeHangStage.PullUp;
-            state.LedgeHangIntent = NikoLedgeHangIntent.PullUp;
-            state.LedgeHangMotion = NikoClipId.ClimbUp;
+            state.LedgeHangStage = LedgeHangStage.PullUp;
+            state.LedgeHangIntent = LedgeHangIntent.PullUp;
+            state.LedgeHangMotion = CharacterClipId.ClimbUp;
             state.LedgeStartPos = new Vector3(fullHangX, fullHangY, fullHangZ);
             state.LedgePullUpStartTime = rootStartTime;
             state.LedgeHangTimer = 0f;
@@ -1953,7 +1956,7 @@ namespace Niko.Locomotion
         }
 
         private bool StepPullUp(
-            NikoRigController rig,
+            CharacterRigController rig,
             float dt,
             Vector3 dir,
             bool hasInput,
@@ -1962,13 +1965,13 @@ namespace Niko.Locomotion
             state.LedgeHangTimer += dt;
             float dur = Mathf.Max(1e-4f, state.LedgeHangDur);
             float norm = Mathf.Clamp01(state.LedgeHangTimer / dur);
-            float clipDur = ClipDuration(NikoClipId.ClimbUp, 1.541f);
+            float clipDur = ClipDuration(CharacterClipId.ClimbUp, 1.541f);
             float clipTime = PullUpClipTime(norm, clipDur);
 
             float clipF = SampleFrameForTime(library?.climbUpRootTimes, clipTime, norm,
                 library != null && library.climbUpLastFrame > 0 ? library.climbUpLastFrame : 92);
-            float uY = NikoAnimationLibrary.SampleCurveByFrame(library?.climbUpCurve, clipF, 1f);
-            float uFwd = NikoAnimationLibrary.SampleCurveByFrame(library?.climbFwdCurve, clipF, 1f);
+            float uY = CharacterAnimationLibrary.SampleCurveByFrame(library?.climbUpCurve, clipF, 1f);
+            float uFwd = CharacterAnimationLibrary.SampleCurveByFrame(library?.climbFwdCurve, clipF, 1f);
 
             float entryW = 1f - SmoothStep01(state.LedgeHangTimer / Mathf.Max(0.05f, pullUpEntryBlend));
             Vector3 nextPos = new Vector3(
@@ -1992,7 +1995,7 @@ namespace Niko.Locomotion
         }
 
         private void FinishPullUpExit(
-            NikoRigController rig,
+            CharacterRigController rig,
             bool hasInput,
             Vector3 dir,
             Action<Vector3> setRootPos)
@@ -2000,8 +2003,8 @@ namespace Niko.Locomotion
             setRootPos?.Invoke(state.LedgeTopPos);
 
             state.LedgeHanging = false;
-            state.LedgeHangStage = NikoLedgeHangStage.None;
-            state.LedgeHangIntent = NikoLedgeHangIntent.Idle;
+            state.LedgeHangStage = LedgeHangStage.None;
+            state.LedgeHangIntent = LedgeHangIntent.Idle;
             state.LedgeHangWeight = 0f;
             state.LedgeHangTimer = 0f;
             state.LedgeHangT = 0f;
@@ -2039,11 +2042,11 @@ namespace Niko.Locomotion
                     poseInertia.ReadLiveMatchQuats(rig, tempMatchQuats);
                     if (library != null && library.jog != null)
                     {
-                        float p = poseInertia.MatchClipPhase(library, NikoClipId.Jog, tempMatchQuats);
-                        strideClock?.SyncStridesFrom(NikoGaitTier.Jog, p);
+                        float p = poseInertia.MatchClipPhase(library, CharacterClipId.Jog, tempMatchQuats);
+                        strideClock?.SyncStridesFrom(LocomotionGaitTier.Jog, p);
                     }
                 }
-                else if (!poseInertia.CaptureClipEnd(library, NikoClipId.ClimbUp) && rig != null)
+                else if (!poseInertia.CaptureClipEnd(library, CharacterClipId.ClimbUp) && rig != null)
                 {
                     poseInertia.CaptureLive(rig);
                 }
@@ -2108,8 +2111,8 @@ namespace Niko.Locomotion
             state.Vaulting = false;
             state.VaultWeight = 0f;
             state.Climbing = false;
-            state.ClimbMode = NikoClimbMode.None;
-            state.ClimbStage = NikoClimbStage.None;
+            state.ClimbMode = ClimbMode.None;
+            state.ClimbStage = ClimbStage.None;
             state.ClimbWeight = 0f;
             state.Bank = 0f;
             state.TurnLead = 0f;
@@ -2141,7 +2144,7 @@ namespace Niko.Locomotion
             state.SprintHold = false;
             state.GaitSprint = false;
             state.GaitLevel = 0f;
-            state.GaitTier = NikoGaitTier.Jog;
+            state.GaitTier = LocomotionGaitTier.Jog;
             state.GaitMix = 0f;
             state.WasSprinting = false;
             state.Sprint = 0f;
@@ -2181,11 +2184,11 @@ namespace Niko.Locomotion
             return t * t * (3f - 2f * t);
         }
 
-        private static void SpawnLedgeDust(NikoFootDustVfx dustVfx, Vector3 pos, Vector3 dir, float intensity)
+        private static void SpawnLedgeDust(FootDustVfx dustVfx, Vector3 pos, Vector3 dir, float intensity)
         {
             if (dustVfx != null)
             {
-                dustVfx.SpawnBurst(pos, NikoDustBurstKind.Land, dir, intensity);
+                dustVfx.SpawnBurst(pos, DustBurstKind.Land, dir, intensity);
             }
         }
     }

@@ -5,7 +5,7 @@ using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.UI;
 using UnityEngine.UI;
 
-namespace Stylized.Lighting
+namespace EtherealStar.Lighting
 {
     /// <summary>
     /// Collapsible native uGUI Weather & Time-of-Day Tester HUD migrated from RigelFrix.github.io
@@ -17,7 +17,7 @@ namespace Stylized.Lighting
     /// a Lightning bolt trigger, and live climate telemetry.
     /// </summary>
     [DisallowMultipleComponent]
-    [AddComponentMenu("Stylized/Weather Tester HUD (F6)")]
+    [AddComponentMenu("Ethereal Star/Lighting/Weather Tester HUD (F6)")]
     public sealed class StylizedWeatherTesterHud : MonoBehaviour
     {
         private static readonly StylizedWeatherKind[] PresetOrder =

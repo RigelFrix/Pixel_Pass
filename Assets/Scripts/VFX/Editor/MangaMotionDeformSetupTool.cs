@@ -1,7 +1,7 @@
 using UnityEditor;
 using UnityEngine;
 
-namespace Stylized.Vfx.Editor
+namespace EtherealStar.Vfx.Editor
 {
     /// <summary>
     /// Creates or loads the editable <see cref="MangaMotionDeformConfig"/> ScriptableObject asset
@@ -12,7 +12,7 @@ namespace Stylized.Vfx.Editor
     {
         public const string DefaultConfigAssetPath = "Assets/Settings/VFX/DefaultMangaMotionDeformConfig.asset";
 
-        [MenuItem("Tools/Niko/VFX/Create or Select Manga Motion Deform Config")]
+        [MenuItem("Tools/Ethereal Star/VFX/Create or Select Manga Motion Deform Config")]
         public static void CreateOrSelectConfig()
         {
             MangaMotionDeformConfig existing = AssetDatabase.LoadAssetAtPath<MangaMotionDeformConfig>(DefaultConfigAssetPath);

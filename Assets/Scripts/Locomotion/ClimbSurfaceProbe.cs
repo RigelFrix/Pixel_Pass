@@ -1,7 +1,7 @@
 using System;
 using UnityEngine;
 
-namespace Niko.Locomotion
+namespace EtherealStar.Locomotion
 {
     public struct ClimbLedgeHit
     {

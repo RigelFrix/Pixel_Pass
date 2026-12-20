@@ -1,12 +1,14 @@
 using System.Collections.Generic;
-using Niko.Locomotion;
-using Niko.Boss;
+using EtherealStar.Locomotion;
+using EtherealStar.Boss;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem.UI;
 using UnityEngine.UI;
+using EtherealStar.CameraRig;
+using EtherealStar.Combat;
 
-namespace Niko.DevGym
+namespace EtherealStar.DevGym
 {
     /// <summary>
     /// Native Unity uGUI replica of RigelFrix.github.io's Movement Gym HUD
@@ -20,7 +22,7 @@ namespace Niko.DevGym
     /// Clears EventSystem focus after button clicks so Spacebar jumps never re-trigger UI buttons.
     /// </summary>
     [DisallowMultipleComponent]
-    [AddComponentMenu("Niko/Movement Gym HUD")]
+    [AddComponentMenu("Ethereal Star/Dev Gym/Movement Gym HUD")]
     public sealed class MovementGymHud : MonoBehaviour
     {
         private readonly struct GymStation
@@ -72,7 +74,7 @@ namespace Niko.DevGym
         private static readonly Color BarBlueStart = new(47f / 255f, 134f / 255f, 214f / 255f, 1f);
         private static readonly Color BarBlueEnd = new(94f / 255f, 176f / 255f, 1f, 1f);
 
-        [SerializeField] private NikoLocomotionController locomotion;
+        [SerializeField] private CharacterLocomotionController locomotion;
         [SerializeField] private bool showHud = true;
         [SerializeField] private Font customFont;
 
@@ -109,7 +111,7 @@ namespace Niko.DevGym
         {
             if (locomotion == null)
             {
-                locomotion = FindAnyObjectByType<NikoLocomotionController>();
+                locomotion = FindAnyObjectByType<CharacterLocomotionController>();
             }
 
             uiFont = customFont != null
@@ -153,8 +155,8 @@ namespace Niko.DevGym
                 return;
             }
 
-            NikoLocoState s = locomotion.State;
-            NikoLocoConfig cfg = locomotion.Config;
+            CharacterLocomotionState s = locomotion.State;
+            CharacterLocomotionConfig cfg = locomotion.Config;
 
             float maxSpeed = Mathf.Max(0.01f, s.LockTargetActive ? cfg.lockRunSpeed : cfg.sprintSpeed);
             float pct = Mathf.Clamp01(s.SpeedMeter / maxSpeed);
@@ -255,13 +257,13 @@ namespace Niko.DevGym
                 armText.color = GoldAccent;
                 armText.fontStyle = FontStyle.Bold;
             }
-            else if (s.Dodging && s.DodgeMode == NikoDodgeMode.PerfectMacaco)
+            else if (s.Dodging && s.DodgeMode == DodgeMode.PerfectMacaco)
             {
                 armText.text = "HANDSTAND DIVE (DODGE DRIVE)";
                 armText.color = GoldAccent;
                 armText.fontStyle = FontStyle.Bold;
             }
-            else if (s.Dodging && s.DodgeMode == NikoDodgeMode.CenterBlock)
+            else if (s.Dodging && s.DodgeMode == DodgeMode.CenterBlock)
             {
                 armText.text = "CENTER BLOCK";
                 armText.color = TextMuted;
@@ -269,7 +271,7 @@ namespace Niko.DevGym
             }
             else if (locomotion.HasIncomingDodgeWindow)
             {
-                bool canAerialCounter = Niko.Combat.NikoPerfectCounterController.IsEligibleAerialState(s);
+                bool canAerialCounter = EtherealStar.Combat.ProjectileCounterController.IsEligibleAerialState(s);
                 armText.text = canAerialCounter
                     ? "INCOMING — [A/D + LMB] SIDE COUNTER / [Shift] EVADE!"
                     : "INCOMING — [Shift] DODGE DRIVE!";
@@ -306,9 +308,9 @@ namespace Niko.DevGym
             {
                 tag = s.LedgeHangStage switch
                 {
-                    NikoLedgeHangStage.Grab => "LEDGE (GRAB)",
-                    NikoLedgeHangStage.PushOff => "LEDGE (PUSH-OFF 180)",
-                    NikoLedgeHangStage.PullUp => "LEDGE (PULL-UP)",
+                    LedgeHangStage.Grab => "LEDGE (GRAB)",
+                    LedgeHangStage.PushOff => "LEDGE (PUSH-OFF 180)",
+                    LedgeHangStage.PullUp => "LEDGE (PULL-UP)",
                     _ => s.LedgeHangShimmyBlend > 0.35f ? "LEDGE (SHIMMY)" : "LEDGE (HANG)",
                 };
             }
@@ -320,9 +322,9 @@ namespace Niko.DevGym
             {
                 tag = s.ClimbMode switch
                 {
-                    NikoClimbMode.WallGrab => "CLIMB (WALL CATCH)",
-                    NikoClimbMode.ClimbUp => "CLIMB (CLIMB-UP)",
-                    NikoClimbMode.Wall => s.ClimbMoveBlend > 0.35f ? "CLIMB (WALL)" : "CLIMB (WALL IDLE)",
+                    ClimbMode.WallGrab => "CLIMB (WALL CATCH)",
+                    ClimbMode.ClimbUp => "CLIMB (CLIMB-UP)",
+                    ClimbMode.Wall => s.ClimbMoveBlend > 0.35f ? "CLIMB (WALL)" : "CLIMB (WALL IDLE)",
                     _ => "CLIMB",
                 };
             }
@@ -335,13 +337,13 @@ namespace Niko.DevGym
             {
                 tag = s.DodgeMode switch
                 {
-                    NikoDodgeMode.CenterBlock => "CENTER BLOCK",
-                    NikoDodgeMode.DodgeRoll => s.DodgeIsPerfect ? "PERFECT DODGE ROLL" : "DODGE ROLL",
-                    NikoDodgeMode.DirectionalStep => s.DodgeMirror ? "CORKSCREW EVADE (R)" : "CORKSCREW EVADE (L)",
-                    NikoDodgeMode.PerfectSkid => s.DodgeMirror ? "PERFECT SKID (R)" : "PERFECT SKID (L)",
-                    NikoDodgeMode.PerfectMacaco => "HANDSTAND DIVE",
-                    NikoDodgeMode.PerfectLimbo => s.DodgeMirror ? "DODGE BACK (R)" : "DODGE BACK (L)",
-                    NikoDodgeMode.PerfectDuckAlt => s.DodgeMirror ? "DODGE FRONT-HAND (R)" : "DODGE FRONT-HAND (L)",
+                    DodgeMode.CenterBlock => "CENTER BLOCK",
+                    DodgeMode.DodgeRoll => s.DodgeIsPerfect ? "PERFECT DODGE ROLL" : "DODGE ROLL",
+                    DodgeMode.DirectionalStep => s.DodgeMirror ? "CORKSCREW EVADE (R)" : "CORKSCREW EVADE (L)",
+                    DodgeMode.PerfectSkid => s.DodgeMirror ? "PERFECT SKID (R)" : "PERFECT SKID (L)",
+                    DodgeMode.PerfectMacaco => "HANDSTAND DIVE",
+                    DodgeMode.PerfectLimbo => s.DodgeMirror ? "DODGE BACK (R)" : "DODGE BACK (L)",
+                    DodgeMode.PerfectDuckAlt => s.DodgeMirror ? "DODGE FRONT-HAND (R)" : "DODGE FRONT-HAND (L)",
                     _ => s.DodgeMirror ? "DODGE FRONT (R)" : "DODGE FRONT (L)",
                 };
             }
@@ -358,7 +360,7 @@ namespace Niko.DevGym
                                 : (s.RollIsPerfectFollowUp ? "DODGE DRIVE (DIVE)" : (s.RollFromLock ? "LOCK-ROLL" : "ROLL")))));
             }
             else if (s.Stopping) tag = "STOP";
-            else if (s.LockTargetActive) tag = s.GaitTier == NikoGaitTier.Run ? "LOCK-RUN" : "LOCK-JOG";
+            else if (s.LockTargetActive) tag = s.GaitTier == LocomotionGaitTier.Run ? "LOCK-RUN" : "LOCK-JOG";
 
             float evolve = s.GaitEvolved ? cfg.sprintEvolveTime : s.RunEvolveT;
             float posY = locomotion.transform.position.y;

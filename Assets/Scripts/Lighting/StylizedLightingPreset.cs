@@ -1,6 +1,7 @@
 using UnityEngine;
+using EtherealStar.CameraRig;
 
-namespace Stylized.Lighting
+namespace EtherealStar.Lighting
 {
     public enum StylizedWeatherKind
     {
@@ -96,7 +97,7 @@ namespace Stylized.Lighting
     /// rig (world-post.js, world-climate.js, world.js) so developers can inspect and tune
     /// daylight, weather, and character light floors directly in the Unity Inspector.
     /// </summary>
-    [CreateAssetMenu(fileName = "DefaultDaylightPreset", menuName = "Stylized/Lighting Preset")]
+    [CreateAssetMenu(fileName = "DefaultDaylightPreset", menuName = "Ethereal Star/Lighting/Lighting Preset")]
     public sealed class StylizedLightingPreset : ScriptableObject
     {
         private const float InvSqrt2 = 0.70710678f;

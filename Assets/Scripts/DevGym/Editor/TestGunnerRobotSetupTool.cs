@@ -5,8 +5,9 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.SceneManagement;
+using EtherealStar.CameraRig;
 
-namespace Niko.DevGym.Editor
+namespace EtherealStar.DevGym.Editor
 {
     /// <summary>
     /// Native Unity Editor prefab &amp; scene setup tool for the Heavy Gunner Robot
@@ -86,7 +87,7 @@ namespace Niko.DevGym.Editor
                    File.ReadAllText(VersionMarkerPath).Trim() == CurrentGunnerVersion;
         }
 
-        [MenuItem("Tools/RigelFrix/Rebuild Test Gunner Robot Prefabs")]
+        [MenuItem("Tools/Ethereal Star/Rebuild Test Gunner Robot Prefabs")]
         public static void RebuildPrefabsMenu()
         {
             EnsurePrefabs(forceRebuild: true);
@@ -95,7 +96,7 @@ namespace Niko.DevGym.Editor
             Debug.Log($"[TestGunnerRobotSetupTool] Rebuilt Heavy Gunner Robot v{CurrentGunnerVersion} prefabs at {PrefabsDir}.");
         }
 
-        [MenuItem("Tools/RigelFrix/Spawn Test Gunner Robot in Active Scene")]
+        [MenuItem("Tools/Ethereal Star/Spawn Test Gunner Robot in Active Scene")]
         public static void SpawnInActiveSceneMenu()
         {
             EnsurePrefabs(forceRebuild: !ArePrefabsUpToDate());

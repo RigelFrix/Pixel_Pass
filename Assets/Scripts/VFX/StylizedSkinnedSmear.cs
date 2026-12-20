@@ -1,7 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-namespace Stylized.Vfx
+namespace EtherealStar.Vfx
 {
     public enum SmearArmSide
     {
@@ -24,7 +24,7 @@ namespace Stylized.Vfx
     /// - Zero CPU/GPU upload cost when not smearing (stretchScale <= 0.001).
     /// </summary>
     [DisallowMultipleComponent]
-    [AddComponentMenu("Stylized/Skinned Arm Smear (RigelFrix)")]
+    [AddComponentMenu("Ethereal Star/VFX/Skinned Arm Smear")]
     public sealed class StylizedSkinnedSmear : MonoBehaviour
     {
         public const int MaxBones = 80;

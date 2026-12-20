@@ -1,8 +1,9 @@
 using NUnit.Framework;
-using Stylized.Lighting;
+using EtherealStar.Lighting;
 using UnityEngine;
+using EtherealStar.CameraRig;
 
-namespace Stylized.Lighting.Editor
+namespace EtherealStar.Lighting.Tests
 {
     public sealed class LightingSystemTests
     {

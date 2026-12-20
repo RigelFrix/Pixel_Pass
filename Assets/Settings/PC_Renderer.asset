@@ -83,7 +83,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: e04a815e2c3c4caf8631f11b33178508, type: 3}
   m_Name: Screen Impact Filter
-  m_EditorClassIdentifier: Assembly-CSharp::ScreenImpactRendererFeature
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.ScreenImpact.ScreenImpactRendererFeature
   m_Active: 1
   m_Material: {fileID: 2100000, guid: 2e76cf2b499347308f061db86058a427, type: 2}
   m_SilhouetteMaterial: {fileID: 2100000, guid: 885af0320b2bdca4495eaaeea065e7f4, type: 2}

@@ -1,7 +1,7 @@
 using UnityEngine;
 using UnityEngine.Rendering;
 
-namespace Niko.Island
+namespace EtherealStar.World.Island
 {
     /// <summary>
     /// Lightweight camera-attached fullscreen atmosphere sheen quad recreating RigelFrix.github.io's
@@ -11,7 +11,7 @@ namespace Niko.Island
     [ExecuteAlways]
     [DisallowMultipleComponent]
     [RequireComponent(typeof(MeshFilter), typeof(MeshRenderer))]
-    [AddComponentMenu("Niko/Island/Island Atmosphere Overlay")]
+    [AddComponentMenu("Ethereal Star/Island/Island Atmosphere Overlay")]
     public sealed class IslandAtmosphereOverlay : MonoBehaviour
     {
         [SerializeField] private Camera targetCamera;

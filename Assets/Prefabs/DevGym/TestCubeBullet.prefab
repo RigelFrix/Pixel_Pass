@@ -44,7 +44,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: b26b1407fbd558245b35574a9f97512f, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::Niko.DevGym.TestCubeMissile
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.DevGym.TestCubeMissile
   speed: 42
   gravity: 0
   homingTurnRateDeg: 0

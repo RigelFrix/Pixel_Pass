@@ -1,8 +1,8 @@
 using System.Collections.Generic;
-using Stylized.Lighting;
+using EtherealStar.Lighting;
 using UnityEngine;
 
-namespace Niko.Island
+namespace EtherealStar.World.Island
 {
     /// <summary>
     /// Lightweight runtime animator for the migrated RigelFrix Island scene:
@@ -15,7 +15,7 @@ namespace Niko.Island
     /// </summary>
     [ExecuteAlways]
     [DisallowMultipleComponent]
-    [AddComponentMenu("Niko/Island/Island Environment Animator")]
+    [AddComponentMenu("Ethereal Star/Island/Island Environment Animator")]
     public sealed class IslandEnvironmentAnimator : MonoBehaviour
     {
         private const int MaxLampPools = 16;

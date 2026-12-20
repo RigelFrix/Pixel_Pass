@@ -11,7 +11,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 0fff7cc0a185421cabc07099ec18574b, type: 3}
   m_Name: HitImpact_VefectsOverview
-  m_EditorClassIdentifier: Assembly-CSharp::ScreenImpactPreset
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.ScreenImpact.ScreenImpactPreset
   priority: 20
   flashes:
   - tint: {r: 1, g: 1, b: 1, a: 1}
@@ -93,7 +93,8 @@ MonoBehaviour:
     animeRimColorB: {r: 1, g: 0.8314, b: 0.2314, a: 1}
     animeSphereRadius: 0.42
     animeSpikeIntensity: 1.05
-    animeBlurStrength: 0.018
+    animeBlurStrength: 0.022
+    animeDirectionalBlurCohesion: 0.85
     animeSubjectSilhouetteOnly: 1
     animeProceduralStyle: -1
     animeTargetEmphasis: 1.15

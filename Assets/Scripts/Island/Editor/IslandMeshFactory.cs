@@ -3,7 +3,7 @@ using System.IO;
 using UnityEditor;
 using UnityEngine;
 
-namespace Niko.Island.Editor
+namespace EtherealStar.World.Island.Editor
 {
     /// <summary>
     /// High-craft procedural mesh & baked texture factory matching RigelFrix.github.io's

@@ -1,9 +1,10 @@
 using System.Collections.Generic;
-using Niko.Combat;
-using Niko.Locomotion;
+using EtherealStar.Combat;
+using EtherealStar.Locomotion;
 using UnityEngine;
+using EtherealStar.CameraRig;
 
-namespace Stylized.Vfx
+namespace EtherealStar.Vfx
 {
     /// <summary>
     /// Resolved physical collision snapshot for a connected combat strike against a real scene target

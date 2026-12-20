@@ -1,30 +1,33 @@
-using Niko.Character;
+using EtherealStar.Character;
 using UnityEngine;
+using EtherealStar.CameraRig;
+using EtherealStar.Diagnostics;
+using EtherealStar.Vfx;
 
-namespace Niko.Locomotion
+namespace EtherealStar.Locomotion
 {
     /// <summary>
     /// 3-tier fall impact controller:
     /// - Normal: light cushion spring into grounded movement.
     /// - Medium: directional half-squat + mirror (MediumLand / MediumLandMirror) with brief slide.
-    /// - Hard (high fall): directional momentum-carrying parkour roll (NikoClipId.Roll) oriented along
+    /// - Hard (high fall): directional momentum-carrying parkour roll (CharacterClipId.Roll) oriented along
     ///   Niko's fall momentum / movement input, carrying speed smoothly into stand-up recovery
     ///   (falls back to stationary HardLand only if Roll clip is unavailable).
     /// </summary>
     public sealed class MoveLandingController
     {
-        private readonly NikoLocoState state;
-        private readonly NikoLocoConfig cfg;
-        private readonly NikoAnimationLibrary library;
+        private readonly CharacterLocomotionState state;
+        private readonly CharacterLocomotionConfig cfg;
+        private readonly CharacterAnimationLibrary library;
         private readonly PoseInertiaBridge poseInertia;
-        private readonly NikoStrideClock strideClock;
+        private readonly CharacterStrideClock strideClock;
 
         public MoveLandingController(
-            NikoLocoState locoState,
-            NikoLocoConfig config,
-            NikoAnimationLibrary animLibrary,
+            CharacterLocomotionState locoState,
+            CharacterLocomotionConfig config,
+            CharacterAnimationLibrary animLibrary,
             PoseInertiaBridge inertia,
-            NikoStrideClock clock)
+            CharacterStrideClock clock)
         {
             state = locoState;
             cfg = config;
@@ -35,23 +38,23 @@ namespace Niko.Locomotion
 
         public bool IsActive => state.HardLanding || state.MediumLanding;
 
-        public NikoLandingTier Classify(float netDrop, float fallDist, float impactVy)
+        public LandingTier Classify(float netDrop, float fallDist, float impactVy)
         {
             if (netDrop >= cfg.hardLandMinNetDrop &&
                 fallDist >= cfg.hardLandMinFallDist &&
                 impactVy >= cfg.hardLandMinImpactVy)
             {
-                return NikoLandingTier.Hard;
+                return LandingTier.Hard;
             }
 
             if (netDrop >= cfg.mediumLandMinNetDrop &&
                 fallDist >= cfg.mediumLandMinFallDist &&
                 impactVy >= cfg.mediumLandMinImpactVy)
             {
-                return NikoLandingTier.Medium;
+                return LandingTier.Medium;
             }
 
-            return NikoLandingTier.Normal;
+            return LandingTier.Normal;
         }
 
         /// <summary>
@@ -128,10 +131,10 @@ namespace Niko.Locomotion
         }
 
         public bool TryStartImpact(
-            NikoRigController rig,
+            CharacterRigController rig,
             Transform root,
             CameraImpulseFeedback cameraImpulse,
-            NikoFootDustVfx footDust,
+            FootDustVfx footDust,
             float impactVy,
             float netDrop,
             float fallDist,
@@ -141,13 +144,13 @@ namespace Niko.Locomotion
             bool mirror,
             Vector3 liveInput = default)
         {
-            NikoLandingTier tier = Classify(netDrop, fallDist, impactVy);
+            LandingTier tier = Classify(netDrop, fallDist, impactVy);
             state.LandingTier = tier;
-            if (tier == NikoLandingTier.Hard)
+            if (tier == LandingTier.Hard)
             {
                 return StartHard(rig, root, cameraImpulse, footDust, impactVy, netDrop, fallDist, moveDir, entrySpeed, fromGait, liveInput);
             }
-            if (tier == NikoLandingTier.Medium)
+            if (tier == LandingTier.Medium)
             {
                 return StartMedium(rig, root, cameraImpulse, footDust, impactVy, netDrop, fallDist, moveDir, entrySpeed, fromGait, mirror);
             }
@@ -155,10 +158,10 @@ namespace Niko.Locomotion
         }
 
         private bool StartMedium(
-            NikoRigController rig,
+            CharacterRigController rig,
             Transform root,
             CameraImpulseFeedback cameraImpulse,
-            NikoFootDustVfx footDust,
+            FootDustVfx footDust,
             float impactVy,
             float netDrop,
             float fallDist,
@@ -168,7 +171,7 @@ namespace Niko.Locomotion
             bool mirror)
         {
             bool useMirror = mirror && library.mediumLandMirror != null;
-            NikoClipId clipId = useMirror ? NikoClipId.MediumLandMirror : NikoClipId.MediumLand;
+            CharacterClipId clipId = useMirror ? CharacterClipId.MediumLandMirror : CharacterClipId.MediumLand;
             if (library.GetClip(clipId) == null) return false;
 
             float clipDur = library.GetDuration(clipId, 0.7f);
@@ -183,7 +186,7 @@ namespace Niko.Locomotion
             state.MediumLandDur = clipDur / Mathf.Max(0.25f, cfg.mediumLandAnimScale);
             state.MediumLandWeight = 1f;
             state.MediumLandMirror = useMirror;
-            state.LandingTier = NikoLandingTier.Medium;
+            state.LandingTier = LandingTier.Medium;
 
             ClearAirborneAndTransient(root);
             state.FallFromGait = fromGait;
@@ -210,7 +213,7 @@ namespace Niko.Locomotion
             rig?.CloakPhysics?.AddCloakGust(cfg.mediumLandCloakGust * strength);
             if (footDust != null && root != null)
             {
-                footDust.SpawnBurst(root.position, NikoDustBurstKind.MediumLand, dir, strength);
+                footDust.SpawnBurst(root.position, DustBurstKind.MediumLand, dir, strength);
             }
 
             poseInertia.CaptureLive(rig);
@@ -244,7 +247,7 @@ namespace Niko.Locomotion
         /// <summary>
         /// Clears all pending post-counterattack timed landing-roll state (on resolution, teleport, or traversal attach).
         /// </summary>
-        public static void ClearCounterLandingState(NikoLocoState s)
+        public static void ClearCounterLandingState(CharacterLocomotionState s)
         {
             if (s == null) return;
             s.CounterLandingPending = false;
@@ -258,10 +261,10 @@ namespace Niko.Locomotion
 
         /// <summary>
         /// Updates the pre-touchdown timed landing-roll window while descending after an aerial counterattack.
-        /// Keeps <see cref="NikoLocoState.CounterLandingWindowOpen"/> strictly false until Niko is descending
-        /// within <see cref="NikoLocoConfig.counterLandRollPreWindowSec"/> of touchdown so early presses never register.
+        /// Keeps <see cref="CharacterLocomotionState.CounterLandingWindowOpen"/> strictly false until Niko is descending
+        /// within <see cref="CharacterLocomotionConfig.counterLandRollPreWindowSec"/> of touchdown so early presses never register.
         /// </summary>
-        public static void UpdateCounterLandingPreWindow(NikoLocoState s, NikoLocoConfig config, float rootY, float floorY)
+        public static void UpdateCounterLandingPreWindow(CharacterLocomotionState s, CharacterLocomotionConfig config, float rootY, float floorY)
         {
             if (s == null || config == null) return;
             if (!s.CounterLandingPending || s.CounterLandingRollPressed || s.HardLanding)
@@ -297,10 +300,10 @@ namespace Niko.Locomotion
         /// early or late presses return false and never arm or queue a roll.
         /// </summary>
         public bool TryAcceptCounterLandingRollInput(
-            NikoRigController rig,
+            CharacterRigController rig,
             Transform root,
             CameraImpulseFeedback cameraImpulse,
-            NikoFootDustVfx footDust,
+            FootDustVfx footDust,
             Vector3 liveInput,
             string inputSource = "Roll")
         {
@@ -317,7 +320,7 @@ namespace Niko.Locomotion
             }
 
             // 2. Post-touchdown ukemi grace window: convert initial HardLand crouch impact into directional roll
-            if (state.HardLanding && !state.HardLandIsRoll && state.CounterLandingPostGraceT > 0f && library.GetClip(NikoClipId.Roll) != null)
+            if (state.HardLanding && !state.HardLandIsRoll && state.CounterLandingPostGraceT > 0f && library.GetClip(CharacterClipId.Roll) != null)
             {
                 Vector3 carryVel = state.CounterLandingCarryVel;
                 float carrySpd = new Vector2(carryVel.x, carryVel.z).magnitude;
@@ -355,10 +358,10 @@ namespace Niko.Locomotion
         /// - Otherwise -> stationary Hard Landing with a brief post-touchdown ukemi grace window before locking in.
         /// </summary>
         public bool StartCounterLanding(
-            NikoRigController rig,
+            CharacterRigController rig,
             Transform root,
             CameraImpulseFeedback cameraImpulse,
-            NikoFootDustVfx footDust,
+            FootDustVfx footDust,
             float impactVy,
             Vector3 carryVel,
             Vector3 liveInput)
@@ -370,7 +373,7 @@ namespace Niko.Locomotion
             float carrySpd = new Vector2(carryVel.x, carryVel.z).magnitude;
             Vector3 carryDir = carrySpd > 0.25f ? new Vector3(carryVel.x, 0f, carryVel.z).normalized : state.MoveDir;
 
-            if (timedRollHit && library.GetClip(NikoClipId.Roll) != null)
+            if (timedRollHit && library.GetClip(CharacterClipId.Roll) != null)
             {
                 ClearCounterLandingState(state);
                 return StartHardRollInternal(
@@ -412,10 +415,10 @@ namespace Niko.Locomotion
         }
 
         private bool StartHard(
-            NikoRigController rig,
+            CharacterRigController rig,
             Transform root,
             CameraImpulseFeedback cameraImpulse,
-            NikoFootDustVfx footDust,
+            FootDustVfx footDust,
             float impactVy,
             float netDrop,
             float fallDist,
@@ -424,8 +427,8 @@ namespace Niko.Locomotion
             int fromGait,
             Vector3 liveInput)
         {
-            bool useRoll = library.GetClip(NikoClipId.Roll) != null;
-            if (!useRoll && library.GetClip(NikoClipId.HardLand) == null) return false;
+            bool useRoll = library.GetClip(CharacterClipId.Roll) != null;
+            if (!useRoll && library.GetClip(CharacterClipId.HardLand) == null) return false;
 
             // Capture actual airborne momentum BEFORE ClearAirborneAndTransient zeroes AirVel!
             Vector3 arrivalAirVel = state.AirVel;
@@ -463,10 +466,10 @@ namespace Niko.Locomotion
         }
 
         private bool StartHardRollInternal(
-            NikoRigController rig,
+            CharacterRigController rig,
             Transform root,
             CameraImpulseFeedback cameraImpulse,
-            NikoFootDustVfx footDust,
+            FootDustVfx footDust,
             float impactVy,
             float netDrop,
             float fallDist,
@@ -478,7 +481,7 @@ namespace Niko.Locomotion
             string logActionName,
             bool isPostImpactConversion = false)
         {
-            if (library.GetClip(NikoClipId.Roll) == null) return false;
+            if (library.GetClip(CharacterClipId.Roll) == null) return false;
 
             state.MediumLanding = false;
             state.MediumLandWeight = 0f;
@@ -489,7 +492,7 @@ namespace Niko.Locomotion
             state.HardLandIsRoll = true;
             state.HardLandTimer = 0f;
             state.HardLandWeight = 1f;
-            state.LandingTier = NikoLandingTier.Hard;
+            state.LandingTier = LandingTier.Hard;
 
             Vector3 rollDir = ResolveHighFallRollDirection(arrivalAirVel, liveInput, moveDir, state.YawRad);
             float rollYaw = Mathf.Atan2(rollDir.x, rollDir.z);
@@ -498,7 +501,7 @@ namespace Niko.Locomotion
             // transitions smoothly into the forward shoulder tuck with zero visual pop!
             poseInertia.CaptureLive(rig);
 
-            float clipDur = library.GetDuration(NikoClipId.Roll, 1.1667f);
+            float clipDur = library.GetDuration(CharacterClipId.Roll, 1.1667f);
             float rollDur = clipDur / Mathf.Max(0.5f, cfg.hardFallRollAnimScale);
             float impactBoost = Mathf.Clamp((impactVy - cfg.hardLandMinImpactVy) * 0.25f + 1.85f, 1.85f, 3.60f);
             float effectiveSpeed = Mathf.Max(arrivalSpeed, cfg.jogSpeed * 0.95f) + impactBoost;
@@ -534,7 +537,7 @@ namespace Niko.Locomotion
                 rig?.CloakPhysics?.AddCloakGust(cfg.hardLandCloakGust * 0.55f * strength);
                 if (footDust != null && root != null)
                 {
-                    footDust.SpawnBurst(root.position, NikoDustBurstKind.Takeoff, -rollDir, 0.85f);
+                    footDust.SpawnBurst(root.position, DustBurstKind.Takeoff, -rollDir, 0.85f);
                 }
                 poseInertia.Play("hardland-in", Mathf.Max(0.075f, cfg.hardLandBlendIn));
             }
@@ -544,7 +547,7 @@ namespace Niko.Locomotion
                 rig?.CloakPhysics?.AddCloakGust(cfg.hardLandCloakGust * strength);
                 if (footDust != null && root != null)
                 {
-                    footDust.SpawnBurst(root.position, NikoDustBurstKind.HardLand, -rollDir, strength);
+                    footDust.SpawnBurst(root.position, DustBurstKind.HardLand, -rollDir, strength);
                 }
                 poseInertia.Play("hardland-in", cfg.hardLandBlendIn);
             }
@@ -555,17 +558,17 @@ namespace Niko.Locomotion
         }
 
         private bool StartHardStationaryInternal(
-            NikoRigController rig,
+            CharacterRigController rig,
             Transform root,
             CameraImpulseFeedback cameraImpulse,
-            NikoFootDustVfx footDust,
+            FootDustVfx footDust,
             float impactVy,
             float netDrop,
             float fallDist,
             Vector3 moveDir,
             string logActionName)
         {
-            if (library.GetClip(NikoClipId.HardLand) == null) return false;
+            if (library.GetClip(CharacterClipId.HardLand) == null) return false;
 
             state.MediumLanding = false;
             state.MediumLandWeight = 0f;
@@ -576,9 +579,9 @@ namespace Niko.Locomotion
             state.HardLandIsRoll = false;
             state.HardLandTimer = 0f;
             state.HardLandWeight = 1f;
-            state.LandingTier = NikoLandingTier.Hard;
+            state.LandingTier = LandingTier.Hard;
 
-            float hardClipDur = library.GetDuration(NikoClipId.HardLand, 1.2333f);
+            float hardClipDur = library.GetDuration(CharacterClipId.HardLand, 1.2333f);
             state.HardLandDur = hardClipDur / Mathf.Max(0.25f, cfg.hardLandAnimScale);
             state.HardLandRollDist = 0f;
 
@@ -591,7 +594,7 @@ namespace Niko.Locomotion
             if (footDust != null && root != null)
             {
                 Vector3 dir = moveDir.sqrMagnitude > 1e-5f ? moveDir : state.MoveDir;
-                footDust.SpawnBurst(root.position, NikoDustBurstKind.HardLand, dir, hardStrength);
+                footDust.SpawnBurst(root.position, DustBurstKind.HardLand, dir, hardStrength);
             }
 
             poseInertia.CaptureLive(rig);
@@ -601,7 +604,7 @@ namespace Niko.Locomotion
             return true;
         }
 
-        public void CancelToMove(NikoRigController rig, Vector3 liveInput)
+        public void CancelToMove(CharacterRigController rig, Vector3 liveInput)
         {
             if (!IsActive) return;
             bool wasMedium = state.MediumLanding && !state.HardLanding;
@@ -623,28 +626,28 @@ namespace Niko.Locomotion
             if ((wasMedium || wasHardRoll) && hasInput && state.SprintIntentActive)
             {
                 state.GaitLevel = Mathf.Max(state.GaitLevel, 1f);
-                state.GaitTier = NikoGaitTier.Run;
+                state.GaitTier = LocomotionGaitTier.Run;
                 state.GaitMix = 0.5f;
                 state.SpeedMeter = Mathf.Max(state.SpeedMeter, exitCarrySpeed, cfg.jogSpeed * 1.15f);
-                float p = poseInertia.MatchClipPhase(library, NikoClipId.Run, poseInertia.SnapshotQuats);
-                strideClock.SyncStridesFrom(NikoGaitTier.Run, p);
+                float p = poseInertia.MatchClipPhase(library, CharacterClipId.Run, poseInertia.SnapshotQuats);
+                strideClock.SyncStridesFrom(LocomotionGaitTier.Run, p);
             }
             else if (wasHardRoll && hasInput)
             {
                 state.SpeedMeter = Mathf.Max(state.SpeedMeter, Mathf.Min(exitCarrySpeed, cfg.jogSpeed * 1.10f), cfg.jogSpeed * 0.90f);
-                float p = poseInertia.MatchClipPhase(library, NikoClipId.Jog, poseInertia.SnapshotQuats);
-                strideClock.SyncStridesFrom(NikoGaitTier.Jog, p);
+                float p = poseInertia.MatchClipPhase(library, CharacterClipId.Jog, poseInertia.SnapshotQuats);
+                strideClock.SyncStridesFrom(LocomotionGaitTier.Jog, p);
             }
             else
             {
-                float p = poseInertia.MatchClipPhase(library, NikoClipId.Jog, poseInertia.SnapshotQuats);
-                strideClock.SyncStridesFrom(NikoGaitTier.Jog, p);
+                float p = poseInertia.MatchClipPhase(library, CharacterClipId.Jog, poseInertia.SnapshotQuats);
+                strideClock.SyncStridesFrom(LocomotionGaitTier.Jog, p);
             }
 
             poseInertia.Play(wasMedium ? "medland-out" : "hardland-out", 0.12f);
         }
 
-        public Vector3 StepHorizontalDelta(NikoRigController rig, float dt, Vector3 liveInput, out bool stillActive)
+        public Vector3 StepHorizontalDelta(CharacterRigController rig, float dt, Vector3 liveInput, out bool stillActive)
         {
             stillActive = false;
             if (!IsActive) return Vector3.zero;
@@ -685,7 +688,7 @@ namespace Niko.Locomotion
                     return delta;
                 }
 
-                NikoClipId ended = state.MediumLandMirror ? NikoClipId.MediumLandMirror : NikoClipId.MediumLand;
+                CharacterClipId ended = state.MediumLandMirror ? CharacterClipId.MediumLandMirror : CharacterClipId.MediumLand;
                 state.MediumLanding = false;
                 state.MediumLandWeight = 0f;
                 state.MediumLandTimer = 0f;
@@ -716,8 +719,8 @@ namespace Niko.Locomotion
                     {
                         float curYaw = Mathf.Atan2(state.HardLandRollDir.x, state.HardLandRollDir.z);
                         float wishYaw = Mathf.Atan2(flatIn.x, flatIn.z);
-                        float diff = NikoLocoState.WrapYawRad(wishYaw - curYaw);
-                        float nextYaw = NikoLocoState.WrapYawRad(curYaw + Mathf.Clamp(diff, -4.5f * dt, 4.5f * dt));
+                        float diff = CharacterLocomotionState.WrapYawRad(wishYaw - curYaw);
+                        float nextYaw = CharacterLocomotionState.WrapYawRad(curYaw + Mathf.Clamp(diff, -4.5f * dt, 4.5f * dt));
                         state.YawRad = nextYaw;
                         state.HardLandRollDir = new Vector3(Mathf.Sin(nextYaw), 0f, Mathf.Cos(nextYaw)).normalized;
                     }
@@ -755,7 +758,7 @@ namespace Niko.Locomotion
                 state.HardLandTimer = 0f;
                 state.HardLandRollDist = 0f;
                 ZeroLocomotionSpeeds(preserveRun: false);
-                if (poseInertia.CaptureClipEnd(library, NikoClipId.Roll))
+                if (poseInertia.CaptureClipEnd(library, CharacterClipId.Roll))
                 {
                     poseInertia.Play("hardland-out", cfg.hardLandBlendOut);
                 }
@@ -805,7 +808,7 @@ namespace Niko.Locomotion
             state.HardLandWeight = 0f;
             state.HardLandTimer = 0f;
             ZeroLocomotionSpeeds(preserveRun: false);
-            if (poseInertia.CaptureClipEnd(library, NikoClipId.HardLand))
+            if (poseInertia.CaptureClipEnd(library, CharacterClipId.HardLand))
             {
                 poseInertia.Play("hardland-out", cfg.hardLandBlendOut);
             }
@@ -869,7 +872,7 @@ namespace Niko.Locomotion
             {
                 state.DodgeDriveSprintActive = false;
                 state.GaitLevel = 0f;
-                state.GaitTier = NikoGaitTier.Jog;
+                state.GaitTier = LocomotionGaitTier.Jog;
                 state.GaitSprint = false;
                 state.GaitEvolved = false;
                 state.GaitMix = 0f;

@@ -1,9 +1,10 @@
 using System.Collections.Generic;
-using Stylized.Lighting;
+using EtherealStar.Lighting;
 using UnityEngine;
 using UnityEngine.Rendering;
+using EtherealStar.Locomotion;
 
-namespace Stylized.Vfx
+namespace EtherealStar.Vfx
 {
     /// <summary>
     /// Zero-GC pooled directional anime speed-line module implementing <see cref="IPerfectDodgeVfxModule"/>.

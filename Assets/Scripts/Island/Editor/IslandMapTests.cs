@@ -1,7 +1,8 @@
 using NUnit.Framework;
 using UnityEngine;
+using EtherealStar.CameraRig;
 
-namespace Niko.Island.Editor
+namespace EtherealStar.World.Island.Tests
 {
     public sealed class IslandMapTests
     {

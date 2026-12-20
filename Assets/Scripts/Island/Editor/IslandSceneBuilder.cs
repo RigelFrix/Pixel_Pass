@@ -2,19 +2,21 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
-using Niko.Boss.Editor;
-using Niko.Character;
-using Niko.Locomotion;
+using EtherealStar.Boss.Editor;
+using EtherealStar.Character;
+using EtherealStar.Locomotion;
 using PixelPass.World;
-using Stylized.Vfx;
+using EtherealStar.Vfx;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 using UnityEngine.SceneManagement;
+using EtherealStar.CameraRig;
+using EtherealStar.Diagnostics;
 
-namespace Niko.Island.Editor
+namespace EtherealStar.World.Island.Editor
 {
     /// <summary>
     /// Builds the dedicated native Unity Island scene (Assets/Scenes/Island.unity) recreating
@@ -42,7 +44,7 @@ namespace Niko.Island.Editor
         private const string LightingRigPrefabPath = "Assets/Prefabs/Lighting/RigelFrixLightingRig.prefab";
         private const string VolumeProfilePath = "Assets/Settings/SampleSceneProfile.asset";
         private const string DefaultCameraSettingsPath = "Assets/Settings/Camera/DefaultCameraSettings.asset";
-        private const string LocoConfigPath = "Assets/Settings/Locomotion/DefaultNikoLocoConfig.asset";
+        private const string LocoConfigPath = "Assets/Settings/Locomotion/DefaultCharacterLocomotionConfig.asset";
         private const string AnimLibraryPath = "Assets/Characters/Niko/NikoAnimationLibrary.asset";
 
         private static bool pendingAutoBuild;
@@ -103,13 +105,13 @@ namespace Niko.Island.Editor
             BuildIslandInternal(openAfterBuild: islandIsActive || untitledActive);
         }
 
-        [MenuItem("Tools/RigelFrix/Build & Open Island Scene")]
+        [MenuItem("Tools/Ethereal Star/Build & Open Island Scene")]
         public static void BuildAndOpenIslandMenu()
         {
             BuildIslandInternal(openAfterBuild: true);
         }
 
-        [MenuItem("Tools/RigelFrix/Rebuild Island Assets & Prefabs Only")]
+        [MenuItem("Tools/Ethereal Star/Rebuild Island Assets & Prefabs Only")]
         public static void RebuildIslandAssetsOnlyMenu()
         {
             IslandAssetLibraryBuilder.BuildAll();
@@ -310,7 +312,7 @@ namespace Niko.Island.Editor
 
             // 3. Player (Niko) at exact spots.landing (+ soft ground contact shadow)
             Vector3 landingPos = IslandMapMath.SpotUnityPos(IslandMapMath.SpotLandingUV);
-            GameObject player = CreatePlayer(landingPos, -135f, lib.MatContactShadow, out Transform playerModel, out NikoRigController rig, out Animator nikoAnimator);
+            GameObject player = CreatePlayer(landingPos, -135f, lib.MatContactShadow, out Transform playerModel, out CharacterRigController rig, out Animator nikoAnimator);
 
             // 3b. Full RigelFrix GPU-Instanced Grass Field (1:1 world-island.js lines 2165-2502)
             BuildAndAttachIslandGrass(envRoot, lib, blockersThree, player.transform);
@@ -318,9 +320,9 @@ namespace Niko.Island.Editor
             // 4. Main Camera + CameraRig (IslandCameraSettings.asset + Skybox + Atmosphere Sun Sheen)
             CameraImpulseFeedback impulse = CreateCameraAndRig(player, playerModel, camSettings, lib.MatAtmosphereGrade);
 
-            NikoLocomotionController loco = player.GetComponent<NikoLocomotionController>();
-            NikoLocoConfig locoConfig = AssetDatabase.LoadAssetAtPath<NikoLocoConfig>(LocoConfigPath);
-            NikoAnimationLibrary animLib = AssetDatabase.LoadAssetAtPath<NikoAnimationLibrary>(AnimLibraryPath);
+            CharacterLocomotionController loco = player.GetComponent<CharacterLocomotionController>();
+            CharacterLocomotionConfig locoConfig = AssetDatabase.LoadAssetAtPath<CharacterLocomotionConfig>(LocoConfigPath);
+            CharacterAnimationLibrary animLib = AssetDatabase.LoadAssetAtPath<CharacterAnimationLibrary>(AnimLibraryPath);
             CameraTargeting targeting = player.GetComponent<CameraTargeting>();
             loco.Configure(locoConfig, animLib, rig, nikoAnimator, targeting, impulse);
 
@@ -1106,7 +1108,7 @@ namespace Niko.Island.Editor
             float yawDeg,
             Material contactShadowMat,
             out Transform playerModel,
-            out NikoRigController rig,
+            out CharacterRigController rig,
             out Animator nikoAnimator)
         {
             GameObject player = new("Player");
@@ -1118,18 +1120,18 @@ namespace Niko.Island.Editor
             cc.radius = 0.36f;
             cc.skinWidth = 0.02f;
             cc.center = new Vector3(0f, 1.075f + cc.skinWidth, 0f);
-            cc.enabled = false; // NikoMoveCollider owns flat-bottom cylinder locomotion collision
+            cc.enabled = false; // CharacterMoveCollider owns flat-bottom cylinder locomotion collision
 
-            player.AddComponent<NikoMoveCollider>();
-            player.AddComponent<NikoHitboxes>();
+            player.AddComponent<CharacterMoveCollider>();
+            player.AddComponent<CharacterHitboxes>();
             StylizedSkinnedSmear nikoSmear = player.AddComponent<StylizedSkinnedSmear>();
             nikoSmear.Configure(8.0f, 15.6f, 2.4f, 1.45f, new Color(0.28f, 0.09f, 0.02f, 1f));
             player.AddComponent<CameraTargeting>();
             player.AddComponent<PlayerMotor>();
-            player.AddComponent<NikoFootDustVfx>();
-            player.AddComponent<NikoWindTearVfx>();
-            player.AddComponent<NikoLocomotionController>();
-            NikoContactShadow contactShadow = player.AddComponent<NikoContactShadow>();
+            player.AddComponent<FootDustVfx>();
+            player.AddComponent<SprintWindTearVfx>();
+            player.AddComponent<CharacterLocomotionController>();
+            CharacterContactShadow contactShadow = player.AddComponent<CharacterContactShadow>();
             contactShadow.Configure(contactShadowMat);
 
             GameObject modelHolder = new("PlayerModel");
@@ -1145,7 +1147,7 @@ namespace Niko.Island.Editor
                 nikoInst.name = "Niko";
                 nikoInst.transform.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
                 nikoInst.transform.localScale = Vector3.one;
-                rig = nikoInst.GetComponent<NikoRigController>();
+                rig = nikoInst.GetComponent<CharacterRigController>();
                 nikoAnimator = nikoInst.GetComponent<Animator>();
                 if (nikoAnimator != null)
                 {

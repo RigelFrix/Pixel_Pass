@@ -1,8 +1,8 @@
-using Niko.Combat;
+using EtherealStar.Combat;
 using UnityEngine;
 using UnityEngine.Rendering;
 
-namespace Stylized.Vfx
+namespace EtherealStar.Vfx
 {
     /// <summary>
     /// Dedicated procedural 3D radial pressure-wind VFX for Niko's Nuke Punch.

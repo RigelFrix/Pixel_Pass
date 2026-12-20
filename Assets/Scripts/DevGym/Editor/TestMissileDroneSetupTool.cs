@@ -5,8 +5,9 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.SceneManagement;
+using EtherealStar.CameraRig;
 
-namespace Niko.DevGym.Editor
+namespace EtherealStar.DevGym.Editor
 {
     /// <summary>
     /// Native Unity Editor prefab & scene setup tool for the colossal Dev Gym Test Robot Drone
@@ -91,7 +92,7 @@ namespace Niko.DevGym.Editor
                    File.ReadAllText(PrefabVersionMarkerPath).Trim() == CurrentDroneVersion;
         }
 
-        [MenuItem("Tools/RigelFrix/Rebuild Test Missile Drone Prefabs")]
+        [MenuItem("Tools/Ethereal Star/Rebuild Test Missile Drone Prefabs")]
         public static void RebuildPrefabsMenu()
         {
             EnsureDroneAndMissilePrefabs(forceRebuild: true);
@@ -100,7 +101,7 @@ namespace Niko.DevGym.Editor
             Debug.Log($"[TestMissileDroneSetupTool] Rebuilt colossal Titan Drone v{CurrentDroneVersion} prefabs at {PrefabsDir}.");
         }
 
-        [MenuItem("Tools/RigelFrix/Spawn Test Missile Drone in Active Scene")]
+        [MenuItem("Tools/Ethereal Star/Spawn Test Missile Drone in Active Scene")]
         public static void SpawnInActiveSceneMenu()
         {
             EnsureDroneAndMissilePrefabs(forceRebuild: !ArePrefabsUpToDate());

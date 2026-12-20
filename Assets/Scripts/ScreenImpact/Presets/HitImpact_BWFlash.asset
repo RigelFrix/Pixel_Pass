@@ -11,7 +11,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 0fff7cc0a185421cabc07099ec18574b, type: 3}
   m_Name: HitImpact_BWFlash
-  m_EditorClassIdentifier: Assembly-CSharp::ScreenImpactPreset
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.ScreenImpact.ScreenImpactPreset
   priority: 10
   flashes:
   - tint: {r: 1, g: 1, b: 1, a: 1}

@@ -3,7 +3,7 @@ using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 
-namespace Stylized.Lighting
+namespace EtherealStar.Lighting
 {
     /// <summary>
     /// Native Unity scene lighting, color-volume, and dynamic climate/weather controller
@@ -18,7 +18,7 @@ namespace Stylized.Lighting
     /// </summary>
     [ExecuteAlways]
     [DisallowMultipleComponent]
-    [AddComponentMenu("Stylized/Scene Lighting & Weather")]
+    [AddComponentMenu("Ethereal Star/Lighting/Scene Lighting & Weather")]
     [DefaultExecutionOrder(-350)]
     public sealed class StylizedSceneLighting : MonoBehaviour
     {

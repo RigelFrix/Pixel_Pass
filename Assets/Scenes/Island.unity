@@ -8697,7 +8697,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 1a8f0eb74a594da4a81b0ad46cdf5960, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::PlayerMotor
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Locomotion.PlayerMotor
   walkSpeed: 4.5
   sprintSpeed: 7
   acceleration: 12
@@ -8717,7 +8717,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: e005291edb8c35b428126bc36cf322ea, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::CameraTargeting
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.CameraRig.CameraTargeting
   currentTarget: {fileID: 0}
   targetingCamera: {fileID: 0}
   targetableLayers:
@@ -8752,7 +8752,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 8a0222a3fcb7f6d448b0ef7cd2871fad, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::Niko.Character.NikoContactShadow
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Character.CharacterContactShadow
   shadowMaterial: {fileID: 2100000, guid: 6618c7c4e8719ce42b0f4cfa5d24cd4f, type: 2}
   baseDiameter: 1.28
   groundOffset: 0.035
@@ -8769,7 +8769,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: e5815fa90c694fc4b9b05d6842e03600, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::Niko.Locomotion.NikoLocomotionController
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Locomotion.CharacterLocomotionController
   config: {fileID: 11400000, guid: 5cadf7fc8f0e95249a6189b881585961, type: 2}
   animationLibrary: {fileID: 11400000, guid: 53afa4a7175ee864fafb1ea6c094b8c0, type: 2}
   rigController: {fileID: 401695573}
@@ -8777,10 +8777,10 @@ MonoBehaviour:
   targeting: {fileID: 387209241}
   cameraImpulse: {fileID: 1984839223}
   footDustVfx: {fileID: 0}
-  windTearVfx: {fileID: 0}
+  sprintWindTearVfx: {fileID: 0}
   perfectDodgeVfx: {fileID: 0}
-  skidFootTrailVfx: {fileID: 0}
-  punchImpactVfx: {fileID: 387209291}
+  footSkidMarkVfx: {fileID: 0}
+  meleeImpactVfx: {fileID: 387209291}
   movementCamera: {fileID: 0}
   rollKey: 32
   dropClimbKey: 38
@@ -8805,7 +8805,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 826eaea18f2a45aca9794cf9695bc025, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::ScreenImpactDirector
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.ScreenImpact.ScreenImpactDirector
   impactCamera: {fileID: 1036047257}
 --- !u!114 &387209291
 MonoBehaviour:
@@ -8818,8 +8818,8 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 7b4e9c21d8a34f56b1c0e4a8d2f61935, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::Stylized.Vfx.NikoPunchImpactVfxDriver
-  animePunchPreset: {fileID: 11400000, guid: c91d4a7e3f5b42809e6c1a2d8b4f7031, type: 2}
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Vfx.MeleeImpactVfxDriver
+  originalAnimePreset: {fileID: 11400000, guid: c91d4a7e3f5b42809e6c1a2d8b4f7031, type: 2}
   vefectsOverviewPreset: {fileID: 11400000, guid: e7f4b2c9a18d405e9c3b6f1d28a4e709, type: 2}
   hybridImpactPreset: {fileID: 11400000, guid: a4c8d1f2e6b940379a5e2c8f71b3d604, type: 2}
   activeImpactStyle: 2
@@ -8835,18 +8835,21 @@ MonoBehaviour:
   targetLayers:
     serializedVersion: 2
     m_Bits: 4294967295
-  enablePunchImpactVfx: 1
+  enableMeleeImpactVfx: 1
   enableReleasePressureVfx: 1
   enableContactSmokeVfx: 1
   enableRadialWaveVfx: 1
   enableTargetWindVfx: 1
   enableRearBackblastWind: 1
-  radialWaveDuration: 0.68
-  radialWaveStartRadius: 0.55
-  radialWaveEndRadius: 6.2
-  radialWaveThickness: 0.125
-  radialWaveOpacity: 0.9
+  radialWaveDuration: 0.58
+  radialWaveStartRadius: 0.42
+  radialWaveEndRadius: 2.45
+  radialWaveThickness: 0.115
+  radialWaveOpacity: 0.86
   radialWaveDelaySec: 0.085
+  enableImpactConnectingLine: 1
+  connectingLineWidth: 0.34
+  connectingLineOpacity: 0.94
   rearWindIntensityScale: 1
 --- !u!114 &387209245
 MonoBehaviour:
@@ -8859,7 +8862,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: a4e9bf371499a3e428892a018907e17f, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::Niko.Locomotion.NikoWindTearVfx
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Vfx.SprintWindTearVfx
   windTearMaterial: {fileID: 0}
   enableWindTears: 1
   globalScale: 1
@@ -8875,7 +8878,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: beb96f1301e72a345a32652c9549a75a, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::Niko.Locomotion.NikoFootDustVfx
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Vfx.FootDustVfx
   dustMaterial: {fileID: 0}
   ringMaterial: {fileID: 0}
   speckMaterial: {fileID: 0}
@@ -8892,7 +8895,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 56335149a9394d84faf63bb3324c3d2b, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::Stylized.Vfx.StylizedSkinnedSmear
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Vfx.StylizedSkinnedSmear
   defaultWeight: 8
   noiseScale: 15.6
   noisePower: 2.4
@@ -8909,7 +8912,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: ea4717225f78c2748b6c8288f3a6be52, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::Niko.Character.NikoHitboxes
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Character.CharacterHitboxes
   moveRadius: 0.36
   showDebugOverlay: 0
   toggleDebugKey: 100
@@ -8924,7 +8927,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: bd781256c80bbe3449f36a9904cbff6c, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::Niko.Locomotion.NikoMoveCollider
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Locomotion.CharacterMoveCollider
   bodyRadius: 0.36
   bodyHeight: 2.15
   groundStepUp: 0.45
@@ -9497,7 +9500,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 2947e55290d07204aaae8cc67ad737b2, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::Niko.Character.NikoRigController
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Character.CharacterRigController
 --- !u!95 &401695574 stripped
 Animator:
   m_CorrespondingSourceObject: {fileID: 5800944262771071584, guid: eb000ebc881c93149bf4b69a6376730b, type: 3}
@@ -11688,7 +11691,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: dab766e44481abf459d93d57dac3f925, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::Niko.Island.IslandAtmosphereOverlay
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.World.Island.IslandAtmosphereOverlay
   targetCamera: {fileID: 1036047257}
   gradeMaterial: {fileID: 2100000, guid: f80ad1dcfe7cb5348984bec6b77036ea, type: 2}
   nearOffset: 1
@@ -13157,7 +13160,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 597e8a4cef03f2a4f97ebaff19033d97, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::Niko.Island.IslandGrassField
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.World.Island.IslandGrassField
   grassData: {fileID: 11400000, guid: 433f6c529acedba45b8383e44fad0f07, type: 2}
   grassMaterial: {fileID: 2100000, guid: 30b0c08fcc53a3744a60929ab796e0cb, type: 2}
   trampleTarget: {fileID: 387209242}
@@ -19555,7 +19558,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: f4938bd3f822b6b4d98652931554e8b9, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::Niko.Island.IslandPollenMotes
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.World.Island.IslandPollenMotes
   moteMaterial: {fileID: 2100000, guid: a9fe7ea8d476f7e44b8799d65add12eb, type: 2}
   moteCount: 140
   spreadHalfExtent: 20
@@ -19825,7 +19828,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 40e06411d88d140478b98f2f625277c0, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::Niko.Island.IslandEnvironmentAnimator
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.World.Island.IslandEnvironmentAnimator
   floaters:
   - Target: {fileID: 1208568913}
     BaseY: 9
@@ -47921,7 +47924,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: c4a91000000040008000000000000011, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::GameCameraController
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.CameraRig.GameCameraController
   settings: {fileID: 11400000, guid: f22569536dad2c64e8b43e39729c15b6, type: 2}
   followTarget: {fileID: 124876805}
   playerRoot: {fileID: 387209242}
@@ -47942,7 +47945,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 4d2b98ec7f194b34a87c0f640f0cb1a1, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::CameraZoomController
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.CameraRig.CameraZoomController
   pixelPerfectGrid: {fileID: 0}
   targetCamera: {fileID: 0}
   inputHandler: {fileID: 1984839224}
@@ -47965,7 +47968,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: c4a91000000040008000000000000017, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::CameraOcclusionBroadcaster
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.CameraRig.CameraOcclusionBroadcaster
   chestHeight: 0.95
   seeThroughRadius: 1.35
 --- !u!114 &1984839223
@@ -47979,7 +47982,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: c4a91000000040008000000000000014, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::CameraImpulseFeedback
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.CameraRig.CameraImpulseFeedback
   enableVerticalImpact: 1
   verticalImpactScale: 0.45
   verticalImpactDecayRate: 9.5
@@ -47999,7 +48002,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: c4a91000000040008000000000000012, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::CameraInputHandler
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.CameraRig.CameraInputHandler
   lockOnKey: 34
   blockPointerActionsOverUI: 1
 --- !u!4 &1984839225

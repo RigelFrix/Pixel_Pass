@@ -2,7 +2,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 
-namespace Niko.Boss
+namespace EtherealStar.Boss
 {
     // Two reusable meshes. A low ridge races from the foot to the marked point.
     // Only the final crown is dangerous. No debris colliders or spawned GameObjects.

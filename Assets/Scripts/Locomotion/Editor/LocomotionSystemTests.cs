@@ -1,12 +1,15 @@
-using Niko.Character;
-using Niko.Combat;
-using Niko.DevGym.Editor;
+using EtherealStar.Character;
+using EtherealStar.Combat;
+using EtherealStar.DevGym.Editor;
+using EtherealStar.Locomotion.Editor;
 using NUnit.Framework;
-using Stylized.Vfx;
+using EtherealStar.Vfx;
 using UnityEditor;
 using UnityEngine;
+using EtherealStar.CameraRig;
+using EtherealStar.DevGym;
 
-namespace Niko.Locomotion.Editor
+namespace EtherealStar.Locomotion.Tests
 {
     public sealed class LocomotionSystemTests
     {
@@ -68,10 +71,10 @@ namespace Niko.Locomotion.Editor
         [Test]
         public void DirectionClassifier_DistinguishesDirect180FromGradualArc()
         {
-            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
+            CharacterLocomotionConfig cfg = ScriptableObject.CreateInstance<CharacterLocomotionConfig>();
             try
             {
-                NikoLocoState state = new()
+                CharacterLocomotionState state = new()
                 {
                     MoveDir = Vector3.forward,
                     WasMoving = true,
@@ -85,7 +88,7 @@ namespace Niko.Locomotion.Editor
 
                 // Direct opposite press (S) => Direct180
                 DirectionEvalResult direct = dir.Evaluate(Vector3.back, 0.016f);
-                Assert.AreEqual(NikoDirectionKind.Direct180, direct.Kind);
+                Assert.AreEqual(MoveDirectionKind.Direct180, direct.Kind);
 
                 // Reset and test gradual A -> W -> D arc => Arc (never Direct180)
                 state.MoveDir = Vector3.left;
@@ -93,9 +96,9 @@ namespace Niko.Locomotion.Editor
                 dir.Evaluate(Vector3.left, 0.05f);
                 dir.Evaluate(Vector3.left, 0.05f);
                 DirectionEvalResult stepW = dir.Evaluate(Vector3.forward, 0.05f);
-                Assert.AreEqual(NikoDirectionKind.Arc, stepW.Kind);
+                Assert.AreEqual(MoveDirectionKind.Arc, stepW.Kind);
                 DirectionEvalResult stepD = dir.Evaluate(Vector3.right, 0.05f);
-                Assert.AreEqual(NikoDirectionKind.Arc, stepD.Kind);
+                Assert.AreEqual(MoveDirectionKind.Arc, stepD.Kind);
             }
             finally
             {
@@ -106,10 +109,10 @@ namespace Niko.Locomotion.Editor
         [Test]
         public void DirectionClassifier_SameFingerReleaseGap_PreservesCommitFor180()
         {
-            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
+            CharacterLocomotionConfig cfg = ScriptableObject.CreateInstance<CharacterLocomotionConfig>();
             try
             {
-                NikoLocoState state = new()
+                CharacterLocomotionState state = new()
                 {
                     MoveDir = Vector3.forward,
                     WasMoving = true,
@@ -130,7 +133,7 @@ namespace Niko.Locomotion.Editor
                 // Press opposite direction while commit is still live
                 DirectionEvalResult rev = dir.Evaluate(Vector3.back, 0.016f);
                 Assert.IsTrue(rev.CommitLive, "Commit window should still be live at 80ms.");
-                Assert.AreEqual(NikoDirectionKind.Direct180, rev.Kind);
+                Assert.AreEqual(MoveDirectionKind.Direct180, rev.Kind);
                 Assert.LessOrEqual(rev.TravelDot, -0.99f);
             }
             finally
@@ -142,14 +145,14 @@ namespace Niko.Locomotion.Editor
         [Test]
         public void Turn180_FlipsRhYawDeltaToUnityLhAndRespectsCancelThreshold()
         {
-            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
-            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            CharacterLocomotionConfig cfg = ScriptableObject.CreateInstance<CharacterLocomotionConfig>();
+            CharacterAnimationLibrary lib = ScriptableObject.CreateInstance<CharacterAnimationLibrary>();
             try
             {
                 lib.turn180YawDeltaDeg = -180f; // Three.js RH right turn
-                NikoLocoState state = new();
+                CharacterLocomotionState state = new();
                 PoseInertiaBridge inertia = new();
-                NikoStrideClock clock = new(inertia, state, lib);
+                CharacterStrideClock clock = new(inertia, state, lib);
                 MoveDirectionClassifier dir = new(state, cfg, inertia);
                 MoveTurn180Controller turn = new(state, cfg, lib, inertia, clock, dir);
 
@@ -174,18 +177,18 @@ namespace Niko.Locomotion.Editor
         [Test]
         public void LandingController_ClassifiesNormalMediumAndHardTiers()
         {
-            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
-            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            CharacterLocomotionConfig cfg = ScriptableObject.CreateInstance<CharacterLocomotionConfig>();
+            CharacterAnimationLibrary lib = ScriptableObject.CreateInstance<CharacterAnimationLibrary>();
             try
             {
-                NikoLocoState state = new();
+                CharacterLocomotionState state = new();
                 PoseInertiaBridge inertia = new();
-                NikoStrideClock clock = new(inertia, state, lib);
+                CharacterStrideClock clock = new(inertia, state, lib);
                 MoveLandingController land = new(state, cfg, lib, inertia, clock);
 
-                Assert.AreEqual(NikoLandingTier.Normal, land.Classify(netDrop: 0.9f, fallDist: 1.4f, impactVy: 8.0f));
-                Assert.AreEqual(NikoLandingTier.Medium, land.Classify(netDrop: 1.8f, fallDist: 2.0f, impactVy: 10.5f));
-                Assert.AreEqual(NikoLandingTier.Hard, land.Classify(netDrop: 2.8f, fallDist: 3.0f, impactVy: 13.0f));
+                Assert.AreEqual(LandingTier.Normal, land.Classify(netDrop: 0.9f, fallDist: 1.4f, impactVy: 8.0f));
+                Assert.AreEqual(LandingTier.Medium, land.Classify(netDrop: 1.8f, fallDist: 2.0f, impactVy: 10.5f));
+                Assert.AreEqual(LandingTier.Hard, land.Classify(netDrop: 2.8f, fallDist: 3.0f, impactVy: 13.0f));
             }
             finally
             {
@@ -197,15 +200,15 @@ namespace Niko.Locomotion.Editor
         [Test]
         public void RollController_RejectsIdleAndJog_AllowsRunAndSprint()
         {
-            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
-            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            CharacterLocomotionConfig cfg = ScriptableObject.CreateInstance<CharacterLocomotionConfig>();
+            CharacterAnimationLibrary lib = ScriptableObject.CreateInstance<CharacterAnimationLibrary>();
             AnimationClip dummyRoll = new();
             try
             {
                 lib.roll = dummyRoll;
-                NikoLocoState state = new();
+                CharacterLocomotionState state = new();
                 PoseInertiaBridge inertia = new();
-                NikoStrideClock clock = new(inertia, state, lib);
+                CharacterStrideClock clock = new(inertia, state, lib);
                 MoveDirectionClassifier dir = new(state, cfg, inertia);
                 MoveStopController stop = new(state, cfg, lib, inertia, clock);
                 MoveTurn180Controller turn = new(state, cfg, lib, inertia, clock, dir);
@@ -246,7 +249,7 @@ namespace Niko.Locomotion.Editor
                     Assert.IsTrue(state.Rolling);
                     Assert.IsTrue(state.RollFromLock);
                     Assert.IsFalse(state.RollIsPerfectFollowUp, "Standard Lock-On Space roll must not enter Perfect-Dodge Dive-In Follow-Up.");
-                    Assert.AreEqual(NikoClipId.Roll, roll.ActiveClipId(), "Standard Lock-On Space roll must play standard Roll clip.");
+                    Assert.AreEqual(CharacterClipId.Roll, roll.ActiveClipId(), "Standard Lock-On Space roll must play standard Roll clip.");
                     Assert.Greater(Vector3.Dot(rootGo.transform.forward, diagInput), 0.99f,
                         "Lock-on directional roll must face directly into the camera-relative roll direction.");
 
@@ -293,8 +296,8 @@ namespace Niko.Locomotion.Editor
         [Test]
         public void LockDiveRoll_BranchesIntoFrontTwistFlipOnSecondSpaceDuringDive()
         {
-            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
-            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            CharacterLocomotionConfig cfg = ScriptableObject.CreateInstance<CharacterLocomotionConfig>();
+            CharacterAnimationLibrary lib = ScriptableObject.CreateInstance<CharacterAnimationLibrary>();
             AnimationClip dummyMacaco = new() { name = "Niko_DodgeMacaco" };
             AnimationClip dummyMacacoMirror = new() { name = "Niko_DodgeMacacoMirror" };
             AnimationClip dummyTwistFlip = new() { name = "Niko_LockDiveTwistFlip" };
@@ -314,9 +317,9 @@ namespace Niko.Locomotion.Editor
                 lib.lockDiveTwistFlipCancelFrame = 39;
                 lib.lockDiveTwistFlipRoot = new[] { Vector2.zero, new Vector2(0.95f, 0f), new Vector2(1.75f, 0f), new Vector2(1.75f, 0f) };
 
-                NikoLocoState state = new();
+                CharacterLocomotionState state = new();
                 PoseInertiaBridge inertia = new();
-                NikoStrideClock clock = new(inertia, state, lib);
+                CharacterStrideClock clock = new(inertia, state, lib);
                 MoveDirectionClassifier dir = new(state, cfg, inertia);
                 MoveStopController stop = new(state, cfg, lib, inertia, clock);
                 MoveTurn180Controller turn = new(state, cfg, lib, inertia, clock, dir);
@@ -329,7 +332,7 @@ namespace Niko.Locomotion.Editor
                 Assert.IsTrue(state.Rolling);
                 Assert.IsTrue(state.RollBranchedFlip);
                 Assert.IsTrue(state.HasPerfectDodgeFollowUp, "Airborne Perfect Dodge Space must open the Perfect Dodge Follow-Up meter.");
-                Assert.AreEqual(NikoClipId.LockDiveTwistFlip, roll.ActiveClipId());
+                Assert.AreEqual(CharacterClipId.LockDiveTwistFlip, roll.ActiveClipId());
                 Assert.Greater(Vector3.Dot(rootGo.transform.forward, flipDir), 0.99f, "Front Twist Flip must face directly into player movement input.");
 
                 Vector3 flipDelta = Vector3.zero;
@@ -383,8 +386,8 @@ namespace Niko.Locomotion.Editor
                     Vector3 corkDir = Vector3.right;
                     Assert.IsTrue(roll.TriggerAirCorkscrewDodge(null, rootGo.transform, corkDir, dodgedAttackId: 11));
                     Assert.IsTrue(state.RollAirCorkscrew);
-                    Assert.AreEqual(NikoAirCorkscrewStage.Start, state.RollAirCorkscrewStage, "Corkscrew must begin in Ball -> Corkscrew Start stage.");
-                    Assert.AreEqual(NikoClipId.LockAirCorkscrewStart, roll.ActiveClipId());
+                    Assert.AreEqual(AirCorkscrewStage.Start, state.RollAirCorkscrewStage, "Corkscrew must begin in Ball -> Corkscrew Start stage.");
+                    Assert.AreEqual(CharacterClipId.LockAirCorkscrewStart, roll.ActiveClipId());
                     Assert.IsTrue(state.Airborne, "Corkscrew launch must enter real ballistic airborne state.");
                     Assert.AreEqual(cfg.corkscrewLaunchVelY, state.VelY, 1e-3f, "Corkscrew launch must shoot Niko upward at corkscrewLaunchVelY.");
                     Assert.IsFalse(roll.CanChainAirCorkscrew(), "Cannot double-chain corkscrew from itself.");
@@ -403,15 +406,15 @@ namespace Niko.Locomotion.Editor
                     bool stillCork = true;
                     for (int i = 0; i < 240 && stillCork; i++)
                     {
-                        if (state.RollAirCorkscrewStage == NikoAirCorkscrewStage.Start) sawStart = true;
-                        if (state.RollAirCorkscrewStage == NikoAirCorkscrewStage.Loop)
+                        if (state.RollAirCorkscrewStage == AirCorkscrewStage.Start) sawStart = true;
+                        if (state.RollAirCorkscrewStage == AirCorkscrewStage.Loop)
                         {
                             sawLoop = true;
-                            Assert.AreEqual(NikoClipId.LockAirCorkscrew, roll.ActiveClipId());
+                            Assert.AreEqual(CharacterClipId.LockAirCorkscrew, roll.ActiveClipId());
                         }
-                        if (state.RollAirCorkscrewStage == NikoAirCorkscrewStage.Land)
+                        if (state.RollAirCorkscrewStage == AirCorkscrewStage.Land)
                         {
-                            Assert.AreEqual(NikoClipId.LockAirCorkscrewLand, roll.ActiveClipId());
+                            Assert.AreEqual(CharacterClipId.LockAirCorkscrewLand, roll.ActiveClipId());
                             if (!state.RollFlipLandFxFired) sawAirOpenOut = true;
                             else sawGroundedLand = true;
                         }
@@ -429,14 +432,14 @@ namespace Niko.Locomotion.Editor
                         if (stillCork)
                         {
                             if (state.Airborne) flatAirTime += 1f / 60f;
-                            if (state.RollAirCorkscrewStage == NikoAirCorkscrewStage.Loop) flatLoopTime += 1f / 60f;
+                            if (state.RollAirCorkscrewStage == AirCorkscrewStage.Loop) flatLoopTime += 1f / 60f;
                             if (rootGo.transform.position.y > peakY) peakY = rootGo.transform.position.y;
                             if (state.RollInvulnerable && state.IsEvadeInvulnerable) corkSawInvuln = true;
                         }
                     }
                     Assert.IsFalse(stillCork, "Corkscrew must complete landing crouch & recovery cleanly.");
                     Assert.IsFalse(state.RollAirCorkscrew);
-                    Assert.AreEqual(NikoAirCorkscrewStage.None, state.RollAirCorkscrewStage);
+                    Assert.AreEqual(AirCorkscrewStage.None, state.RollAirCorkscrewStage);
                     Assert.IsFalse(state.Airborne);
                     Assert.AreEqual(0f, rootGo.transform.position.y, 0.02f);
                     Assert.IsTrue(sawStart, "Must play Ball -> Corkscrew Start clip.");
@@ -472,7 +475,7 @@ namespace Niko.Locomotion.Editor
                             _ => -4.0f,
                             delta => rootGo.transform.position += delta,
                             y => { Vector3 p = rootGo.transform.position; p.y = y; rootGo.transform.position = p; });
-                        if (stillCork && state.RollAirCorkscrewStage == NikoAirCorkscrewStage.Loop) dropLoopTime += 1f / 60f;
+                        if (stillCork && state.RollAirCorkscrewStage == AirCorkscrewStage.Loop) dropLoopTime += 1f / 60f;
                     }
                     Assert.IsFalse(stillCork);
                     Assert.AreEqual(-4.0f, rootGo.transform.position.y, 0.02f);
@@ -500,7 +503,7 @@ namespace Niko.Locomotion.Editor
                 Vector3 diveBranchDir = Vector3.left;
                 Assert.IsTrue(roll.TriggerFlipDiveRollDodge(null, rootGo.transform, diveBranchDir, dodgedAttackId: 15));
                 Assert.IsFalse(state.RollBranchedFlip);
-                Assert.AreEqual(NikoClipId.DodgeMacaco, roll.ActiveClipId(), "RMB/F branch from Twist Flip must switch cleanly to DodgeMacaco Handstand Dive.");
+                Assert.AreEqual(CharacterClipId.DodgeMacaco, roll.ActiveClipId(), "RMB/F branch from Twist Flip must switch cleanly to DodgeMacaco Handstand Dive.");
                 Assert.IsTrue(state.RollInvulnerable && state.IsEvadeInvulnerable, "Handstand Dive Perfect Dodge branch must grant immediate frame-0 i-frames.");
                 Assert.IsTrue(state.HasPerfectDodgeFollowUp, "Handstand Dive Perfect Dodge branch must refresh Dodge Drive.");
                 Assert.AreEqual(15, state.DodgeLastHitIndex);
@@ -531,7 +534,7 @@ namespace Niko.Locomotion.Editor
                     Assert.IsTrue(roll.RequestPerfectJumpDodge(null, rootGo.transform, new Vector3(0f, 1.65f, 5f), dodgedAttackId: 9));
                     Assert.IsTrue(state.Rolling);
                     Assert.IsTrue(state.RollPerfectJump);
-                    Assert.AreEqual(NikoClipId.LockPerfectJump, roll.ActiveClipId());
+                    Assert.AreEqual(CharacterClipId.LockPerfectJump, roll.ActiveClipId());
                     Assert.IsTrue(state.HasPerfectDodgeFollowUp, "Perfect Jump Dodge must refresh the Perfect Dodge unlock timer.");
 
                     Vector3 jumpDelta = Vector3.zero;
@@ -566,7 +569,7 @@ namespace Niko.Locomotion.Editor
                 Vector3 followDir = new Vector3(1f, 0f, 1f).normalized;
                 Assert.IsTrue(roll.RequestPerfectTwistFlip(null, rootGo.transform, followDir, airbornePerfectDodge: false));
                 Assert.IsFalse(state.HasPerfectDodgeFollowUp, "Triggering Perfect-Dodge Follow-Up Twist Flip must consume the follow-up meter.");
-                Assert.AreEqual(NikoClipId.LockDiveTwistFlip, roll.ActiveClipId());
+                Assert.AreEqual(CharacterClipId.LockDiveTwistFlip, roll.ActiveClipId());
                 Assert.Greater(Vector3.Dot(rootGo.transform.forward, followDir), 0.99f);
                 roll.CancelForAction(null);
 
@@ -605,8 +608,8 @@ namespace Niko.Locomotion.Editor
         [Test]
         public void JumpController_CompletesTakeoffApexTouchdownAndAllowsSecondJump()
         {
-            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
-            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            CharacterLocomotionConfig cfg = ScriptableObject.CreateInstance<CharacterLocomotionConfig>();
+            CharacterAnimationLibrary lib = ScriptableObject.CreateInstance<CharacterAnimationLibrary>();
             AnimationClip dummyJump = new();
             AnimationClip dummyIdleJump = new();
             GameObject rootGo = new("TestJumpRoot");
@@ -618,9 +621,9 @@ namespace Niko.Locomotion.Editor
                 lib.jump = dummyJump;
                 lib.jumpIdle = dummyIdleJump;
 
-                NikoLocoState state = new();
+                CharacterLocomotionState state = new();
                 PoseInertiaBridge inertia = new();
-                NikoStrideClock clock = new(inertia, state, lib);
+                CharacterStrideClock clock = new(inertia, state, lib);
                 MoveDirectionClassifier dir = new(state, cfg, inertia);
                 MoveStopController stop = new(state, cfg, lib, inertia, clock);
                 MoveTurn180Controller turn = new(state, cfg, lib, inertia, clock, dir);
@@ -687,7 +690,7 @@ namespace Niko.Locomotion.Editor
                     "Neutral Space (no directional input) in Lock-On must allow regular Jump.");
                 Assert.IsTrue(jump.Request(null, rootGo.transform, Vector3.zero, hasLockTarget: true));
                 Assert.IsTrue(state.Jumping);
-                Assert.AreEqual(NikoJumpVariant.Idle, state.JumpVariant);
+                Assert.AreEqual(JumpVariant.Idle, state.JumpVariant);
             }
             finally
             {
@@ -737,8 +740,8 @@ namespace Niko.Locomotion.Editor
         [Test]
         public void TraversalSeparation_RoutesVaultAndHangByDefault_AndGatesClimbingBehindConfig()
         {
-            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
-            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            CharacterLocomotionConfig cfg = ScriptableObject.CreateInstance<CharacterLocomotionConfig>();
+            CharacterAnimationLibrary lib = ScriptableObject.CreateInstance<CharacterAnimationLibrary>();
             GameObject rootGo = new("TestClimbRoot");
             try
             {
@@ -766,7 +769,7 @@ namespace Niko.Locomotion.Editor
                 Assert.AreEqual(0f, right.z, 1e-4f);
 
                 // 1. Grounded low block (0.85m) -> independent LedgeVaultController
-                NikoLocoState state = new();
+                CharacterLocomotionState state = new();
                 LedgeVaultController vault = new(state, cfg, lib, new PoseInertiaBridge(), null, probe);
                 rootGo.transform.position = new Vector3(0f, 0f, 0.45f);
                 Assert.IsTrue(vault.TryAttach(null, rootGo.transform, null, Vector3.forward, false, false, true));
@@ -776,7 +779,7 @@ namespace Niko.Locomotion.Editor
 
                 // 2. Airborne knee/waist contact (dy = 0.75m) on TALL 2.55m block -> instant Vault
                 wallTopY = 2.55f;
-                state = new NikoLocoState { JumpAirborne = true, VelY = -1.0f };
+                state = new CharacterLocomotionState { JumpAirborne = true, VelY = -1.0f };
                 vault = new LedgeVaultController(state, cfg, lib, new PoseInertiaBridge(), null, probe);
                 rootGo.transform.position = new Vector3(0f, 1.80f, 0.45f);
                 Assert.IsTrue(vault.TryAttach(null, rootGo.transform, null, Vector3.forward, true, false, false));
@@ -784,7 +787,7 @@ namespace Niko.Locomotion.Editor
 
                 // 3. Ballistic apex-clearance guard: mid-jump clearing 0.85m + 0.06m must NOT snatch wall
                 wallTopY = 0.85f;
-                state = new NikoLocoState { JumpAirborne = true, VelY = 6.5f, JumpGravity = 28f };
+                state = new CharacterLocomotionState { JumpAirborne = true, VelY = 6.5f, JumpGravity = 28f };
                 vault = new LedgeVaultController(state, cfg, lib, new PoseInertiaBridge(), null, probe);
                 rootGo.transform.position = new Vector3(0f, 0.30f, 0.45f);
                 Assert.IsFalse(vault.TryAttach(null, rootGo.transform, null, Vector3.forward, true, false, false),
@@ -792,7 +795,7 @@ namespace Niko.Locomotion.Editor
 
                 // 4. Short wall (1.40m < lipOffsetY + 0.02m): LedgeHang rejects (no floating overhead hang), disabled Climb rejects
                 wallTopY = 1.40f;
-                state = new NikoLocoState();
+                state = new CharacterLocomotionState();
                 LedgeHangController hang = new(state, cfg, lib, new PoseInertiaBridge(), probe);
                 ClimbTraversalController climb = new(state, cfg, lib, new PoseInertiaBridge(), null, probe);
                 rootGo.transform.position = new Vector3(0f, 0f, 0.45f);
@@ -803,17 +806,17 @@ namespace Niko.Locomotion.Editor
 
                 // 5. Mid ledge (2.05m >= lipOffsetY + 0.02m, airborne dy = 1.45m) -> independent LedgeHangController (Climbing stays false)
                 wallTopY = 2.05f;
-                state = new NikoLocoState { JumpAirborne = true, VelY = -0.5f };
+                state = new CharacterLocomotionState { JumpAirborne = true, VelY = -0.5f };
                 hang = new LedgeHangController(state, cfg, lib, new PoseInertiaBridge(), probe);
                 rootGo.transform.position = new Vector3(0f, 0.60f, 0.45f);
                 Assert.IsTrue(hang.TryAttach(null, rootGo.transform, null, Vector3.forward, true, false, false));
                 Assert.IsTrue(state.LedgeHanging);
-                Assert.AreEqual(NikoLedgeHangStage.Grab, state.LedgeHangStage);
+                Assert.AreEqual(LedgeHangStage.Grab, state.LedgeHangStage);
                 Assert.IsFalse(state.Climbing, "Ledge hanging must NOT set state.Climbing.");
 
                 // 6. Tall cliff (5.40m > 2.35m): blocked by default when enableClimbing == false, recoverable when enableClimbing == true
                 wallTopY = 5.40f;
-                state = new NikoLocoState { JumpAirborne = true, VelY = 1.0f };
+                state = new CharacterLocomotionState { JumpAirborne = true, VelY = 1.0f };
                 hang = new LedgeHangController(state, cfg, lib, new PoseInertiaBridge(), probe);
                 climb = new ClimbTraversalController(state, cfg, lib, new PoseInertiaBridge(), null, probe);
                 rootGo.transform.position = new Vector3(0f, 0.80f, 0.45f);
@@ -826,7 +829,7 @@ namespace Niko.Locomotion.Editor
                 Assert.IsTrue(climb.TryAttach(null, rootGo.transform, null, Vector3.forward, true, false, false),
                     "Re-enabling enableClimbing must recover tall cliff WallGrab cleanly.");
                 Assert.IsTrue(state.Climbing);
-                Assert.AreEqual(NikoClimbMode.WallGrab, state.ClimbMode);
+                Assert.AreEqual(ClimbMode.WallGrab, state.ClimbMode);
                 Assert.IsFalse(state.LedgeHanging);
             }
             finally
@@ -853,7 +856,7 @@ namespace Niko.Locomotion.Editor
 
                 // Raise ground target 0.15m upward (simulating stepping onto a stair/slope)
                 Vector3 target = new(0f, 0.25f, 0f);
-                bool solved = NikoFootIK.SolveTwoBoneLeg(hipGo.transform, kneeGo.transform, ankleGo.transform, target, Vector3.forward, 1f);
+                bool solved = CharacterFootIK.SolveTwoBoneLeg(hipGo.transform, kneeGo.transform, ankleGo.transform, target, Vector3.forward, 1f);
 
                 Assert.IsTrue(solved);
                 Assert.Less(Vector3.Distance(ankleGo.transform.position, target), 0.01f, "Ankle must reach the raised ground target.");
@@ -869,17 +872,17 @@ namespace Niko.Locomotion.Editor
         public void WindStreaks_ActivationCurvesAndScreenSpaceAxisAlignment_MatchRigelFrix()
         {
             // Jogging must NOT emit wind tears
-            Assert.AreEqual(0f, NikoWindTearVfx.ComputeTargetStrength(sprint: 0f, speed: 4.6f, velY: 0f, airborne: false), 1e-4f);
+            Assert.AreEqual(0f, SprintWindTearVfx.ComputeTargetStrength(sprint: 0f, speed: 4.6f, velY: 0f, airborne: false), 1e-4f);
 
             // Sprinting (> 6.5 m/s, sprint = 1) activates full wind tears
-            Assert.AreEqual(1f, NikoWindTearVfx.ComputeTargetStrength(sprint: 1f, speed: 10.5f, velY: 0f, airborne: false), 1e-4f);
+            Assert.AreEqual(1f, SprintWindTearVfx.ComputeTargetStrength(sprint: 1f, speed: 10.5f, velY: 0f, airborne: false), 1e-4f);
 
             // Fast fall (velY = -12.5) activates downward wind tears even with zero horizontal speed
-            float fallStrength = NikoWindTearVfx.ComputeTargetStrength(sprint: 0f, speed: 0f, velY: -12.5f, airborne: true);
+            float fallStrength = SprintWindTearVfx.ComputeTargetStrength(sprint: 0f, speed: 0f, velY: -12.5f, airborne: true);
             Assert.Greater(fallStrength, 0.5f);
 
             // Screen-space alignment: camera looking +Z (identity), vertical downward axis (0, -1, 0) must rotate local +X to (0, -1, 0)
-            Quaternion rotDown = NikoWindTearVfx.ComputeStreakRotation(Vector3.down, Quaternion.identity);
+            Quaternion rotDown = SprintWindTearVfx.ComputeStreakRotation(Vector3.down, Quaternion.identity);
             Vector3 streakDir = rotDown * Vector3.right;
             Assert.AreEqual(0f, streakDir.x, 1e-4f);
             Assert.AreEqual(-1f, streakDir.y, 1e-4f);
@@ -906,7 +909,7 @@ namespace Niko.Locomotion.Editor
                 cliffGo.transform.localScale = new Vector3(4f, 2.6f, 4f);
                 Physics.SyncTransforms();
 
-                NikoMoveCollider mover = playerGo.AddComponent<NikoMoveCollider>();
+                CharacterMoveCollider mover = playerGo.AddComponent<CharacterMoveCollider>();
                 mover.BodyRadius = 0.36f;
                 mover.GroundStepUp = 0.45f;
                 mover.AirStepUp = 0.26f;
@@ -938,7 +941,7 @@ namespace Niko.Locomotion.Editor
         }
 
         [Test]
-        public void NikoHitboxes_TracksBonesAndDetectsSphereOverlap()
+        public void CharacterHitboxes_TracksBonesAndDetectsSphereOverlap()
         {
             GameObject root = new("TestHitboxRoot");
             try
@@ -951,7 +954,7 @@ namespace Niko.Locomotion.Editor
                 hips.transform.SetParent(root.transform, false);
                 hips.transform.localPosition = new Vector3(0f, 1.00f, 0f);
 
-                NikoHitboxes hb = root.AddComponent<NikoHitboxes>();
+                CharacterHitboxes hb = root.AddComponent<CharacterHitboxes>();
                 hb.RefreshNow();
 
                 Assert.IsTrue(hb.TryGetSegmentCenter("head", out Vector3 headCenter));
@@ -971,7 +974,7 @@ namespace Niko.Locomotion.Editor
         [Test]
         public void SprintArcPose_BanksInwardOnRightAndLeftTurnsWithLeanDrop()
         {
-            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
+            CharacterLocomotionConfig cfg = ScriptableObject.CreateInstance<CharacterLocomotionConfig>();
             GameObject root = new("TestBankRoot");
             try
             {
@@ -998,11 +1001,11 @@ namespace Niko.Locomotion.Editor
                 head.transform.SetParent(spine2.transform, false);
                 head.transform.localPosition = new Vector3(0f, 0.25f, 0f);
 
-                NikoRigController rig = root.AddComponent<NikoRigController>();
+                CharacterRigController rig = root.AddComponent<CharacterRigController>();
                 rig.Configure(armature.transform, null, null, null, null, null);
 
                 // 1. Right turn (+Z -> +X): MoveDirectionClassifier yields PathOmega > 0 => Bank < 0 => leans RIGHT (+X)
-                NikoLocoState state = new()
+                CharacterLocomotionState state = new()
                 {
                     MoveDir = Vector3.forward,
                     WasMoving = true,
@@ -1015,7 +1018,7 @@ namespace Niko.Locomotion.Editor
                 Assert.Greater(state.PathOmega, 0f, "Turning right (+Z -> +X) must produce positive PathOmega in Unity LH.");
 
                 state.Bank = -cfg.bankMaxRad;
-                NikoProceduralPose.ApplySprintArcPose(rig, root.transform, state, hasLockTarget: false, cfg, 1f);
+                CharacterProceduralPose.ApplySprintArcPose(rig, root.transform, state, hasLockTarget: false, cfg, 1f);
 
                 Assert.Greater(hips.transform.up.x, 0.15f, "Hips must bank rightward (+X) when turning right.");
                 Assert.Greater(spine2.transform.up.x, 0.40f, "Upper torso must visibly bank rightward (+X) when turning right.");
@@ -1037,7 +1040,7 @@ namespace Niko.Locomotion.Editor
                 Assert.Less(state.PathOmega, 0f, "Turning left (+Z -> -X) must produce negative PathOmega in Unity LH.");
 
                 state.Bank = cfg.bankMaxRad;
-                NikoProceduralPose.ApplySprintArcPose(rig, root.transform, state, hasLockTarget: false, cfg, 1f);
+                CharacterProceduralPose.ApplySprintArcPose(rig, root.transform, state, hasLockTarget: false, cfg, 1f);
 
                 Assert.Less(spine2.transform.up.x, -0.40f, "Upper torso must visibly bank leftward (-X) when turning left.");
                 Assert.Less(hips.transform.position.x, -0.03f, "Hips CoM must shift leftward into the curve.");
@@ -1055,7 +1058,7 @@ namespace Niko.Locomotion.Editor
                 state.TurnLead = 0f;
                 state.GaitLevel = 2f;
                 state.GaitEvolved = true;
-                NikoProceduralPose.ApplySprintArcPose(rig, root.transform, state, hasLockTarget: false, cfg, 1f);
+                CharacterProceduralPose.ApplySprintArcPose(rig, root.transform, state, hasLockTarget: false, cfg, 1f);
 
                 Assert.Less(hips.transform.position.y, 0.95f, "Grounded Evolved Sprint must drop hips lower for an aggressive silhouette.");
                 Assert.Greater(spine2.transform.up.z, 0.35f, "Grounded Evolved Sprint must add strong exaggerated forward torso lean.");
@@ -1071,11 +1074,11 @@ namespace Niko.Locomotion.Editor
         [Test]
         public void GravityPhysics_MatchesRigelFrixBallisticsFreeFallMomentumAndVoidRescue()
         {
-            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
+            CharacterLocomotionConfig cfg = ScriptableObject.CreateInstance<CharacterLocomotionConfig>();
             try
             {
                 // 1. Exact RigelFrix Run jump arc parity (NIKO_SCALE = 2.5, authoredUpMax = 0.5817 -> apex ~1.454m)
-                NikoGravityPhysics.ComputeJumpArc(
+                CharacterGravityPhysics.ComputeJumpArc(
                     authoredUpMax: 0.5817f,
                     apexScale: cfg.jumpApexScale,
                     heightScale: cfg.jumpHeightScale,
@@ -1098,7 +1101,7 @@ namespace Niko.Locomotion.Editor
                 for (int i = 0; i < 600; i++)
                 {
                     float g = (vy < 0f && y < 0f) ? cfg.fallGravity : jumpGravity;
-                    float dy = NikoGravityPhysics.IntegrateVertical(vy, g, cfg.terminalVel, dt, out vy);
+                    float dy = CharacterGravityPhysics.IntegrateVertical(vy, g, cfg.terminalVel, dt, out vy);
                     y += dy;
                     if (y > peakY) peakY = y;
                 }
@@ -1106,14 +1109,14 @@ namespace Niko.Locomotion.Editor
                 Assert.AreEqual(cfg.terminalVel, vy, 1e-4f, "Free-fall velocity must clamp smoothly at terminalVel (-18 m/s).");
 
                 // 3. Free-fall off a cliff conserves horizontal sprint momentum even after releasing WASD
-                NikoLocoState state = new()
+                CharacterLocomotionState state = new()
                 {
                     MoveDir = Vector3.forward,
                     SpeedMeter = cfg.sprintSpeed,
                     GaitEvolved = true,
                     GaitLevel = 2f,
                 };
-                NikoGravityPhysics grav = new(state, cfg);
+                CharacterGravityPhysics grav = new(state, cfg);
                 grav.RecordSafeGround(new Vector3(5f, 2f, 5f), 90f);
                 grav.BeginFreeFall(new Vector3(5f, 2f, 5f));
 
@@ -1126,8 +1129,8 @@ namespace Niko.Locomotion.Editor
                 Assert.Greater(state.SpeedMeter, 7.5f, "Air drag must decelerate gradually, not freeze mid-air.");
 
                 // 4. Swept touchdown & abyss void rescue
-                Assert.IsTrue(NikoGravityPhysics.HasTouchedFloor(prevY: 0.25f, currentY: -0.04f, velY: -18f, hasFloor: true, floorY: 0f));
-                Assert.IsFalse(NikoGravityPhysics.HasTouchedFloor(prevY: 0.25f, currentY: 0.20f, velY: 5f, hasFloor: true, floorY: 0f));
+                Assert.IsTrue(CharacterGravityPhysics.HasTouchedFloor(prevY: 0.25f, currentY: -0.04f, velY: -18f, hasFloor: true, floorY: 0f));
+                Assert.IsFalse(CharacterGravityPhysics.HasTouchedFloor(prevY: 0.25f, currentY: 0.20f, velY: 5f, hasFloor: true, floorY: 0f));
                 Assert.IsTrue(grav.ShouldRescueFromVoid(currentY: cfg.voidRescueY - 0.5f, hasFloor: false));
                 Assert.IsFalse(grav.ShouldRescueFromVoid(currentY: cfg.voidRescueY - 0.5f, hasFloor: true));
             }
@@ -1140,10 +1143,10 @@ namespace Niko.Locomotion.Editor
         [Test]
         public void WalkingGait_DoesNotTriggerArcTurnsOrPathCurvature()
         {
-            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
+            CharacterLocomotionConfig cfg = ScriptableObject.CreateInstance<CharacterLocomotionConfig>();
             try
             {
-                NikoLocoState state = new()
+                CharacterLocomotionState state = new()
                 {
                     MoveDir = Vector3.left,
                     WasMoving = true,
@@ -1159,7 +1162,7 @@ namespace Niko.Locomotion.Editor
                 Assert.IsFalse(dir.IsArcTurnEligible(), "Walking speed must not be eligible for arc turns.");
                 Assert.IsFalse(walkW.ArcActive, "Walking turn must not activate ArcActive.");
                 Assert.IsFalse(state.ArcSteering, "Walking turn must keep ArcSteering false.");
-                Assert.AreNotEqual(NikoDirectionKind.Arc, walkW.Kind, "Walking turn must not classify as Arc.");
+                Assert.AreNotEqual(MoveDirectionKind.Arc, walkW.Kind, "Walking turn must not classify as Arc.");
 
                 dir.StepSteering(Vector3.forward, 0.016f, recentMoveGap: false, walkW, currentFaceYawRad: -Mathf.PI * 0.5f);
                 Assert.AreEqual(0f, state.PathOmega, 1e-4f, "Walking turn must steer directly without curved PathOmega.");
@@ -1171,7 +1174,7 @@ namespace Niko.Locomotion.Editor
                 DirectionEvalResult runD = dir.Evaluate(Vector3.right, 0.016f);
                 Assert.IsTrue(dir.IsArcTurnEligible(), "Running speed must enable arc turns.");
                 Assert.IsTrue(runD.ArcActive);
-                Assert.AreEqual(NikoDirectionKind.Arc, runD.Kind);
+                Assert.AreEqual(MoveDirectionKind.Arc, runD.Kind);
             }
             finally
             {
@@ -1182,11 +1185,11 @@ namespace Niko.Locomotion.Editor
         [Test]
         public void AirborneControl_ReducesRotationAndLateralWhipWhilePreservingMidairControl()
         {
-            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
+            CharacterLocomotionConfig cfg = ScriptableObject.CreateInstance<CharacterLocomotionConfig>();
             try
             {
                 // 1. Free-fall sideways pull from running speed retains forward momentum while allowing controlled lateral adjustment
-                NikoLocoState state = new()
+                CharacterLocomotionState state = new()
                 {
                     MoveDir = Vector3.forward,
                     YawRad = 0f,
@@ -1194,7 +1197,7 @@ namespace Niko.Locomotion.Editor
                     ShiftHeld = true,
                     GaitLevel = 1f,
                 };
-                NikoGravityPhysics grav = new(state, cfg);
+                CharacterGravityPhysics grav = new(state, cfg);
                 grav.BeginFreeFall(new Vector3(0f, 5f, 0f));
 
                 // Pull 90 deg right for 0.25s in midair
@@ -1219,8 +1222,8 @@ namespace Niko.Locomotion.Editor
         [Test]
         public void LedgeHang_GrabsShimmiesPullsUpDropsAndNeverTriggersWallClimbing()
         {
-            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
-            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            CharacterLocomotionConfig cfg = ScriptableObject.CreateInstance<CharacterLocomotionConfig>();
+            CharacterAnimationLibrary lib = ScriptableObject.CreateInstance<CharacterAnimationLibrary>();
             GameObject rootGo = new("TestLedgeHangRoot");
             try
             {
@@ -1256,7 +1259,7 @@ namespace Niko.Locomotion.Editor
                     snapRootY: y => { Vector3 p = rootGo.transform.position; p.y = y; rootGo.transform.position = p; });
 
                 // 1. Grab -> Settle into Hang -> Shimmy Left/Right -> Backward input never triggers wall climb -> DropOff
-                NikoLocoState state = new() { JumpAirborne = true, VelY = -0.5f };
+                CharacterLocomotionState state = new() { JumpAirborne = true, VelY = -0.5f };
                 LedgeHangController hang = new(state, cfg, lib, new PoseInertiaBridge(), probe);
                 rootGo.transform.position = new Vector3(0f, 1.00f, 0.45f);
                 Assert.IsTrue(hang.TryAttach(null, rootGo.transform, null, Vector3.forward, true, false, false));
@@ -1264,13 +1267,13 @@ namespace Niko.Locomotion.Editor
                 Assert.IsFalse(state.Climbing, "Ledge hanging must never set vertical wall-climbing state.");
 
                 for (int i = 0; i < 40; i++) StepHang(hang, Vector3.zero);
-                Assert.AreEqual(NikoLedgeHangStage.Hang, state.LedgeHangStage);
-                Assert.AreEqual(NikoClipId.ClimbHang, state.LedgeHangMotion);
+                Assert.AreEqual(LedgeHangStage.Hang, state.LedgeHangStage);
+                Assert.AreEqual(CharacterClipId.ClimbHang, state.LedgeHangMotion);
 
                 // Backward input on tall ledge must NOT switch into vertical wall climbing
                 for (int i = 0; i < 12; i++) StepHang(hang, Vector3.back);
                 Assert.IsTrue(state.LedgeHanging);
-                Assert.AreEqual(NikoLedgeHangStage.Hang, state.LedgeHangStage);
+                Assert.AreEqual(LedgeHangStage.Hang, state.LedgeHangStage);
                 Assert.IsFalse(state.Climbing);
 
                 // Right & Left lateral shimmy
@@ -1278,11 +1281,11 @@ namespace Niko.Locomotion.Editor
                 for (int i = 0; i < 20; i++) StepHang(hang, Vector3.right);
                 float xAfterRight = rootGo.transform.position.x;
                 Assert.Greater(xAfterRight, xStart + 0.15f);
-                Assert.AreEqual(NikoClipId.ClimbShimmyRight, state.LedgeHangMotion);
+                Assert.AreEqual(CharacterClipId.ClimbShimmyRight, state.LedgeHangMotion);
 
                 for (int i = 0; i < 20; i++) StepHang(hang, Vector3.left);
                 Assert.Less(rootGo.transform.position.x, xAfterRight - 0.15f);
-                Assert.AreEqual(NikoClipId.ClimbShimmyLeft, state.LedgeHangMotion);
+                Assert.AreEqual(CharacterClipId.ClimbShimmyLeft, state.LedgeHangMotion);
 
                 // Explicit DropOff exits safely into airborne falling
                 hang.DropOff(null, rootGo.transform, _ => 0f, p => rootGo.transform.position = p);
@@ -1292,7 +1295,7 @@ namespace Niko.Locomotion.Editor
                 // 2. Directional-only toward-wall input must NEVER trigger Pull-Up;
                 //    neutral Space (hanging idle) or Space + clear toward-platform triggers Pull-Up onto deck at Jog speed
                 //    (and spamming Space during Pull-Up never restarts or glitches it)
-                state = new NikoLocoState { JumpAirborne = true, VelY = -0.5f, ShiftHeld = true };
+                state = new CharacterLocomotionState { JumpAirborne = true, VelY = -0.5f, ShiftHeld = true };
                 hang = new LedgeHangController(state, cfg, lib, new PoseInertiaBridge(), probe);
                 rootGo.transform.position = new Vector3(0f, 1.00f, 0.45f);
                 Assert.IsTrue(hang.TryAttach(null, rootGo.transform, null, Vector3.forward, true, false, false));
@@ -1302,14 +1305,14 @@ namespace Niko.Locomotion.Editor
                 for (int i = 0; i < 45; i++)
                 {
                     StepHang(hang, Vector3.forward);
-                    Assert.AreEqual(NikoLedgeHangStage.Hang, state.LedgeHangStage,
+                    Assert.AreEqual(LedgeHangStage.Hang, state.LedgeHangStage,
                         "Directional input toward the platform without Space must never initiate Pull-Up.");
                 }
 
                 // Neutral Space in hanging idle commits Pull-Up cleanly, and spamming Space never resets it
                 Assert.IsTrue(hang.OnJumpPressed(null, rootGo.transform, null, Vector3.zero),
                     "Neutral Space in hanging idle must trigger Ledge PullUp.");
-                Assert.AreEqual(NikoLedgeHangStage.PullUp, state.LedgeHangStage);
+                Assert.AreEqual(LedgeHangStage.PullUp, state.LedgeHangStage);
                 StepHang(hang, Vector3.zero);
                 float pullTimerAfterStep = state.LedgeHangTimer;
                 Assert.IsTrue(hang.OnJumpPressed(null, rootGo.transform, null, Vector3.zero));
@@ -1319,7 +1322,7 @@ namespace Niko.Locomotion.Editor
 
                 // DropOff must NOT interrupt a committed Pull-Up
                 hang.DropOff(null, rootGo.transform, _ => 0f, p => rootGo.transform.position = p);
-                Assert.AreEqual(NikoLedgeHangStage.PullUp, state.LedgeHangStage,
+                Assert.AreEqual(LedgeHangStage.PullUp, state.LedgeHangStage,
                     "DropOff must not cancel an already-committed Pull-Up.");
 
                 bool finishedPullUp = false;
@@ -1333,7 +1336,7 @@ namespace Niko.Locomotion.Editor
                 }
                 Assert.IsTrue(finishedPullUp, "Ledge PullUp must finish cleanly onto the deck.");
                 Assert.IsFalse(state.LedgeHanging);
-                Assert.AreEqual(NikoGaitTier.Jog, state.GaitTier, "Post-PullUp must start in Jog for gradual Jog -> Run -> Evolved acceleration.");
+                Assert.AreEqual(LocomotionGaitTier.Jog, state.GaitTier, "Post-PullUp must start in Jog for gradual Jog -> Run -> Evolved acceleration.");
                 Assert.Less(state.SpeedMeter, cfg.jogSpeed);
                 Assert.Greater(state.SpeedMeter, cfg.jogSpeed * 0.60f);
             }
@@ -1348,8 +1351,8 @@ namespace Niko.Locomotion.Editor
         [Test]
         public void LedgePushOff_CameraRelativeOutwardInputAndJump_ExecutesSynchronized180TurnAndAirborneHandoff()
         {
-            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
-            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            CharacterLocomotionConfig cfg = ScriptableObject.CreateInstance<CharacterLocomotionConfig>();
+            CharacterAnimationLibrary lib = ScriptableObject.CreateInstance<CharacterAnimationLibrary>();
             AnimationClip dummyPushOff = new();
             AnimationClip dummyPushOffMirror = new();
             GameObject rootGo = new("TestLedgePushOffRoot");
@@ -1372,9 +1375,9 @@ namespace Niko.Locomotion.Editor
                 // 1. +Z Ledge (WallIn = +Z, WallOut = -Z) — camera-relative outward input (-Z) + Jump
                 float SampleLedgeZ(float x, float z, float refY) => z >= 1.0f ? 3.50f : 0f;
                 ClimbSurfaceProbe probeZ = new(SampleLedgeZ, lib.climbTopLandingInset, lib.climbWallStandOff);
-                NikoLocoState state = new() { JumpAirborne = true, VelY = -0.5f };
+                CharacterLocomotionState state = new() { JumpAirborne = true, VelY = -0.5f };
                 PoseInertiaBridge inertia = new();
-                NikoStrideClock clock = new(inertia, state, lib);
+                CharacterStrideClock clock = new(inertia, state, lib);
                 MoveLandingController landing = new(state, cfg, lib, inertia, clock);
                 LedgeHangController hang = new(state, cfg, lib, inertia, probeZ, clock, landing);
 
@@ -1404,7 +1407,7 @@ namespace Niko.Locomotion.Editor
                 rootGo.transform.position = new Vector3(0f, 1.90f, 0.45f);
                 Assert.IsTrue(hang.TryAttach(null, rootGo.transform, null, Vector3.forward, true, false, false));
                 for (int i = 0; i < 40; i++) StepHang(hang, Vector3.zero, -10f);
-                Assert.AreEqual(NikoLedgeHangStage.Hang, state.LedgeHangStage);
+                Assert.AreEqual(LedgeHangStage.Hang, state.LedgeHangStage);
 
                 Vector3 startHangPos = rootGo.transform.position;
                 float startYaw = state.YawRad;
@@ -1412,7 +1415,7 @@ namespace Niko.Locomotion.Editor
                 // Press Jump + outward camera-relative input (-Z)
                 Assert.IsTrue(hang.OnJumpPressed(null, rootGo.transform, null, Vector3.back));
                 Assert.IsTrue(state.IsLedgePushingOff, "Outward input + Jump must enter LedgePushOff stage.");
-                Assert.AreEqual(NikoClipId.LedgePushOff, state.LedgeHangMotion);
+                Assert.AreEqual(CharacterClipId.LedgePushOff, state.LedgeHangMotion);
                 Assert.IsFalse(state.LedgePushOffMirror);
                 Assert.IsFalse(state.Climbing);
 
@@ -1453,25 +1456,25 @@ namespace Niko.Locomotion.Editor
                 // 2. Rotated +X Ledge (WallIn = +X, WallOut = -X) + diagonal outward-left input selects mirrored turn
                 float SampleLedgeX(float x, float z, float refY) => x >= 1.0f ? 3.50f : 0f;
                 ClimbSurfaceProbe probeX = new(SampleLedgeX, lib.climbTopLandingInset, lib.climbWallStandOff);
-                state = new NikoLocoState { JumpAirborne = true, VelY = -0.5f };
+                state = new CharacterLocomotionState { JumpAirborne = true, VelY = -0.5f };
                 hang = new LedgeHangController(state, cfg, lib, inertia, probeX, clock, landing);
                 rootGo.transform.position = new Vector3(0.45f, 1.90f, 0f);
                 Assert.IsTrue(hang.TryAttach(null, rootGo.transform, null, Vector3.right, true, false, false));
                 for (int i = 0; i < 40; i++) StepHang(hang, Vector3.zero, -10f);
-                Assert.AreEqual(NikoLedgeHangStage.Hang, state.LedgeHangStage);
+                Assert.AreEqual(LedgeHangStage.Hang, state.LedgeHangStage);
 
                 // For WallIn = +X, WallRight = -Z, so WallLeft = +Z. Pull outward-left (-X + 0.45 * +Z) + Jump
                 Vector3 outwardLeftX = new Vector3(-1f, 0f, 0.45f).normalized;
                 Assert.IsTrue(hang.OnJumpPressed(null, rootGo.transform, null, outwardLeftX));
                 Assert.IsTrue(state.IsLedgePushingOff);
                 Assert.IsTrue(state.LedgePushOffMirror, "Pulling outward-left must select mirrored left-shoulder PushOff.");
-                Assert.AreEqual(NikoClipId.LedgePushOffMirror, state.LedgeHangMotion);
+                Assert.AreEqual(CharacterClipId.LedgePushOffMirror, state.LedgeHangMotion);
                 Assert.Less(state.LedgePushOffYawDeltaRad, -2.2f, "Mirrored PushOff must rotate counter-clockwise in Unity LH.");
 
                 // 3. Early floor landing during PushOff on a lower ledge (topY = 2.05m, floor = 0m) lands cleanly
                 float SampleLowLedgeZ(float x, float z, float refY) => z >= 1.0f ? 2.05f : 0f;
                 ClimbSurfaceProbe probeLow = new(SampleLowLedgeZ, lib.climbTopLandingInset, lib.climbWallStandOff);
-                state = new NikoLocoState { JumpAirborne = true, VelY = -0.5f };
+                state = new CharacterLocomotionState { JumpAirborne = true, VelY = -0.5f };
                 landing = new MoveLandingController(state, cfg, lib, inertia, clock);
                 hang = new LedgeHangController(state, cfg, lib, inertia, probeLow, clock, landing);
                 rootGo.transform.position = new Vector3(0f, 0.45f, 0.45f);
@@ -1496,24 +1499,24 @@ namespace Niko.Locomotion.Editor
                 // 4. Ledge-to-ledge catch: pushing off +Z ledge (z >= 1.0) across a gap catches opposite -Z ledge (z <= -2.0)
                 float SampleFacingLedges(float x, float z, float refY) => (z >= 1.0f || z <= -2.0f) ? 2.60f : 0f;
                 ClimbSurfaceProbe probeGap = new(SampleFacingLedges, lib.climbTopLandingInset, lib.climbWallStandOff);
-                state = new NikoLocoState { JumpAirborne = true, VelY = -0.5f };
+                state = new CharacterLocomotionState { JumpAirborne = true, VelY = -0.5f };
                 landing = new MoveLandingController(state, cfg, lib, inertia, clock);
                 hang = new LedgeHangController(state, cfg, lib, inertia, probeGap, clock, landing);
                 rootGo.transform.position = new Vector3(0f, 1.00f, 0.45f);
                 Assert.IsTrue(hang.TryAttach(null, rootGo.transform, null, Vector3.forward, true, false, false));
                 for (int i = 0; i < 40; i++) StepHang(hang, Vector3.zero, 0f);
-                Assert.AreEqual(NikoLedgeHangStage.Hang, state.LedgeHangStage);
+                Assert.AreEqual(LedgeHangStage.Hang, state.LedgeHangStage);
                 Assert.Greater(state.LedgeWallIn.z, 0.9f, "Initial hang must face +Z ledge.");
 
                 // Trigger 180 PushOff away (-Z) toward opposite ledge at z = -2.0
                 Assert.IsTrue(hang.OnJumpPressed(null, rootGo.transform, null, Vector3.back));
-                Assert.AreEqual(NikoLedgeHangStage.PushOff, state.LedgeHangStage);
+                Assert.AreEqual(LedgeHangStage.PushOff, state.LedgeHangStage);
 
                 bool caughtOppositeLedge = false;
                 for (int i = 0; i < 90; i++)
                 {
                     StepHang(hang, Vector3.back, 0f);
-                    if (state.LedgeHangStage == NikoLedgeHangStage.Grab && state.LedgeWallIn.z < -0.9f)
+                    if (state.LedgeHangStage == LedgeHangStage.Grab && state.LedgeWallIn.z < -0.9f)
                     {
                         caughtOppositeLedge = true;
                         break;
@@ -1537,8 +1540,8 @@ namespace Niko.Locomotion.Editor
         [Test]
         public void LedgeHang_DirectionalInput_CameraRotationAndLedgeOrientationInvariant()
         {
-            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
-            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            CharacterLocomotionConfig cfg = ScriptableObject.CreateInstance<CharacterLocomotionConfig>();
+            CharacterAnimationLibrary lib = ScriptableObject.CreateInstance<CharacterAnimationLibrary>();
             GameObject rootGo = new("TestLedgeDirRoot");
             try
             {
@@ -1576,21 +1579,21 @@ namespace Niko.Locomotion.Editor
                     Vector3 diagLeft = (wallIn - wallRight).normalized;
                     LedgeHangInputClassification cDiagR = LedgeHangController.ClassifyHangInput(diagRight, wallIn, false, 0, cfg);
                     LedgeHangInputClassification cDiagL = LedgeHangController.ClassifyHangInput(diagLeft, wallIn, false, 0, cfg);
-                    Assert.AreEqual(NikoLedgeHangIntent.ShimmyRight, cDiagR.Intent, $"45-deg diag right on wall {w} must ShimmyRight.");
-                    Assert.AreEqual(NikoLedgeHangIntent.ShimmyLeft, cDiagL.Intent, $"45-deg diag left on wall {w} must ShimmyLeft.");
+                    Assert.AreEqual(LedgeHangIntent.ShimmyRight, cDiagR.Intent, $"45-deg diag right on wall {w} must ShimmyRight.");
+                    Assert.AreEqual(LedgeHangIntent.ShimmyLeft, cDiagL.Intent, $"45-deg diag left on wall {w} must ShimmyLeft.");
 
                     // Mid-shimmy camera drift (input angled 33 deg from WallIn, dot = 0.838) stays locked in Shimmy via hysteresis
                     Vector3 driftedTowardRight = (wallIn * Mathf.Cos(33f * Mathf.Deg2Rad) + wallRight * Mathf.Sin(33f * Mathf.Deg2Rad)).normalized;
                     LedgeHangInputClassification cHyst = LedgeHangController.ClassifyHangInput(driftedTowardRight, wallIn, wasShimmying: true, activeShimmySign: 1, cfg);
-                    Assert.AreEqual(NikoLedgeHangIntent.ShimmyRight, cHyst.Intent, $"Active shimmy hysteresis on wall {w} must resist camera drift.");
+                    Assert.AreEqual(LedgeHangIntent.ShimmyRight, cHyst.Intent, $"Active shimmy hysteresis on wall {w} must resist camera drift.");
 
                     // Pure toward-top input classifies as PullUp
                     LedgeHangInputClassification cPull = LedgeHangController.ClassifyHangInput(wallIn, wallIn, false, 0, cfg);
-                    Assert.AreEqual(NikoLedgeHangIntent.PullUp, cPull.Intent);
+                    Assert.AreEqual(LedgeHangIntent.PullUp, cPull.Intent);
 
                     // Pure away input classifies as Away (push-off prep, no sideways drift)
                     LedgeHangInputClassification cAway = LedgeHangController.ClassifyHangInput(wallOut, wallIn, false, 0, cfg);
-                    Assert.AreEqual(NikoLedgeHangIntent.Away, cAway.Intent);
+                    Assert.AreEqual(LedgeHangIntent.Away, cAway.Intent);
 
                     // For every camera yaw, verify camera-relative projection resolves shimmy, Space+Toward Pull-Up,
                     // Space+Away Push-Off, and rejects neutral/lateral/45-deg ambiguous Space presses cleanly
@@ -1601,31 +1604,31 @@ namespace Niko.Locomotion.Editor
                         Vector2 stickRight = new Vector2(Vector3.Dot(wallRight, camRight), Vector3.Dot(wallRight, camFwd));
                         Vector3 worldRight = camFwd * stickRight.y + camRight * stickRight.x;
                         LedgeHangInputClassification cCam = LedgeHangController.ClassifyHangInput(worldRight, wallIn, false, 0, cfg);
-                        Assert.AreEqual(NikoLedgeHangIntent.ShimmyRight, cCam.Intent,
+                        Assert.AreEqual(LedgeHangIntent.ShimmyRight, cCam.Intent,
                             $"Camera yaw {cameraYaws[c]} on wall {w} must resolve sideways camera-relative input as ShimmyRight.");
-                        Assert.AreEqual(NikoLedgeHangIntent.PullUp, LedgeHangController.ClassifyJumpAction(worldRight, wallIn, cfg),
+                        Assert.AreEqual(LedgeHangIntent.PullUp, LedgeHangController.ClassifyJumpAction(worldRight, wallIn, cfg),
                             $"Non-away lateral + Space (e.g. isometric W+D) on camera yaw {cameraYaws[c]} wall {w} must pull up cleanly.");
 
                         // Player aims screen stick toward wallIn (platform) -> Space triggers PullUp
                         Vector2 stickToward = new Vector2(Vector3.Dot(wallIn, camRight), Vector3.Dot(wallIn, camFwd));
                         Vector3 worldToward = camFwd * stickToward.y + camRight * stickToward.x;
-                        Assert.AreEqual(NikoLedgeHangIntent.PullUp, LedgeHangController.ClassifyJumpAction(worldToward, wallIn, cfg),
+                        Assert.AreEqual(LedgeHangIntent.PullUp, LedgeHangController.ClassifyJumpAction(worldToward, wallIn, cfg),
                             $"Space + toward-platform on camera yaw {cameraYaws[c]} wall {w} must classify as PullUp.");
 
                         // Player aims screen stick toward wallOut (away) -> Space triggers PushOff (Away)
                         Vector2 stickAway = new Vector2(Vector3.Dot(wallOut, camRight), Vector3.Dot(wallOut, camFwd));
                         Vector3 worldAway = camFwd * stickAway.y + camRight * stickAway.x;
-                        Assert.AreEqual(NikoLedgeHangIntent.Away, LedgeHangController.ClassifyJumpAction(worldAway, wallIn, cfg),
+                        Assert.AreEqual(LedgeHangIntent.Away, LedgeHangController.ClassifyJumpAction(worldAway, wallIn, cfg),
                             $"Space + away-from-wall on camera yaw {cameraYaws[c]} wall {w} must classify as Away (PushOff).");
                     }
 
                     // Neutral Space, Space + Forward, Space + Left + Forward, and Space + Right + Forward -> PullUp;
                     // pure sideways and ambiguous 45-deg away-diagonals + Space -> Idle (ignored cleanly)
-                    Assert.AreEqual(NikoLedgeHangIntent.PullUp, LedgeHangController.ClassifyJumpAction(Vector3.zero, wallIn, cfg));
-                    Assert.AreEqual(NikoLedgeHangIntent.PullUp, LedgeHangController.ClassifyJumpAction(diagRight, wallIn, cfg));
-                    Assert.AreEqual(NikoLedgeHangIntent.PullUp, LedgeHangController.ClassifyJumpAction(diagLeft, wallIn, cfg));
-                    Assert.AreEqual(NikoLedgeHangIntent.Idle, LedgeHangController.ClassifyJumpAction((wallOut + wallRight).normalized, wallIn, cfg));
-                    Assert.AreEqual(NikoLedgeHangIntent.Idle, LedgeHangController.ClassifyJumpAction((wallOut - wallRight).normalized, wallIn, cfg));
+                    Assert.AreEqual(LedgeHangIntent.PullUp, LedgeHangController.ClassifyJumpAction(Vector3.zero, wallIn, cfg));
+                    Assert.AreEqual(LedgeHangIntent.PullUp, LedgeHangController.ClassifyJumpAction(diagRight, wallIn, cfg));
+                    Assert.AreEqual(LedgeHangIntent.PullUp, LedgeHangController.ClassifyJumpAction(diagLeft, wallIn, cfg));
+                    Assert.AreEqual(LedgeHangIntent.Idle, LedgeHangController.ClassifyJumpAction((wallOut + wallRight).normalized, wallIn, cfg));
+                    Assert.AreEqual(LedgeHangIntent.Idle, LedgeHangController.ClassifyJumpAction((wallOut - wallRight).normalized, wallIn, cfg));
                 }
 
                 // 2. Full controller simulation: diagonal shimmy + mid-shimmy camera orbit drift never triggers Pull-Up;
@@ -1634,7 +1637,7 @@ namespace Niko.Locomotion.Editor
                 ClimbSurfaceProbe probe = new(SampleStep, lib.climbTopLandingInset, lib.climbWallStandOff);
                 const float dt = 1f / 60f;
 
-                NikoLocoState state = new() { JumpAirborne = true, VelY = -0.5f };
+                CharacterLocomotionState state = new() { JumpAirborne = true, VelY = -0.5f };
                 LedgeHangController hang = new(state, cfg, lib, new PoseInertiaBridge(), probe);
                 rootGo.transform.position = new Vector3(0f, 1.00f, 0.45f);
                 Assert.IsTrue(hang.TryAttach(null, rootGo.transform, null, Vector3.forward, true, false, false));
@@ -1652,7 +1655,7 @@ namespace Niko.Locomotion.Editor
                     snapRootY: y => { Vector3 p = rootGo.transform.position; p.y = y; rootGo.transform.position = p; });
 
                 for (int i = 0; i < 40; i++) StepHang(Vector3.zero);
-                Assert.AreEqual(NikoLedgeHangStage.Hang, state.LedgeHangStage);
+                Assert.AreEqual(LedgeHangStage.Hang, state.LedgeHangStage);
 
                 // Simulate a 45-deg isometric camera single-key press (toward = +0.707, side = +0.707) for 30 frames
                 Vector3 isoDiagRight = new Vector3(1f, 0f, 1f).normalized;
@@ -1660,32 +1663,32 @@ namespace Niko.Locomotion.Editor
                 for (int i = 0; i < 30; i++)
                 {
                     StepHang(isoDiagRight);
-                    Assert.AreEqual(NikoLedgeHangStage.Hang, state.LedgeHangStage,
+                    Assert.AreEqual(LedgeHangStage.Hang, state.LedgeHangStage,
                         "Diagonal lateral shimmy on rotated/isometric camera must NEVER trigger accidental Pull-Up.");
                 }
                 Assert.Greater(rootGo.transform.position.x, xBefore + 0.30f, "Diagonal lateral shimmy must move smoothly right.");
-                Assert.AreEqual(NikoClipId.ClimbShimmyRight, state.LedgeHangMotion);
+                Assert.AreEqual(CharacterClipId.ClimbShimmyRight, state.LedgeHangMotion);
                 Assert.Greater(state.LedgeHangShimmyBlend, 0.85f);
 
                 // Ambiguous 45-deg away-diagonal + Space must not misfire Pull-Up or Push-Off
                 Assert.IsFalse(hang.OnJumpPressed(null, rootGo.transform, null, new Vector3(1f, 0f, -1f).normalized),
                     "Ambiguous 45-deg away-diagonal + Space must not misfire Pull-Up or Push-Off.");
-                Assert.AreEqual(NikoLedgeHangStage.Hang, state.LedgeHangStage);
+                Assert.AreEqual(LedgeHangStage.Hang, state.LedgeHangStage);
 
                 // Orbit camera slightly mid-shimmy (+12 deg closer toward wall: 33 deg off WallIn) -> still shimmies!
                 Vector3 orbited = new Vector3(Mathf.Sin(33f * Mathf.Deg2Rad), 0f, Mathf.Cos(33f * Mathf.Deg2Rad)).normalized;
                 for (int i = 0; i < 15; i++)
                 {
                     StepHang(orbited);
-                    Assert.AreEqual(NikoLedgeHangStage.Hang, state.LedgeHangStage,
+                    Assert.AreEqual(LedgeHangStage.Hang, state.LedgeHangStage,
                         "Minor camera angle change mid-shimmy must not flip shimmy into Pull-Up.");
                 }
 
                 // Release directional input -> returns cleanly to ClimbHang with continuous idle time & smooth blend-out
                 float idleBeforeRelease = state.LedgeHangIdleTime;
                 for (int i = 0; i < 20; i++) StepHang(Vector3.zero);
-                Assert.AreEqual(NikoLedgeHangStage.Hang, state.LedgeHangStage);
-                Assert.AreEqual(NikoClipId.ClimbHang, state.LedgeHangMotion);
+                Assert.AreEqual(LedgeHangStage.Hang, state.LedgeHangStage);
+                Assert.AreEqual(CharacterClipId.ClimbHang, state.LedgeHangMotion);
                 Assert.Greater(state.LedgeHangIdleTime, idleBeforeRelease, "Returning to hang idle must not snap/reset idle clock.");
                 Assert.Less(state.LedgeHangShimmyBlend, 0.10f, "Shimmy blend must smoothly decay back to hanging idle.");
                 Assert.IsFalse(state.Climbing, "Vertical wall climbing must stay disabled.");
@@ -1701,8 +1704,8 @@ namespace Niko.Locomotion.Editor
         [Test]
         public void LedgeHang_CornersAndCurves_TraverseContinuouslyWithoutPhaseAcceleration()
         {
-            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
-            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            CharacterLocomotionConfig cfg = ScriptableObject.CreateInstance<CharacterLocomotionConfig>();
+            CharacterAnimationLibrary lib = ScriptableObject.CreateInstance<CharacterAnimationLibrary>();
             GameObject rootGo = new("TestLedgeCornerRoot");
             try
             {
@@ -1728,7 +1731,7 @@ namespace Niko.Locomotion.Editor
                 // 1. Sharp 90-degree OUTER corner on a cube-shaped platform: X in [-2..+2], Z in [1..5], TopY = 2.60
                 float SampleCube(float x, float z, float refY) => (x >= -2.0f && x <= 2.0f && z >= 1.0f && z <= 5.0f) ? 2.60f : 0f;
                 ClimbSurfaceProbe cubeProbe = new(SampleCube, lib.climbTopLandingInset, lib.climbWallStandOff);
-                NikoLocoState state = new() { JumpAirborne = true, VelY = -0.5f };
+                CharacterLocomotionState state = new() { JumpAirborne = true, VelY = -0.5f };
                 LedgeHangController hang = new(state, cfg, lib, new PoseInertiaBridge(), cubeProbe);
                 rootGo.transform.position = new Vector3(1.65f, 1.00f, 0.45f);
                 Assert.IsTrue(hang.TryAttach(null, rootGo.transform, null, Vector3.forward, true, false, false));
@@ -1746,7 +1749,7 @@ namespace Niko.Locomotion.Editor
                     snapRootY: y => { Vector3 p = rootGo.transform.position; p.y = y; rootGo.transform.position = p; });
 
                 for (int i = 0; i < 40; i++) StepHang(hang, Vector3.zero);
-                Assert.AreEqual(NikoLedgeHangStage.Hang, state.LedgeHangStage);
+                Assert.AreEqual(LedgeHangStage.Hang, state.LedgeHangStage);
                 Assert.Greater(state.LedgeWallIn.z, 0.9f, "Initial hang must face +Z south cube face.");
 
                 bool sawCornerTransition = false;
@@ -1761,7 +1764,7 @@ namespace Niko.Locomotion.Editor
                     Vector3 rightAlongFace = ClimbSurfaceProbe.WallRight(state.LedgeWallIn);
                     StepHang(hang, rightAlongFace);
 
-                    Assert.IsTrue(state.LedgeHanging && state.LedgeHangStage == NikoLedgeHangStage.Hang,
+                    Assert.IsTrue(state.LedgeHanging && state.LedgeHangStage == LedgeHangStage.Hang,
                         "Outer corner traversal must stay continuously in Hang without re-grabbing or dropping.");
                     Assert.IsFalse(state.Climbing);
                     if (state.LedgeCornerTransitioning) sawCornerTransition = true;
@@ -1787,7 +1790,7 @@ namespace Niko.Locomotion.Editor
                     return (dx * dx + dz * dz <= 9.0f) ? 2.60f : 0f;
                 }
                 ClimbSurfaceProbe cylProbe = new(SampleCylinder, lib.climbTopLandingInset, lib.climbWallStandOff);
-                state = new NikoLocoState { JumpAirborne = true, VelY = -0.5f };
+                state = new CharacterLocomotionState { JumpAirborne = true, VelY = -0.5f };
                 hang = new LedgeHangController(state, cfg, lib, new PoseInertiaBridge(), cylProbe);
                 rootGo.transform.position = new Vector3(0f, 1.00f, 0.45f);
                 Assert.IsTrue(hang.TryAttach(null, rootGo.transform, null, Vector3.forward, true, false, false));
@@ -1811,7 +1814,7 @@ namespace Niko.Locomotion.Editor
                 // 3. Sharp 90-degree INNER (concave) L-wall corner: z >= 1.0 OR x >= 2.0
                 float SampleInnerL(float x, float z, float refY) => (z >= 1.0f || x >= 2.0f) ? 2.60f : 0f;
                 ClimbSurfaceProbe innerProbe = new(SampleInnerL, lib.climbTopLandingInset, lib.climbWallStandOff);
-                state = new NikoLocoState { JumpAirborne = true, VelY = -0.5f };
+                state = new CharacterLocomotionState { JumpAirborne = true, VelY = -0.5f };
                 hang = new LedgeHangController(state, cfg, lib, new PoseInertiaBridge(), innerProbe);
                 rootGo.transform.position = new Vector3(1.35f, 1.00f, 0.45f);
                 Assert.IsTrue(hang.TryAttach(null, rootGo.transform, null, Vector3.forward, true, false, false));
@@ -1833,7 +1836,7 @@ namespace Niko.Locomotion.Editor
                 for (int i = 0; i < 30; i++)
                 {
                     StepHang(hang, Vector3.right);
-                    Assert.AreEqual(NikoLedgeHangStage.Hang, state.LedgeHangStage,
+                    Assert.AreEqual(LedgeHangStage.Hang, state.LedgeHangStage,
                         "Key still held from before a 90-deg corner must not immediately trigger Pull-Up on the new face.");
                 }
 
@@ -1845,7 +1848,7 @@ namespace Niko.Locomotion.Editor
 
                 // 5. Corner-adjacent grab recovery: grabbing within 15cm of a cube corner (skewed 45-deg initial normal)
                 //    must still allow shimmying away onto the flat face without deadlocking on normalAngleDeg > 22 deg.
-                state = new NikoLocoState { JumpAirborne = true, VelY = -0.5f };
+                state = new CharacterLocomotionState { JumpAirborne = true, VelY = -0.5f };
                 hang = new LedgeHangController(state, cfg, lib, new PoseInertiaBridge(), cubeProbe);
                 rootGo.transform.position = new Vector3(1.88f, 1.00f, 0.45f);
                 Assert.IsTrue(hang.TryAttach(null, rootGo.transform, null, Vector3.forward, true, false, false));
@@ -1866,7 +1869,7 @@ namespace Niko.Locomotion.Editor
         [Test]
         public void LedgeHandIK_AdaptsIndependentlyToUnevenLedgesAndYieldsOutsideHang()
         {
-            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
+            CharacterLocomotionConfig cfg = ScriptableObject.CreateInstance<CharacterLocomotionConfig>();
             GameObject root = new("TestHandIKRoot");
             try
             {
@@ -1892,7 +1895,7 @@ namespace Niko.Locomotion.Editor
                 Transform lHand = BuildArm("Left", -1f);
                 Transform rHand = BuildArm("Right", +1f);
 
-                NikoRigController rig = root.AddComponent<NikoRigController>();
+                CharacterRigController rig = root.AddComponent<CharacterRigController>();
                 rig.Configure(armature.transform, null, null, null, null, null);
 
                 // Uneven stepped ledge at z >= 1.0: left side TopY = 2.55m, right side TopY = 2.73m (+18cm step!)
@@ -1903,10 +1906,10 @@ namespace Niko.Locomotion.Editor
                 }
                 ClimbSurfaceProbe probe = new(SampleUnevenLedge);
 
-                NikoLocoState state = new()
+                CharacterLocomotionState state = new()
                 {
                     LedgeHanging = true,
-                    LedgeHangStage = NikoLedgeHangStage.Hang,
+                    LedgeHangStage = LedgeHangStage.Hang,
                     LedgeWallIn = Vector3.forward,
                     LedgeWallOut = Vector3.back,
                     LedgeWallYaw = 0f,
@@ -1915,7 +1918,7 @@ namespace Niko.Locomotion.Editor
                     LedgeLipPos = new Vector3(0f, 2.64f, 1.0f),
                 };
 
-                NikoLedgeHandIK handIK = new();
+                CharacterLedgeHandIK handIK = new();
                 const float dt = 1f / 60f;
                 for (int i = 0; i < 30; i++)
                 {
@@ -1942,15 +1945,15 @@ namespace Niko.Locomotion.Editor
                     "Left and right hands must adapt independently to uneven surface heights.");
 
                 // Transitioning into PullUp, PushOff, or Climbing must immediately release hanging hand IK
-                state.LedgeHangStage = NikoLedgeHangStage.PullUp;
+                state.LedgeHangStage = LedgeHangStage.PullUp;
                 handIK.Apply(rig, root.transform, state, cfg, null, probe, dt);
                 Assert.AreEqual(0f, handIK.Activity, 1e-5f, "LedgeHandIK must yield immediately during PullUp.");
 
-                state.LedgeHangStage = NikoLedgeHangStage.PushOff;
+                state.LedgeHangStage = LedgeHangStage.PushOff;
                 handIK.Apply(rig, root.transform, state, cfg, null, probe, dt);
                 Assert.AreEqual(0f, handIK.Activity, 1e-5f, "LedgeHandIK must yield immediately during PushOff.");
 
-                state.LedgeHangStage = NikoLedgeHangStage.Hang;
+                state.LedgeHangStage = LedgeHangStage.Hang;
                 state.Climbing = true;
                 handIK.Apply(rig, root.transform, state, cfg, null, probe, dt);
                 Assert.AreEqual(0f, handIK.Activity, 1e-5f, "LedgeHandIK must never run during vertical climbing.");
@@ -1965,8 +1968,8 @@ namespace Niko.Locomotion.Editor
         [Test]
         public void LedgeEndpoint_ClampsTravelAndHandsAndGracefullyReleasesUnsupportedHand()
         {
-            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
-            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            CharacterLocomotionConfig cfg = ScriptableObject.CreateInstance<CharacterLocomotionConfig>();
+            CharacterAnimationLibrary lib = ScriptableObject.CreateInstance<CharacterAnimationLibrary>();
             GameObject root = new("TestLedgeEndpointRoot");
             try
             {
@@ -2008,7 +2011,7 @@ namespace Niko.Locomotion.Editor
                 Transform lHand = BuildArm("Left", -1f);
                 Transform rHand = BuildArm("Right", +1f);
 
-                NikoRigController rig = root.AddComponent<NikoRigController>();
+                CharacterRigController rig = root.AddComponent<CharacterRigController>();
                 rig.Configure(armature.transform, null, null, null, null, null);
 
                 // Genuine straight ledge ending at X = +/-1.50 (thin 0.55m depth -> no traversable perpendicular face!)
@@ -2021,7 +2024,7 @@ namespace Niko.Locomotion.Editor
                     new Vector3(1.15f, 2.60f, 1.00f), Vector3.forward, 2.60f, 0f, Vector3.right, 0.65f, lib.climbLipOffsetY + 0.02f);
                 Assert.AreEqual(0.35f, measuredRight, 0.04f, "MeasureLedgeExtent must detect physical ledge end at X=1.50.");
 
-                NikoLocoState state = new() { JumpAirborne = true, VelY = -0.5f };
+                CharacterLocomotionState state = new() { JumpAirborne = true, VelY = -0.5f };
                 LedgeHangController hang = new(state, cfg, lib, new PoseInertiaBridge(), wallProbe);
                 root.transform.position = new Vector3(1.10f, 1.00f, 0.45f);
                 Assert.IsTrue(hang.TryAttach(rig, root.transform, null, Vector3.forward, true, false, false));
@@ -2040,10 +2043,10 @@ namespace Niko.Locomotion.Editor
                     snapRootY: y => { Vector3 p = root.transform.position; p.y = y; root.transform.position = p; });
 
                 for (int i = 0; i < 40; i++) StepHang(Vector3.zero);
-                Assert.AreEqual(NikoLedgeHangStage.Hang, state.LedgeHangStage);
+                Assert.AreEqual(LedgeHangStage.Hang, state.LedgeHangStage);
 
                 // 2. Shimmy right all the way to the genuine right endpoint (X = 1.50)
-                NikoLedgeHandIK handIK = new();
+                CharacterLedgeHandIK handIK = new();
                 void ResetAuthPose()
                 {
                     spine1.transform.localRotation = Quaternion.identity;
@@ -2062,7 +2065,7 @@ namespace Niko.Locomotion.Editor
                 }
 
                 // Niko must stop inside the physical ledge boundary (never stepping past X = 1.50!)
-                Assert.IsTrue(state.LedgeHanging && state.LedgeHangStage == NikoLedgeHangStage.Hang);
+                Assert.IsTrue(state.LedgeHanging && state.LedgeHangStage == LedgeHangStage.Hang);
                 Assert.IsFalse(state.LedgeRightHasCorner, "Thin straight wall end must be classified as a genuine endpoint, not a corner.");
                 Assert.LessOrEqual(root.transform.position.x, 1.50f - cfg.ledgeEndpointMinCenterMargin + 0.03f,
                     "Centerline must stay cleanly inside the genuine ledge endpoint.");
@@ -2168,8 +2171,8 @@ namespace Niko.Locomotion.Editor
         [Test]
         public void LedgeEndpoint_StationaryOneHandedIdle_StaysStableAtBothEndsAndOuterCorners()
         {
-            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
-            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            CharacterLocomotionConfig cfg = ScriptableObject.CreateInstance<CharacterLocomotionConfig>();
+            CharacterAnimationLibrary lib = ScriptableObject.CreateInstance<CharacterAnimationLibrary>();
             GameObject root = new("TestLedgeEdgeIdleRoot");
             try
             {
@@ -2209,7 +2212,7 @@ namespace Niko.Locomotion.Editor
                 BuildArm("Left", -1f);
                 BuildArm("Right", +1f);
 
-                NikoRigController rig = root.AddComponent<NikoRigController>();
+                CharacterRigController rig = root.AddComponent<CharacterRigController>();
                 rig.Configure(armature.transform, null, null, null, null, null);
 
                 void ResetAuthPose()
@@ -2229,9 +2232,9 @@ namespace Niko.Locomotion.Editor
                     (x >= -1.50f && x <= 1.50f && z >= 1.00f && z <= 1.55f) ? 2.60f : 0f;
                 ClimbSurfaceProbe wallProbe = new(SampleStraightWall, lib.climbTopLandingInset, lib.climbWallStandOff);
 
-                NikoLocoState state = new() { JumpAirborne = true, VelY = -0.5f };
+                CharacterLocomotionState state = new() { JumpAirborne = true, VelY = -0.5f };
                 LedgeHangController hang = new(state, cfg, lib, new PoseInertiaBridge(), wallProbe);
-                NikoLedgeHandIK handIK = new();
+                CharacterLedgeHandIK handIK = new();
 
                 bool StepHang(LedgeHangController h, Vector3 input) => h.Step(
                     rig: rig,
@@ -2268,7 +2271,7 @@ namespace Niko.Locomotion.Editor
                             "Stationary edge idle must not keep blending shimmy animation.");
                         Assert.Greater(state.LedgeRightReleaseWeight, 0.98f,
                             "Unsupported right hand must stay settled in one-handed idle without popping back up.");
-                        Assert.AreEqual(NikoClipId.ClimbHangOneHandL, state.LedgeHangMotion,
+                        Assert.AreEqual(CharacterClipId.ClimbHangOneHandL, state.LedgeHangMotion,
                             "Settled right-edge idle must select ClimbHangOneHandL.");
                         Assert.Less(handIK.RightIKWeight, 0.01f,
                             "Released right hand IK must stay at 0 throughout extended stationary idle.");
@@ -2298,7 +2301,7 @@ namespace Niko.Locomotion.Editor
                             "Stationary left-edge idle must settle shimmy blend to 0.");
                         Assert.Greater(state.LedgeLeftReleaseWeight, 0.98f,
                             "Unsupported left hand must stay settled in one-handed idle.");
-                        Assert.AreEqual(NikoClipId.ClimbHangOneHandR, state.LedgeHangMotion,
+                        Assert.AreEqual(CharacterClipId.ClimbHangOneHandR, state.LedgeHangMotion,
                             "Settled left-edge idle must select ClimbHangOneHandR.");
                         Assert.Less(handIK.LeftIKWeight, 0.01f,
                             "Released left hand IK must stay at 0 throughout extended idle.");
@@ -2325,7 +2328,7 @@ namespace Niko.Locomotion.Editor
                     (x >= -1.00f && x <= 1.00f && z >= 1.00f && z <= 3.00f) ? 2.60f : 0f;
                 ClimbSurfaceProbe cubeProbe = new(SampleCube, lib.climbTopLandingInset, lib.climbWallStandOff);
 
-                state = new NikoLocoState { JumpAirborne = true, VelY = -0.5f };
+                state = new CharacterLocomotionState { JumpAirborne = true, VelY = -0.5f };
                 hang = new LedgeHangController(state, cfg, lib, new PoseInertiaBridge(), cubeProbe);
                 handIK.Reset();
 
@@ -2351,7 +2354,7 @@ namespace Niko.Locomotion.Editor
                 Assert.IsTrue(state.LedgeRightHasCorner, "Cube edge must still recognize the connected 90-deg corner.");
                 Assert.Greater(state.LedgeRightReleaseWeight, 0.95f,
                     "Stopping near an outer 90-deg corner with right hand over empty air must settle into one-handed idle.");
-                Assert.AreEqual(NikoClipId.ClimbHangOneHandL, state.LedgeHangMotion);
+                Assert.AreEqual(CharacterClipId.ClimbHangOneHandL, state.LedgeHangMotion);
                 Assert.Less(handIK.RightIKWeight, 0.02f,
                     "Released right hand near an outer corner must not grip invisible space.");
                 Assert.Greater(handIK.LeftIKWeight, 0.80f,
@@ -2385,8 +2388,8 @@ namespace Niko.Locomotion.Editor
         [Test]
         public void LedgeHang_Transitions_GrabAndShimmySettleAndPushOffToFallAreContinuous()
         {
-            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
-            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            CharacterLocomotionConfig cfg = ScriptableObject.CreateInstance<CharacterLocomotionConfig>();
+            CharacterAnimationLibrary lib = ScriptableObject.CreateInstance<CharacterAnimationLibrary>();
             GameObject root = new("TestLedgeTransitionRoot");
             try
             {
@@ -2425,15 +2428,15 @@ namespace Niko.Locomotion.Editor
                 BuildArm("Left", -1f);
                 BuildArm("Right", +1f);
 
-                NikoRigController rig = root.AddComponent<NikoRigController>();
+                CharacterRigController rig = root.AddComponent<CharacterRigController>();
                 rig.Configure(armature.transform, null, null, null, null, null);
 
                 float SampleWall(float x, float z, float refY) => z >= 1.0f ? 2.60f : 0f;
                 ClimbSurfaceProbe probe = new(SampleWall, lib.climbTopLandingInset, lib.climbWallStandOff);
                 PoseInertiaBridge inertia = new();
-                NikoLocoState state = new() { JumpAirborne = true, VelY = -0.5f };
+                CharacterLocomotionState state = new() { JumpAirborne = true, VelY = -0.5f };
                 LedgeHangController hang = new(state, cfg, lib, inertia, probe);
-                NikoLedgeHandIK handIK = new();
+                CharacterLedgeHandIK handIK = new();
 
                 const float dt = 1f / 60f;
                 bool StepHang(Vector3 input) => hang.Step(
@@ -2467,7 +2470,7 @@ namespace Niko.Locomotion.Editor
                     inertia.Apply(rig, dt);
                     ResetAuthPose();
                     handIK.Apply(rig, root.transform, state, cfg, inertia, probe, dt);
-                    if (state.LedgeHangStage == NikoLedgeHangStage.Hang)
+                    if (state.LedgeHangStage == LedgeHangStage.Hang)
                     {
                         settled = true;
                         Assert.IsTrue(inertia.Active && inertia.Kind == "climb-in",
@@ -2531,8 +2534,8 @@ namespace Niko.Locomotion.Editor
         [Test]
         public void LedgeHang_DirectionalPullUp_FromShimmyClickHoldAndEndpoints()
         {
-            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
-            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            CharacterLocomotionConfig cfg = ScriptableObject.CreateInstance<CharacterLocomotionConfig>();
+            CharacterAnimationLibrary lib = ScriptableObject.CreateInstance<CharacterAnimationLibrary>();
             GameObject root = new("TestDirectionalPullUpRoot");
             try
             {
@@ -2567,12 +2570,12 @@ namespace Niko.Locomotion.Editor
                     jumpHeld: jumpHeld);
 
                 // 1. Space held BEFORE grabbing (carried over from jump-to-grab) must NOT auto-pull-up on Hang
-                NikoLocoState state = new() { JumpAirborne = true, VelY = -0.5f };
+                CharacterLocomotionState state = new() { JumpAirborne = true, VelY = -0.5f };
                 LedgeHangController hang = new(state, cfg, lib, new PoseInertiaBridge(), probe);
                 root.transform.position = new Vector3(0f, 1.00f, 0.45f);
                 Assert.IsTrue(hang.TryAttach(null, root.transform, null, Vector3.forward, true, false, false));
                 for (int i = 0; i < 45; i++) StepHang(hang, Vector3.forward, jumpHeld: true);
-                Assert.AreEqual(NikoLedgeHangStage.Hang, state.LedgeHangStage,
+                Assert.AreEqual(LedgeHangStage.Hang, state.LedgeHangStage,
                     "Jump Space carried over from before grabbing must not accidentally trigger Pull-Up.");
 
                 // 2. Quick click Space + Left + Forward during active left shimmy pulls up from Niko's actual position
@@ -2582,13 +2585,13 @@ namespace Niko.Locomotion.Editor
                 Vector3 leftFwd = (Vector3.left + Vector3.forward).normalized;
                 Assert.IsTrue(hang.OnJumpPressed(null, root.transform, null, leftFwd),
                     "Space + Left + Forward during left shimmy must immediately initiate Pull-Up.");
-                Assert.AreEqual(NikoLedgeHangStage.PullUp, state.LedgeHangStage);
+                Assert.AreEqual(LedgeHangStage.PullUp, state.LedgeHangStage);
                 Assert.AreEqual(xBeforeLeftPull, state.LedgeTopPos.x, 0.05f,
                     "Directional Pull-Up must mantle onto the platform at Niko's actual lateral ledge position.");
 
                 // 3. Hold Space on ambiguous away-diagonal (no pull-up!), release Space while continuing Right
                 //    (no delayed queue!), then hold Space and tilt into Right + Forward (or isometric W+D) -> Pull-Up!
-                state = new NikoLocoState { JumpAirborne = true, VelY = -0.5f };
+                state = new CharacterLocomotionState { JumpAirborne = true, VelY = -0.5f };
                 hang = new LedgeHangController(state, cfg, lib, new PoseInertiaBridge(), probe);
                 root.transform.position = new Vector3(0f, 1.00f, 0.45f);
                 Assert.IsTrue(hang.TryAttach(null, root.transform, null, Vector3.forward, true, false, false));
@@ -2598,22 +2601,22 @@ namespace Niko.Locomotion.Editor
                 Vector3 awayRightDiag = (Vector3.back + Vector3.right).normalized;
                 Assert.IsFalse(hang.OnJumpPressed(null, root.transform, null, awayRightDiag));
                 for (int i = 0; i < 10; i++) StepHang(hang, awayRightDiag, jumpHeld: true);
-                Assert.AreEqual(NikoLedgeHangStage.Hang, state.LedgeHangStage);
+                Assert.AreEqual(LedgeHangStage.Hang, state.LedgeHangStage);
 
                 // Release Space while continuing Right, then press diagonal Forward+Right without Space -> must NOT pull up
                 Vector3 rightFwd = (Vector3.right + Vector3.forward).normalized;
                 for (int i = 0; i < 10; i++) StepHang(hang, Vector3.right, jumpHeld: false);
                 for (int i = 0; i < 10; i++) StepHang(hang, rightFwd, jumpHeld: false);
-                Assert.AreEqual(NikoLedgeHangStage.Hang, state.LedgeHangStage,
+                Assert.AreEqual(LedgeHangStage.Hang, state.LedgeHangStage,
                     "Releasing Space must clear hold state immediately with no delayed Pull-Up.");
 
                 // Now press Space on away-right diagonal and hold it while tilting into Right + Forward -> triggers Pull-Up!
                 Assert.IsFalse(hang.OnJumpPressed(null, root.transform, null, awayRightDiag));
                 StepHang(hang, awayRightDiag, jumpHeld: true);
-                Assert.AreEqual(NikoLedgeHangStage.Hang, state.LedgeHangStage);
+                Assert.AreEqual(LedgeHangStage.Hang, state.LedgeHangStage);
                 float xBeforeRightPull = root.transform.position.x;
                 StepHang(hang, rightFwd, jumpHeld: true);
-                Assert.AreEqual(NikoLedgeHangStage.PullUp, state.LedgeHangStage,
+                Assert.AreEqual(LedgeHangStage.PullUp, state.LedgeHangStage,
                     "Holding Space pressed during hang and tilting into Right + Forward must trigger Pull-Up.");
                 Assert.AreEqual(xBeforeRightPull, state.LedgeTopPos.x, 0.05f,
                     "Held directional Pull-Up must preserve Niko's actual right-side position along the ledge.");
@@ -2621,17 +2624,17 @@ namespace Niko.Locomotion.Editor
                 // 3b. Isometric 225-deg MovementGym camera: W + D + Space pulls up reliably on front/side wall faces
                 CameraOrbitMath.ComputeGroundAxes(225f, out Vector3 isoW, out Vector3 isoD);
                 Vector3 isoWD = (isoW + isoD).normalized; // (-1, 0, 0)
-                Assert.AreEqual(NikoLedgeHangIntent.PullUp, LedgeHangController.ClassifyJumpAction(isoWD, Vector3.left, cfg),
+                Assert.AreEqual(LedgeHangIntent.PullUp, LedgeHangController.ClassifyJumpAction(isoWD, Vector3.left, cfg),
                     "Isometric W+D+Space on WallIn=-X must PullUp.");
-                Assert.AreEqual(NikoLedgeHangIntent.PullUp, LedgeHangController.ClassifyJumpAction(isoWD, Vector3.back, cfg),
+                Assert.AreEqual(LedgeHangIntent.PullUp, LedgeHangController.ClassifyJumpAction(isoWD, Vector3.back, cfg),
                     "Isometric W+D+Space on WallIn=-Z (toward=0) must PullUp.");
-                Assert.AreEqual(NikoLedgeHangIntent.PullUp, LedgeHangController.ClassifyJumpAction(isoWD, Vector3.forward, cfg),
+                Assert.AreEqual(LedgeHangIntent.PullUp, LedgeHangController.ClassifyJumpAction(isoWD, Vector3.forward, cfg),
                     "Isometric W+D+Space on WallIn=+Z (toward=0) must PullUp.");
-                Assert.AreEqual(NikoLedgeHangIntent.Away, LedgeHangController.ClassifyJumpAction(isoWD, Vector3.right, cfg),
+                Assert.AreEqual(LedgeHangIntent.Away, LedgeHangController.ClassifyJumpAction(isoWD, Vector3.right, cfg),
                     "Isometric W+D+Space when WallIn=+X (straight away) must PushOff.");
 
                 // 4. Pull-Up near a ledge endpoint from settled one-handed edge idle
-                state = new NikoLocoState { JumpAirborne = true, VelY = -0.5f };
+                state = new CharacterLocomotionState { JumpAirborne = true, VelY = -0.5f };
                 hang = new LedgeHangController(state, cfg, lib, new PoseInertiaBridge(), probe);
                 root.transform.position = new Vector3(1.25f, 1.00f, 0.45f);
                 Assert.IsTrue(hang.TryAttach(null, root.transform, null, Vector3.forward, true, false, false));
@@ -2643,7 +2646,7 @@ namespace Niko.Locomotion.Editor
 
                 Assert.IsTrue(hang.OnJumpPressed(null, root.transform, null, rightFwd),
                     "Space + Right + Forward near a ledge endpoint must pull up cleanly from one-handed idle.");
-                Assert.AreEqual(NikoLedgeHangStage.PullUp, state.LedgeHangStage);
+                Assert.AreEqual(LedgeHangStage.PullUp, state.LedgeHangStage);
                 Assert.AreEqual(0f, state.LedgeRightReleaseWeight, 1e-4f, "Starting Pull-Up must clear one-handed release weights.");
                 Assert.AreEqual(xAtEdge, state.LedgeTopPos.x, 0.05f, "Endpoint Pull-Up must climb from Niko's actual edge position.");
             }
@@ -2663,17 +2666,17 @@ namespace Niko.Locomotion.Editor
             Assert.IsTrue(System.IO.File.Exists(jsonPath), "running-flip-kick.json must exist in Assets/Characters/Niko/Data.");
             Assert.IsTrue(System.IO.File.Exists(altJsonPath), "running-flip-kick-alt.json must exist in Assets/Characters/Niko/Data.");
 
-            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            CharacterAnimationLibrary lib = ScriptableObject.CreateInstance<CharacterAnimationLibrary>();
             AnimationClip dummy = new();
             AnimationClip dummyAlt = new();
             try
             {
                 lib.runningFlipKick = dummy;
                 lib.runningFlipKickAlt = dummyAlt;
-                Assert.AreSame(dummy, lib.GetClip(NikoClipId.RunningFlipKick),
-                    "NikoAnimationLibrary.GetClip must resolve NikoClipId.RunningFlipKick.");
-                Assert.AreSame(dummyAlt, lib.GetClip(NikoClipId.RunningFlipKickAlt),
-                    "NikoAnimationLibrary.GetClip must resolve NikoClipId.RunningFlipKickAlt.");
+                Assert.AreSame(dummy, lib.GetClip(CharacterClipId.RunningFlipKick),
+                    "CharacterAnimationLibrary.GetClip must resolve CharacterClipId.RunningFlipKick.");
+                Assert.AreSame(dummyAlt, lib.GetClip(CharacterClipId.RunningFlipKickAlt),
+                    "CharacterAnimationLibrary.GetClip must resolve CharacterClipId.RunningFlipKickAlt.");
                 Assert.Less(lib.runningFlipKickTakeoffFrame, lib.runningFlipKickFlipApexFrame);
                 Assert.Less(lib.runningFlipKickFlipApexFrame, lib.runningFlipKickContactFrame);
                 Assert.Less(lib.runningFlipKickContactFrame, lib.runningFlipKickFollowThroughFrame);
@@ -2695,8 +2698,8 @@ namespace Niko.Locomotion.Editor
         [Test]
         public void ClimbTraversal_RecoverableClimbUpExit_StartsAtSlowerJogSpeedWhenEnabled()
         {
-            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
-            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            CharacterLocomotionConfig cfg = ScriptableObject.CreateInstance<CharacterLocomotionConfig>();
+            CharacterAnimationLibrary lib = ScriptableObject.CreateInstance<CharacterAnimationLibrary>();
             GameObject rootGo = new("TestClimbExitRoot");
             try
             {
@@ -2714,12 +2717,12 @@ namespace Niko.Locomotion.Editor
                 ClimbSurfaceProbe probe = new(SampleStep, lib.climbTopLandingInset, lib.climbWallStandOff);
 
                 // Verify climbing is blocked in default config (enableClimbing == false)
-                NikoLocoState state = new()
+                CharacterLocomotionState state = new()
                 {
                     ShiftHeld = true,
                     GaitEvolved = true,
                     GaitLevel = 2f,
-                    GaitTier = NikoGaitTier.Sprint,
+                    GaitTier = LocomotionGaitTier.Sprint,
                     RunEvolveT = cfg.sprintEvolveTime,
                     SpeedMeter = cfg.sprintSpeed,
                 };
@@ -2732,7 +2735,7 @@ namespace Niko.Locomotion.Editor
                 cfg.enableClimbing = true;
                 Assert.IsTrue(climb.TryAttach(null, rootGo.transform, null, Vector3.forward, false, false, true));
                 Assert.IsTrue(state.Climbing);
-                Assert.AreEqual(NikoClimbMode.ClimbUp, state.ClimbMode);
+                Assert.AreEqual(ClimbMode.ClimbUp, state.ClimbMode);
 
                 bool exitedClimb = false;
                 for (int i = 0; i < 240; i++)
@@ -2746,7 +2749,7 @@ namespace Niko.Locomotion.Editor
                 }
 
                 Assert.IsTrue(exitedClimb, "Recoverable ClimbUp must finish and hand off cleanly to grounded locomotion.");
-                Assert.AreEqual(NikoGaitTier.Jog, state.GaitTier, "Post-ClimbUp must start in Jog tier, never jumping straight to Run/Sprint.");
+                Assert.AreEqual(LocomotionGaitTier.Jog, state.GaitTier, "Post-ClimbUp must start in Jog tier, never jumping straight to Run/Sprint.");
                 Assert.AreEqual(0f, state.GaitLevel, 1e-4f, "Post-ClimbUp GaitLevel must start at 0 (Jog).");
                 Assert.IsFalse(state.GaitEvolved, "Prior Evolved Sprint must not leak across a ClimbUp.");
                 Assert.AreEqual(0f, state.RunEvolveT, 1e-4f, "RunEvolveT must reset so Run -> Evolved progresses naturally.");
@@ -2766,19 +2769,19 @@ namespace Niko.Locomotion.Editor
         [TestCase(3)]
         public void KickCombo_ConsumesOneGroundedAttackPerClick(int clickCount)
         {
-            NikoAnimationLibrary library = AssetDatabase.LoadAssetAtPath<NikoAnimationLibrary>(
+            CharacterAnimationLibrary library = AssetDatabase.LoadAssetAtPath<CharacterAnimationLibrary>(
                 "Assets/Characters/Niko/NikoAnimationLibrary.asset");
-            Assert.IsNotNull(library.GetClip(NikoClipId.LowKick));
-            Assert.IsNotNull(library.GetClip(NikoClipId.HighKick));
+            Assert.IsNotNull(library.GetClip(CharacterClipId.LowKick));
+            Assert.IsNotNull(library.GetClip(CharacterClipId.HighKick));
 
             GameObject player = new("KickComboTest");
             try
             {
                 Transform root = player.transform;
-                NikoLocoState state = new();
-                NikoAttackController attack = new(state, null, library, null, null);
-                var started = new System.Collections.Generic.List<NikoClipId>();
-                var impacts = new System.Collections.Generic.List<NikoClipId>();
+                CharacterLocomotionState state = new();
+                CharacterAttackController attack = new(state, null, library, null, null);
+                var started = new System.Collections.Generic.List<CharacterClipId>();
+                var impacts = new System.Collections.Generic.List<CharacterClipId>();
                 Vector3 predictedImpact = Vector3.zero;
                 attack.OnAttackStarted += (_, _, _, contact) =>
                 {
@@ -2788,7 +2791,7 @@ namespace Niko.Locomotion.Editor
                 attack.OnAttackImpact += (contact, _) =>
                 {
                     impacts.Add(state.AttackClip);
-                    if (!NikoAttackController.IsGroundedAttackClip(state.AttackClip))
+                    if (!CharacterAttackController.IsGroundedAttackClip(state.AttackClip))
                     {
                         Assert.Less(Vector3.Distance(predictedImpact, contact), 0.001f);
                     }
@@ -2821,12 +2824,12 @@ namespace Niko.Locomotion.Editor
                 Assert.IsFalse(state.Attacking);
                 Assert.AreEqual(clickCount, started.Count);
                 CollectionAssert.AreEqual(started, impacts);
-                Assert.AreEqual(NikoClipId.LowKick, started[0]);
-                if (clickCount >= 2) Assert.AreEqual(NikoClipId.HighKick, started[1]);
-                if (clickCount == 3) Assert.IsTrue(NikoAttackController.IsGroundedAttackClip(started[2]));
+                Assert.AreEqual(CharacterClipId.LowKick, started[0]);
+                if (clickCount >= 2) Assert.AreEqual(CharacterClipId.HighKick, started[1]);
+                if (clickCount == 3) Assert.IsTrue(CharacterAttackController.IsGroundedAttackClip(started[2]));
                 Assert.AreEqual(clickCount == 3, sawRecovery);
                 Assert.IsTrue(attack.RequestKickCombo(null, root, Vector3.right));
-                Assert.AreEqual(NikoClipId.LowKick, state.AttackClip);
+                Assert.AreEqual(CharacterClipId.LowKick, state.AttackClip);
             }
             finally
             {
@@ -2837,8 +2840,8 @@ namespace Niko.Locomotion.Editor
         [Test]
         public void AttackController_RunningFlipKick_StartsStepsFiresImpactOnceAndHandsOffCleanly()
         {
-            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
-            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            CharacterLocomotionConfig cfg = ScriptableObject.CreateInstance<CharacterLocomotionConfig>();
+            CharacterAnimationLibrary lib = ScriptableObject.CreateInstance<CharacterAnimationLibrary>();
             AnimationClip dummyKick = new();
             AnimationClip dummyKickAlt = new();
             AnimationClip dummyGroundedKick = new();
@@ -2892,10 +2895,10 @@ namespace Niko.Locomotion.Editor
                     new Vector2(2.56f, 0f),
                 };
 
-                NikoLocoState state = new();
+                CharacterLocomotionState state = new();
                 PoseInertiaBridge inertia = new();
-                NikoStrideClock clock = new(inertia, state, lib);
-                NikoAttackController attack = new(state, cfg, lib, inertia, clock);
+                CharacterStrideClock clock = new(inertia, state, lib);
+                CharacterAttackController attack = new(state, cfg, lib, inertia, clock);
 
                 int startedCount = 0;
                 int impactCount = 0;
@@ -2923,10 +2926,10 @@ namespace Niko.Locomotion.Editor
                 for (int trial = 0; trial < 24; trial++)
                 {
                     Assert.IsTrue(attack.RequestFlipKick(null, rootGo.transform, Vector3.forward, false));
-                    Assert.IsTrue(NikoAttackController.IsGroundedAttackClip(state.AttackClip));
+                    Assert.IsTrue(CharacterAttackController.IsGroundedAttackClip(state.AttackClip));
                     Assert.AreEqual(1.1167f, state.AttackDur, 0.01f, "Both grounded variants must share identical duration.");
-                    if (state.AttackClip == NikoClipId.GroundedTornadoKick) sawPrimaryGnd = true;
-                    if (state.AttackClip == NikoClipId.GroundedTornadoKickAlt) sawAltGnd = true;
+                    if (state.AttackClip == CharacterClipId.GroundedTornadoKick) sawPrimaryGnd = true;
+                    if (state.AttackClip == CharacterClipId.GroundedTornadoKickAlt) sawAltGnd = true;
                     attack.Cancel(null, null);
                 }
                 Random.state = savedRng;
@@ -2936,7 +2939,7 @@ namespace Niko.Locomotion.Editor
 
                 Assert.IsTrue(attack.RequestFlipKick(null, rootGo.transform, Vector3.forward, false));
                 Assert.IsTrue(state.Attacking);
-                Assert.IsTrue(NikoAttackController.IsGroundedAttackClip(state.AttackClip));
+                Assert.IsTrue(CharacterAttackController.IsGroundedAttackClip(state.AttackClip));
                 Assert.IsFalse(state.Airborne, "Grounded Tornado Kick must start grounded during pivot wind-up.");
 
                 bool gndSawLaunch = false;
@@ -2963,7 +2966,7 @@ namespace Niko.Locomotion.Editor
                         y => { Vector3 p = rootGo.transform.position; p.y = y; rootGo.transform.position = p; },
                         out _);
                     if (state.Airborne && state.VelY > 4.0f) gndSawLaunch = true;
-                    if (state.AttackInRecovery && state.AttackClip == NikoClipId.FlipKickRecovery) gndSawRecovery = true;
+                    if (state.AttackInRecovery && state.AttackClip == CharacterClipId.FlipKickRecovery) gndSawRecovery = true;
                     if (!still) { gndFinished = true; break; }
                 }
                 Assert.IsTrue(gndSawLaunch, "Grounded Tornado Kick must launch upward into mid-air at takeoffFrame.");
@@ -3003,10 +3006,10 @@ namespace Niko.Locomotion.Editor
                     state.JumpFromGait = 2;
                     state.AttackAirUsed = false;
                     Assert.IsTrue(attack.RequestFlipKick(null, rootGo.transform, launchDir, false));
-                    Assert.IsTrue(NikoAttackController.IsMidAirAttackClip(state.AttackClip));
+                    Assert.IsTrue(CharacterAttackController.IsMidAirAttackClip(state.AttackClip));
                     Assert.AreEqual(0.7333f, state.AttackDur, 0.01f, "Both mid-air variants must share identical duration.");
-                    if (state.AttackClip == NikoClipId.RunningFlipKick) sawPrimaryMid = true;
-                    if (state.AttackClip == NikoClipId.RunningFlipKickAlt) sawAltMid = true;
+                    if (state.AttackClip == CharacterClipId.RunningFlipKick) sawPrimaryMid = true;
+                    if (state.AttackClip == CharacterClipId.RunningFlipKickAlt) sawAltMid = true;
                     attack.Cancel(null, null);
                 }
                 Random.state = savedMidRng;
@@ -3022,7 +3025,7 @@ namespace Niko.Locomotion.Editor
                 state.JumpFromGait = 2;
                 state.AttackAirUsed = false;
                 Assert.IsTrue(attack.RequestFlipKick(null, rootGo.transform, launchDir, false));
-                Assert.IsTrue(NikoAttackController.IsMidAirAttackClip(state.AttackClip));
+                Assert.IsTrue(CharacterAttackController.IsMidAirAttackClip(state.AttackClip));
                 Assert.IsTrue(state.Attacking);
                 Assert.IsTrue(state.AttackAirUsed);
                 Assert.IsTrue(state.IsInSpecialMove);
@@ -3063,7 +3066,7 @@ namespace Niko.Locomotion.Editor
                         out _);
                     if (state.AttackHitstopT > 0f) sawHitstop = true;
                     if (!wasInRec && state.AttackInRecovery) recoveryStartPos = rootGo.transform.position;
-                    if (state.AttackInRecovery && state.AttackClip == NikoClipId.FlipKickRecovery) sawRecoveryRoll = true;
+                    if (state.AttackInRecovery && state.AttackClip == CharacterClipId.FlipKickRecovery) sawRecoveryRoll = true;
                     if (!still)
                     {
                         finishedToGround = true;
@@ -3121,11 +3124,11 @@ namespace Niko.Locomotion.Editor
                 Assert.AreEqual("air-used", attack.RejectReason(false), "Second mid-air flip-kick before landing must be rejected.");
 
                 // 5. Verify restrained solid-body Squash & Stretch curves (<= 12% peak limb, <= 6% spine, settles to 1.0 before TouchdownEnableNorm)
-                NikoAttackController.SegmentedSquashStretch midBow = NikoAttackController.EvaluateMidAirSegmentedSquashStretch(11f / 44f);
-                NikoAttackController.EvaluateAnimeSquashStretch(0.44f, out float whipSy, out float whipLeg);
-                NikoAttackController.EvaluateAnimeSquashStretch(0.84f, out float seamSy, out float seamLeg);
-                NikoAttackController.SegmentedSquashStretch gndTakeoff = NikoAttackController.EvaluateGroundedSegmentedSquashStretch(28f / 67f, 28f / 67f, 40f / 67f);
-                NikoAttackController.SegmentedSquashStretch midImpact = NikoAttackController.EvaluateMidAirSegmentedSquashStretch(0.44f);
+                CharacterAttackController.SegmentedSquashStretch midBow = CharacterAttackController.EvaluateMidAirSegmentedSquashStretch(11f / 44f);
+                CharacterAttackController.EvaluateAnimeSquashStretch(0.44f, out float whipSy, out float whipLeg);
+                CharacterAttackController.EvaluateAnimeSquashStretch(0.84f, out float seamSy, out float seamLeg);
+                CharacterAttackController.SegmentedSquashStretch gndTakeoff = CharacterAttackController.EvaluateGroundedSegmentedSquashStretch(28f / 67f, 28f / 67f, 40f / 67f);
+                CharacterAttackController.SegmentedSquashStretch midImpact = CharacterAttackController.EvaluateMidAirSegmentedSquashStretch(0.44f);
                 Assert.Greater(midBow.SpineSy, 1.02f, "Aerial bow-draw should subtly open torso.");
                 Assert.Greater(midBow.ArmsSy, 1.03f, "Aerial bow-draw should subtly extend arms.");
                 Assert.Less(midBow.RightLegSy, 0.96f, "Cocked right kicking leg should subtly compress during bow-draw.");
@@ -3164,7 +3167,7 @@ namespace Niko.Locomotion.Editor
 
                 state.Attacking = true;
                 state.AttackInRecovery = true;
-                state.AttackClip = NikoClipId.FlipKickRecovery;
+                state.AttackClip = CharacterClipId.FlipKickRecovery;
                 state.AttackTimer = 0f;
                 state.AttackDur = 0.75f;
                 state.AttackDir = Vector3.forward;
@@ -3184,7 +3187,7 @@ namespace Niko.Locomotion.Editor
                 cfg.enableClimbing = false;
 
                 // Stepping to full completion with strong sideways input must NOT steer AttackDir or early-cancel before norm >= 1f
-                NikoAttackController staggerAttack = new(state, cfg, lib, inertia, clock);
+                CharacterAttackController staggerAttack = new(state, cfg, lib, inertia, clock);
                 int staggerTicks = 0;
                 bool wallHitTriggered = false;
                 float wallPosZ = 0f;
@@ -3250,8 +3253,8 @@ namespace Niko.Locomotion.Editor
             string jsonPath = System.IO.Path.Combine(Application.dataPath, "Characters", "Niko", "Data", "deku-smash-punch.json");
             Assert.IsTrue(System.IO.File.Exists(jsonPath), "deku-smash-punch.json must exist in Assets/Characters/Niko/Data.");
 
-            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
-            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            CharacterLocomotionConfig cfg = ScriptableObject.CreateInstance<CharacterLocomotionConfig>();
+            CharacterAnimationLibrary lib = ScriptableObject.CreateInstance<CharacterAnimationLibrary>();
             AnimationClip dummyPunch = new();
             AnimationClip dummyRecovery = new();
             GameObject rootGo = new("TestDekuPunchRoot");
@@ -3273,18 +3276,18 @@ namespace Niko.Locomotion.Editor
                 lib.flipKickRecoveryLastFrame = 45;
                 lib.flipKickRecoveryRoot = new[] { new Vector2(0f, 0f), new Vector2(1.40f, 0f), new Vector2(2.60f, 0f) };
 
-                Assert.AreSame(dummyPunch, lib.GetClip(NikoClipId.DekuSmashPunch),
-                    "NikoAnimationLibrary.GetClip must resolve NikoClipId.DekuSmashPunch.");
+                Assert.AreSame(dummyPunch, lib.GetClip(CharacterClipId.DekuSmashPunch),
+                    "CharacterAnimationLibrary.GetClip must resolve CharacterClipId.DekuSmashPunch.");
                 Assert.Less(lib.dekuSmashPunchCrouchFrame, lib.dekuSmashPunchTakeoffFrame);
                 Assert.Less(lib.dekuSmashPunchTakeoffFrame, lib.dekuSmashPunchWindupApexFrame);
                 Assert.Less(lib.dekuSmashPunchWindupApexFrame, lib.dekuSmashPunchContactFrame);
                 Assert.Less(lib.dekuSmashPunchContactFrame, lib.dekuSmashPunchLandFrame);
                 Assert.Greater(lib.dekuSmashPunchContactLocalOffset.z, 0.82f);
 
-                NikoLocoState state = new();
+                CharacterLocomotionState state = new();
                 PoseInertiaBridge inertia = new();
-                NikoStrideClock clock = new(inertia, state, lib);
-                NikoAttackController attack = new(state, cfg, lib, inertia, clock);
+                CharacterStrideClock clock = new(inertia, state, lib);
+                CharacterAttackController attack = new(state, cfg, lib, inertia, clock);
 
                 int impactCount = 0;
                 attack.OnAttackImpact += (_, _) => impactCount++;
@@ -3296,7 +3299,7 @@ namespace Niko.Locomotion.Editor
                 Assert.IsNull(attack.RejectPunchReason(false));
                 Assert.IsTrue(attack.RequestSmashPunch(null, rootGo.transform, Vector3.forward, false));
                 Assert.IsTrue(state.Attacking);
-                Assert.AreEqual(NikoClipId.DekuSmashPunch, state.AttackClip);
+                Assert.AreEqual(CharacterClipId.DekuSmashPunch, state.AttackClip);
                 Assert.IsFalse(state.Airborne, "Deku Smash Punch must begin grounded in deep tiger crouch.");
 
                 bool sawLaunch = false;
@@ -3325,7 +3328,7 @@ namespace Niko.Locomotion.Editor
                         out _);
                     if (state.Airborne && state.VelY > 5.0f) sawLaunch = true;
                     if (state.AttackHitstopT > 0f) sawHitstop = true;
-                    if (state.AttackInRecovery && state.AttackClip == NikoClipId.FlipKickRecovery) sawRecovery = true;
+                    if (state.AttackInRecovery && state.AttackClip == CharacterClipId.FlipKickRecovery) sawRecovery = true;
                     if (!still) { finished = true; break; }
                 }
 
@@ -3338,9 +3341,9 @@ namespace Niko.Locomotion.Editor
                 Assert.IsFalse(state.AttackInRecovery);
                 Assert.IsFalse(state.Airborne);
 
-                NikoAttackController.SegmentedSquashStretch crouchSeg = NikoAttackController.EvaluateDekuSmashSegmentedSquashStretch(11f / 83f);
-                NikoAttackController.SegmentedSquashStretch smashSeg = NikoAttackController.EvaluateDekuSmashSegmentedSquashStretch(51f / 83f);
-                NikoAttackController.SegmentedSquashStretch seamSeg = NikoAttackController.EvaluateDekuSmashSegmentedSquashStretch(0.89f);
+                CharacterAttackController.SegmentedSquashStretch crouchSeg = CharacterAttackController.EvaluateDekuSmashSegmentedSquashStretch(11f / 83f);
+                CharacterAttackController.SegmentedSquashStretch smashSeg = CharacterAttackController.EvaluateDekuSmashSegmentedSquashStretch(51f / 83f);
+                CharacterAttackController.SegmentedSquashStretch seamSeg = CharacterAttackController.EvaluateDekuSmashSegmentedSquashStretch(0.89f);
                 Assert.Less(crouchSeg.SpineSy, 0.96f, "Crouch anticipation should subtly compress torso.");
                 Assert.GreaterOrEqual(crouchSeg.SpineSy, 0.90f, "Crouch compression must stay within restrained solid-body bounds.");
                 Assert.Greater(smashSeg.ArmsSy, 1.08f, "Detroit Smash impact should subtly accentuate punching arm.");
@@ -3361,8 +3364,8 @@ namespace Niko.Locomotion.Editor
         [Test]
         public void KickCombo_ThreeHitLmbChain_TransitionsAtChainTimeThroughHeroicTornadoLanding()
         {
-            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
-            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            CharacterLocomotionConfig cfg = ScriptableObject.CreateInstance<CharacterLocomotionConfig>();
+            CharacterAnimationLibrary lib = ScriptableObject.CreateInstance<CharacterAnimationLibrary>();
             AnimationClip lowClip = new() { name = "Niko_LowKick_Test" };
             lowClip.SetCurve("", typeof(Transform), "localPosition.x", AnimationCurve.Linear(0f, 0f, 0.9500f, 0f));
             AnimationClip highClip = new() { name = "Niko_HighKick_Test" };
@@ -3370,7 +3373,7 @@ namespace Niko.Locomotion.Editor
             AnimationClip torClip = new() { name = "Niko_ComboTornadoKick_Test" };
             torClip.SetCurve("", typeof(Transform), "localPosition.x", AnimationCurve.Linear(0f, 0f, 1.3500f, 0f));
 
-            lib.lowKick = new NikoGroundKickClip
+            lib.lowKick = new GroundKickClipData
             {
                 clip = lowClip,
                 contactTime = 16f / 60f,
@@ -3378,7 +3381,7 @@ namespace Niko.Locomotion.Editor
                 contactLocalOffset = new Vector3(-0.09f, 0.75f, 1.10f),
                 root = new[] { Vector2.zero, new Vector2(0.43f, -0.14f) },
             };
-            lib.highKick = new NikoGroundKickClip
+            lib.highKick = new GroundKickClipData
             {
                 clip = highClip,
                 contactTime = 16f / 60f,
@@ -3399,16 +3402,16 @@ namespace Niko.Locomotion.Editor
             GameObject rootGo = new("NikoComboTestRoot");
             try
             {
-                NikoLocoState state = new();
-                NikoStrideClock clock = new(null, state, lib);
-                NikoAttackController attack = new(state, cfg, lib, null, clock);
+                CharacterLocomotionState state = new();
+                CharacterStrideClock clock = new(null, state, lib);
+                CharacterAttackController attack = new(state, cfg, lib, null, clock);
 
                 int impactCount = 0;
                 attack.OnAttackImpact += (_, _) => impactCount++;
 
                 // 3 rapid LMB clicks -> full Low -> High -> ComboTornadoKick chain
                 Assert.IsTrue(attack.RequestKickCombo(null, rootGo.transform, Vector3.forward));
-                Assert.AreEqual(NikoClipId.LowKick, state.AttackClip);
+                Assert.AreEqual(CharacterClipId.LowKick, state.AttackClip);
                 Assert.IsTrue(attack.RequestKickCombo(null, rootGo.transform, Vector3.forward));
                 Assert.IsTrue(attack.RequestKickCombo(null, rootGo.transform, Vector3.forward));
                 Assert.IsFalse(attack.RequestKickCombo(null, rootGo.transform, Vector3.forward), "Combo caps cleanly at 3 hits.");
@@ -3443,8 +3446,8 @@ namespace Niko.Locomotion.Editor
                         },
                         out _);
 
-                    if (state.AttackClip == NikoClipId.HighKick) sawHigh = true;
-                    if (state.AttackClip == NikoClipId.ComboTornadoKick)
+                    if (state.AttackClip == CharacterClipId.HighKick) sawHigh = true;
+                    if (state.AttackClip == CharacterClipId.ComboTornadoKick)
                     {
                         sawTornado = true;
                         if (state.Airborne && rootGo.transform.position.y > 0.25f) sawTornadoAirborne = true;
@@ -3467,11 +3470,11 @@ namespace Niko.Locomotion.Editor
                 Assert.IsFalse(state.Airborne);
 
                 // Solid-body Squash & Stretch bounds verification for all 3 combo hits (and 1.00 supporting leg + idle recovery)
-                NikoAttackController.SegmentedSquashStretch lowPeak = NikoAttackController.EvaluateComboKickSegmentedSquashStretch(16f / 57f, 16f / 57f, false);
-                NikoAttackController.SegmentedSquashStretch highPeak = NikoAttackController.EvaluateComboKickSegmentedSquashStretch(16f / 56f, 16f / 56f, true);
-                NikoAttackController.SegmentedSquashStretch lowRec = NikoAttackController.EvaluateComboKickSegmentedSquashStretch(0.85f, 16f / 57f, false);
-                NikoAttackController.SegmentedSquashStretch torPeak = NikoAttackController.EvaluateComboTornadoSegmentedSquashStretch(29f / 81f);
-                NikoAttackController.SegmentedSquashStretch torLand = NikoAttackController.EvaluateComboTornadoSegmentedSquashStretch(54f / 81f);
+                CharacterAttackController.SegmentedSquashStretch lowPeak = CharacterAttackController.EvaluateComboKickSegmentedSquashStretch(16f / 57f, 16f / 57f, false);
+                CharacterAttackController.SegmentedSquashStretch highPeak = CharacterAttackController.EvaluateComboKickSegmentedSquashStretch(16f / 56f, 16f / 56f, true);
+                CharacterAttackController.SegmentedSquashStretch lowRec = CharacterAttackController.EvaluateComboKickSegmentedSquashStretch(0.85f, 16f / 57f, false);
+                CharacterAttackController.SegmentedSquashStretch torPeak = CharacterAttackController.EvaluateComboTornadoSegmentedSquashStretch(29f / 81f);
+                CharacterAttackController.SegmentedSquashStretch torLand = CharacterAttackController.EvaluateComboTornadoSegmentedSquashStretch(54f / 81f);
                 Assert.Greater(lowPeak.RightLegSy, 1.07f);
                 Assert.LessOrEqual(lowPeak.RightLegSy, 1.13f);
                 Assert.AreEqual(1.0f, lowPeak.PelvisSy, 1e-4f, "Grounded kick must never scale pelvis off supporting foot.");
@@ -3502,8 +3505,8 @@ namespace Niko.Locomotion.Editor
         [Test]
         public void KickCombo_StopsOrLateChains_PlaysIdleRecoveryWhenStoppedAndChainsWithoutDelay()
         {
-            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
-            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            CharacterLocomotionConfig cfg = ScriptableObject.CreateInstance<CharacterLocomotionConfig>();
+            CharacterAnimationLibrary lib = ScriptableObject.CreateInstance<CharacterAnimationLibrary>();
             AnimationClip lowClip = new() { name = "Niko_LowKick_RecTest" };
             lowClip.SetCurve("", typeof(Transform), "localPosition.x", AnimationCurve.Linear(0f, 0f, 0.9500f, 0f));
             AnimationClip highClip = new() { name = "Niko_HighKick_RecTest" };
@@ -3511,7 +3514,7 @@ namespace Niko.Locomotion.Editor
             AnimationClip torClip = new() { name = "Niko_ComboTornadoKick_RecTest" };
             torClip.SetCurve("", typeof(Transform), "localPosition.x", AnimationCurve.Linear(0f, 0f, 1.3500f, 0f));
 
-            lib.lowKick = new NikoGroundKickClip
+            lib.lowKick = new GroundKickClipData
             {
                 clip = lowClip,
                 contactTime = 16f / 60f,
@@ -3519,7 +3522,7 @@ namespace Niko.Locomotion.Editor
                 contactLocalOffset = new Vector3(-0.09f, 0.75f, 1.10f),
                 root = new[] { Vector2.zero, new Vector2(0.43f, -0.14f) },
             };
-            lib.highKick = new NikoGroundKickClip
+            lib.highKick = new GroundKickClipData
             {
                 clip = highClip,
                 contactTime = 16f / 60f,
@@ -3537,9 +3540,9 @@ namespace Niko.Locomotion.Editor
             GameObject rootGo = new("NikoComboRecTestRoot");
             try
             {
-                NikoLocoState state = new();
-                NikoStrideClock clock = new(null, state, lib);
-                NikoAttackController attack = new(state, cfg, lib, null, clock);
+                CharacterLocomotionState state = new();
+                CharacterStrideClock clock = new(null, state, lib);
+                CharacterAttackController attack = new(state, cfg, lib, null, clock);
                 const float dt = 1f / 60f;
 
                 bool StepOne() => attack.StepAirborne(
@@ -3554,7 +3557,7 @@ namespace Niko.Locomotion.Editor
                 int lowSteps = 0;
                 while (StepOne() && lowSteps < 120)
                 {
-                    Assert.AreEqual(NikoClipId.LowKick, state.AttackClip, "Single click must stay in LowKick through its idle recovery.");
+                    Assert.AreEqual(CharacterClipId.LowKick, state.AttackClip, "Single click must stay in LowKick through its idle recovery.");
                     lowSteps++;
                 }
                 Assert.Greater(lowSteps, 52, "Single LowKick must play its dedicated idle recovery tail to completion.");
@@ -3569,14 +3572,14 @@ namespace Niko.Locomotion.Editor
                 for (int i = 0; i < 140; i++)
                 {
                     bool active = StepOne();
-                    if (!enteredHigh && state.AttackClip == NikoClipId.HighKick)
+                    if (!enteredHigh && state.AttackClip == CharacterClipId.HighKick)
                     {
                         enteredHigh = true;
                         stepsBeforeHigh = i;
                     }
                     else if (enteredHigh && active)
                     {
-                        Assert.AreEqual(NikoClipId.HighKick, state.AttackClip, "2-hit combo must play HighKick idle recovery without Tornado.");
+                        Assert.AreEqual(CharacterClipId.HighKick, state.AttackClip, "2-hit combo must play HighKick idle recovery without Tornado.");
                         highSteps++;
                     }
                     if (!active) break;
@@ -3591,7 +3594,7 @@ namespace Niko.Locomotion.Editor
                 for (int i = 0; i < 50; i++) StepOne();
                 Assert.IsTrue(state.Attacking && state.AttackTimer > lib.lowKick.chainTime + 0.22f);
                 Assert.IsTrue(attack.RequestKickCombo(null, rootGo.transform, Vector3.right), "Click deep in idle settle must restart Hit 1 immediately.");
-                Assert.AreEqual(NikoClipId.LowKick, state.AttackClip);
+                Assert.AreEqual(CharacterClipId.LowKick, state.AttackClip);
                 Assert.AreEqual(0f, state.AttackTimer, 1e-4f);
             }
             finally
@@ -3608,7 +3611,7 @@ namespace Niko.Locomotion.Editor
         [Test]
         public void LockOnMovement_UsesDistinctTargetedSpeedsAndNeverEvolvesSprint()
         {
-            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
+            CharacterLocomotionConfig cfg = ScriptableObject.CreateInstance<CharacterLocomotionConfig>();
             try
             {
                 // 1. Targeted lock-on speeds must be distinct from free-roam jog/run/evolved speeds
@@ -3629,26 +3632,26 @@ namespace Niko.Locomotion.Editor
                 Assert.Greater(lockRunSide, lockRunBack);
 
                 // 2. Verify jump landing while locked on NEVER restores Evolved Sprint
-                NikoLocoState state = new()
+                CharacterLocomotionState state = new()
                 {
                     LockTargetActive = true,
                     ShiftHeld = true,
                     Jumping = true,
-                    JumpVariant = NikoJumpVariant.Run,
+                    JumpVariant = JumpVariant.Run,
                     JumpFromGait = 2,
                     JumpEntrySpeed = cfg.sprintSpeed,
                     SpeedMeter = cfg.sprintSpeed,
                     GaitEvolved = true,
                     GaitLevel = 2f,
-                    GaitTier = NikoGaitTier.Sprint,
+                    GaitTier = LocomotionGaitTier.Sprint,
                     RunEvolveT = cfg.sprintEvolveTime,
                 };
-                NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+                CharacterAnimationLibrary lib = ScriptableObject.CreateInstance<CharacterAnimationLibrary>();
                 GameObject rootGo = new("LockOnTestRoot");
                 try
                 {
                     PoseInertiaBridge inertia = new();
-                    NikoStrideClock clock = new(inertia, state, lib);
+                    CharacterStrideClock clock = new(inertia, state, lib);
                     MoveDirectionClassifier dir = new(state, cfg, inertia);
                     MoveStopController stop = new(state, cfg, lib, inertia, clock);
                     MoveTurn180Controller turn = new(state, cfg, lib, inertia, clock, dir);
@@ -3659,7 +3662,7 @@ namespace Niko.Locomotion.Editor
                     Assert.IsFalse(state.GaitEvolved, "Landing while locked on must never enter Evolved Sprint.");
                     Assert.AreEqual(0f, state.RunEvolveT, 1e-5f, "Lock-on landing must zero RunEvolveT.");
                     Assert.LessOrEqual(state.SpeedMeter, cfg.lockRunSpeed + 1e-4f, "Lock-on landing speed must cap at lockRunSpeed.");
-                    Assert.AreNotEqual(NikoGaitTier.Sprint, state.GaitTier, "Lock-on landing must not enter Sprint gait tier.");
+                    Assert.AreNotEqual(LocomotionGaitTier.Sprint, state.GaitTier, "Lock-on landing must not enter Sprint gait tier.");
 
                     // 3. Verify arc directional input & arc steering are completely disabled in lock-on mode even at lockRunSpeed
                     state.LockTargetActive = true;
@@ -3669,7 +3672,7 @@ namespace Niko.Locomotion.Editor
                     dir.SyncTravel(Vector3.left);
                     Assert.IsFalse(dir.IsArcTurnEligible(), "Arc turns must never be eligible while locked onto a target.");
                     DirectionEvalResult stepW = dir.Evaluate(Vector3.forward, 0.05f);
-                    Assert.AreNotEqual(NikoDirectionKind.Arc, stepW.Kind, "Lock-on directional input must not classify as Arc.");
+                    Assert.AreNotEqual(MoveDirectionKind.Arc, stepW.Kind, "Lock-on directional input must not classify as Arc.");
                     Assert.IsFalse(stepW.ArcActive, "Lock-on directional input must never activate ArcSteering.");
                     Assert.IsFalse(state.ArcSteering);
                     dir.StepSteering(Vector3.right, 0.016f, recentMoveGap: false, stepW, currentFaceYawRad: 0f);
@@ -3724,8 +3727,8 @@ namespace Niko.Locomotion.Editor
         [Test]
         public void LockOnPerfectDodge_TriggersOnlyDuringIncomingSwingWindowAndChainsMirroredHit2()
         {
-            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
-            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            CharacterLocomotionConfig cfg = ScriptableObject.CreateInstance<CharacterLocomotionConfig>();
+            CharacterAnimationLibrary lib = ScriptableObject.CreateInstance<CharacterAnimationLibrary>();
             AnimationClip duckClip = new() { name = "Niko_DodgeDuck" };
             AnimationClip duckMirrorClip = new() { name = "Niko_DodgeDuckMirror" };
             AnimationClip limboClip = new() { name = "Niko_DodgeLimbo" };
@@ -3754,9 +3757,9 @@ namespace Niko.Locomotion.Editor
                     new Vector2(-0.145f, -0.095f),
                 };
 
-                NikoLocoState state = new() { LockTargetActive = true };
+                CharacterLocomotionState state = new() { LockTargetActive = true };
                 PoseInertiaBridge inertia = new();
-                NikoStrideClock clock = new(inertia, state, lib);
+                CharacterStrideClock clock = new(inertia, state, lib);
                 MoveDirectionClassifier dir = new(state, cfg, inertia);
                 MoveStopController stop = new(state, cfg, lib, inertia, clock);
                 MoveTurn180Controller turn = new(state, cfg, lib, inertia, clock, dir);
@@ -3795,7 +3798,7 @@ namespace Niko.Locomotion.Editor
                 Assert.IsTrue(state.DodgeInvulnerable);
                 Assert.AreEqual(1, threat.LastDodgedAttackId, "Boss swing must be notified as cleanly dodged.");
                 bool hit1WasLimbo = state.DodgeUseLimbo;
-                Assert.AreEqual(hit1WasLimbo ? NikoClipId.DodgeLimbo : NikoClipId.DodgeDuck, dodge.ActiveClipId());
+                Assert.AreEqual(hit1WasLimbo ? CharacterClipId.DodgeLimbo : CharacterClipId.DodgeDuck, dodge.ActiveClipId());
 
                 // Step past dodgeCancelNorm (~0.45s) and verify lateral left slip occurred
                 Vector3 totalDelta = Vector3.zero;
@@ -3814,7 +3817,7 @@ namespace Niko.Locomotion.Editor
                 Assert.IsTrue(state.DodgeMirror);
                 Assert.AreNotEqual(hit1WasLimbo, state.DodgeUseLimbo, "Chained Hit 2 dodge should alternate between Duck and Limbo styles.");
                 Assert.AreEqual(2, threat.LastDodgedAttackId);
-                Assert.AreEqual(state.DodgeUseLimbo ? NikoClipId.DodgeLimboMirror : NikoClipId.DodgeDuckMirror, dodge.ActiveClipId());
+                Assert.AreEqual(state.DodgeUseLimbo ? CharacterClipId.DodgeLimboMirror : CharacterClipId.DodgeDuckMirror, dodge.ActiveClipId());
 
                 // Run to completion and verify clean exit
                 Vector3 mirrorDelta = Vector3.zero;
@@ -3843,8 +3846,8 @@ namespace Niko.Locomotion.Editor
         [Test]
         public void LockOnDefensiveF_TriggersBlockOnNeutralAndDefaultStepOnDirectionalOutsideSwing()
         {
-            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
-            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            CharacterLocomotionConfig cfg = ScriptableObject.CreateInstance<CharacterLocomotionConfig>();
+            CharacterAnimationLibrary lib = ScriptableObject.CreateInstance<CharacterAnimationLibrary>();
             AnimationClip duckClip = new() { name = "Niko_DodgeDuck" };
             AnimationClip blockClip = new() { name = "Niko_BlockCenter" };
             AnimationClip rollClip = new() { name = "Niko_Roll" };
@@ -3870,9 +3873,9 @@ namespace Niko.Locomotion.Editor
                 lib.dodgeStepFwdDiagCancelFrame = 20;
                 lib.dodgeStepFwdDiagRoot = new[] { Vector2.zero, new Vector2(1.18f, 0f) };
 
-                NikoLocoState state = new() { LockTargetActive = true, LockTargetPos = new Vector3(0f, 1.65f, 3.5f) };
+                CharacterLocomotionState state = new() { LockTargetActive = true, LockTargetPos = new Vector3(0f, 1.65f, 3.5f) };
                 PoseInertiaBridge inertia = new();
-                NikoStrideClock clock = new(inertia, state, lib);
+                CharacterStrideClock clock = new(inertia, state, lib);
                 MoveDirectionClassifier dir = new(state, cfg, inertia);
                 MoveStopController stop = new(state, cfg, lib, inertia, clock);
                 MoveTurn180Controller turn = new(state, cfg, lib, inertia, clock, dir);
@@ -3885,8 +3888,8 @@ namespace Niko.Locomotion.Editor
                 // 1. Neutral F outside swing window -> Standard Center Block
                 Assert.IsTrue(dodge.Request(null, rootGo.transform, bossFocus, Vector3.zero, hasLockTarget: true, threat, null, null));
                 Assert.IsTrue(state.Dodging);
-                Assert.AreEqual(NikoDodgeMode.CenterBlock, state.DodgeMode);
-                Assert.AreEqual(NikoClipId.BlockCenter, dodge.ActiveClipId());
+                Assert.AreEqual(DodgeMode.CenterBlock, state.DodgeMode);
+                Assert.AreEqual(CharacterClipId.BlockCenter, dodge.ActiveClipId());
                 Assert.IsTrue(state.Blocking, "Center Block must activate active guard state.");
                 Assert.IsFalse(state.IsPerfectDodging);
                 Assert.IsFalse(state.DodgeInvulnerable, "Standard Center Block must guard rather than grant full perfect-dodge whiff i-frames.");
@@ -3899,7 +3902,7 @@ namespace Niko.Locomotion.Editor
                 Assert.IsFalse(stillActive);
                 Assert.IsFalse(state.Blocking);
 
-                // 2. Directional inputs outside swing window (without Dodge Drive) -> Combat Roll (NikoClipId.Roll), replacing backstep entirely!
+                // 2. Directional inputs outside swing window (without Dodge Drive) -> Combat Roll (CharacterClipId.Roll), replacing backstep entirely!
                 Vector3[] dirCases =
                 {
                     Vector3.back,
@@ -3912,9 +3915,9 @@ namespace Niko.Locomotion.Editor
                 {
                     dodge.Cancel();
                     Assert.IsTrue(dodge.Request(null, rootGo.transform, bossFocus, dirInput, hasLockTarget: true, threat, null, null));
-                    Assert.AreEqual(NikoDodgeMode.DodgeRoll, state.DodgeMode,
+                    Assert.AreEqual(DodgeMode.DodgeRoll, state.DodgeMode,
                         $"Directional dodge ({dirInput}) outside threat without Dodge Drive must perform DodgeRoll (never backstep).");
-                    Assert.AreEqual(NikoClipId.Roll, dodge.ActiveClipId());
+                    Assert.AreEqual(CharacterClipId.Roll, dodge.ActiveClipId());
                     Assert.Greater(Vector3.Dot(state.DodgeStepDir, dirInput.normalized), 0.99f);
                     Assert.IsFalse(state.IsPerfectDodging, "Default outside-threat DodgeRoll must NOT count as a Perfect Dodge.");
                     Assert.IsFalse(state.DodgeInvulnerable, "Default outside-threat DodgeRoll must NOT grant Perfect Dodge i-frames.");
@@ -3937,8 +3940,8 @@ namespace Niko.Locomotion.Editor
         [Test]
         public void DodgeLeanBack_LocksDuringDodgeFrames0To5ThenAllowsRecoveryOverwriteByAnyAction()
         {
-            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
-            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            CharacterLocomotionConfig cfg = ScriptableObject.CreateInstance<CharacterLocomotionConfig>();
+            CharacterAnimationLibrary lib = ScriptableObject.CreateInstance<CharacterAnimationLibrary>();
             AnimationClip limboClip = new() { name = "Niko_DodgeLimbo" };
             AnimationClip limboMirrorClip = new() { name = "Niko_DodgeLimboMirror" };
             GameObject rootGo = new("LeanBackCancelTestRoot");
@@ -3953,9 +3956,9 @@ namespace Niko.Locomotion.Editor
                 lib.dodgeLimboCancelFrame = 10; // exact end of 30fps frames 0..5 (0.1667s)
                 lib.dodgeLimboRoot = new[] { Vector2.zero, new Vector2(-0.10f, 0.0f), Vector2.zero };
 
-                NikoLocoState state = new() { LockTargetActive = true, LockTargetPos = new Vector3(0f, 1.65f, 3.0f) };
+                CharacterLocomotionState state = new() { LockTargetActive = true, LockTargetPos = new Vector3(0f, 1.65f, 3.0f) };
                 PoseInertiaBridge inertia = new();
-                NikoStrideClock clock = new(inertia, state, lib);
+                CharacterStrideClock clock = new(inertia, state, lib);
                 MoveDirectionClassifier dir = new(state, cfg, inertia);
                 MoveStopController stop = new(state, cfg, lib, inertia, clock);
                 MoveTurn180Controller turn = new(state, cfg, lib, inertia, clock, dir);
@@ -3966,7 +3969,7 @@ namespace Niko.Locomotion.Editor
                 Vector3 bossFocus = new(0f, 1.65f, 3.0f);
 
                 Assert.IsTrue(dodge.Request(null, rootGo.transform, bossFocus, Vector3.zero, hasLockTarget: true, threat, null, null));
-                Assert.AreEqual(NikoDodgeMode.PerfectLimbo, state.DodgeMode);
+                Assert.AreEqual(DodgeMode.PerfectLimbo, state.DodgeMode);
 
                 // During dodge snap frames 0..5 (0..8 @ 60fps < 0.167s), recovery cancel must stay locked
                 for (int i = 0; i < 8; i++)
@@ -3986,7 +3989,7 @@ namespace Niko.Locomotion.Editor
                 // Action overwrite cleanly exits DodgeLimbo recovery
                 dodge.CancelForAction(null);
                 Assert.IsFalse(state.Dodging);
-                Assert.AreEqual(NikoDodgeMode.None, state.DodgeMode);
+                Assert.AreEqual(DodgeMode.None, state.DodgeMode);
 
                 // Without any cancel input, full 1.30s recovery plays out to idle while capping i-frames cleanly at ~0.50s
                 threat.WindowOpen = true;
@@ -4020,8 +4023,8 @@ namespace Niko.Locomotion.Editor
                     threat.AttackId = 3;
                     threat.PreferMirror = true;
                     Assert.IsTrue(dodge.Request(null, rootGo.transform, bossFocus, Vector3.zero, hasLockTarget: true, threat, null, null));
-                    Assert.AreEqual(NikoDodgeMode.PerfectDuckAlt, state.DodgeMode);
-                    Assert.AreEqual(NikoClipId.DodgeDuckAltMirror, dodge.ActiveClipId());
+                    Assert.AreEqual(DodgeMode.PerfectDuckAlt, state.DodgeMode);
+                    Assert.AreEqual(CharacterClipId.DodgeDuckAltMirror, dodge.ActiveClipId());
                     for (int i = 0; i < 8; i++) dodge.StepHorizontalDelta(null, rootGo.transform, 1f / 60f, Vector3.zero, out _);
                     Assert.IsFalse(dodge.CanCancelRecovery());
                     for (int i = 0; i < 3; i++) dodge.StepHorizontalDelta(null, rootGo.transform, 1f / 60f, Vector3.zero, out _);
@@ -4033,7 +4036,7 @@ namespace Niko.Locomotion.Editor
                     Object.DestroyImmediate(duckAltMirrorClip);
                 }
 
-                // Verify NikoHeadAim yields immediately when state.Dodging is active (never fights authored dodge head pose)
+                // Verify CharacterHeadAim yields immediately when state.Dodging is active (never fights authored dodge head pose)
                 GameObject aimRoot = new("HeadAimDodgeYieldRoot");
                 try
                 {
@@ -4046,11 +4049,11 @@ namespace Niko.Locomotion.Editor
                     headGo.transform.SetParent(neckGo.transform, false);
                     headGo.transform.localPosition = new Vector3(0f, 0.15f, 0f);
 
-                    NikoRigController rig = aimRoot.AddComponent<NikoRigController>();
+                    CharacterRigController rig = aimRoot.AddComponent<CharacterRigController>();
                     rig.Configure(armGo.transform, null, null, null, null, null);
 
-                    NikoHeadAim headAim = new();
-                    NikoLocoState aimState = new()
+                    CharacterHeadAim headAim = new();
+                    CharacterLocomotionState aimState = new()
                     {
                         LockTargetActive = true,
                         LockTargetPos = new Vector3(3.0f, 2.2f, 2.0f),
@@ -4063,7 +4066,7 @@ namespace Niko.Locomotion.Editor
                         headAim.Apply(rig, aimRoot.transform, aimState, 1f / 60f);
                     }
                     float yawBeforeDodge = Quaternion.Angle(Quaternion.identity, headGo.transform.localRotation);
-                    Assert.Greater(yawBeforeDodge, 10f, "NikoHeadAim should track the locked target during normal stance.");
+                    Assert.Greater(yawBeforeDodge, 10f, "CharacterHeadAim should track the locked target during normal stance.");
 
                     aimState.Dodging = true;
                     for (int i = 0; i < 15; i++)
@@ -4073,7 +4076,7 @@ namespace Niko.Locomotion.Editor
                         headAim.Apply(rig, aimRoot.transform, aimState, 1f / 60f);
                     }
                     float yawDuringDodge = Quaternion.Angle(Quaternion.identity, headGo.transform.localRotation);
-                    Assert.Less(yawDuringDodge, 1.5f, "NikoHeadAim must yield quickly to 0 during active dodges.");
+                    Assert.Less(yawDuringDodge, 1.5f, "CharacterHeadAim must yield quickly to 0 during active dodges.");
                 }
                 finally
                 {
@@ -4093,8 +4096,8 @@ namespace Niko.Locomotion.Editor
         [Test]
         public void LockOnPerfectSkid_TriggersOnDirectionalInputDuringSwingAndChainsCleanly()
         {
-            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
-            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            CharacterLocomotionConfig cfg = ScriptableObject.CreateInstance<CharacterLocomotionConfig>();
+            CharacterAnimationLibrary lib = ScriptableObject.CreateInstance<CharacterAnimationLibrary>();
             AnimationClip skidClip = new() { name = "Niko_DodgeSkid" };
             AnimationClip skidMirrorClip = new() { name = "Niko_DodgeSkidMirror" };
             AnimationClip stepClip = new() { name = "Niko_DodgeStep" };
@@ -4118,14 +4121,14 @@ namespace Niko.Locomotion.Editor
                 };
                 // Leave step clips unassigned for parts 1..3 so PerfectSkid kinematics & pelvis easing run deterministically.
 
-                NikoLocoState state = new()
+                CharacterLocomotionState state = new()
                 {
                     LockTargetActive = true,
                     LockTargetPos = new Vector3(0f, 1.65f, 3.5f),
                     DodgeStepCooldownT = 0.35f, // Active normal step cooldown must NOT block a timed Perfect Skid-Dodge
                 };
                 PoseInertiaBridge inertia = new();
-                NikoStrideClock clock = new(inertia, state, lib);
+                CharacterStrideClock clock = new(inertia, state, lib);
                 MoveDirectionClassifier dir = new(state, cfg, inertia);
                 MoveStopController stop = new(state, cfg, lib, inertia, clock);
                 MoveTurn180Controller turn = new(state, cfg, lib, inertia, clock, dir);
@@ -4139,8 +4142,8 @@ namespace Niko.Locomotion.Editor
                 Assert.IsTrue(dodge.Request(null, rootGo.transform, bossFocus, Vector3.right, hasLockTarget: true, threat, null, null));
                 Assert.IsTrue(state.Dodging);
                 Assert.IsTrue(state.IsPerfectDodging);
-                Assert.AreEqual(NikoDodgeMode.PerfectSkid, state.DodgeMode);
-                Assert.AreEqual(NikoClipId.DodgeSkid, dodge.ActiveClipId(), "Rightward Perfect Skid should use unmirrored DodgeSkid.");
+                Assert.AreEqual(DodgeMode.PerfectSkid, state.DodgeMode);
+                Assert.AreEqual(CharacterClipId.DodgeSkid, dodge.ActiveClipId(), "Rightward Perfect Skid should use unmirrored DodgeSkid.");
                 Assert.IsTrue(state.DodgeInvulnerable);
                 Assert.AreEqual(1, threat.LastDodgedAttackId, "Boss swing must be notified as dodged on Perfect Skid.");
 
@@ -4164,8 +4167,8 @@ namespace Niko.Locomotion.Editor
                 threat.WindowOpen = true;
                 threat.AttackId = 2;
                 Assert.IsTrue(dodge.Request(null, rootGo.transform, bossFocus, Vector3.left, hasLockTarget: true, threat, null, null));
-                Assert.AreEqual(NikoDodgeMode.PerfectSkid, state.DodgeMode);
-                Assert.AreEqual(NikoClipId.DodgeSkidMirror, dodge.ActiveClipId(), "Leftward Perfect Skid must use mirrored DodgeSkidMirror.");
+                Assert.AreEqual(DodgeMode.PerfectSkid, state.DodgeMode);
+                Assert.AreEqual(CharacterClipId.DodgeSkidMirror, dodge.ActiveClipId(), "Leftward Perfect Skid must use mirrored DodgeSkidMirror.");
                 Assert.AreEqual(2, threat.LastDodgedAttackId);
 
                 Vector3 leftSkidDelta = Vector3.zero;
@@ -4186,7 +4189,7 @@ namespace Niko.Locomotion.Editor
                 threat.AttackId = 3;
                 threat.PreferMirror = false;
                 Assert.IsTrue(dodge.Request(null, rootGo.transform, bossFocus, Vector3.back, hasLockTarget: true, threat, null, null));
-                Assert.AreEqual(NikoDodgeMode.PerfectSkid, state.DodgeMode);
+                Assert.AreEqual(DodgeMode.PerfectSkid, state.DodgeMode);
                 Assert.AreEqual(82f * Mathf.Deg2Rad, state.DodgeStepPelvisYawRad, 0.02f,
                     "Pure backward PerfectSkid must rotate pelvis ~82 deg sideways so legs/feet align vertically against camera.");
 
@@ -4223,10 +4226,10 @@ namespace Niko.Locomotion.Editor
 
                     int nextId = 10;
                     // First lateral Perfect Dodge activating Dodge Drive (Right, Left) -> Standing Corkscrew Evade!
-                    (Vector3 dirInput, NikoClipId expectedClip)[] openerCases =
+                    (Vector3 dirInput, CharacterClipId expectedClip)[] openerCases =
                     {
-                        (Vector3.right, NikoClipId.DodgeStepFwdDiagMirror),
-                        (Vector3.left, NikoClipId.DodgeStepFwdDiag),
+                        (Vector3.right, CharacterClipId.DodgeStepFwdDiagMirror),
+                        (Vector3.left, CharacterClipId.DodgeStepFwdDiag),
                     };
                     foreach (var (dirInput, expectedClip) in openerCases)
                     {
@@ -4238,7 +4241,7 @@ namespace Niko.Locomotion.Editor
                         Assert.IsTrue(state.IsPerfectDodging, "First lateral Perfect Dodge must be a Perfect Dodge.");
                         Assert.IsTrue(state.DodgeInvulnerable, "First lateral Perfect Dodge must grant immediate frame-0 i-frames.");
                         Assert.IsTrue(state.HasPerfectDodgeFollowUp, "First lateral Perfect Dodge must activate Dodge Drive.");
-                        Assert.AreEqual(NikoDodgeMode.DirectionalStep, state.DodgeMode,
+                        Assert.AreEqual(DodgeMode.DirectionalStep, state.DodgeMode,
                             $"First lateral Perfect Dodge ({dirInput}) activating Dodge Drive must trigger Standing Corkscrew Evade.");
                         Assert.AreEqual(expectedClip, dodge.ActiveClipId());
                         Assert.AreEqual(threat.AttackId, threat.LastDodgedAttackId);
@@ -4255,7 +4258,7 @@ namespace Niko.Locomotion.Editor
                         Assert.IsTrue(state.IsPerfectDodging);
                         Assert.IsTrue(state.DodgeInvulnerable);
                         Assert.IsTrue(state.HasPerfectDodgeFollowUp);
-                        Assert.AreEqual(NikoDodgeMode.PerfectSkid, state.DodgeMode,
+                        Assert.AreEqual(DodgeMode.PerfectSkid, state.DodgeMode,
                             $"Backward/Forward Perfect Dodge ({skidDir}) must always use PerfectSkid, never Corkscrew.");
                         Assert.AreEqual(threat.AttackId, threat.LastDodgedAttackId);
                     }
@@ -4270,9 +4273,9 @@ namespace Niko.Locomotion.Editor
                         threat.AttackId = nextId++;
                         Assert.IsTrue(dodge.Request(null, rootGo.transform, bossFocus, Vector3.right, hasLockTarget: true, threat, null, null));
                         Assert.IsTrue(state.IsPerfectDodging);
-                        Assert.AreEqual(NikoDodgeMode.PerfectSkid, state.DodgeMode,
+                        Assert.AreEqual(DodgeMode.PerfectSkid, state.DodgeMode,
                             "Directional Perfect Dodge while in Dodge Drive must always use PerfectSkid, never DirectionalStep.");
-                        Assert.AreEqual(NikoClipId.DodgeSkid, dodge.ActiveClipId());
+                        Assert.AreEqual(CharacterClipId.DodgeSkid, dodge.ActiveClipId());
                     }
 
                     // After Dodge Drive expires, the next directional Perfect Dodge returns to Corkscrew Evade to re-activate Dodge Drive
@@ -4281,9 +4284,9 @@ namespace Niko.Locomotion.Editor
                     threat.WindowOpen = true;
                     threat.AttackId = nextId++;
                     Assert.IsTrue(dodge.Request(null, rootGo.transform, bossFocus, Vector3.left, hasLockTarget: true, threat, null, null));
-                    Assert.AreEqual(NikoDodgeMode.DirectionalStep, state.DodgeMode,
+                    Assert.AreEqual(DodgeMode.DirectionalStep, state.DodgeMode,
                         "After Dodge Drive expires, a fresh directional Perfect Dodge must return to Corkscrew Evade.");
-                    Assert.AreEqual(NikoClipId.DodgeStepFwdDiag, dodge.ActiveClipId());
+                    Assert.AreEqual(CharacterClipId.DodgeStepFwdDiag, dodge.ActiveClipId());
 
                     // 5. Directional Perfect Skid routing (while in Dodge Drive):
                     //    - Lateral (A+F / D+F): 50/50 random & alternating between DodgeSkid and opposite-facing DodgeSkidAlt
@@ -4319,10 +4322,10 @@ namespace Niko.Locomotion.Editor
                             threat.WindowOpen = true;
                             threat.AttackId = nextId++;
                             Assert.IsTrue(dodge.Request(null, rootGo.transform, bossFocus, Vector3.right, hasLockTarget: true, threat, null, null));
-                            Assert.AreEqual(NikoDodgeMode.PerfectSkid, state.DodgeMode);
-                            NikoClipId cid = dodge.ActiveClipId();
-                            if (cid == NikoClipId.DodgeSkid) sawPrimary = true;
-                            else if (cid == NikoClipId.DodgeSkidAlt)
+                            Assert.AreEqual(DodgeMode.PerfectSkid, state.DodgeMode);
+                            CharacterClipId cid = dodge.ActiveClipId();
+                            if (cid == CharacterClipId.DodgeSkid) sawPrimary = true;
+                            else if (cid == CharacterClipId.DodgeSkidAlt)
                             {
                                 sawAlt = true;
                                 // D + F (+X input) -> DodgeSkidAlt faces strictly opposite (-X = -90 deg) with zero pelvis yaw skew!
@@ -4340,9 +4343,9 @@ namespace Niko.Locomotion.Editor
                         threat.WindowOpen = true;
                         threat.AttackId = nextId++;
                         Assert.IsTrue(dodge.Request(null, rootGo.transform, bossFocus, Vector3.left, hasLockTarget: true, threat, null, null));
-                        Assert.AreEqual(NikoDodgeMode.PerfectSkid, state.DodgeMode);
+                        Assert.AreEqual(DodgeMode.PerfectSkid, state.DodgeMode);
                         Assert.AreNotEqual(firstWasAlt, state.DodgeSkidUseAlt, "Chained lateral PerfectSkid must alternate between DodgeSkid and DodgeSkidAlt.");
-                        Assert.AreEqual(state.DodgeSkidUseAlt ? NikoClipId.DodgeSkidAltMirror : NikoClipId.DodgeSkidMirror, dodge.ActiveClipId());
+                        Assert.AreEqual(state.DodgeSkidUseAlt ? CharacterClipId.DodgeSkidAltMirror : CharacterClipId.DodgeSkidMirror, dodge.ActiveClipId());
 
                         // Backward S + F in Dodge Drive -> ALWAYS original lean-forward DodgeSkid
                         for (int trial = 0; trial < 4; trial++)
@@ -4352,8 +4355,8 @@ namespace Niko.Locomotion.Editor
                             threat.WindowOpen = true;
                             threat.AttackId = nextId++;
                             Assert.IsTrue(dodge.Request(null, rootGo.transform, bossFocus, Vector3.back, hasLockTarget: true, threat, null, null));
-                            Assert.AreEqual(NikoDodgeMode.PerfectSkid, state.DodgeMode);
-                            Assert.AreEqual(NikoClipId.DodgeSkid, dodge.ActiveClipId(),
+                            Assert.AreEqual(DodgeMode.PerfectSkid, state.DodgeMode);
+                            Assert.AreEqual(CharacterClipId.DodgeSkid, dodge.ActiveClipId(),
                                 "Backward Perfect Skid (S+F) must always use original lean-forward DodgeSkid.");
                         }
 
@@ -4363,7 +4366,7 @@ namespace Niko.Locomotion.Editor
                         threat.WindowOpen = true;
                         threat.AttackId = nextId++;
                         Assert.IsTrue(dodge.Request(null, rootGo.transform, bossFocus, Vector3.forward, hasLockTarget: true, threat, null, null));
-                        Assert.AreEqual(NikoClipId.DodgeSkidFwd, dodge.ActiveClipId(),
+                        Assert.AreEqual(CharacterClipId.DodgeSkidFwd, dodge.ActiveClipId(),
                             "Forward Perfect Skid (W+F) must use exaggerated lean-back DodgeSkidFwd.");
 
                         dodge.Cancel();
@@ -4371,7 +4374,7 @@ namespace Niko.Locomotion.Editor
                         threat.WindowOpen = true;
                         threat.AttackId = nextId++;
                         Assert.IsTrue(dodge.Request(null, rootGo.transform, bossFocus, new Vector3(-0.20f, 0f, 0.98f).normalized, hasLockTarget: true, threat, null, null));
-                        Assert.AreEqual(NikoClipId.DodgeSkidFwdMirror, dodge.ActiveClipId(),
+                        Assert.AreEqual(CharacterClipId.DodgeSkidFwdMirror, dodge.ActiveClipId(),
                             "Slight Forward-Left Perfect Skid in Dodge Drive must use mirrored DodgeSkidFwdMirror.");
                     }
                     finally
@@ -4402,8 +4405,8 @@ namespace Niko.Locomotion.Editor
         [Test]
         public void HandstandDive_UnlocksAsDodgeDriveUpgradeWhileDefaultDirectionalFRemainsStepBack()
         {
-            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
-            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            CharacterLocomotionConfig cfg = ScriptableObject.CreateInstance<CharacterLocomotionConfig>();
+            CharacterAnimationLibrary lib = ScriptableObject.CreateInstance<CharacterAnimationLibrary>();
             AnimationClip macacoClip = new() { name = "Niko_DodgeMacaco" };
             AnimationClip macacoMirrorClip = new() { name = "Niko_DodgeMacacoMirror" };
             AnimationClip blockClip = new() { name = "Niko_BlockCenter" };
@@ -4452,14 +4455,14 @@ namespace Niko.Locomotion.Editor
                 lib.dodgeSkidCancelFrame = 10;
                 lib.dodgeDuck = duckClip;
 
-                NikoLocoState state = new()
+                CharacterLocomotionState state = new()
                 {
                     LockTargetActive = false,
                     LockTargetPos = new Vector3(0f, 1.65f, 4.0f),
                     YawRad = 0f, // facing +Z
                 };
                 PoseInertiaBridge inertia = new();
-                NikoStrideClock clock = new(inertia, state, lib);
+                CharacterStrideClock clock = new(inertia, state, lib);
                 MoveDirectionClassifier dir = new(state, cfg, inertia);
                 MoveStopController stop = new(state, cfg, lib, inertia, clock);
                 MoveTurn180Controller turn = new(state, cfg, lib, inertia, clock, dir);
@@ -4472,46 +4475,46 @@ namespace Niko.Locomotion.Editor
                 // 1. Free-roam (unlocked) neutral & directional dodge without Dodge Drive -> Combat Roll (NEVER Backstep or Handstand Dive!)
                 Assert.IsTrue(dodge.Request(null, rootGo.transform, bossFocus, Vector3.zero, hasLockTarget: false, threat, null, null),
                     "Neutral Shift outside Lock-On must perform a lock-free Combat Roll.");
-                Assert.AreEqual(NikoDodgeMode.DodgeRoll, state.DodgeMode);
-                Assert.AreEqual(NikoClipId.Roll, dodge.ActiveClipId());
+                Assert.AreEqual(DodgeMode.DodgeRoll, state.DodgeMode);
+                Assert.AreEqual(CharacterClipId.Roll, dodge.ActiveClipId());
                 Assert.IsFalse(state.IsPerfectDodging);
                 Assert.IsFalse(state.DodgeInvulnerable);
                 dodge.Cancel();
 
                 Assert.IsTrue(dodge.Request(null, rootGo.transform, bossFocus, Vector3.back, hasLockTarget: false, threat, null, null),
                     "Free-roam directional dodge without Dodge Drive must perform Combat Roll.");
-                Assert.AreEqual(NikoDodgeMode.DodgeRoll, state.DodgeMode,
+                Assert.AreEqual(DodgeMode.DodgeRoll, state.DodgeMode,
                     "Free-roam default WASD+Shift must perform DodgeRoll, never Backstep or Handstand Dive.");
-                Assert.AreEqual(NikoClipId.Roll, dodge.ActiveClipId());
+                Assert.AreEqual(CharacterClipId.Roll, dodge.ActiveClipId());
                 Assert.IsFalse(state.IsPerfectDodging);
                 Assert.IsFalse(state.DodgeInvulnerable);
                 Assert.IsFalse(state.HasPerfectDodgeFollowUp);
                 dodge.Cancel();
 
                 // 2. Locked-on WITHOUT Dodge Drive outside threat window:
-                //    - Directional S + Shift -> Combat Roll (NikoClipId.Roll)
+                //    - Directional S + Shift -> Combat Roll (CharacterClipId.Roll)
                 //    - Neutral Shift -> CenterBlock
                 state.LockTargetActive = true;
                 Assert.IsTrue(dodge.Request(null, rootGo.transform, bossFocus, Vector3.back, hasLockTarget: true, threat, null, null));
-                Assert.AreEqual(NikoDodgeMode.DodgeRoll, state.DodgeMode,
+                Assert.AreEqual(DodgeMode.DodgeRoll, state.DodgeMode,
                     "Locked-on directional dodge outside threat without Dodge Drive must perform DodgeRoll.");
-                Assert.AreEqual(NikoClipId.Roll, dodge.ActiveClipId());
+                Assert.AreEqual(CharacterClipId.Roll, dodge.ActiveClipId());
                 Assert.IsFalse(state.IsPerfectDodging);
                 Assert.IsFalse(state.DodgeInvulnerable);
                 Assert.IsFalse(state.HasPerfectDodgeFollowUp);
                 dodge.Cancel();
 
                 Assert.IsTrue(dodge.Request(null, rootGo.transform, bossFocus, Vector3.zero, hasLockTarget: true, threat, null, null));
-                Assert.AreEqual(NikoDodgeMode.CenterBlock, state.DodgeMode, "Neutral Shift outside threat window must trigger CenterBlock.");
+                Assert.AreEqual(DodgeMode.CenterBlock, state.DodgeMode, "Neutral Shift outside threat window must trigger CenterBlock.");
                 dodge.Cancel();
 
                 // 3. First Backward Perfect Dodge (S + Shift) -> ALWAYS PerfectSkid (DodgeSkid, never Corkscrew), opening Dodge Drive!
                 threat.WindowOpen = true;
                 threat.AttackId = 10;
                 Assert.IsTrue(dodge.Request(null, rootGo.transform, bossFocus, Vector3.back, hasLockTarget: true, threat, null, null));
-                Assert.AreEqual(NikoDodgeMode.PerfectSkid, state.DodgeMode,
+                Assert.AreEqual(DodgeMode.PerfectSkid, state.DodgeMode,
                     "Backward Perfect Dodge must always use lean-forward hands-down PerfectSkid, never Corkscrew.");
-                Assert.AreEqual(NikoClipId.DodgeSkid, dodge.ActiveClipId());
+                Assert.AreEqual(CharacterClipId.DodgeSkid, dodge.ActiveClipId());
                 Assert.IsTrue(state.IsPerfectDodging);
                 Assert.IsTrue(state.DodgeInvulnerable);
                 Assert.IsTrue(state.HasPerfectDodgeFollowUp, "First backward Perfect Dodge must activate Dodge Drive buff.");
@@ -4522,9 +4525,9 @@ namespace Niko.Locomotion.Editor
                 threat.WindowOpen = false;
                 Assert.IsTrue(state.HasPerfectDodgeFollowUp);
                 Assert.IsTrue(dodge.Request(null, rootGo.transform, bossFocus, Vector3.right, hasLockTarget: true, threat, null, null));
-                Assert.AreEqual(NikoDodgeMode.PerfectMacaco, state.DodgeMode,
+                Assert.AreEqual(DodgeMode.PerfectMacaco, state.DodgeMode,
                     "While Dodge Drive is active, outside-threat directional F must upgrade to Handstand Dive.");
-                Assert.AreEqual(NikoClipId.DodgeMacaco, dodge.ActiveClipId(), "Rightward Handstand Dive should use unmirrored DodgeMacaco.");
+                Assert.AreEqual(CharacterClipId.DodgeMacaco, dodge.ActiveClipId(), "Rightward Handstand Dive should use unmirrored DodgeMacaco.");
                 Assert.IsFalse(state.IsPerfectDodging, "Outside-threat Handstand Dive buff must NOT count as a Perfect Dodge.");
                 Assert.IsFalse(state.DodgeInvulnerable, "Outside-threat Handstand Dive must NOT grant Perfect Dodge i-frames.");
                 Assert.AreEqual(10, threat.LastDodgedAttackId, "Outside-threat Handstand Dive must NOT notify threat whiff.");
@@ -4547,8 +4550,8 @@ namespace Niko.Locomotion.Editor
                 dodge.Cancel();
                 state.OpenPerfectDodgeFollowUp(cfg.perfectDodgeFollowUpWindow);
                 Assert.IsTrue(dodge.Request(null, rootGo.transform, bossFocus, Vector3.left, hasLockTarget: true, threat, null, null));
-                Assert.AreEqual(NikoDodgeMode.PerfectMacaco, state.DodgeMode);
-                Assert.AreEqual(NikoClipId.DodgeMacacoMirror, dodge.ActiveClipId(), "Leftward Handstand Dive must use mirrored DodgeMacacoMirror.");
+                Assert.AreEqual(DodgeMode.PerfectMacaco, state.DodgeMode);
+                Assert.AreEqual(CharacterClipId.DodgeMacacoMirror, dodge.ActiveClipId(), "Leftward Handstand Dive must use mirrored DodgeMacacoMirror.");
                 Vector3 leftDelta = Vector3.zero;
                 bool stillDodging = true;
                 for (int i = 0; i < 65 && stillDodging; i++)
@@ -4562,18 +4565,18 @@ namespace Niko.Locomotion.Editor
                 rootGo.transform.position = Vector3.zero;
                 state.OpenPerfectDodgeFollowUp(cfg.perfectDodgeFollowUpWindow);
                 Assert.IsTrue(dodge.Request(null, rootGo.transform, bossFocus, Vector3.back, hasLockTarget: true, threat, null, null));
-                Assert.AreEqual(NikoDodgeMode.PerfectMacaco, state.DodgeMode);
+                Assert.AreEqual(DodgeMode.PerfectMacaco, state.DodgeMode);
                 Vector3 backDelta = Vector3.zero;
                 float midHandstandYawAbs = 0f;
                 stillDodging = true;
                 for (int i = 0; i < 65 && stillDodging; i++)
                 {
                     backDelta += dodge.StepHorizontalDelta(null, rootGo.transform, 1f / 60f, Vector3.zero, out stillDodging);
-                    if (i == 22) midHandstandYawAbs = Mathf.Abs(NikoLocoState.WrapYawRad(state.YawRad));
+                    if (i == 22) midHandstandYawAbs = Mathf.Abs(CharacterLocomotionState.WrapYawRad(state.YawRad));
                 }
                 Assert.Less(backDelta.z, -2.0f, "S+F Handstand Dive must dive cleanly backward (-Z).");
                 Assert.AreEqual(Mathf.PI, midHandstandYawAbs, 0.08f, "Mid-handstand must hold straight directional heading along diveDir.");
-                Assert.AreEqual(0f, Mathf.Abs(NikoLocoState.WrapYawRad(state.YawRad)), 0.12f,
+                Assert.AreEqual(0f, Mathf.Abs(CharacterLocomotionState.WrapYawRad(state.YawRad)), 0.12f,
                     "After stand-up recovery while locked-on, Handstand Dive must square Niko cleanly back toward the locked boss.");
 
                 // 7. Outside-threat diagonal forward without Dodge Drive -> DodgeRoll (never Corkscrew or Step);
@@ -4585,8 +4588,8 @@ namespace Niko.Locomotion.Editor
                 state.PerfectDodgeFollowUpT = 0f;
                 threat.WindowOpen = false;
                 Assert.IsTrue(dodge.Request(null, rootGo.transform, bossFocus, fwdLeft, hasLockTarget: true, threat, null, null));
-                Assert.AreEqual(NikoDodgeMode.DodgeRoll, state.DodgeMode);
-                Assert.AreEqual(NikoClipId.Roll, dodge.ActiveClipId(),
+                Assert.AreEqual(DodgeMode.DodgeRoll, state.DodgeMode);
+                Assert.AreEqual(CharacterClipId.Roll, dodge.ActiveClipId(),
                     "Outside-threat directional dodge without Dodge Drive must always perform Combat Roll.");
                 Assert.IsFalse(state.IsPerfectDodging);
                 dodge.Cancel();
@@ -4596,7 +4599,7 @@ namespace Niko.Locomotion.Editor
                 threat.WindowOpen = true;
                 threat.AttackId = 18;
                 Assert.IsTrue(dodge.Request(null, rootGo.transform, bossFocus, Vector3.forward, hasLockTarget: true, threat, null, null));
-                Assert.AreEqual(NikoDodgeMode.PerfectSkid, state.DodgeMode,
+                Assert.AreEqual(DodgeMode.PerfectSkid, state.DodgeMode,
                     "Pure forward Perfect Dodge must use PerfectSkid (DodgeSkidFwd), never Corkscrew.");
                 Assert.IsTrue(state.IsPerfectDodging);
                 Assert.IsTrue(state.HasPerfectDodgeFollowUp);
@@ -4607,8 +4610,8 @@ namespace Niko.Locomotion.Editor
                 threat.WindowOpen = true;
                 threat.AttackId = 19;
                 Assert.IsTrue(dodge.Request(null, rootGo.transform, bossFocus, fwdLeft, hasLockTarget: true, threat, null, null));
-                Assert.AreEqual(NikoDodgeMode.DirectionalStep, state.DodgeMode);
-                Assert.AreEqual(NikoClipId.DodgeStepFwdDiag, dodge.ActiveClipId(),
+                Assert.AreEqual(DodgeMode.DirectionalStep, state.DodgeMode);
+                Assert.AreEqual(CharacterClipId.DodgeStepFwdDiag, dodge.ActiveClipId(),
                     "Diagonal Forward-Left Perfect Dodge must trigger curved fast-spin DodgeStepFwdDiag.");
                 Assert.IsTrue(state.IsPerfectDodging);
                 Assert.IsTrue(state.HasPerfectDodgeFollowUp);
@@ -4619,8 +4622,8 @@ namespace Niko.Locomotion.Editor
                 threat.WindowOpen = true;
                 threat.AttackId = 20;
                 Assert.IsTrue(dodge.Request(null, rootGo.transform, bossFocus, fwdRight, hasLockTarget: true, threat, null, null));
-                Assert.AreEqual(NikoDodgeMode.DirectionalStep, state.DodgeMode);
-                Assert.AreEqual(NikoClipId.DodgeStepFwdDiagMirror, dodge.ActiveClipId(),
+                Assert.AreEqual(DodgeMode.DirectionalStep, state.DodgeMode);
+                Assert.AreEqual(CharacterClipId.DodgeStepFwdDiagMirror, dodge.ActiveClipId(),
                     "Diagonal Forward-Right Perfect Dodge must trigger mirrored Corkscrew Evade even during Dodge Drive.");
                 Assert.IsTrue(state.IsPerfectDodging);
                 dodge.Cancel();
@@ -4629,7 +4632,7 @@ namespace Niko.Locomotion.Editor
                 threat.WindowOpen = true;
                 threat.AttackId = 21;
                 Assert.IsTrue(dodge.Request(null, rootGo.transform, bossFocus, Vector3.right, hasLockTarget: true, threat, null, null));
-                Assert.AreEqual(NikoDodgeMode.PerfectSkid, state.DodgeMode,
+                Assert.AreEqual(DodgeMode.PerfectSkid, state.DodgeMode,
                     "Directional Perfect Dodge while in Dodge Drive must trigger PerfectSkid, never DirectionalStep or Handstand Dive.");
                 Assert.IsTrue(state.IsPerfectDodging);
                 Assert.IsTrue(state.DodgeInvulnerable);
@@ -4639,7 +4642,7 @@ namespace Niko.Locomotion.Editor
                 threat.WindowOpen = true;
                 threat.AttackId = 22;
                 Assert.IsTrue(dodge.Request(null, rootGo.transform, bossFocus, Vector3.zero, hasLockTarget: true, threat, null, null));
-                Assert.AreEqual(NikoDodgeMode.PerfectDuck, state.DodgeMode);
+                Assert.AreEqual(DodgeMode.PerfectDuck, state.DodgeMode);
                 Assert.IsTrue(state.IsPerfectDodging);
             }
             finally
@@ -4661,8 +4664,8 @@ namespace Niko.Locomotion.Editor
         [Test]
         public void RestoredShiftBehavior_HoldSprintsTapDodgesAndDoubleTapInDodgeDriveCancelsIntoEvolvedSprint()
         {
-            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
-            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            CharacterLocomotionConfig cfg = ScriptableObject.CreateInstance<CharacterLocomotionConfig>();
+            CharacterAnimationLibrary lib = ScriptableObject.CreateInstance<CharacterAnimationLibrary>();
             AnimationClip rollClip = new() { name = "Niko_Roll" };
             AnimationClip corkClip = new() { name = "Niko_DodgeStepFwdDiag" };
             AnimationClip corkMirrorClip = new() { name = "Niko_DodgeStepFwdDiagMirror" };
@@ -4700,7 +4703,7 @@ namespace Niko.Locomotion.Editor
                 Vector3 tapDir = Vector3.zero;
 
                 // Scenarios 1 & 2: Restored original hold-SHIFT behavior (holding Shift never dodges/backsteps; releasing exits ShiftHeld).
-                NikoLocomotionController.ShiftDodgeResolution rHoldStart = NikoLocomotionController.ResolveShiftTapHoldDodge(
+                CharacterLocomotionController.ShiftDodgeResolution rHoldStart = CharacterLocomotionController.ResolveShiftTapHoldDodge(
                     hasIncomingThreat: false,
                     busyBlockingInput: false,
                     suppressNewTapArm: false,
@@ -4716,7 +4719,7 @@ namespace Niko.Locomotion.Editor
                 Assert.IsFalse(rHoldStart.TriggerDodge, "Holding Shift to run/sprint must never trigger a dodge on press.");
                 for (int i = 0; i < 16; i++)
                 {
-                    NikoLocomotionController.ShiftDodgeResolution rHold = NikoLocomotionController.ResolveShiftTapHoldDodge(
+                    CharacterLocomotionController.ShiftDodgeResolution rHold = CharacterLocomotionController.ResolveShiftTapHoldDodge(
                         hasIncomingThreat: false,
                         busyBlockingInput: false,
                         suppressNewTapArm: false,
@@ -4734,7 +4737,7 @@ namespace Niko.Locomotion.Editor
                 Assert.IsFalse(tapPending, "Holding Shift past tapMaxSec must commit cleanly to normal Sprint.");
 
                 // Quick tap Shift (<= tapMaxSec) triggers Dodge preserving buffered WASD direction.
-                NikoLocomotionController.ResolveShiftTapHoldDodge(
+                CharacterLocomotionController.ResolveShiftTapHoldDodge(
                     hasIncomingThreat: false,
                     busyBlockingInput: false,
                     suppressNewTapArm: false,
@@ -4747,7 +4750,7 @@ namespace Niko.Locomotion.Editor
                     ref tapPending,
                     ref tapElapsed,
                     ref tapDir);
-                NikoLocomotionController.ShiftDodgeResolution rQuickTap = NikoLocomotionController.ResolveShiftTapHoldDodge(
+                CharacterLocomotionController.ShiftDodgeResolution rQuickTap = CharacterLocomotionController.ResolveShiftTapHoldDodge(
                     hasIncomingThreat: false,
                     busyBlockingInput: false,
                     suppressNewTapArm: false,
@@ -4765,7 +4768,7 @@ namespace Niko.Locomotion.Editor
                     "Quick tap release must preserve buffered directional input.");
 
                 // Incoming threat triggers IMMEDIATE frame-0 Perfect Dodge (0 ms latency).
-                NikoLocomotionController.ShiftDodgeResolution rThreat = NikoLocomotionController.ResolveShiftTapHoldDodge(
+                CharacterLocomotionController.ShiftDodgeResolution rThreat = CharacterLocomotionController.ResolveShiftTapHoldDodge(
                     hasIncomingThreat: true,
                     busyBlockingInput: false,
                     suppressNewTapArm: false,
@@ -4785,32 +4788,32 @@ namespace Niko.Locomotion.Editor
                 float dtElapsed = 0f;
 
                 // Scenario 7: Attempting double-tap OUTSIDE Dodge Drive must never trigger!
-                Assert.IsFalse(NikoLocomotionController.ResolveDodgeDriveDoubleTap(false, false, true, 1f / 60f, 0.28f, ref dtArmed, ref dtElapsed));
-                Assert.IsFalse(NikoLocomotionController.ResolveDodgeDriveDoubleTap(false, false, true, 0.08f, 0.28f, ref dtArmed, ref dtElapsed));
+                Assert.IsFalse(CharacterLocomotionController.ResolveDodgeDriveDoubleTap(false, false, true, 1f / 60f, 0.28f, ref dtArmed, ref dtElapsed));
+                Assert.IsFalse(CharacterLocomotionController.ResolveDodgeDriveDoubleTap(false, false, true, 0.08f, 0.28f, ref dtArmed, ref dtElapsed));
                 Assert.IsFalse(dtArmed, "Outside Dodge Drive, double-tap detector must remain disarmed.");
 
                 // Single press inside active Dodge Drive arms the window without triggering sprint.
-                Assert.IsFalse(NikoLocomotionController.ResolveDodgeDriveDoubleTap(true, false, true, 1f / 60f, 0.28f, ref dtArmed, ref dtElapsed));
+                Assert.IsFalse(CharacterLocomotionController.ResolveDodgeDriveDoubleTap(true, false, true, 1f / 60f, 0.28f, ref dtArmed, ref dtElapsed));
                 Assert.IsTrue(dtArmed, "First Shift press inside active Dodge Drive should arm the double-tap window.");
 
                 // Scenario 6: Pressing too slowly (> 0.28s) expires the window without triggering sprint!
                 for (int i = 0; i < 20; i++) // 0.333s > 0.28s
                 {
-                    Assert.IsFalse(NikoLocomotionController.ResolveDodgeDriveDoubleTap(true, false, false, 1f / 60f, 0.28f, ref dtArmed, ref dtElapsed));
+                    Assert.IsFalse(CharacterLocomotionController.ResolveDodgeDriveDoubleTap(true, false, false, 1f / 60f, 0.28f, ref dtArmed, ref dtElapsed));
                 }
                 Assert.IsFalse(dtArmed, "Slow gap exceeding doubleTapWindowSec must expire cleanly.");
                 // Next press only starts a fresh first-tap wait (no sprint!)
-                Assert.IsFalse(NikoLocomotionController.ResolveDodgeDriveDoubleTap(true, false, true, 1f / 60f, 0.28f, ref dtArmed, ref dtElapsed));
+                Assert.IsFalse(CharacterLocomotionController.ResolveDodgeDriveDoubleTap(true, false, true, 1f / 60f, 0.28f, ref dtArmed, ref dtElapsed));
                 Assert.IsTrue(dtArmed);
 
                 // Scenario 4: Rapid second press within 0.28s triggers immediately!
-                Assert.IsFalse(NikoLocomotionController.ResolveDodgeDriveDoubleTap(true, false, false, 0.08f, 0.28f, ref dtArmed, ref dtElapsed));
-                Assert.IsTrue(NikoLocomotionController.ResolveDodgeDriveDoubleTap(true, false, true, 0.04f, 0.28f, ref dtArmed, ref dtElapsed),
+                Assert.IsFalse(CharacterLocomotionController.ResolveDodgeDriveDoubleTap(true, false, false, 0.08f, 0.28f, ref dtArmed, ref dtElapsed));
+                Assert.IsTrue(CharacterLocomotionController.ResolveDodgeDriveDoubleTap(true, false, true, 0.04f, 0.28f, ref dtArmed, ref dtElapsed),
                     "Second Shift press inside doubleTapWindowSec during active Dodge Drive must trigger Evolved Sprint immediately.");
                 Assert.IsFalse(dtArmed, "Detector must disarm immediately after triggering to prevent duplicate transitions.");
 
                 // --- Full MoveDodgeController verification (Scenarios 3, 4, 5, 7, 8) ---
-                NikoLocoState state = new()
+                CharacterLocomotionState state = new()
                 {
                     LockTargetActive = false,
                     YawRad = 0f,
@@ -4819,7 +4822,7 @@ namespace Niko.Locomotion.Editor
                 Assert.IsFalse(state.SprintIntentActive, "Restored SHIFT behavior must keep SprintIntentActive false when Shift is not held.");
 
                 PoseInertiaBridge inertia = new();
-                NikoStrideClock clock = new(inertia, state, lib);
+                CharacterStrideClock clock = new(inertia, state, lib);
                 MoveDirectionClassifier dir = new(state, cfg, inertia);
                 MoveStopController stop = new(state, cfg, lib, inertia, clock);
                 MoveTurn180Controller turn = new(state, cfg, lib, inertia, clock, dir);
@@ -4861,7 +4864,7 @@ namespace Niko.Locomotion.Editor
 
                 // Scenario 5: Active dodge and remaining Dodge Drive are genuinely terminated (not running underneath!).
                 Assert.IsFalse(state.Dodging, "Active dodge must be immediately cancelled.");
-                Assert.AreEqual(NikoDodgeMode.None, state.DodgeMode);
+                Assert.AreEqual(DodgeMode.None, state.DodgeMode);
                 Assert.AreEqual(0f, state.DodgeWeight, 1e-4f);
                 Assert.IsFalse(state.DodgeInvulnerable);
                 Assert.IsFalse(state.HasPerfectDodgeFollowUp, "Remaining Dodge Drive must be consumed immediately.");
@@ -4876,7 +4879,7 @@ namespace Niko.Locomotion.Editor
 
                 // Scenario 8: Evolved Sprint is immediately active with preserved direction and sprint momentum!
                 Assert.IsTrue(state.GaitEvolved, "Evolved Sprint must activate immediately.");
-                Assert.AreEqual(NikoGaitTier.Sprint, state.GaitTier);
+                Assert.AreEqual(LocomotionGaitTier.Sprint, state.GaitTier);
                 Assert.AreEqual(2f, state.GaitLevel, 1e-4f);
                 Assert.IsTrue(state.DodgeDriveSprintActive);
                 Assert.IsTrue(state.SprintIntentActive, "Quick double-tap release must keep Dodge-Drive Evolved Sprint active while moving.");
@@ -4900,8 +4903,8 @@ namespace Niko.Locomotion.Editor
         [Test]
         public void LockFreeDodging_WorksInExplorationFreeAimAndIncomingProjectilesWithoutLockOn()
         {
-            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
-            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            CharacterLocomotionConfig cfg = ScriptableObject.CreateInstance<CharacterLocomotionConfig>();
+            CharacterAnimationLibrary lib = ScriptableObject.CreateInstance<CharacterAnimationLibrary>();
             AnimationClip rollClip = new() { name = "Niko_Roll" };
             AnimationClip corkClip = new() { name = "Niko_DodgeStepFwdDiag" };
             AnimationClip corkMirrorClip = new() { name = "Niko_DodgeStepFwdDiagMirror" };
@@ -4934,13 +4937,13 @@ namespace Niko.Locomotion.Editor
                 lib.dodgeDuckLastFrame = 41;
                 lib.dodgeDuckCancelFrame = 16;
 
-                NikoLocoState state = new()
+                CharacterLocomotionState state = new()
                 {
                     LockTargetActive = false,
                     YawRad = Mathf.PI * 0.5f, // facing +X initially
                 };
                 PoseInertiaBridge inertia = new();
-                NikoStrideClock clock = new(inertia, state, lib);
+                CharacterStrideClock clock = new(inertia, state, lib);
                 MoveDirectionClassifier dir = new(state, cfg, inertia);
                 MoveStopController stop = new(state, cfg, lib, inertia, clock);
                 MoveTurn180Controller turn = new(state, cfg, lib, inertia, clock, dir);
@@ -4952,8 +4955,8 @@ namespace Niko.Locomotion.Editor
                 Assert.IsTrue(
                     dodge.Request(null, rootGo.transform, gunnerFocus, Vector3.zero, hasLockTarget: false, null, null, null, hasFreeAimFocus: true),
                     "Neutral Free-Aim Shift must trigger a Combat Roll away from the detected enemy.");
-                Assert.AreEqual(NikoDodgeMode.DodgeRoll, state.DodgeMode);
-                Assert.AreEqual(NikoClipId.Roll, dodge.ActiveClipId());
+                Assert.AreEqual(DodgeMode.DodgeRoll, state.DodgeMode);
+                Assert.AreEqual(CharacterClipId.Roll, dodge.ActiveClipId());
                 Assert.Greater(Vector3.Dot(state.DodgeStepDir, Vector3.back), 0.99f);
                 dodge.Cancel();
 
@@ -4970,8 +4973,8 @@ namespace Niko.Locomotion.Editor
 
                     Assert.IsTrue(
                         dodge.Request(null, rootGo.transform, gunnerFocus, Vector3.right, hasLockTarget: false, resolvedThreat, null, null, hasFreeAimFocus: true));
-                    Assert.AreEqual(NikoDodgeMode.DirectionalStep, state.DodgeMode);
-                    Assert.AreEqual(NikoClipId.DodgeStepFwdDiagMirror, dodge.ActiveClipId(),
+                    Assert.AreEqual(DodgeMode.DirectionalStep, state.DodgeMode);
+                    Assert.AreEqual(CharacterClipId.DodgeStepFwdDiagMirror, dodge.ActiveClipId(),
                         "Activating Dodge Drive with a rightward Perfect Dodge must launch mirrored Corkscrew Evade.");
                     Assert.IsTrue(state.IsPerfectDodging);
                     Assert.IsTrue(state.DodgeInvulnerable);
@@ -4983,7 +4986,7 @@ namespace Niko.Locomotion.Editor
                     gunnerThreat.WindowOpen = false;
                     Assert.IsTrue(
                         dodge.Request(null, rootGo.transform, gunnerFocus, Vector3.left, hasLockTarget: false, gunnerThreat, null, null, hasFreeAimFocus: true));
-                    Assert.AreEqual(NikoDodgeMode.PerfectMacaco, state.DodgeMode,
+                    Assert.AreEqual(DodgeMode.PerfectMacaco, state.DodgeMode,
                         "Dodge Drive earned in Free-Aim must unlock Handstand Dive without requiring Lock-On.");
                     Assert.IsTrue(dodge.CancelIntoEvolvedSprint(null, rootGo.transform, Vector3.zero, null, null),
                         "Double-tap SHIFT during Dodge Drive Handstand Dive must cancel into Evolved Sprint along the dive direction.");
@@ -5027,8 +5030,8 @@ namespace Niko.Locomotion.Editor
         [Test]
         public void AirEvade_ChainsMidAirAfterCorkscrewOnFreshPerfectDodgeAndSteersGlidesAndLandsCleanly()
         {
-            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
-            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            CharacterLocomotionConfig cfg = ScriptableObject.CreateInstance<CharacterLocomotionConfig>();
+            CharacterAnimationLibrary lib = ScriptableObject.CreateInstance<CharacterAnimationLibrary>();
             AnimationClip flipClip = new() { name = "Niko_LockDiveTwistFlip" };
             AnimationClip corkStartClip = new() { name = "Niko_LockAirCorkscrewStart" };
             AnimationClip corkLoopClip = new() { name = "Niko_LockAirCorkscrew" };
@@ -5051,7 +5054,7 @@ namespace Niko.Locomotion.Editor
                 lib.lockAirEvadeLastFrame = 46;
                 lib.lockAirEvadeCancelFrame = 34;
 
-                NikoLocoState state = new()
+                CharacterLocomotionState state = new()
                 {
                     LockTargetActive = true,
                     LockTargetPos = new Vector3(0f, 1.5f, 10f),
@@ -5065,7 +5068,7 @@ namespace Niko.Locomotion.Editor
                 };
 
                 PoseInertiaBridge inertia = new();
-                NikoStrideClock clock = new(inertia, state, lib);
+                CharacterStrideClock clock = new(inertia, state, lib);
                 MoveDirectionClassifier dir = new(state, cfg, inertia);
                 MoveStopController stop = new(state, cfg, lib, inertia, clock);
                 MoveTurn180Controller turn = new(state, cfg, lib, inertia, clock, dir);
@@ -5104,7 +5107,7 @@ namespace Niko.Locomotion.Editor
                 Assert.IsTrue(roll.TriggerAirEvadeDodge(null, rootGo.transform, evadeDir, threat, dodgedAttackId: 11));
                 Assert.IsFalse(state.RollAirCorkscrew, "Corkscrew must hand off cleanly to AirEvade.");
                 Assert.IsTrue(state.RollAirEvade);
-                Assert.AreEqual(NikoClipId.LockAirEvade, roll.ActiveClipId());
+                Assert.AreEqual(CharacterClipId.LockAirEvade, roll.ActiveClipId());
                 Assert.IsTrue(state.RollInvulnerable, "AirEvade must grant evade i-frames.");
                 Assert.AreEqual(11, threat.LastDodgedAttackId, "Fresh incoming attack must be whiffed.");
                 Assert.IsTrue(state.HasPerfectDodgeFollowUp, "AirEvade must refresh Dodge Drive.");
@@ -5151,8 +5154,8 @@ namespace Niko.Locomotion.Editor
         [Test]
         public void DodgeDrive_PerfectJumpAndTwistFlip_TriggerWithoutTargetLock()
         {
-            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
-            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            CharacterLocomotionConfig cfg = ScriptableObject.CreateInstance<CharacterLocomotionConfig>();
+            CharacterAnimationLibrary lib = ScriptableObject.CreateInstance<CharacterAnimationLibrary>();
             AnimationClip jumpClip = new() { name = "Niko_LockPerfectJump" };
             AnimationClip flipClip = new() { name = "Niko_LockDiveTwistFlip" };
             GameObject rootGo = new("UnlockedPerfectJumpRoot");
@@ -5167,9 +5170,9 @@ namespace Niko.Locomotion.Editor
                 lib.lockDiveTwistFlipLastFrame = 53;
                 lib.lockDiveTwistFlipCancelFrame = 39;
 
-                NikoLocoState state = new();
+                CharacterLocomotionState state = new();
                 PoseInertiaBridge inertia = new();
-                NikoStrideClock stride = new(inertia, state, lib);
+                CharacterStrideClock stride = new(inertia, state, lib);
                 MoveDirectionClassifier dir = new(state, cfg, inertia);
                 MoveStopController stop = new(state, cfg, lib, inertia, stride);
                 MoveTurn180Controller turn = new(state, cfg, lib, inertia, stride, dir);
@@ -5185,7 +5188,7 @@ namespace Niko.Locomotion.Editor
                 };
 
                 // 1. Without Dodge Drive active -> Space must NOT trigger Perfect Jump or Twist Flip
-                NikoLocomotionController.SpacePerfectDodgeKind lockedOut = NikoLocomotionController.ResolveSpacePerfectDodge(
+                CharacterLocomotionController.SpacePerfectDodgeKind lockedOut = CharacterLocomotionController.ResolveSpacePerfectDodge(
                     jumpDodgesUnlocked: false,
                     isCurrentlyPerfectDodging: false,
                     lastDodgedAttackId: 0,
@@ -5196,13 +5199,13 @@ namespace Niko.Locomotion.Editor
                     maxThreatRange: cfg.dodgeThreatRange,
                     threatSource: threat,
                     out _);
-                Assert.AreEqual(NikoLocomotionController.SpacePerfectDodgeKind.None, lockedOut,
+                Assert.AreEqual(CharacterLocomotionController.SpacePerfectDodgeKind.None, lockedOut,
                     "Perfect Jump must remain gated on Dodge Drive.");
 
                 // 2. Dodge Drive open + NO target lock + Neutral Space during incoming threat -> Perfect Jump facing the threat!
                 state.LockTargetActive = false;
                 state.OpenPerfectDodgeFollowUp(cfg.perfectDodgeFollowUpWindow);
-                NikoLocomotionController.SpacePerfectDodgeKind neutralKind = NikoLocomotionController.ResolveSpacePerfectDodge(
+                CharacterLocomotionController.SpacePerfectDodgeKind neutralKind = CharacterLocomotionController.ResolveSpacePerfectDodge(
                     jumpDodgesUnlocked: state.HasPerfectDodgeFollowUp,
                     isCurrentlyPerfectDodging: state.IsPerfectDodging,
                     lastDodgedAttackId: state.DodgeLastHitIndex,
@@ -5213,10 +5216,10 @@ namespace Niko.Locomotion.Editor
                     maxThreatRange: cfg.dodgeThreatRange,
                     threatSource: threat,
                     out DodgeThreatInfo spaceThreat);
-                Assert.AreEqual(NikoLocomotionController.SpacePerfectDodgeKind.PerfectJump, neutralKind,
+                Assert.AreEqual(CharacterLocomotionController.SpacePerfectDodgeKind.PerfectJump, neutralKind,
                     "Neutral Space during Dodge Drive + incoming threat must trigger Perfect Jump without target lock.");
 
-                Vector3 faceFocus = NikoLocomotionController.ResolvePerfectJumpFaceFocus(
+                Vector3 faceFocus = CharacterLocomotionController.ResolvePerfectJumpFaceFocus(
                     hasLockTarget: false,
                     lockTargetFocus: Vector3.zero,
                     threatWorldPos: spaceThreat.ThreatWorldPos,
@@ -5227,7 +5230,7 @@ namespace Niko.Locomotion.Editor
                 Assert.IsTrue(roll.RequestPerfectJumpDodge(null, rootGo.transform, faceFocus, threat, spaceThreat.AttackId));
                 Assert.IsTrue(state.Rolling);
                 Assert.IsTrue(state.RollPerfectJump);
-                Assert.AreEqual(NikoClipId.LockPerfectJump, roll.ActiveClipId());
+                Assert.AreEqual(CharacterClipId.LockPerfectJump, roll.ActiveClipId());
                 Assert.AreEqual(31, threat.LastDodgedAttackId);
                 Assert.Greater(Vector3.Dot(state.RollDir, Vector3.right), 0.99f,
                     "Unlocked Perfect Jump must face the incoming threat rather than world origin (0,0,0).");
@@ -5235,7 +5238,7 @@ namespace Niko.Locomotion.Editor
                 // 3. Dodge Drive open + NO target lock + Directional WASD + Space -> Front Twist Flip!
                 roll.CancelForAction(null);
                 threat.AttackId = 32;
-                NikoLocomotionController.SpacePerfectDodgeKind dirKind = NikoLocomotionController.ResolveSpacePerfectDodge(
+                CharacterLocomotionController.SpacePerfectDodgeKind dirKind = CharacterLocomotionController.ResolveSpacePerfectDodge(
                     jumpDodgesUnlocked: state.HasPerfectDodgeFollowUp,
                     isCurrentlyPerfectDodging: false,
                     lastDodgedAttackId: state.DodgeLastHitIndex,
@@ -5246,11 +5249,11 @@ namespace Niko.Locomotion.Editor
                     maxThreatRange: cfg.dodgeThreatRange,
                     threatSource: threat,
                     out DodgeThreatInfo flipThreat);
-                Assert.AreEqual(NikoLocomotionController.SpacePerfectDodgeKind.TwistFlip, dirKind,
+                Assert.AreEqual(CharacterLocomotionController.SpacePerfectDodgeKind.TwistFlip, dirKind,
                     "Directional Space during Dodge Drive + incoming threat must trigger Front Twist Flip without target lock.");
                 Assert.IsTrue(roll.RequestPerfectTwistFlip(null, rootGo.transform, Vector3.left, airbornePerfectDodge: true, threat, flipThreat.AttackId));
                 Assert.IsTrue(state.RollBranchedFlip);
-                Assert.AreEqual(NikoClipId.LockDiveTwistFlip, roll.ActiveClipId());
+                Assert.AreEqual(CharacterClipId.LockDiveTwistFlip, roll.ActiveClipId());
                 Assert.AreEqual(32, threat.LastDodgedAttackId);
             }
             finally
@@ -5266,8 +5269,8 @@ namespace Niko.Locomotion.Editor
         [Test]
         public void PerfectCounterattack_CatchesIncomingBullet_SpinsThrowsBackAndRecoils()
         {
-            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
-            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            CharacterLocomotionConfig cfg = ScriptableObject.CreateInstance<CharacterLocomotionConfig>();
+            CharacterAnimationLibrary lib = ScriptableObject.CreateInstance<CharacterAnimationLibrary>();
             AnimationClip counterClip = new() { name = "Niko_PerfectCounterThrow" };
             GameObject playerGo = new("CounterTestPlayer");
             GameObject shooterGo = new("CounterTestShooter");
@@ -5282,19 +5285,19 @@ namespace Niko.Locomotion.Editor
                 lib.perfectCounterThrowReleaseFrame = 36;
                 lib.perfectCounterThrowCancelFrame = 50;
 
-                NikoLocoState state = new();
+                CharacterLocomotionState state = new();
                 PoseInertiaBridge inertia = new();
-                NikoStrideClock stride = new(inertia, state, lib);
+                CharacterStrideClock stride = new(inertia, state, lib);
                 MoveDirectionClassifier dir = new(state, cfg, inertia);
                 MoveStopController stop = new(state, cfg, lib, inertia, stride);
                 MoveTurn180Controller turn = new(state, cfg, lib, inertia, stride, dir);
                 MoveLandingController land = new(state, cfg, lib, inertia, stride);
-                NikoPerfectCounterController counter = new(state, cfg, lib, inertia, stop, turn, land);
+                ProjectileCounterController counter = new(state, cfg, lib, inertia, stop, turn, land);
 
                 playerGo.transform.position = Vector3.zero;
                 shooterGo.transform.position = new Vector3(0f, 0f, 16f);
 
-                Niko.DevGym.TestCubeMissile missile = bulletGo.AddComponent<Niko.DevGym.TestCubeMissile>();
+                EtherealStar.DevGym.TestCubeMissile missile = bulletGo.AddComponent<EtherealStar.DevGym.TestCubeMissile>();
                 missile.Launch(
                     owner: shooterGo.transform,
                     targetPlayer: playerGo.transform,
@@ -5333,64 +5336,64 @@ namespace Niko.Locomotion.Editor
                 };
 
                 // 0. Eligibility gate: MUST REJECT on-foot, grounded Dodge Drive, grounded roll/macaco, and post-land flips!
-                Assert.IsFalse(NikoPerfectCounterController.IsEligibleAerialState(state),
+                Assert.IsFalse(ProjectileCounterController.IsEligibleAerialState(state),
                     "Counterattack must NOT trigger on foot.");
                 Assert.IsFalse(counter.TryStart(null, playerGo.transform, threat, info, Vector3.right),
                     "TryStart must reject when Niko is on foot.");
 
                 // Grounded Dodge Drive (active dodge or standing with Dodge Drive buff) -> MUST REJECT
                 state.OpenPerfectDodgeFollowUp(2.5f);
-                Assert.IsFalse(NikoPerfectCounterController.IsEligibleAerialState(state),
+                Assert.IsFalse(ProjectileCounterController.IsEligibleAerialState(state),
                     "Counterattack must NOT trigger on foot even when Dodge Drive is active.");
                 state.Dodging = true;
-                Assert.IsFalse(NikoPerfectCounterController.IsEligibleAerialState(state),
+                Assert.IsFalse(ProjectileCounterController.IsEligibleAerialState(state),
                     "Counterattack must NOT trigger while performing a grounded dodge.");
                 state.Dodging = false;
 
                 // Grounded roll / Handstand Dive -> MUST REJECT; Air Flip / Air Corkscrew / Aerial Evade -> MUST ALLOW
                 state.Rolling = true;
-                Assert.IsFalse(NikoPerfectCounterController.IsEligibleAerialState(state),
+                Assert.IsFalse(ProjectileCounterController.IsEligibleAerialState(state),
                     "Grounded roll/macaco must NOT allow aerial counterattack.");
                 state.RollBranchedFlip = true;
                 state.RollFlipLandFxFired = false;
-                Assert.IsTrue(NikoPerfectCounterController.IsEligibleAerialState(state),
+                Assert.IsTrue(ProjectileCounterController.IsEligibleAerialState(state),
                     "Mid-air Air Flip must allow aerial counterattack.");
                 state.RollFlipLandFxFired = true;
-                Assert.IsFalse(NikoPerfectCounterController.IsEligibleAerialState(state),
+                Assert.IsFalse(ProjectileCounterController.IsEligibleAerialState(state),
                     "Post-touchdown Air Flip landing must NOT allow aerial counterattack.");
                 state.RollBranchedFlip = false;
                 state.RollFlipLandFxFired = false;
 
                 state.RollAirCorkscrew = true;
-                state.RollAirCorkscrewStage = NikoAirCorkscrewStage.Loop;
+                state.RollAirCorkscrewStage = AirCorkscrewStage.Loop;
                 state.Airborne = true;
-                Assert.IsTrue(NikoPerfectCounterController.IsEligibleAerialState(state),
+                Assert.IsTrue(ProjectileCounterController.IsEligibleAerialState(state),
                     "Mid-air Air Corkscrew must allow aerial counterattack.");
                 state.RollAirCorkscrew = false;
-                state.RollAirCorkscrewStage = NikoAirCorkscrewStage.None;
+                state.RollAirCorkscrewStage = AirCorkscrewStage.None;
 
                 state.RollAirEvade = true;
-                Assert.IsTrue(NikoPerfectCounterController.IsEligibleAerialState(state),
+                Assert.IsTrue(ProjectileCounterController.IsEligibleAerialState(state),
                     "Mid-air Aerial Evade must allow aerial counterattack.");
 
                 // 0b. Directional input & flank-area checks (bullet approaches along -Z at x=0):
                 playerGo.transform.position = new Vector3(0f, 1.2f, 0f);
                 Assert.IsFalse(counter.TryStart(null, playerGo.transform, threat, info, Vector3.zero),
                     "Req 1: Neutral input (no WASD direction) must NOT trigger directional counterattack.");
-                Assert.IsTrue(NikoPerfectCounterController.TryResolveDirectionalFlankDodge(
+                Assert.IsTrue(ProjectileCounterController.TryResolveDirectionalFlankDodge(
                     new Vector3(0.3f, 1.2f, 0f), Vector3.forward, Vector3.forward, in info,
                     out _, out _, out float fwdSign, out _, out _, out _),
                     "All 4 primary WASD directions (including forward W) must resolve cleanly onto the safe flank.");
                 Assert.Greater(fwdSign, 0f, "Camera-aligned W from right-biased position must pick safe right flank without crossing.");
 
                 // Req 2: Far on left side (x=-1.8) pressing RIGHT crosses head-on through the bullet -> REJECT!
-                Assert.IsFalse(NikoPerfectCounterController.TryResolveDirectionalFlankDodge(
+                Assert.IsFalse(ProjectileCounterController.TryResolveDirectionalFlankDodge(
                     new Vector3(-1.8f, 1.2f, 0f), Vector3.forward, Vector3.right, in info,
                     out _, out _, out _, out _, out _, out _),
                     "Req 2: Crossing through the projectile's front face from far on the opposite side must be rejected.");
 
                 // Req 1+2 Left side-dodge input -> resolves to LEFT (-X) mirror CW!
-                Assert.IsTrue(NikoPerfectCounterController.TryResolveDirectionalFlankDodge(
+                Assert.IsTrue(ProjectileCounterController.TryResolveDirectionalFlankDodge(
                     new Vector3(0f, 1.2f, 0f), Vector3.forward, Vector3.left, in info,
                     out _, out Vector3 leftEvadeDir, out float leftSign, out _, out Vector3 leftTarget, out _),
                     "Left directional input at bullet flank must resolve cleanly.");
@@ -5637,8 +5640,8 @@ namespace Niko.Locomotion.Editor
             out Vector3 exitAirVel,
             out bool hitShooter)
         {
-            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
-            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            CharacterLocomotionConfig cfg = ScriptableObject.CreateInstance<CharacterLocomotionConfig>();
+            CharacterAnimationLibrary lib = ScriptableObject.CreateInstance<CharacterAnimationLibrary>();
             AnimationClip counterClip = new() { name = "Niko_PerfectCounterThrow" };
             GameObject playerGo = new("LargeCubePlayer");
             GameObject droneGo = new("LargeCubeDrone");
@@ -5653,19 +5656,19 @@ namespace Niko.Locomotion.Editor
                 lib.perfectCounterThrowReleaseFrame = 36;
                 lib.perfectCounterThrowCancelFrame = 50;
 
-                NikoLocoState state = new() { Airborne = true };
+                CharacterLocomotionState state = new() { Airborne = true };
                 PoseInertiaBridge inertia = new();
-                NikoStrideClock stride = new(inertia, state, lib);
+                CharacterStrideClock stride = new(inertia, state, lib);
                 MoveDirectionClassifier dir = new(state, cfg, inertia);
                 MoveStopController stop = new(state, cfg, lib, inertia, stride);
                 MoveTurn180Controller turn = new(state, cfg, lib, inertia, stride, dir);
                 MoveLandingController land = new(state, cfg, lib, inertia, stride);
-                NikoPerfectCounterController counter = new(state, cfg, lib, inertia, stop, turn, land);
+                ProjectileCounterController counter = new(state, cfg, lib, inertia, stop, turn, land);
 
                 playerGo.transform.position = new Vector3(0f, 1.2f, 0f);
                 droneGo.transform.position = new Vector3(0f, 0f, 18f);
 
-                Niko.DevGym.TestCubeMissile missile = cubeGo.AddComponent<Niko.DevGym.TestCubeMissile>();
+                EtherealStar.DevGym.TestCubeMissile missile = cubeGo.AddComponent<EtherealStar.DevGym.TestCubeMissile>();
                 missile.Launch(
                     owner: droneGo.transform,
                     targetPlayer: playerGo.transform,
@@ -5761,7 +5764,7 @@ namespace Niko.Locomotion.Editor
                             Assert.Less(stepDist, 1.50f, "Giant cube must never teleport/snap between frames during spin.");
 
                             float gripToCube = Vector3.Distance(counter.LastGripContactPoint, missile.WorldPosition);
-                            Assert.AreEqual(missile.SurfaceRadius + NikoPerfectCounterController.PalmSurfaceMargin, gripToCube, 0.25f,
+                            Assert.AreEqual(missile.SurfaceRadius + ProjectileCounterController.PalmSurfaceMargin, gripToCube, 0.25f,
                                 "Explicit grip anchor must remain consistently seated on the giant cube's side wall.");
                         }
                     }
@@ -5798,8 +5801,8 @@ namespace Niko.Locomotion.Editor
         [Test]
         public void HighFallLanding_TiersAndRollSelection_PreservesNormalAndMedium_ReplacesHardWithDirectionalRoll()
         {
-            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
-            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            CharacterLocomotionConfig cfg = ScriptableObject.CreateInstance<CharacterLocomotionConfig>();
+            CharacterAnimationLibrary lib = ScriptableObject.CreateInstance<CharacterAnimationLibrary>();
             AnimationClip rollClip = new() { name = "MockRoll" };
             AnimationClip hardClip = new() { name = "MockHardLand" };
             AnimationClip medClip = new() { name = "MockMediumLand" };
@@ -5818,9 +5821,9 @@ namespace Niko.Locomotion.Editor
                 lib.jog = jogClip;
 
                 // 1. Normal fall: returns false (handled by normal cushion path)
-                NikoLocoState state = new() { Falling = true, Airborne = true, AirVel = new Vector3(4f, 0f, 0f) };
+                CharacterLocomotionState state = new() { Falling = true, Airborne = true, AirVel = new Vector3(4f, 0f, 0f) };
                 PoseInertiaBridge inertia = new();
-                NikoStrideClock clock = new(inertia, state, lib);
+                CharacterStrideClock clock = new(inertia, state, lib);
                 MoveLandingController landing = new(state, cfg, lib, inertia, clock);
 
                 bool normalStarted = landing.TryStartImpact(
@@ -5828,42 +5831,42 @@ namespace Niko.Locomotion.Editor
                     impactVy: 8.0f, netDrop: 0.9f, fallDist: 1.4f,
                     moveDir: Vector3.forward, entrySpeed: 4f, fromGait: 0, mirror: false, liveInput: Vector3.forward);
                 Assert.IsFalse(normalStarted, "Normal fall must preserve standard cushion landing.");
-                Assert.AreEqual(NikoLandingTier.Normal, state.LandingTier);
+                Assert.AreEqual(LandingTier.Normal, state.LandingTier);
                 Assert.IsFalse(state.HardLanding);
                 Assert.IsFalse(state.MediumLanding);
 
                 // 2. Medium fall: triggers MediumLanding, NOT HardRoll
-                state = new NikoLocoState { Falling = true, Airborne = true, AirVel = new Vector3(0f, 0f, 5f) };
-                clock = new NikoStrideClock(inertia, state, lib);
+                state = new CharacterLocomotionState { Falling = true, Airborne = true, AirVel = new Vector3(0f, 0f, 5f) };
+                clock = new CharacterStrideClock(inertia, state, lib);
                 landing = new MoveLandingController(state, cfg, lib, inertia, clock);
                 bool medStarted = landing.TryStartImpact(
                     null, rootGo.transform, null, null,
                     impactVy: 10.5f, netDrop: 1.8f, fallDist: 2.0f,
                     moveDir: Vector3.forward, entrySpeed: 5f, fromGait: 1, mirror: false, liveInput: Vector3.forward);
                 Assert.IsTrue(medStarted, "Medium fall must still trigger MediumLanding.");
-                Assert.AreEqual(NikoLandingTier.Medium, state.LandingTier);
+                Assert.AreEqual(LandingTier.Medium, state.LandingTier);
                 Assert.IsTrue(state.MediumLanding);
                 Assert.IsFalse(state.HardLanding);
                 Assert.IsFalse(state.HardLandIsRoll);
 
                 // 3. Hard fall with Roll clip available: triggers directional high-fall roll instead of stationary HardLand
-                state = new NikoLocoState { Falling = true, Airborne = true, AirVel = new Vector3(6f, 0f, 0f) };
-                clock = new NikoStrideClock(inertia, state, lib);
+                state = new CharacterLocomotionState { Falling = true, Airborne = true, AirVel = new Vector3(6f, 0f, 0f) };
+                clock = new CharacterStrideClock(inertia, state, lib);
                 landing = new MoveLandingController(state, cfg, lib, inertia, clock);
                 bool hardRollStarted = landing.TryStartImpact(
                     null, rootGo.transform, null, null,
                     impactVy: 14.5f, netDrop: 3.2f, fallDist: 3.4f,
                     moveDir: Vector3.right, entrySpeed: 6f, fromGait: 1, mirror: false, liveInput: Vector3.zero);
                 Assert.IsTrue(hardRollStarted, "High fall must trigger impact controller.");
-                Assert.AreEqual(NikoLandingTier.Hard, state.LandingTier);
+                Assert.AreEqual(LandingTier.Hard, state.LandingTier);
                 Assert.IsTrue(state.HardLanding);
                 Assert.IsTrue(state.HardLandIsRoll, "High fall must select directional roll instead of stationary HardLand when Roll clip exists.");
                 Assert.GreaterOrEqual(state.HardLandRollDist, cfg.hardFallRollMinDist);
 
                 // 4. Hard fall fallback when Roll clip is missing: falls back cleanly to stationary HardLand
                 lib.roll = null;
-                state = new NikoLocoState { Falling = true, Airborne = true, AirVel = new Vector3(6f, 0f, 0f) };
-                clock = new NikoStrideClock(inertia, state, lib);
+                state = new CharacterLocomotionState { Falling = true, Airborne = true, AirVel = new Vector3(6f, 0f, 0f) };
+                clock = new CharacterStrideClock(inertia, state, lib);
                 landing = new MoveLandingController(state, cfg, lib, inertia, clock);
                 bool fallbackStarted = landing.TryStartImpact(
                     null, rootGo.transform, null, null,
@@ -5890,8 +5893,8 @@ namespace Niko.Locomotion.Editor
         [Test]
         public void HighFallLanding_DirectionalRoll_CarriesMomentumAndMovementDirectionIntoRecovery()
         {
-            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
-            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            CharacterLocomotionConfig cfg = ScriptableObject.CreateInstance<CharacterLocomotionConfig>();
+            CharacterAnimationLibrary lib = ScriptableObject.CreateInstance<CharacterAnimationLibrary>();
             AnimationClip rollClip = new() { name = "MockRoll" };
             AnimationClip jogClip = new() { name = "MockJog" };
             AnimationClip runClip = new() { name = "MockRun" };
@@ -5907,11 +5910,11 @@ namespace Niko.Locomotion.Editor
 
                 const float dt = 1f / 60f;
 
-                Vector3 SimulateRoll(Vector3 airVel, Vector3 liveInput, Vector3 moveDir, float entrySpeed, float impactVy, out NikoLocoState outState, bool holdInputThroughCancel = false)
+                Vector3 SimulateRoll(Vector3 airVel, Vector3 liveInput, Vector3 moveDir, float entrySpeed, float impactVy, out CharacterLocomotionState outState, bool holdInputThroughCancel = false)
                 {
                     rootGo.transform.position = Vector3.zero;
                     rootGo.transform.rotation = Quaternion.identity;
-                    outState = new NikoLocoState
+                    outState = new CharacterLocomotionState
                     {
                         Falling = true,
                         Airborne = true,
@@ -5921,7 +5924,7 @@ namespace Niko.Locomotion.Editor
                         ShiftHeld = holdInputThroughCancel,
                     };
                     PoseInertiaBridge inertia = new();
-                    NikoStrideClock clock = new(inertia, outState, lib);
+                    CharacterStrideClock clock = new(inertia, outState, lib);
                     MoveLandingController landing = new(outState, cfg, lib, inertia, clock);
 
                     bool started = landing.TryStartImpact(
@@ -5943,7 +5946,7 @@ namespace Niko.Locomotion.Editor
                 }
 
                 // Case A: High fall with Eastward AirVel (+X) and neutral input rolls East and travels >= 3.0m
-                Vector3 eastTravel = SimulateRoll(new Vector3(8.0f, 0f, 0f), Vector3.zero, Vector3.forward, 8.0f, 15.0f, out NikoLocoState eastState);
+                Vector3 eastTravel = SimulateRoll(new Vector3(8.0f, 0f, 0f), Vector3.zero, Vector3.forward, 8.0f, 15.0f, out CharacterLocomotionState eastState);
                 Assert.Greater(eastTravel.x, 3.0f, "Eastward high-fall momentum must carry Niko well over 3m East.");
                 Assert.AreEqual(0f, eastTravel.z, 0.05f, "Pure Eastward momentum roll must not drift laterally.");
                 Assert.AreEqual(90f, Mathf.DeltaAngle(0f, eastState.YawRad * Mathf.Rad2Deg), 1.0f, "Root yaw must align with Eastward roll direction.");
@@ -5957,7 +5960,7 @@ namespace Niko.Locomotion.Editor
                 Assert.Greater(Vector3.Dot(swTravel.normalized, swDir), 0.99f, "SW roll displacement must match airborne travel direction.");
 
                 // Case C: Vertical drop (AirVel = 0) with live West input rolls West
-                Vector3 westTravel = SimulateRoll(Vector3.zero, Vector3.left, Vector3.forward, 0f, 14.0f, out NikoLocoState westState);
+                Vector3 westTravel = SimulateRoll(Vector3.zero, Vector3.left, Vector3.forward, 0f, 14.0f, out CharacterLocomotionState westState);
                 Assert.Less(westTravel.x, -cfg.hardFallRollMinDist + 0.05f, "Vertical drop with West input must roll West.");
                 Assert.AreEqual(0f, westTravel.z, 0.05f);
                 Assert.AreEqual(-90f, Mathf.DeltaAngle(0f, westState.YawRad * Mathf.Rad2Deg), 1.0f);
@@ -5967,7 +5970,7 @@ namespace Niko.Locomotion.Editor
                     "Higher horizontal fall momentum must produce longer roll carry distance than vertical drop.");
 
                 // Case E: Holding directional input through stand-up blends smoothly and cancels into run/jog with carried speed
-                Vector3 blendedTravel = SimulateRoll(new Vector3(0f, 0f, 7.0f), Vector3.right, Vector3.forward, 7.0f, 14.5f, out NikoLocoState cancelState, holdInputThroughCancel: true);
+                Vector3 blendedTravel = SimulateRoll(new Vector3(0f, 0f, 7.0f), Vector3.right, Vector3.forward, 7.0f, 14.5f, out CharacterLocomotionState cancelState, holdInputThroughCancel: true);
                 Assert.Greater(blendedTravel.z, 1.5f, "Forward momentum must still dominate initial roll carry.");
                 Assert.Greater(blendedTravel.x, 0.6f, "Live right steering input must blend naturally into roll + stand-up.");
                 Assert.IsFalse(cancelState.HardLanding, "Holding input must cancel roll cleanly during stand-up recovery.");
@@ -5987,8 +5990,8 @@ namespace Niko.Locomotion.Editor
         [Test]
         public void PerfectCounterattack_TimedMouseClick_AcceptsOnlyInsideWindow_AndRejectsEarlyClicks()
         {
-            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
-            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            CharacterLocomotionConfig cfg = ScriptableObject.CreateInstance<CharacterLocomotionConfig>();
+            CharacterAnimationLibrary lib = ScriptableObject.CreateInstance<CharacterAnimationLibrary>();
             AnimationClip counterClip = new() { name = "Niko_PerfectCounterThrow" };
             AnimationClip slipClip = new() { name = "Niko_PerfectCounterSlip" };
             GameObject playerGo = new("TimedReleasePlayer");
@@ -6003,19 +6006,19 @@ namespace Niko.Locomotion.Editor
                 lib.perfectCounterSlip = slipClip;
                 lib.perfectCounterSlipMirror = slipClip;
 
-                NikoLocoState state = new() { Airborne = true };
+                CharacterLocomotionState state = new() { Airborne = true };
                 PoseInertiaBridge inertia = new();
-                NikoStrideClock stride = new(inertia, state, lib);
+                CharacterStrideClock stride = new(inertia, state, lib);
                 MoveDirectionClassifier dir = new(state, cfg, inertia);
                 MoveStopController stop = new(state, cfg, lib, inertia, stride);
                 MoveTurn180Controller turn = new(state, cfg, lib, inertia, stride, dir);
                 MoveLandingController land = new(state, cfg, lib, inertia, stride);
-                NikoPerfectCounterController counter = new(state, cfg, lib, inertia, stop, turn, land);
+                ProjectileCounterController counter = new(state, cfg, lib, inertia, stop, turn, land);
 
                 playerGo.transform.position = new Vector3(0f, 1.8f, 0f);
                 droneGo.transform.position = new Vector3(0f, 0f, 18f);
 
-                Niko.DevGym.TestCubeMissile missile = cubeGo.AddComponent<Niko.DevGym.TestCubeMissile>();
+                EtherealStar.DevGym.TestCubeMissile missile = cubeGo.AddComponent<EtherealStar.DevGym.TestCubeMissile>();
                 missile.Launch(droneGo.transform, playerGo.transform, null, null,
                     new Vector3(0f, 1.8f, 6.0f), Vector3.back, 38f, 0f, 1.05f, 2.65f, 4.5f, 0, 2.15f);
 
@@ -6093,8 +6096,8 @@ namespace Niko.Locomotion.Editor
         [Test]
         public void PerfectCounterattack_MissedReleaseWindow_SlipsUnpredictably_AndRejectsLateClicks()
         {
-            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
-            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            CharacterLocomotionConfig cfg = ScriptableObject.CreateInstance<CharacterLocomotionConfig>();
+            CharacterAnimationLibrary lib = ScriptableObject.CreateInstance<CharacterAnimationLibrary>();
             AnimationClip counterClip = new() { name = "Niko_PerfectCounterThrow" };
             AnimationClip slipClip = new() { name = "Niko_PerfectCounterSlip" };
             GameObject playerGo = new("SlipPlayer");
@@ -6110,23 +6113,23 @@ namespace Niko.Locomotion.Editor
                 lib.perfectCounterSlip = slipClip;
                 lib.perfectCounterSlipMirror = slipClip;
 
-                Vector3 RunMissedCounter(GameObject cubeObj, Vector3 sideInput, float[] rngSeq, out bool hitShooter, out bool testedLateClick, out NikoLocoState outState)
+                Vector3 RunMissedCounter(GameObject cubeObj, Vector3 sideInput, float[] rngSeq, out bool hitShooter, out bool testedLateClick, out CharacterLocomotionState outState)
                 {
                     playerGo.transform.position = new Vector3(0f, 2.0f, 0f);
                     droneGo.transform.position = new Vector3(0f, 0f, 18f);
-                    outState = new NikoLocoState { Airborne = true };
+                    outState = new CharacterLocomotionState { Airborne = true };
                     PoseInertiaBridge inertia = new();
-                    NikoStrideClock stride = new(inertia, outState, lib);
+                    CharacterStrideClock stride = new(inertia, outState, lib);
                     MoveDirectionClassifier dir = new(outState, cfg, inertia);
                     MoveStopController stop = new(outState, cfg, lib, inertia, stride);
                     MoveTurn180Controller turn = new(outState, cfg, lib, inertia, stride, dir);
                     MoveLandingController land = new(outState, cfg, lib, inertia, stride);
-                    NikoPerfectCounterController counter = new(outState, cfg, lib, inertia, stop, turn, land);
+                    ProjectileCounterController counter = new(outState, cfg, lib, inertia, stop, turn, land);
 
                     int rngIdx = 0;
                     counter.Random01Provider = () => rngSeq[rngIdx++ % rngSeq.Length];
 
-                    Niko.DevGym.TestCubeMissile missile = cubeObj.AddComponent<Niko.DevGym.TestCubeMissile>();
+                    EtherealStar.DevGym.TestCubeMissile missile = cubeObj.AddComponent<EtherealStar.DevGym.TestCubeMissile>();
                     missile.Launch(droneGo.transform, playerGo.transform, null, null,
                         new Vector3(0f, 2.0f, 6.0f), Vector3.back, 38f, 0f, 1.05f, 2.65f, 4.5f, 0, 2.15f);
 
@@ -6180,8 +6183,8 @@ namespace Niko.Locomotion.Editor
                 }
 
                 // Right-side miss vs Left-side miss with distinct RNG streams -> unpredictable non-homing scatter!
-                Vector3 slipVelA = RunMissedCounter(cubeA, Vector3.right, new[] { 0.85f, 0.25f, 0.75f }, out bool hitA, out bool lateA, out NikoLocoState stateA);
-                Vector3 slipVelB = RunMissedCounter(cubeB, Vector3.left, new[] { 0.15f, 0.80f, 0.20f }, out bool hitB, out bool lateB, out NikoLocoState stateB);
+                Vector3 slipVelA = RunMissedCounter(cubeA, Vector3.right, new[] { 0.85f, 0.25f, 0.75f }, out bool hitA, out bool lateA, out CharacterLocomotionState stateA);
+                Vector3 slipVelB = RunMissedCounter(cubeB, Vector3.left, new[] { 0.15f, 0.80f, 0.20f }, out bool hitB, out bool lateB, out CharacterLocomotionState stateB);
 
                 Assert.IsTrue(lateA && lateB, "Both sides must reach post-window over-spin strain and reject late clicks.");
                 Assert.IsFalse(hitA, "Slipped projectile A must not auto-hit the shooter.");
@@ -6214,8 +6217,8 @@ namespace Niko.Locomotion.Editor
         [Test]
         public void PerfectCounterattack_TimedLandingRoll_RequiresRollButtonInWindow_ElseHardLands_IndependentOfThrowOrSlip()
         {
-            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
-            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            CharacterLocomotionConfig cfg = ScriptableObject.CreateInstance<CharacterLocomotionConfig>();
+            CharacterAnimationLibrary lib = ScriptableObject.CreateInstance<CharacterAnimationLibrary>();
             AnimationClip rollClip = new() { name = "MockRoll" };
             AnimationClip hardClip = new() { name = "MockHardLand" };
             AnimationClip jogClip = new() { name = "MockJog" };
@@ -6233,7 +6236,7 @@ namespace Niko.Locomotion.Editor
 
                 // 1. Pre-touchdown early press rejected (while ascending / high above floor),
                 //    then timely press inside pre-touchdown window arms directional roll carrying momentum!
-                NikoLocoState state1 = new()
+                CharacterLocomotionState state1 = new()
                 {
                     Airborne = true,
                     Falling = true,
@@ -6244,7 +6247,7 @@ namespace Niko.Locomotion.Editor
                 };
                 rootGo.transform.position = new Vector3(0f, 3.0f, 0f);
                 PoseInertiaBridge inertia1 = new();
-                NikoStrideClock clock1 = new(inertia1, state1, lib);
+                CharacterStrideClock clock1 = new(inertia1, state1, lib);
                 MoveLandingController land1 = new(state1, cfg, lib, inertia1, clock1);
 
                 MoveLandingController.UpdateCounterLandingPreWindow(state1, cfg, rootGo.transform.position.y, 0f);
@@ -6282,7 +6285,7 @@ namespace Niko.Locomotion.Editor
                 Assert.Greater(rollDisp.x, 3.0f, "Timed counter landing roll must carry Niko's remaining +X momentum into travel.");
 
                 // 2. Post-touchdown impact grace press (ukemi right on impact <= counterLandRollPostWindowSec) converts HardLand -> Directional Roll!
-                NikoLocoState state2 = new()
+                CharacterLocomotionState state2 = new()
                 {
                     Airborne = true,
                     Falling = true,
@@ -6293,7 +6296,7 @@ namespace Niko.Locomotion.Editor
                 };
                 rootGo.transform.position = Vector3.zero;
                 PoseInertiaBridge inertia2 = new();
-                NikoStrideClock clock2 = new(inertia2, state2, lib);
+                CharacterStrideClock clock2 = new(inertia2, state2, lib);
                 MoveLandingController land2 = new(state2, cfg, lib, inertia2, clock2);
 
                 Assert.IsTrue(land2.StartCounterLanding(null, rootGo.transform, null, null, 13.5f, state2.CounterLandingCarryVel, Vector3.zero));
@@ -6306,7 +6309,7 @@ namespace Niko.Locomotion.Editor
                 Assert.Less(state2.HardLandRollDir.z, -0.95f, "Converted roll must carry the -Z counter momentum.");
 
                 // 3. Missing BOTH pre-touchdown and post-touchdown grace -> locked into stationary HardLand; late press rejected!
-                NikoLocoState state3 = new()
+                CharacterLocomotionState state3 = new()
                 {
                     Airborne = true,
                     Falling = true,
@@ -6318,7 +6321,7 @@ namespace Niko.Locomotion.Editor
                 };
                 rootGo.transform.position = Vector3.zero;
                 PoseInertiaBridge inertia3 = new();
-                NikoStrideClock clock3 = new(inertia3, state3, lib);
+                CharacterStrideClock clock3 = new(inertia3, state3, lib);
                 MoveLandingController land3 = new(state3, cfg, lib, inertia3, clock3);
 
                 Assert.IsTrue(land3.StartCounterLanding(null, rootGo.transform, null, null, 14.0f, state3.CounterLandingCarryVel, Vector3.zero));
@@ -6349,25 +6352,25 @@ namespace Niko.Locomotion.Editor
         public void PerfectCounterattack_LandingRollInputResolver_AcceptsFreshShiftSpaceOrRoll_NeverHeldWithoutPress()
         {
             Assert.IsTrue(
-                NikoLocomotionController.TryResolveCounterLandingRollTrigger(
+                CharacterLocomotionController.TryResolveCounterLandingRollTrigger(
                     shiftJustPressed: true, jumpPressed: false, rollPressed: false, customDodgeKeyPressed: false, out string srcShift),
                 "Fresh Shift press must immediately trigger the timed counter landing roll.");
             Assert.AreEqual("Shift", srcShift);
 
             Assert.IsTrue(
-                NikoLocomotionController.TryResolveCounterLandingRollTrigger(
+                CharacterLocomotionController.TryResolveCounterLandingRollTrigger(
                     shiftJustPressed: false, jumpPressed: true, rollPressed: false, customDodgeKeyPressed: false, out string srcSpace),
                 "Fresh Space press must immediately trigger the timed counter landing roll.");
             Assert.AreEqual("Space", srcSpace);
 
             Assert.IsTrue(
-                NikoLocomotionController.TryResolveCounterLandingRollTrigger(
+                CharacterLocomotionController.TryResolveCounterLandingRollTrigger(
                     shiftJustPressed: false, jumpPressed: false, rollPressed: true, customDodgeKeyPressed: false, out string srcRoll),
                 "Dedicated Roll key (R / Gamepad East) must remain supported as an alias.");
             Assert.AreEqual("Roll", srcRoll);
 
             Assert.IsFalse(
-                NikoLocomotionController.TryResolveCounterLandingRollTrigger(
+                CharacterLocomotionController.TryResolveCounterLandingRollTrigger(
                     shiftJustPressed: false, jumpPressed: false, rollPressed: false, customDodgeKeyPressed: false, out string srcNone),
                 "No fresh press (e.g. merely holding Shift from earlier) must NEVER auto-trigger the landing roll.");
             Assert.IsNull(srcNone);
@@ -6376,8 +6379,8 @@ namespace Niko.Locomotion.Editor
         [Test]
         public void PerfectCounterattack_UnlockedCursorAim_FliesStraightToCursorPoint_NeverAutoRedirectsToShooter()
         {
-            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
-            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            CharacterLocomotionConfig cfg = ScriptableObject.CreateInstance<CharacterLocomotionConfig>();
+            CharacterAnimationLibrary lib = ScriptableObject.CreateInstance<CharacterAnimationLibrary>();
             AnimationClip counterClip = new() { name = "Niko_PerfectCounterThrow" };
             GameObject playerGo = new("CursorAimPlayer");
             GameObject droneGo = new("CursorAimDrone");
@@ -6388,19 +6391,19 @@ namespace Niko.Locomotion.Editor
                 lib.perfectCounterThrow = counterClip;
                 lib.perfectCounterThrowMirror = counterClip;
 
-                NikoLocoState state = new() { Airborne = true };
+                CharacterLocomotionState state = new() { Airborne = true };
                 PoseInertiaBridge inertia = new();
-                NikoStrideClock stride = new(inertia, state, lib);
+                CharacterStrideClock stride = new(inertia, state, lib);
                 MoveDirectionClassifier dir = new(state, cfg, inertia);
                 MoveStopController stop = new(state, cfg, lib, inertia, stride);
                 MoveTurn180Controller turn = new(state, cfg, lib, inertia, stride, dir);
                 MoveLandingController land = new(state, cfg, lib, inertia, stride);
-                NikoPerfectCounterController counter = new(state, cfg, lib, inertia, stop, turn, land);
+                ProjectileCounterController counter = new(state, cfg, lib, inertia, stop, turn, land);
 
                 playerGo.transform.position = new Vector3(0f, 1.8f, 0f);
                 droneGo.transform.position = new Vector3(0f, 0f, 18f);
 
-                Niko.DevGym.TestCubeMissile missile = cubeGo.AddComponent<Niko.DevGym.TestCubeMissile>();
+                EtherealStar.DevGym.TestCubeMissile missile = cubeGo.AddComponent<EtherealStar.DevGym.TestCubeMissile>();
                 missile.Launch(droneGo.transform, playerGo.transform, null, null,
                     new Vector3(0f, 1.8f, 6.0f), Vector3.back, 38f, 0f, 1.05f, 2.65f, 4.5f, 0, 2.15f);
 
@@ -6479,8 +6482,8 @@ namespace Niko.Locomotion.Editor
         [Test]
         public void PerfectCounterattack_LockedTargetAim_PrioritizesLockedEnemyOverCursorAndOriginalShooter()
         {
-            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
-            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            CharacterLocomotionConfig cfg = ScriptableObject.CreateInstance<CharacterLocomotionConfig>();
+            CharacterAnimationLibrary lib = ScriptableObject.CreateInstance<CharacterAnimationLibrary>();
             AnimationClip counterClip = new() { name = "Niko_PerfectCounterThrow" };
             GameObject playerGo = new("LockAimPlayer");
             GameObject shooterGo = new("OriginalShooterDrone");
@@ -6492,21 +6495,21 @@ namespace Niko.Locomotion.Editor
                 lib.perfectCounterThrow = counterClip;
                 lib.perfectCounterThrowMirror = counterClip;
 
-                NikoLocoState state = new() { Airborne = true, LockTargetActive = true };
+                CharacterLocomotionState state = new() { Airborne = true, LockTargetActive = true };
                 PoseInertiaBridge inertia = new();
-                NikoStrideClock stride = new(inertia, state, lib);
+                CharacterStrideClock stride = new(inertia, state, lib);
                 MoveDirectionClassifier dir = new(state, cfg, inertia);
                 MoveStopController stop = new(state, cfg, lib, inertia, stride);
                 MoveTurn180Controller turn = new(state, cfg, lib, inertia, stride, dir);
                 MoveLandingController land = new(state, cfg, lib, inertia, stride);
-                NikoPerfectCounterController counter = new(state, cfg, lib, inertia, stop, turn, land);
+                ProjectileCounterController counter = new(state, cfg, lib, inertia, stop, turn, land);
 
                 playerGo.transform.position = new Vector3(0f, 1.8f, 0f);
                 shooterGo.transform.position = new Vector3(0f, 0f, 18f);
                 lockedTargetGo.transform.position = new Vector3(-14f, 0f, 4f);
                 Vector3 lockedFocus = new(-14f, 2.2f, 4f);
 
-                Niko.DevGym.TestCubeMissile missile = cubeGo.AddComponent<Niko.DevGym.TestCubeMissile>();
+                EtherealStar.DevGym.TestCubeMissile missile = cubeGo.AddComponent<EtherealStar.DevGym.TestCubeMissile>();
                 missile.Launch(shooterGo.transform, playerGo.transform, null, null,
                     new Vector3(0f, 1.8f, 6.0f), Vector3.back, 38f, 0f, 1.05f, 2.65f, 4.5f, 0, 2.15f);
 
@@ -6665,8 +6668,8 @@ namespace Niko.Locomotion.Editor
         [Test]
         public void DirectionlessPerfectDodge_DirectionalInputTransitionsToSmoothRoll_WhileNoInputStaysUnchanged()
         {
-            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
-            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            CharacterLocomotionConfig cfg = ScriptableObject.CreateInstance<CharacterLocomotionConfig>();
+            CharacterAnimationLibrary lib = ScriptableObject.CreateInstance<CharacterAnimationLibrary>();
             AnimationClip duckClip = new() { name = "Niko_DodgeDuck" };
             AnimationClip limboClip = new() { name = "Niko_DodgeLimbo" };
             AnimationClip rollClip = new() { name = "Niko_Roll" };
@@ -6696,9 +6699,9 @@ namespace Niko.Locomotion.Editor
 
                 // Case 1: Directionless Perfect Dodge with NO subsequent directional input -> stays unchanged full dodge to idle
                 {
-                    NikoLocoState state = new();
+                    CharacterLocomotionState state = new();
                     PoseInertiaBridge inertia = new();
-                    NikoStrideClock stride = new(inertia, state, lib);
+                    CharacterStrideClock stride = new(inertia, state, lib);
                     MoveDirectionClassifier dir = new(state, cfg, inertia);
                     MoveStopController stop = new(state, cfg, lib, inertia, stride);
                     MoveTurn180Controller turn = new(state, cfg, lib, inertia, stride, dir);
@@ -6719,7 +6722,7 @@ namespace Niko.Locomotion.Editor
                         dodge.StepHorizontalDelta(null, rootGo.transform, dt, Vector3.zero, out still);
                         if (still)
                         {
-                            Assert.AreNotEqual(NikoDodgeMode.DodgeRoll, state.DodgeMode,
+                            Assert.AreNotEqual(DodgeMode.DodgeRoll, state.DodgeMode,
                                 "Directionless Perfect Dodge with no movement input must never switch to a roll.");
                         }
                         frames++;
@@ -6733,9 +6736,9 @@ namespace Niko.Locomotion.Editor
                 //         transitions smoothly into a directional roll with smooth yaw turn (no 1-frame snap), preserved
                 //         i-frames & Dodge Drive, full travel along -X, then smooth recovery into Jog/Run!
                 {
-                    NikoLocoState state = new() { ShiftHeld = true };
+                    CharacterLocomotionState state = new() { ShiftHeld = true };
                     PoseInertiaBridge inertia = new();
-                    NikoStrideClock stride = new(inertia, state, lib);
+                    CharacterStrideClock stride = new(inertia, state, lib);
                     MoveDirectionClassifier dir = new(state, cfg, inertia);
                     MoveStopController stop = new(state, cfg, lib, inertia, stride);
                     MoveTurn180Controller turn = new(state, cfg, lib, inertia, stride, dir);
@@ -6772,7 +6775,7 @@ namespace Niko.Locomotion.Editor
                         Vector3 d = dodge.StepHorizontalDelta(null, rootGo.transform, dt, Vector3.left, out stillDodging);
                         rootGo.transform.position += d;
 
-                        if (!transitionedToRoll && state.DodgeMode == NikoDodgeMode.DodgeRoll)
+                        if (!transitionedToRoll && state.DodgeMode == DodgeMode.DodgeRoll)
                         {
                             transitionedToRoll = true;
                             Assert.IsTrue(stillDodging, "Directional input during directionless dodge must NOT exit to walking — must stay in DodgeRoll!");
@@ -6808,7 +6811,7 @@ namespace Niko.Locomotion.Editor
                     Assert.AreEqual(0f, totalRollTravel.z, 0.10f);
                     Assert.IsTrue(sawInvulnDuringRoll, "Preserved Perfect Dodge i-frames must remain active into the roll.");
                     Assert.IsTrue(sawInvulnDropBeforeExit, "Preserved i-frames must expire naturally before the roll ends.");
-                    Assert.AreEqual(NikoGaitTier.Run, state.GaitTier, "Holding Shift on roll exit must smoothly recover into Run.");
+                    Assert.AreEqual(LocomotionGaitTier.Run, state.GaitTier, "Holding Shift on roll exit must smoothly recover into Run.");
                     Assert.GreaterOrEqual(state.SpeedMeter, cfg.jogSpeed * 1.10f, "Roll exit must preserve carried locomotion momentum.");
                     Assert.AreEqual("dodge-out", inertia.Kind, "Roll exit must blend smoothly into locomotion.");
                 }

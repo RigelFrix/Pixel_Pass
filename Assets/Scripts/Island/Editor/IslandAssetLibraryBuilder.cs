@@ -4,7 +4,7 @@ using UnityEditor;
 using UnityEngine;
 using UnityEngine.Rendering;
 
-namespace Niko.Island.Editor
+namespace EtherealStar.World.Island.Editor
 {
     public sealed class IslandAssetLibrary
     {

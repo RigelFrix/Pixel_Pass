@@ -1,7 +1,8 @@
-using Niko.Character;
+using EtherealStar.Character;
 using UnityEngine;
+using EtherealStar.Diagnostics;
 
-namespace Niko.Locomotion
+namespace EtherealStar.Locomotion
 {
     /// <summary>
     /// Root-motion sprint stop controller with live lead-foot mirror selection, entry-speed carry
@@ -9,18 +10,18 @@ namespace Niko.Locomotion
     /// </summary>
     public sealed class MoveStopController
     {
-        private readonly NikoLocoState state;
-        private readonly NikoLocoConfig cfg;
-        private readonly NikoAnimationLibrary library;
+        private readonly CharacterLocomotionState state;
+        private readonly CharacterLocomotionConfig cfg;
+        private readonly CharacterAnimationLibrary library;
         private readonly PoseInertiaBridge poseInertia;
-        private readonly NikoStrideClock strideClock;
+        private readonly CharacterStrideClock strideClock;
 
         public MoveStopController(
-            NikoLocoState locoState,
-            NikoLocoConfig config,
-            NikoAnimationLibrary animLibrary,
+            CharacterLocomotionState locoState,
+            CharacterLocomotionConfig config,
+            CharacterAnimationLibrary animLibrary,
             PoseInertiaBridge inertia,
-            NikoStrideClock clock)
+            CharacterStrideClock clock)
         {
             state = locoState;
             cfg = config;
@@ -29,7 +30,7 @@ namespace Niko.Locomotion
             strideClock = clock;
         }
 
-        public string LiveLeadFoot(NikoRigController rig, Transform root)
+        public string LiveLeadFoot(CharacterRigController rig, Transform root)
         {
             if (rig == null || root == null) return library.stopAuthoredLead;
             if (!rig.TryGetBone("LeftFoot", out Transform lf) || !rig.TryGetBone("RightFoot", out Transform rf))
@@ -46,7 +47,7 @@ namespace Niko.Locomotion
             return lAlong >= rAlong ? "L" : "R";
         }
 
-        public NikoClipId ActiveClipId => state.StopMirror ? NikoClipId.StopMirror : NikoClipId.Stop;
+        public CharacterClipId ActiveClipId => state.StopMirror ? CharacterClipId.StopMirror : CharacterClipId.Stop;
 
         private Vector2[] ActiveRootTrack =>
             state.StopMirror && library.stopRootMirror != null && library.stopRootMirror.Length > 0
@@ -73,7 +74,7 @@ namespace Niko.Locomotion
             return state.StopCarry * Mathf.Max(0.05f, state.StopDur) * (span / 3f) * (1f - u * u * u);
         }
 
-        public void Start(NikoRigController rig, Transform root, bool fromJump = false, NikoClipId? sourceClipEnd = null)
+        public void Start(CharacterRigController rig, Transform root, bool fromJump = false, CharacterClipId? sourceClipEnd = null)
         {
             state.StopMirror = LiveLeadFoot(rig, root) != library.stopAuthoredLead;
             float clipDur = library.GetDuration(ActiveClipId, 0.65f);
@@ -103,7 +104,7 @@ namespace Niko.Locomotion
             DevLog.Action("Stop", "Start", $"mirror={state.StopMirror} speed={state.StopSpeed:F2}");
         }
 
-        public void CancelToMove(NikoRigController rig)
+        public void CancelToMove(CharacterRigController rig)
         {
             if (!state.Stopping) return;
 
@@ -122,14 +123,14 @@ namespace Niko.Locomotion
                     state.GaitLevel = Mathf.Max(state.GaitLevel, state.GaitEvolved ? 2f : 1f);
                     state.GaitSprint = state.GaitEvolved;
                     state.GaitMix = state.GaitEvolved ? 1f : 0.5f;
-                    state.GaitTier = state.GaitEvolved ? NikoGaitTier.Sprint : NikoGaitTier.Run;
+                    state.GaitTier = state.GaitEvolved ? LocomotionGaitTier.Sprint : LocomotionGaitTier.Run;
                 }
                 else if (state.SpeedMeter <= cfg.Turn180GaitExitSpeed)
                 {
                     state.GaitSprint = false;
                     state.GaitMix = 0f;
                     state.GaitLevel = 0f;
-                    state.GaitTier = NikoGaitTier.Jog;
+                    state.GaitTier = LocomotionGaitTier.Jog;
                     state.DodgeDriveSprintActive = false;
                     state.GaitEvolved = false;
                     state.EvolvedGraceT = 0f;
@@ -142,18 +143,18 @@ namespace Niko.Locomotion
                 poseInertia.CaptureLive(rig);
                 if (wantSprintNow && state.GaitEvolved)
                 {
-                    float p = poseInertia.MatchClipPhase(library, NikoClipId.Sprint, poseInertia.SnapshotQuats);
-                    strideClock.SyncStridesFrom(NikoGaitTier.Sprint, p);
+                    float p = poseInertia.MatchClipPhase(library, CharacterClipId.Sprint, poseInertia.SnapshotQuats);
+                    strideClock.SyncStridesFrom(LocomotionGaitTier.Sprint, p);
                 }
                 else if (wantSprintNow)
                 {
-                    float p = poseInertia.MatchClipPhase(library, NikoClipId.Run, poseInertia.SnapshotQuats);
-                    strideClock.SyncStridesFrom(NikoGaitTier.Run, p);
+                    float p = poseInertia.MatchClipPhase(library, CharacterClipId.Run, poseInertia.SnapshotQuats);
+                    strideClock.SyncStridesFrom(LocomotionGaitTier.Run, p);
                 }
                 else
                 {
-                    float p = poseInertia.MatchClipPhase(library, NikoClipId.Jog, poseInertia.SnapshotQuats);
-                    strideClock.SyncStridesFrom(NikoGaitTier.Jog, p);
+                    float p = poseInertia.MatchClipPhase(library, CharacterClipId.Jog, poseInertia.SnapshotQuats);
+                    strideClock.SyncStridesFrom(LocomotionGaitTier.Jog, p);
                 }
                 poseInertia.Play("stop-out", 0.12f);
             }
@@ -169,7 +170,7 @@ namespace Niko.Locomotion
             state.StopMirror = false;
         }
 
-        public Vector3 StepHorizontalDelta(NikoRigController rig, float dt, out bool finished)
+        public Vector3 StepHorizontalDelta(CharacterRigController rig, float dt, out bool finished)
         {
             finished = false;
             if (!state.Stopping) return Vector3.zero;
@@ -185,8 +186,8 @@ namespace Niko.Locomotion
             }
 
             float norm = Mathf.Clamp01(state.StopTimer / dur);
-            Vector2 rootA = NikoAnimationLibrary.SampleRoot2D(ActiveRootTrack, prev);
-            Vector2 rootB = NikoAnimationLibrary.SampleRoot2D(ActiveRootTrack, norm);
+            Vector2 rootA = CharacterAnimationLibrary.SampleRoot2D(ActiveRootTrack, prev);
+            Vector2 rootB = CharacterAnimationLibrary.SampleRoot2D(ActiveRootTrack, norm);
             float df = (rootB.x - rootA.x) * state.StopScale;
             float dl = (rootB.y - rootA.y) * state.StopScale;
             float carry = CarryDist(norm) - CarryDist(prev);
@@ -203,7 +204,7 @@ namespace Niko.Locomotion
 
             if (norm >= 1f)
             {
-                NikoClipId endedClip = ActiveClipId;
+                CharacterClipId endedClip = ActiveClipId;
                 finished = true;
                 state.Stopping = false;
                 state.StopTimer = state.StopDur;
@@ -215,7 +216,7 @@ namespace Niko.Locomotion
                 state.GaitMix = 0f;
                 state.GaitSprint = false;
                 state.GaitLevel = 0f;
-                state.GaitTier = NikoGaitTier.Jog;
+                state.GaitTier = LocomotionGaitTier.Jog;
                 state.DodgeDriveSprintActive = false;
                 state.GaitEvolved = false;
                 state.EvolvedGraceT = 0f;

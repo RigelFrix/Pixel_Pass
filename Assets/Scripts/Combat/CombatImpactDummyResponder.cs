@@ -1,13 +1,13 @@
 using UnityEngine;
 
-namespace Niko.Combat
+namespace EtherealStar.Combat
 {
     /// <summary>
     /// Reusable lightweight recoil &amp; optional pushback responder for training dummies and
     /// targetable arena props implementing <see cref="ICombatImpactReceiver"/>.
     /// </summary>
     [DisallowMultipleComponent]
-    [AddComponentMenu("Niko/Combat/Combat Impact Dummy Responder")]
+    [AddComponentMenu("Ethereal Star/Combat/Combat Impact Dummy Responder")]
     public sealed class CombatImpactDummyResponder : MonoBehaviour, ICombatImpactReceiver
     {
         [Header("Reaction Tuning")]

@@ -1,9 +1,10 @@
 using System.Collections.Generic;
-using Stylized.Lighting;
+using EtherealStar.Lighting;
 using UnityEngine;
 using UnityEngine.Rendering;
+using EtherealStar.Locomotion;
 
-namespace Stylized.Vfx
+namespace EtherealStar.Vfx
 {
     /// <summary>
     /// Zero-GC pooled character afterimage module implementing <see cref="IPerfectDodgeVfxModule"/>.
@@ -131,7 +132,8 @@ namespace Stylized.Vfx
             {
                 if (objectName.IndexOf("ContactShadow", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
                     objectName.IndexOf("ShadowDisc", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    objectName.IndexOf("Niko_Eye", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    objectName.IndexOf("_Eye", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    objectName.IndexOf("_Brow", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
                     objectName.IndexOf("Hitbox", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
                     objectName.IndexOf("Wireframe", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
                     objectName.IndexOf("Particle", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
@@ -150,7 +152,7 @@ namespace Stylized.Vfx
             if (!string.IsNullOrEmpty(shaderName))
             {
                 if (shaderName.IndexOf("Contact Shadow", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    shaderName.IndexOf("Niko Eyes", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    shaderName.IndexOf("Character Eyes", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
                     shaderName.IndexOf("Debug Wireframe", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
                     shaderName.IndexOf("Afterimage", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
                     shaderName.IndexOf("Speed Line", System.StringComparison.OrdinalIgnoreCase) >= 0)

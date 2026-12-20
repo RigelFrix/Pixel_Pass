@@ -1,12 +1,14 @@
 using System;
 using System.Collections.Generic;
-using Niko.Character;
-using Niko.Combat;
-using Niko.Locomotion;
+using EtherealStar.Character;
+using EtherealStar.Combat;
+using EtherealStar.Locomotion;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using EtherealStar.CameraRig;
+using EtherealStar.Diagnostics;
 
-namespace Niko.DevGym
+namespace EtherealStar.DevGym
 {
     public enum TestGunnerState
     {
@@ -24,7 +26,7 @@ namespace Niko.DevGym
     /// windows right before each fast cube bullet arrives.
     /// </summary>
     [DisallowMultipleComponent]
-    [AddComponentMenu("Niko/Dev Gym/Test Gunner Robot")]
+    [AddComponentMenu("Ethereal Star/Dev Gym/Test Gunner Robot")]
     public sealed class TestGunnerRobot : MonoBehaviour, IDodgeableThreat, ICounterableProjectileThreat, ICameraCombatActor, ICombatImpactReceiver
     {
         private sealed class TrackedBullet
@@ -115,8 +117,8 @@ namespace Niko.DevGym
         [SerializeField] private int counterHitsTaken;
 
         private readonly List<TrackedBullet> activeBullets = new(12);
-        private NikoLocomotionController playerLoco;
-        private NikoHitboxes playerHitboxes;
+        private CharacterLocomotionController playerLoco;
+        private CharacterHitboxes playerHitboxes;
         private CameraImpulseFeedback cameraImpulse;
         private MaterialPropertyBlock glowMpb;
         private Material runtimeFallbackMat;
@@ -797,11 +799,11 @@ namespace Niko.DevGym
 
         private void ResolvePlayerReferences()
         {
-            playerLoco = FindAnyObjectByType<NikoLocomotionController>();
+            playerLoco = FindAnyObjectByType<CharacterLocomotionController>();
             if (playerLoco != null)
             {
                 playerTarget = playerLoco.transform;
-                playerHitboxes = playerLoco.GetComponent<NikoHitboxes>();
+                playerHitboxes = playerLoco.GetComponent<CharacterHitboxes>();
                 return;
             }
 
@@ -809,7 +811,7 @@ namespace Niko.DevGym
             if (tagged != null)
             {
                 playerTarget = tagged.transform;
-                playerHitboxes = tagged.GetComponent<NikoHitboxes>();
+                playerHitboxes = tagged.GetComponent<CharacterHitboxes>();
             }
         }
 

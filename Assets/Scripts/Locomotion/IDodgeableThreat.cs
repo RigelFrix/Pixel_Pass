@@ -1,7 +1,9 @@
 using System.Collections.Generic;
 using UnityEngine;
+using EtherealStar.Boss;
+using EtherealStar.DevGym;
 
-namespace Niko.Locomotion
+namespace EtherealStar.Locomotion
 {
     /// <summary>
     /// Snapshot of an incoming enemy strike or projectile and the evasion options it allows

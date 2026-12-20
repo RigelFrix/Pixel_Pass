@@ -1,9 +1,11 @@
 using System;
-using Niko.Character;
-using Stylized.Vfx;
+using EtherealStar.Character;
+using EtherealStar.Vfx;
 using UnityEngine;
+using EtherealStar.CameraRig;
+using EtherealStar.Diagnostics;
 
-namespace Niko.Locomotion
+namespace EtherealStar.Locomotion
 {
     /// <summary>
     /// Forward roll controller supporting:
@@ -13,11 +15,11 @@ namespace Niko.Locomotion
     /// </summary>
     public sealed class MoveRollController
     {
-        private readonly NikoLocoState state;
-        private readonly NikoLocoConfig cfg;
-        private readonly NikoAnimationLibrary library;
+        private readonly CharacterLocomotionState state;
+        private readonly CharacterLocomotionConfig cfg;
+        private readonly CharacterAnimationLibrary library;
         private readonly PoseInertiaBridge poseInertia;
-        private readonly NikoStrideClock strideClock;
+        private readonly CharacterStrideClock strideClock;
         private readonly MoveStopController stopLoco;
         private readonly MoveTurn180Controller turnLoco;
         private readonly MoveLandingController landingLoco;
@@ -31,11 +33,11 @@ namespace Niko.Locomotion
         public event Action<PerfectDodgeEvent> PerfectDodgeConfirmed;
 
         public MoveRollController(
-            NikoLocoState locoState,
-            NikoLocoConfig config,
-            NikoAnimationLibrary animLibrary,
+            CharacterLocomotionState locoState,
+            CharacterLocomotionConfig config,
+            CharacterAnimationLibrary animLibrary,
             PoseInertiaBridge inertia,
-            NikoStrideClock clock,
+            CharacterStrideClock clock,
             MoveStopController stop,
             MoveTurn180Controller turn,
             MoveLandingController landing)
@@ -50,50 +52,50 @@ namespace Niko.Locomotion
             landingLoco = landing;
         }
 
-        public NikoClipId ActiveClipId()
+        public CharacterClipId ActiveClipId()
         {
             if (state.RollFromLock && state.RollIsPerfectFollowUp && library != null)
             {
                 if (state.RollAirEvade && library.lockAirEvade != null)
                 {
-                    return NikoClipId.LockAirEvade;
+                    return CharacterClipId.LockAirEvade;
                 }
                 if (state.RollAirCorkscrew)
                 {
-                    if (state.RollAirCorkscrewStage == NikoAirCorkscrewStage.Start && library.lockAirCorkscrewStart != null)
+                    if (state.RollAirCorkscrewStage == AirCorkscrewStage.Start && library.lockAirCorkscrewStart != null)
                     {
-                        return NikoClipId.LockAirCorkscrewStart;
+                        return CharacterClipId.LockAirCorkscrewStart;
                     }
-                    if (state.RollAirCorkscrewStage == NikoAirCorkscrewStage.Land && library.lockAirCorkscrewLand != null)
+                    if (state.RollAirCorkscrewStage == AirCorkscrewStage.Land && library.lockAirCorkscrewLand != null)
                     {
-                        return NikoClipId.LockAirCorkscrewLand;
+                        return CharacterClipId.LockAirCorkscrewLand;
                     }
                     if (library.lockAirCorkscrew != null)
                     {
-                        return NikoClipId.LockAirCorkscrew;
+                        return CharacterClipId.LockAirCorkscrew;
                     }
                 }
                 if (state.RollPerfectJump && library.lockPerfectJump != null)
                 {
-                    return NikoClipId.LockPerfectJump;
+                    return CharacterClipId.LockPerfectJump;
                 }
                 if (state.RollBranchedFlip && library.lockDiveTwistFlip != null)
                 {
-                    return NikoClipId.LockDiveTwistFlip;
+                    return CharacterClipId.LockDiveTwistFlip;
                 }
                 if (library.dodgeMacaco != null)
                 {
                     return state.RollMacacoMirror && library.dodgeMacacoMirror != null
-                        ? NikoClipId.DodgeMacacoMirror
-                        : NikoClipId.DodgeMacaco;
+                        ? CharacterClipId.DodgeMacacoMirror
+                        : CharacterClipId.DodgeMacaco;
                 }
             }
-            return NikoClipId.Roll;
+            return CharacterClipId.Roll;
         }
 
         /// <summary>
-        /// True while Niko is mid-air inside <see cref="NikoClipId.LockDiveTwistFlip"/> and eligible to branch
-        /// downward/forward into the stylized Dive-In Handstand Flip Perfect Dodge (<see cref="NikoClipId.DodgeMacaco"/>)
+        /// True while Niko is mid-air inside <see cref="CharacterClipId.LockDiveTwistFlip"/> and eligible to branch
+        /// downward/forward into the stylized Dive-In Handstand Flip Perfect Dodge (<see cref="CharacterClipId.DodgeMacaco"/>)
         /// on a perfect-timed RMB/F press against a fresh incoming attack or bullet.
         /// </summary>
         public bool CanChainFlipToDiveRoll()
@@ -108,18 +110,18 @@ namespace Niko.Locomotion
         }
 
         /// <summary>
-        /// Mid-air Perfect Dodge branch from <see cref="NikoClipId.LockDiveTwistFlip"/> on timed RMB/F into
-        /// the stylized Dive-In Handstand Flip (<see cref="NikoClipId.DodgeMacaco"/> / <see cref="NikoClipId.DodgeMacacoMirror"/>)
+        /// Mid-air Perfect Dodge branch from <see cref="CharacterClipId.LockDiveTwistFlip"/> on timed RMB/F into
+        /// the stylized Dive-In Handstand Flip (<see cref="CharacterClipId.DodgeMacaco"/> / <see cref="CharacterClipId.DodgeMacacoMirror"/>)
         /// with frame-0 evade i-frames, live WASD handstand spring-off steering, threat whiff notification, and Dodge Drive refresh.
         /// </summary>
         public bool TriggerFlipDiveRollDodge(
-            NikoRigController rig,
+            CharacterRigController rig,
             Transform root,
             Vector3 liveInput,
             IDodgeableThreat threatSource = null,
             int dodgedAttackId = 0,
             CameraImpulseFeedback cameraImpulse = null,
-            NikoFootDustVfx footDust = null)
+            FootDustVfx footDust = null)
         {
             if (!CanChainFlipToDiveRoll()) return false;
 
@@ -128,7 +130,7 @@ namespace Niko.Locomotion
             Vector3 flatInput = new(liveInput.x, 0f, liveInput.z);
             Vector3 diveDir = flatInput.sqrMagnitude > 0.04f ? flatInput.normalized : state.RollDir;
             bool wasDriveOpen = state.HasPerfectDodgeFollowUp;
-            float estDiveDur = library.GetDuration(NikoClipId.DodgeMacaco, 0.9167f) / Mathf.Max(0.5f, cfg.dodgeAnimScale);
+            float estDiveDur = library.GetDuration(CharacterClipId.DodgeMacaco, 0.9167f) / Mathf.Max(0.5f, cfg.dodgeAnimScale);
             PerfectDodgeConfirmed?.Invoke(new PerfectDodgeEvent(
                 root,
                 root != null ? root.position : Vector3.zero,
@@ -167,12 +169,12 @@ namespace Niko.Locomotion
                 }
             }
 
-            NikoClipId chosenClip = useMirror ? NikoClipId.DodgeMacacoMirror : NikoClipId.DodgeMacaco;
+            CharacterClipId chosenClip = useMirror ? CharacterClipId.DodgeMacacoMirror : CharacterClipId.DodgeMacaco;
             float clipDur = library.GetDuration(chosenClip, 0.9167f);
             state.RollMacacoMirror = useMirror;
             state.RollBranchedFlip = false;
             state.RollAirCorkscrew = false;
-            state.RollAirCorkscrewStage = NikoAirCorkscrewStage.None;
+            state.RollAirCorkscrewStage = AirCorkscrewStage.None;
             state.RollPerfectJump = false;
             state.RollFlipLandFxFired = false;
             rollMacacoHandDustFired = false;
@@ -190,7 +192,7 @@ namespace Niko.Locomotion
             state.OpenPerfectDodgeFollowUp(cfg.perfectDodgeFollowUpWindow);
             state.RollCooldownT = 0f;
 
-            footDust?.SpawnBurst(root != null ? root.position : Vector3.zero, NikoDustBurstKind.Land, -state.RollDir, 1.15f);
+            footDust?.SpawnBurst(root != null ? root.position : Vector3.zero, DustBurstKind.Land, -state.RollDir, 1.15f);
             rig?.CloakPhysics?.AddCloakGust(1.15f);
             cameraImpulse?.AddVerticalImpact(0.035f);
 
@@ -200,8 +202,8 @@ namespace Niko.Locomotion
         }
 
         /// <summary>
-        /// True while Niko is mid-air inside <see cref="NikoClipId.LockDiveTwistFlip"/> and eligible to chain
-        /// into the stylized Chest-Wrap Corkscrew Drill (<see cref="NikoClipId.LockAirCorkscrew"/>) on a
+        /// True while Niko is mid-air inside <see cref="CharacterClipId.LockDiveTwistFlip"/> and eligible to chain
+        /// into the stylized Chest-Wrap Corkscrew Drill (<see cref="CharacterClipId.LockAirCorkscrew"/>) on a
         /// perfect-timed Space press against a fresh incoming attack or bullet.
         /// </summary>
         public bool CanChainAirCorkscrew()
@@ -216,19 +218,19 @@ namespace Niko.Locomotion
         }
 
         /// <summary>
-        /// Mid-air Perfect Dodge chain from <see cref="NikoClipId.LockDiveTwistFlip"/> into the high-launch,
-        /// indefinitely looping Chest-Wrap Corkscrew Drill (<see cref="NikoClipId.LockAirCorkscrew"/>).
+        /// Mid-air Perfect Dodge chain from <see cref="CharacterClipId.LockDiveTwistFlip"/> into the high-launch,
+        /// indefinitely looping Chest-Wrap Corkscrew Drill (<see cref="CharacterClipId.LockAirCorkscrew"/>).
         /// Transfers live mid-air Hips lift seamlessly into world root Y (zero vertical dip), then rockets
         /// Niko upward under real ballistic gravity until actual ground touchdown.
         /// </summary>
         public bool TriggerAirCorkscrewDodge(
-            NikoRigController rig,
+            CharacterRigController rig,
             Transform root,
             Vector3 liveInput,
             IDodgeableThreat threatSource = null,
             int dodgedAttackId = 0,
             CameraImpulseFeedback cameraImpulse = null,
-            NikoFootDustVfx footDust = null)
+            FootDustVfx footDust = null)
         {
             if (!CanChainAirCorkscrew()) return false;
 
@@ -278,10 +280,10 @@ namespace Niko.Locomotion
 
             bool hasStartClip = library.lockAirCorkscrewStart != null;
             float startDur = hasStartClip
-                ? library.GetDuration(NikoClipId.LockAirCorkscrewStart, 0.2167f)
-                : library.GetDuration(NikoClipId.LockAirCorkscrew, 0.2000f);
+                ? library.GetDuration(CharacterClipId.LockAirCorkscrewStart, 0.2167f)
+                : library.GetDuration(CharacterClipId.LockAirCorkscrew, 0.2000f);
             state.RollAirCorkscrew = true;
-            state.RollAirCorkscrewStage = hasStartClip ? NikoAirCorkscrewStage.Start : NikoAirCorkscrewStage.Loop;
+            state.RollAirCorkscrewStage = hasStartClip ? AirCorkscrewStage.Start : AirCorkscrewStage.Loop;
             state.RollAirCorkscrewTotalAirTime = 0f;
             state.RollFlipLandFxFired = false;
             state.RollTimer = 0f;
@@ -325,12 +327,12 @@ namespace Niko.Locomotion
 
         /// <summary>
         /// Steps the 3-phase spliced high-launch acrobatic Chest-Wrap Corkscrew Drill:
-        /// 1. Start (<see cref="NikoClipId.LockAirCorkscrewStart"/>): Ball pose -> snap open into corkscrew during ascent.
-        /// 2. Loop (<see cref="NikoClipId.LockAirCorkscrew"/>): Fast 360-deg acrobatic corkscrew spin indefinitely while airborne.
-        /// 3. Land (<see cref="NikoClipId.LockAirCorkscrewLand"/>): Kinematic pre-land open-out -> grounded landing crouch -> recovery.
+        /// 1. Start (<see cref="CharacterClipId.LockAirCorkscrewStart"/>): Ball pose -> snap open into corkscrew during ascent.
+        /// 2. Loop (<see cref="CharacterClipId.LockAirCorkscrew"/>): Fast 360-deg acrobatic corkscrew spin indefinitely while airborne.
+        /// 3. Land (<see cref="CharacterClipId.LockAirCorkscrewLand"/>): Kinematic pre-land open-out -> grounded landing crouch -> recovery.
         /// </summary>
         public bool StepAirCorkscrew(
-            NikoRigController rig,
+            CharacterRigController rig,
             Transform root,
             float dt,
             Vector3 liveInput,
@@ -339,7 +341,7 @@ namespace Niko.Locomotion
             Action<Vector3> moveRootHorizontal,
             Action<float> setRootY,
             CameraImpulseFeedback cameraImpulse = null,
-            NikoFootDustVfx footDust = null)
+            FootDustVfx footDust = null)
         {
             if (!state.Rolling || !state.RollAirCorkscrew) return false;
 
@@ -351,7 +353,7 @@ namespace Niko.Locomotion
             Vector3 flatInput = new(liveInput.x, 0f, liveInput.z);
             bool hasMove = flatInput.sqrMagnitude > 0.04f;
             float landDur = library != null && library.lockAirCorkscrewLand != null
-                ? library.GetDuration(NikoClipId.LockAirCorkscrewLand, 0.5667f)
+                ? library.GetDuration(CharacterClipId.LockAirCorkscrewLand, 0.5667f)
                 : 0.5667f;
             float touchdownTime = GetCorkscrewLandTouchdownTime(landDur);
             float cancelTime = GetCorkscrewLandCancelTime(landDur);
@@ -359,7 +361,7 @@ namespace Niko.Locomotion
             // =========================================================================
             // PHASE 3B: GROUNDED LANDING CROUCH & RECOVERY (post-touchdown)
             // =========================================================================
-            if (state.RollAirCorkscrewStage == NikoAirCorkscrewStage.Land && state.RollFlipLandFxFired)
+            if (state.RollAirCorkscrewStage == AirCorkscrewStage.Land && state.RollFlipLandFxFired)
             {
                 state.RollTimer += dt;
                 state.Airborne = false;
@@ -388,7 +390,7 @@ namespace Niko.Locomotion
             state.RollInvulnerable = true;
 
             // Gentle mid-air directional influence while spinning/descending
-            if (hasMove && state.RollAirCorkscrewStage != NikoAirCorkscrewStage.Land)
+            if (hasMove && state.RollAirCorkscrewStage != AirCorkscrewStage.Land)
             {
                 Vector3 desired = flatInput.normalized;
                 state.RollDir = Vector3.Slerp(state.RollDir, desired, 1f - Mathf.Exp(-2.2f * dt)).normalized;
@@ -396,7 +398,7 @@ namespace Niko.Locomotion
                 if (root != null) root.rotation = Quaternion.Euler(0f, state.YawRad * Mathf.Rad2Deg, 0f);
             }
 
-            float glideMul = state.RollAirCorkscrewStage == NikoAirCorkscrewStage.Land ? 0.55f : 1.0f;
+            float glideMul = state.RollAirCorkscrewStage == AirCorkscrewStage.Land ? 0.55f : 1.0f;
             Vector3 horizDelta = state.RollDir * (cfg.corkscrewGlideSpeed * glideMul * dt);
             if (horizDelta.sqrMagnitude > 1e-10f)
             {
@@ -407,24 +409,24 @@ namespace Niko.Locomotion
 
             float prevY = root != null ? root.position.y : 0f;
             float gravity = Mathf.Max(1f, cfg.fallGravity);
-            float dy = NikoGravityPhysics.IntegrateVertical(state.VelY, gravity, cfg.terminalVel, dt, out float nextVy);
+            float dy = CharacterGravityPhysics.IntegrateVertical(state.VelY, gravity, cfg.terminalVel, dt, out float nextVy);
             state.VelY = nextVy;
             float nextY = prevY + dy;
             float floorY = (sampleFloorY != null && root != null) ? sampleFloorY(root.position) : 0f;
             bool touchedGround = state.VelY <= 0f && nextY <= floorY + 0.02f;
 
             // 1. Start (Ball -> Corkscrew) seamless handoff into fast Loop (exact fEnd == f0 seam!)
-            if (state.RollAirCorkscrewStage == NikoAirCorkscrewStage.Start && !touchedGround && state.RollTimer >= state.RollDur)
+            if (state.RollAirCorkscrewStage == AirCorkscrewStage.Start && !touchedGround && state.RollTimer >= state.RollDur)
             {
-                state.RollAirCorkscrewStage = NikoAirCorkscrewStage.Loop;
+                state.RollAirCorkscrewStage = AirCorkscrewStage.Loop;
                 state.RollTimer = 0f;
                 state.RollDur = library != null
-                    ? library.GetDuration(NikoClipId.LockAirCorkscrew, 0.2000f)
+                    ? library.GetDuration(CharacterClipId.LockAirCorkscrew, 0.2000f)
                     : 0.2000f;
             }
 
             // 2. Kinematic pre-land open-out trigger from Loop -> Land when time-to-impact <= open-out duration
-            if (state.RollAirCorkscrewStage == NikoAirCorkscrewStage.Loop &&
+            if (state.RollAirCorkscrewStage == AirCorkscrewStage.Loop &&
                 !touchedGround &&
                 state.VelY < 0f &&
                 library != null &&
@@ -439,7 +441,7 @@ namespace Niko.Locomotion
                 {
                     poseInertia.CaptureLive(rig);
                     poseInertia.Play("corkscrew-in", 0.085f);
-                    state.RollAirCorkscrewStage = NikoAirCorkscrewStage.Land;
+                    state.RollAirCorkscrewStage = AirCorkscrewStage.Land;
                     state.RollDur = landDur;
                     state.RollTimer = Mathf.Clamp(touchdownTime - timeToImpact, 0f, touchdownTime * 0.45f);
                     DevLog.Action("Roll", "AirCorkscrewOpenOut", $"airTime={state.RollAirCorkscrewTotalAirTime:F2}s h={h:F2} tti={timeToImpact:F2}s");
@@ -463,17 +465,17 @@ namespace Niko.Locomotion
                     }
                 }
 
-                footDust?.SpawnBurst(root != null ? root.position : Vector3.zero, NikoDustBurstKind.MediumLand, state.RollDir, 1.25f);
+                footDust?.SpawnBurst(root != null ? root.position : Vector3.zero, DustBurstKind.MediumLand, state.RollDir, 1.25f);
                 rig?.CloakPhysics?.AddCloakGust(1.05f);
                 cameraImpulse?.AddVerticalImpact(0.060f);
 
                 if (library != null && library.lockAirCorkscrewLand != null)
                 {
-                    if (state.RollAirCorkscrewStage != NikoAirCorkscrewStage.Land)
+                    if (state.RollAirCorkscrewStage != AirCorkscrewStage.Land)
                     {
                         poseInertia.CaptureLive(rig);
                         poseInertia.Play("corkscrew-in", 0.08f);
-                        state.RollAirCorkscrewStage = NikoAirCorkscrewStage.Land;
+                        state.RollAirCorkscrewStage = AirCorkscrewStage.Land;
                         state.RollDur = landDur;
                     }
                     state.Airborne = false;
@@ -493,7 +495,7 @@ namespace Niko.Locomotion
             }
 
             // Keep pre-land open-out poised at touchdown pose if ground suddenly dropped away below Niko
-            if (state.RollAirCorkscrewStage == NikoAirCorkscrewStage.Land && !state.RollFlipLandFxFired && state.RollTimer > touchdownTime)
+            if (state.RollAirCorkscrewStage == AirCorkscrewStage.Land && !state.RollFlipLandFxFired && state.RollTimer > touchdownTime)
             {
                 state.RollTimer = touchdownTime;
             }
@@ -502,7 +504,7 @@ namespace Niko.Locomotion
             return true;
         }
 
-        private void ExitAirCorkscrewClean(NikoRigController rig, bool hasMove)
+        private void ExitAirCorkscrewClean(CharacterRigController rig, bool hasMove)
         {
             float totalAirTime = state.RollAirCorkscrewTotalAirTime;
             state.Airborne = false;
@@ -512,7 +514,7 @@ namespace Niko.Locomotion
             state.RollIsPerfectFollowUp = false;
             state.RollBranchedFlip = false;
             state.RollAirCorkscrew = false;
-            state.RollAirCorkscrewStage = NikoAirCorkscrewStage.None;
+            state.RollAirCorkscrewStage = AirCorkscrewStage.None;
             state.RollAirCorkscrewTotalAirTime = 0f;
             state.RollAirEvade = false;
             state.RollFlipLandFxFired = false;
@@ -527,7 +529,7 @@ namespace Niko.Locomotion
             state.WasSprinting = false;
             state.Sprint = 0f;
             state.GaitLevel = state.ShiftHeld && hasMove ? 1f : 0f;
-            state.GaitTier = state.GaitLevel >= 0.5f ? NikoGaitTier.Run : NikoGaitTier.Jog;
+            state.GaitTier = state.GaitLevel >= 0.5f ? LocomotionGaitTier.Run : LocomotionGaitTier.Jog;
             state.GaitMix = state.GaitLevel * 0.5f;
             state.SpeedMeter = hasMove ? cfg.lockJogSpeed * 0.75f : 0f;
 
@@ -538,9 +540,9 @@ namespace Niko.Locomotion
         }
 
         /// <summary>
-        /// True while Niko is airborne inside the Corkscrew flying animation (<see cref="NikoClipId.LockAirCorkscrew"/>)
+        /// True while Niko is airborne inside the Corkscrew flying animation (<see cref="CharacterClipId.LockAirCorkscrew"/>)
         /// prior to ground touchdown and eligible to chain into the exaggerated horizontal B-Twist Aerial Evade
-        /// (<see cref="NikoClipId.LockAirEvade"/>) on a fresh Perfect Dodge click.
+        /// (<see cref="CharacterClipId.LockAirEvade"/>) on a fresh Perfect Dodge click.
         /// </summary>
         public bool CanChainAirEvade()
         {
@@ -554,18 +556,18 @@ namespace Niko.Locomotion
 
         /// <summary>
         /// Mid-air Perfect Dodge chain from the flying Corkscrew Drill into the stylized B-Twist Aerial Evade
-        /// (<see cref="NikoClipId.LockAirEvade"/>, authored from <c>Aerial Evade.fbx</c> frames 47–76).
+        /// (<see cref="CharacterClipId.LockAirEvade"/>, authored from <c>Aerial Evade.fbx</c> frames 47–76).
         /// Preserves live elevation, grants a crisp aerodynamic lift pop &amp; horizontal evasion glide with
         /// full evade i-frames, whiffs the incoming threat, and refreshes Dodge Drive.
         /// </summary>
         public bool TriggerAirEvadeDodge(
-            NikoRigController rig,
+            CharacterRigController rig,
             Transform root,
             Vector3 liveInput,
             IDodgeableThreat threatSource = null,
             int dodgedAttackId = 0,
             CameraImpulseFeedback cameraImpulse = null,
-            NikoFootDustVfx footDust = null)
+            FootDustVfx footDust = null)
         {
             if (!CanChainAirEvade()) return false;
 
@@ -574,7 +576,7 @@ namespace Niko.Locomotion
             Vector3 flatInput = new(liveInput.x, 0f, liveInput.z);
             Vector3 evadeDir = flatInput.sqrMagnitude > 0.04f ? flatInput.normalized : state.RollDir;
             bool wasDriveOpen = state.HasPerfectDodgeFollowUp;
-            float evadeDur = library.GetDuration(NikoClipId.LockAirEvade, 0.7667f);
+            float evadeDur = library.GetDuration(CharacterClipId.LockAirEvade, 0.7667f);
             PerfectDodgeConfirmed?.Invoke(new PerfectDodgeEvent(
                 root,
                 root != null ? root.position : Vector3.zero,
@@ -601,7 +603,7 @@ namespace Niko.Locomotion
             }
 
             state.RollAirCorkscrew = false;
-            state.RollAirCorkscrewStage = NikoAirCorkscrewStage.None;
+            state.RollAirCorkscrewStage = AirCorkscrewStage.None;
             state.RollAirCorkscrewTotalAirTime = 0f;
             state.RollAirEvade = false;
             state.RollAirEvade = true;
@@ -628,11 +630,11 @@ namespace Niko.Locomotion
         }
 
         /// <summary>
-        /// Steps the airborne B-Twist Aerial Evade (<see cref="NikoClipId.LockAirEvade"/>) under real ballistic
+        /// Steps the airborne B-Twist Aerial Evade (<see cref="CharacterClipId.LockAirEvade"/>) under real ballistic
         /// gravity and sweeping horizontal glide until ground touchdown or natural mid-air completion into fall.
         /// </summary>
         public bool StepAirEvade(
-            NikoRigController rig,
+            CharacterRigController rig,
             Transform root,
             float dt,
             Vector3 liveInput,
@@ -641,7 +643,7 @@ namespace Niko.Locomotion
             Action<Vector3> moveRootHorizontal,
             Action<float> setRootY,
             CameraImpulseFeedback cameraImpulse = null,
-            NikoFootDustVfx footDust = null)
+            FootDustVfx footDust = null)
         {
             if (!state.Rolling || !state.RollAirEvade) return false;
 
@@ -680,7 +682,7 @@ namespace Niko.Locomotion
 
             float prevY = root != null ? root.position.y : 0f;
             float gravity = Mathf.Max(1f, cfg.fallGravity);
-            float dy = NikoGravityPhysics.IntegrateVertical(state.VelY, gravity, cfg.terminalVel, dt, out float nextVy);
+            float dy = CharacterGravityPhysics.IntegrateVertical(state.VelY, gravity, cfg.terminalVel, dt, out float nextVy);
             state.VelY = nextVy;
             float nextY = prevY + dy;
             float floorY = (sampleFloorY != null && root != null) ? sampleFloorY(root.position) : 0f;
@@ -699,7 +701,7 @@ namespace Niko.Locomotion
                         root.rotation = Quaternion.Euler(0f, state.YawRad * Mathf.Rad2Deg, 0f);
                     }
                 }
-                footDust?.SpawnBurst(root != null ? root.position : Vector3.zero, NikoDustBurstKind.MediumLand, state.RollDir, 1.20f);
+                footDust?.SpawnBurst(root != null ? root.position : Vector3.zero, DustBurstKind.MediumLand, state.RollDir, 1.20f);
                 rig?.CloakPhysics?.AddCloakGust(1.00f);
                 cameraImpulse?.AddVerticalImpact(0.045f);
                 state.LandCushionVel = -4.2f;
@@ -724,7 +726,7 @@ namespace Niko.Locomotion
             return true;
         }
 
-        private void ExitAirEvadeClean(NikoRigController rig, bool hasMove, bool toAirFall, float currentY)
+        private void ExitAirEvadeClean(CharacterRigController rig, bool hasMove, bool toAirFall, float currentY)
         {
             float carrySpeed = state.SpeedMeter;
             state.Rolling = false;
@@ -732,7 +734,7 @@ namespace Niko.Locomotion
             state.RollIsPerfectFollowUp = false;
             state.RollBranchedFlip = false;
             state.RollAirCorkscrew = false;
-            state.RollAirCorkscrewStage = NikoAirCorkscrewStage.None;
+            state.RollAirCorkscrewStage = AirCorkscrewStage.None;
             state.RollAirCorkscrewTotalAirTime = 0f;
             state.RollAirEvade = false;
             state.RollAirEvade = false;
@@ -767,7 +769,7 @@ namespace Niko.Locomotion
             state.WasSprinting = false;
             state.Sprint = 0f;
             state.GaitLevel = state.ShiftHeld && hasMove ? 1f : 0f;
-            state.GaitTier = state.GaitLevel >= 0.5f ? NikoGaitTier.Run : NikoGaitTier.Jog;
+            state.GaitTier = state.GaitLevel >= 0.5f ? LocomotionGaitTier.Run : LocomotionGaitTier.Jog;
             state.GaitMix = state.GaitLevel * 0.5f;
             state.SpeedMeter = hasMove ? (state.LockTargetActive ? cfg.lockJogSpeed * 0.80f : cfg.jogSpeed * 0.85f) : 0f;
 
@@ -794,11 +796,11 @@ namespace Niko.Locomotion
         /// (replaces the shoulder roll with an explosive upward twist-flip jump and superhero landing).
         /// </summary>
         public bool TriggerDiveTwistFlip(
-            NikoRigController rig,
+            CharacterRigController rig,
             Transform root,
             Vector3 liveInput,
             CameraImpulseFeedback cameraImpulse = null,
-            NikoFootDustVfx footDust = null,
+            FootDustVfx footDust = null,
             IDodgeableThreat threatSource = null,
             int dodgedAttackId = 0)
         {
@@ -816,13 +818,13 @@ namespace Niko.Locomotion
             {
                 float curYaw = Mathf.Atan2(state.RollDir.x, state.RollDir.z);
                 float wantYaw = Mathf.Atan2(flatInput.x, flatInput.z);
-                float err = NikoLocoState.WrapYawRad(wantYaw - curYaw);
+                float err = CharacterLocomotionState.WrapYawRad(wantYaw - curYaw);
                 float maxSteer = 35f * Mathf.Deg2Rad;
-                float newYaw = NikoLocoState.WrapYawRad(curYaw + Mathf.Clamp(err, -maxSteer, maxSteer));
+                float newYaw = CharacterLocomotionState.WrapYawRad(curYaw + Mathf.Clamp(err, -maxSteer, maxSteer));
                 nextFlipDir = new Vector3(Mathf.Sin(newYaw), 0f, Mathf.Cos(newYaw)).normalized;
             }
 
-            float clipDur = library.GetDuration(NikoClipId.LockDiveTwistFlip, 0.8833f);
+            float clipDur = library.GetDuration(CharacterClipId.LockDiveTwistFlip, 0.8833f);
             float scaledFlipDur = clipDur / Mathf.Max(0.5f, cfg.lockDiveFlipAnimScale);
             if (threatSource != null && dodgedAttackId != 0)
             {
@@ -867,7 +869,7 @@ namespace Niko.Locomotion
                 state.PerfectDodgeFollowUpSpentFlashT = 0.65f;
             }
 
-            footDust?.SpawnBurst(root != null ? root.position : Vector3.zero, NikoDustBurstKind.Takeoff, -state.RollDir, 1.15f);
+            footDust?.SpawnBurst(root != null ? root.position : Vector3.zero, DustBurstKind.Takeoff, -state.RollDir, 1.15f);
             rig?.CloakPhysics?.AddCloakGust(1.10f);
             cameraImpulse?.AddVerticalImpact(0.035f);
 
@@ -880,7 +882,7 @@ namespace Niko.Locomotion
         }
 
         /// <summary>
-        /// Launches Niko's fast, stylized directional Front Twist Flip (<see cref="NikoClipId.LockDiveTwistFlip"/>):
+        /// Launches Niko's fast, stylized directional Front Twist Flip (<see cref="CharacterClipId.LockDiveTwistFlip"/>):
         /// - When <paramref name="airbornePerfectDodge"/> is true (timed Space during an incoming boss swing):
         ///   acts as an Airborne Perfect Dodge variant, whiffs the incoming swing, grants airborne evade i-frames,
         ///   and opens the Perfect Dodge Follow-Up meter.
@@ -889,14 +891,14 @@ namespace Niko.Locomotion
         ///   directionally into the stylized flip.
         /// </summary>
         public bool RequestPerfectTwistFlip(
-            NikoRigController rig,
+            CharacterRigController rig,
             Transform root,
             Vector3 liveInput,
             bool airbornePerfectDodge,
             IDodgeableThreat threatSource = null,
             int dodgedAttackId = 0,
             CameraImpulseFeedback cameraImpulse = null,
-            NikoFootDustVfx footDust = null)
+            FootDustVfx footDust = null)
         {
             if (library == null || library.lockDiveTwistFlip == null) return false;
             if (state.Rolling || state.Attacking || state.Jumping || state.Falling || state.Airborne || state.IsInTraversal) return false;
@@ -914,7 +916,7 @@ namespace Niko.Locomotion
             if (flipDir.sqrMagnitude < 0.001f) flipDir = Vector3.forward;
 
             float flipYaw = Mathf.Atan2(flipDir.x, flipDir.z);
-            float clipDur = library.GetDuration(NikoClipId.LockDiveTwistFlip, 0.8833f);
+            float clipDur = library.GetDuration(CharacterClipId.LockDiveTwistFlip, 0.8833f);
             float scaledDur = clipDur / Mathf.Max(0.5f, cfg.lockDiveFlipAnimScale);
 
             if (airbornePerfectDodge)
@@ -941,7 +943,7 @@ namespace Niko.Locomotion
             state.RollBranchedFlip = true;
             state.RollPerfectJump = false;
             state.RollAirCorkscrew = false;
-            state.RollAirCorkscrewStage = NikoAirCorkscrewStage.None;
+            state.RollAirCorkscrewStage = AirCorkscrewStage.None;
             state.RollAirCorkscrewTotalAirTime = 0f;
             state.RollAirEvade = false;
             state.RollFlipLandFxFired = false;
@@ -979,7 +981,7 @@ namespace Niko.Locomotion
             }
 
             if (root != null) root.rotation = Quaternion.Euler(0f, flipYaw * Mathf.Rad2Deg, 0f);
-            footDust?.SpawnBurst(root != null ? root.position : Vector3.zero, NikoDustBurstKind.Takeoff, -flipDir, 1.20f);
+            footDust?.SpawnBurst(root != null ? root.position : Vector3.zero, DustBurstKind.Takeoff, -flipDir, 1.20f);
             rig?.CloakPhysics?.AddCloakGust(1.15f);
             cameraImpulse?.AddVerticalImpact(0.035f);
 
@@ -992,17 +994,17 @@ namespace Niko.Locomotion
         }
 
         /// <summary>
-        /// Launches Niko's neutral in-place stylized flared-legs Perfect Jump Dodge (<see cref="NikoClipId.LockPerfectJump"/>)
+        /// Launches Niko's neutral in-place stylized flared-legs Perfect Jump Dodge (<see cref="CharacterClipId.LockPerfectJump"/>)
         /// when Jump Dodges are unlocked via Perfect Dodge [F] and Space is pressed without directional input at perfect timing.
         /// </summary>
         public bool RequestPerfectJumpDodge(
-            NikoRigController rig,
+            CharacterRigController rig,
             Transform root,
             Vector3 targetFocus,
             IDodgeableThreat threatSource = null,
             int dodgedAttackId = 0,
             CameraImpulseFeedback cameraImpulse = null,
-            NikoFootDustVfx footDust = null)
+            FootDustVfx footDust = null)
         {
             if (library == null || library.lockPerfectJump == null) return false;
             if (state.Rolling || state.Attacking || state.Jumping || state.Falling || state.Airborne || state.IsInTraversal) return false;
@@ -1020,7 +1022,7 @@ namespace Niko.Locomotion
                 : new Vector3(Mathf.Sin(state.YawRad), 0f, Mathf.Cos(state.YawRad)).normalized;
             float faceYaw = Mathf.Atan2(faceDir.x, faceDir.z);
 
-            float clipDur = library.GetDuration(NikoClipId.LockPerfectJump, 0.8500f);
+            float clipDur = library.GetDuration(CharacterClipId.LockPerfectJump, 0.8500f);
 
             // In-place stationary Perfect Jump Dodge: afterimage without misleading horizontal speed lines.
             bool wasDriveOpen = state.HasPerfectDodgeFollowUp;
@@ -1044,7 +1046,7 @@ namespace Niko.Locomotion
             state.RollBranchedFlip = false;
             state.RollPerfectJump = true;
             state.RollAirCorkscrew = false;
-            state.RollAirCorkscrewStage = NikoAirCorkscrewStage.None;
+            state.RollAirCorkscrewStage = AirCorkscrewStage.None;
             state.RollAirCorkscrewTotalAirTime = 0f;
             state.RollAirEvade = false;
             state.RollFlipLandFxFired = false;
@@ -1075,7 +1077,7 @@ namespace Niko.Locomotion
             state.RollCooldownT = 0f;
 
             if (root != null) root.rotation = Quaternion.Euler(0f, faceYaw * Mathf.Rad2Deg, 0f);
-            footDust?.SpawnBurst(root != null ? root.position : Vector3.zero, NikoDustBurstKind.Takeoff, Vector3.zero, 1.15f);
+            footDust?.SpawnBurst(root != null ? root.position : Vector3.zero, DustBurstKind.Takeoff, Vector3.zero, 1.15f);
             rig?.CloakPhysics?.AddCloakGust(1.10f);
             cameraImpulse?.AddVerticalImpact(0.030f);
 
@@ -1103,7 +1105,7 @@ namespace Niko.Locomotion
             }
             if (state.RollAirCorkscrew)
             {
-                if (state.RollAirCorkscrewStage != NikoAirCorkscrewStage.Land || !state.RollFlipLandFxFired)
+                if (state.RollAirCorkscrewStage != AirCorkscrewStage.Land || !state.RollFlipLandFxFired)
                 {
                     return false;
                 }
@@ -1142,8 +1144,8 @@ namespace Niko.Locomotion
         public string RejectReason(bool hasLockTarget, bool isPerfectDodgeFollowUp = false)
         {
             bool hasClip = hasLockTarget && isPerfectDodgeFollowUp
-                ? (library.GetClip(NikoClipId.DodgeMacaco) != null || library.GetClip(NikoClipId.Roll) != null)
-                : library.GetClip(NikoClipId.Roll) != null;
+                ? (library.GetClip(CharacterClipId.DodgeMacaco) != null || library.GetClip(CharacterClipId.Roll) != null)
+                : library.GetClip(CharacterClipId.Roll) != null;
             if (!hasClip) return "no-clip";
             if (state.Rolling) return "busy-roll";
             if (state.Attacking) return "busy-attack";
@@ -1167,12 +1169,12 @@ namespace Niko.Locomotion
         }
 
         public bool Request(
-            NikoRigController rig,
+            CharacterRigController rig,
             Transform root,
             Vector3 liveInput,
             bool hasLockTarget,
             CameraImpulseFeedback cameraImpulse = null,
-            NikoFootDustVfx footDust = null,
+            FootDustVfx footDust = null,
             bool isPerfectDodgeFollowUp = false)
         {
             string reason = RejectReason(hasLockTarget, isPerfectDodgeFollowUp);
@@ -1200,9 +1202,9 @@ namespace Niko.Locomotion
                     useMacacoMirror = Vector3.Dot(flatDir.normalized, lockRight) < -0.10f;
                 }
             }
-            NikoClipId chosenClip = useDiveFollowUp
-                ? (useMacacoMirror ? NikoClipId.DodgeMacacoMirror : NikoClipId.DodgeMacaco)
-                : NikoClipId.Roll;
+            CharacterClipId chosenClip = useDiveFollowUp
+                ? (useMacacoMirror ? CharacterClipId.DodgeMacacoMirror : CharacterClipId.DodgeMacaco)
+                : CharacterClipId.Roll;
             float clipDur = library.GetDuration(chosenClip, useDiveFollowUp ? 0.9167f : 1.1667f);
             state.Rolling = true;
             state.RollFromLock = hasLockTarget;
@@ -1211,7 +1213,7 @@ namespace Niko.Locomotion
             state.RollBranchedFlip = false;
             state.RollPerfectJump = false;
             state.RollAirCorkscrew = false;
-            state.RollAirCorkscrewStage = NikoAirCorkscrewStage.None;
+            state.RollAirCorkscrewStage = AirCorkscrewStage.None;
             state.RollAirCorkscrewTotalAirTime = 0f;
             state.RollAirEvade = false;
             state.RollFlipLandFxFired = false;
@@ -1231,8 +1233,8 @@ namespace Niko.Locomotion
             if (hasLockTarget)
             {
                 // Lock-on 360-degree directional roll:
-                // - Standard Space -> snappy directional combat roll (NikoClipId.Roll)
-                // - Follow-up dive -> Dive-In Handstand Flip (NikoClipId.DodgeMacaco / Mirror, branchable mid-dive)
+                // - Standard Space -> snappy directional combat roll (CharacterClipId.Roll)
+                // - Follow-up dive -> Dive-In Handstand Flip (CharacterClipId.DodgeMacaco / Mirror, branchable mid-dive)
                 Vector3 flatInput = new(liveInput.x, 0f, liveInput.z);
                 Vector3 rollDir;
                 if (flatInput.sqrMagnitude > 0.04f)
@@ -1269,7 +1271,7 @@ namespace Niko.Locomotion
                 state.Sprint = 0f;
 
                 if (root != null) root.rotation = Quaternion.Euler(0f, rollYaw * Mathf.Rad2Deg, 0f);
-                footDust?.SpawnBurst(root != null ? root.position : Vector3.zero, NikoDustBurstKind.Land, -rollDir, useDiveFollowUp ? 1.05f : 0.85f);
+                footDust?.SpawnBurst(root != null ? root.position : Vector3.zero, DustBurstKind.Land, -rollDir, useDiveFollowUp ? 1.05f : 0.85f);
                 rig?.CloakPhysics?.AddCloakGust(useDiveFollowUp ? 0.95f : 0.75f);
                 cameraImpulse?.AddVerticalImpact(useDiveFollowUp ? 0.030f : 0.025f);
 
@@ -1295,8 +1297,8 @@ namespace Niko.Locomotion
             if (liveInput.sqrMagnitude > 0.0001f)
             {
                 float intentYaw = Mathf.Atan2(liveInput.x, liveInput.z);
-                float err = NikoLocoState.WrapYawRad(intentYaw - state.YawRad);
-                state.YawRad = NikoLocoState.WrapYawRad(state.YawRad + Mathf.Clamp(err, -0.35f, 0.35f));
+                float err = CharacterLocomotionState.WrapYawRad(intentYaw - state.YawRad);
+                state.YawRad = CharacterLocomotionState.WrapYawRad(state.YawRad + Mathf.Clamp(err, -0.35f, 0.35f));
             }
 
             state.RollDir = new Vector3(Mathf.Sin(state.YawRad), 0f, Mathf.Cos(state.YawRad)).normalized;
@@ -1317,14 +1319,14 @@ namespace Niko.Locomotion
         }
 
         public Vector3 StepHorizontalDelta(
-            NikoRigController rig,
+            CharacterRigController rig,
             Transform root,
             float dt,
             Vector3 liveInput,
             bool hasLockTarget,
             out bool stillRolling,
             CameraImpulseFeedback cameraImpulse = null,
-            NikoFootDustVfx footDust = null)
+            FootDustVfx footDust = null)
         {
             stillRolling = false;
             if (!state.Rolling) return Vector3.zero;
@@ -1339,8 +1341,8 @@ namespace Niko.Locomotion
             {
                 if (library != null && library.lockAirCorkscrewRoot != null && library.lockAirCorkscrewRoot.Length > 1)
                 {
-                    Vector2 rPrev = NikoAnimationLibrary.SampleRoot2D(library.lockAirCorkscrewRoot, prev);
-                    Vector2 rCur = NikoAnimationLibrary.SampleRoot2D(library.lockAirCorkscrewRoot, norm);
+                    Vector2 rPrev = CharacterAnimationLibrary.SampleRoot2D(library.lockAirCorkscrewRoot, prev);
+                    Vector2 rCur = CharacterAnimationLibrary.SampleRoot2D(library.lockAirCorkscrewRoot, norm);
                     along = (rCur.x - rPrev.x) * library.modelToWorldScale * cfg.rollDistScale;
                 }
                 else
@@ -1354,7 +1356,7 @@ namespace Niko.Locomotion
                 if (!state.RollFlipLandFxFired && norm >= 0.72f)
                 {
                     state.RollFlipLandFxFired = true;
-                    footDust?.SpawnBurst(root != null ? root.position : Vector3.zero, NikoDustBurstKind.Land, state.RollDir, 1.15f);
+                    footDust?.SpawnBurst(root != null ? root.position : Vector3.zero, DustBurstKind.Land, state.RollDir, 1.15f);
                     rig?.CloakPhysics?.AddCloakGust(0.95f);
                     cameraImpulse?.AddVerticalImpact(0.045f);
                 }
@@ -1366,8 +1368,8 @@ namespace Niko.Locomotion
                     if (toTarget.sqrMagnitude > 1e-4f)
                     {
                         float targetYaw = Mathf.Atan2(toTarget.x, toTarget.z);
-                        float diff = NikoLocoState.WrapYawRad(targetYaw - state.YawRad);
-                        state.YawRad = NikoLocoState.WrapYawRad(state.YawRad + diff * (1f - Mathf.Exp(-14f * dt)));
+                        float diff = CharacterLocomotionState.WrapYawRad(targetYaw - state.YawRad);
+                        state.YawRad = CharacterLocomotionState.WrapYawRad(state.YawRad + diff * (1f - Mathf.Exp(-14f * dt)));
                         root.rotation = Quaternion.Euler(0f, state.YawRad * Mathf.Rad2Deg, 0f);
                     }
                 }
@@ -1380,7 +1382,7 @@ namespace Niko.Locomotion
                 if (!state.RollFlipLandFxFired && norm >= 0.63f)
                 {
                     state.RollFlipLandFxFired = true;
-                    footDust?.SpawnBurst(root != null ? root.position : Vector3.zero, NikoDustBurstKind.Land, Vector3.zero, 1.10f);
+                    footDust?.SpawnBurst(root != null ? root.position : Vector3.zero, DustBurstKind.Land, Vector3.zero, 1.10f);
                     rig?.CloakPhysics?.AddCloakGust(0.92f);
                     cameraImpulse?.AddVerticalImpact(0.040f);
                 }
@@ -1389,8 +1391,8 @@ namespace Niko.Locomotion
             {
                 if (library != null && library.lockDiveTwistFlipRoot != null && library.lockDiveTwistFlipRoot.Length > 1)
                 {
-                    Vector2 rPrev = NikoAnimationLibrary.SampleRoot2D(library.lockDiveTwistFlipRoot, prev);
-                    Vector2 rCur = NikoAnimationLibrary.SampleRoot2D(library.lockDiveTwistFlipRoot, norm);
+                    Vector2 rPrev = CharacterAnimationLibrary.SampleRoot2D(library.lockDiveTwistFlipRoot, prev);
+                    Vector2 rCur = CharacterAnimationLibrary.SampleRoot2D(library.lockDiveTwistFlipRoot, norm);
                     float distScale = cfg.rollDistScale * cfg.lockDiveFlipDistScale;
                     along = (rCur.x - rPrev.x) * library.modelToWorldScale * distScale;
                 }
@@ -1407,7 +1409,7 @@ namespace Niko.Locomotion
                 if (!state.RollFlipLandFxFired && norm >= 0.66f)
                 {
                     state.RollFlipLandFxFired = true;
-                    footDust?.SpawnBurst(root != null ? root.position : Vector3.zero, NikoDustBurstKind.Land, state.RollDir, 1.15f);
+                    footDust?.SpawnBurst(root != null ? root.position : Vector3.zero, DustBurstKind.Land, state.RollDir, 1.15f);
                     rig?.CloakPhysics?.AddCloakGust(0.95f);
                     cameraImpulse?.AddVerticalImpact(0.050f);
                 }
@@ -1420,8 +1422,8 @@ namespace Niko.Locomotion
                     if (toTarget.sqrMagnitude > 1e-4f)
                     {
                         float targetYaw = Mathf.Atan2(toTarget.x, toTarget.z);
-                        float diff = NikoLocoState.WrapYawRad(targetYaw - state.YawRad);
-                        state.YawRad = NikoLocoState.WrapYawRad(state.YawRad + diff * (1f - Mathf.Exp(-14f * dt)));
+                        float diff = CharacterLocomotionState.WrapYawRad(targetYaw - state.YawRad);
+                        state.YawRad = CharacterLocomotionState.WrapYawRad(state.YawRad + diff * (1f - Mathf.Exp(-14f * dt)));
                         root.rotation = Quaternion.Euler(0f, state.YawRad * Mathf.Rad2Deg, 0f);
                     }
                 }
@@ -1441,10 +1443,10 @@ namespace Niko.Locomotion
                             Vector3 curDir = state.RollDir.sqrMagnitude > 1e-4f ? state.RollDir.normalized : springWish;
                             float curYaw = Mathf.Atan2(curDir.x, curDir.z);
                             float wishYaw = Mathf.Atan2(springWish.x, springWish.z);
-                            float diff = NikoLocoState.WrapYawRad(wishYaw - curYaw);
+                            float diff = CharacterLocomotionState.WrapYawRad(wishYaw - curYaw);
                             float steerRate = norm <= 0.50f ? 9.5f : 2.5f;
                             float stepYaw = Mathf.Sign(diff) * Mathf.Min(Mathf.Abs(diff), steerRate * dt);
-                            float newYaw = NikoLocoState.WrapYawRad(curYaw + stepYaw);
+                            float newYaw = CharacterLocomotionState.WrapYawRad(curYaw + stepYaw);
                             state.RollDir = new Vector3(Mathf.Sin(newYaw), 0f, Mathf.Cos(newYaw));
                             state.YawRad = newYaw;
                             if (root != null) root.rotation = Quaternion.Euler(0f, newYaw * Mathf.Rad2Deg, 0f);
@@ -1453,8 +1455,8 @@ namespace Niko.Locomotion
 
                     if (library.dodgeMacacoRoot != null && library.dodgeMacacoRoot.Length > 1)
                     {
-                        Vector2 rPrev = NikoAnimationLibrary.SampleRoot2D(library.dodgeMacacoRoot, prev);
-                        Vector2 rCur = NikoAnimationLibrary.SampleRoot2D(library.dodgeMacacoRoot, norm);
+                        Vector2 rPrev = CharacterAnimationLibrary.SampleRoot2D(library.dodgeMacacoRoot, prev);
+                        Vector2 rCur = CharacterAnimationLibrary.SampleRoot2D(library.dodgeMacacoRoot, norm);
                         along = (rCur.x - rPrev.x) * library.modelToWorldScale * cfg.dodgeMacacoDistScale;
                     }
                     else
@@ -1467,19 +1469,19 @@ namespace Niko.Locomotion
                     if (!rollMacacoHandDustFired && norm >= 0.28f && root != null)
                     {
                         rollMacacoHandDustFired = true;
-                        footDust?.SpawnBurst(root.position, NikoDustBurstKind.Land, -state.RollDir, 1.00f);
+                        footDust?.SpawnBurst(root.position, DustBurstKind.Land, -state.RollDir, 1.00f);
                         rig?.CloakPhysics?.AddCloakGust(0.85f);
                     }
                     if (!rollMacacoSpringDustFired && norm >= 0.43f && root != null)
                     {
                         rollMacacoSpringDustFired = true;
-                        footDust?.SpawnBurst(root.position, NikoDustBurstKind.Land, -state.RollDir, 1.35f);
+                        footDust?.SpawnBurst(root.position, DustBurstKind.Land, -state.RollDir, 1.35f);
                         rig?.CloakPhysics?.AddCloakGust(1.15f);
                     }
                     if (!rollMacacoLandDustFired && norm >= 0.64f && root != null)
                     {
                         rollMacacoLandDustFired = true;
-                        footDust?.SpawnBurst(root.position, NikoDustBurstKind.Land, state.RollDir, 1.10f);
+                        footDust?.SpawnBurst(root.position, DustBurstKind.Land, state.RollDir, 1.10f);
                         rig?.CloakPhysics?.AddCloakGust(0.95f);
                     }
                 }
@@ -1500,8 +1502,8 @@ namespace Niko.Locomotion
                     if (toTarget.sqrMagnitude > 1e-4f)
                     {
                         float targetYaw = Mathf.Atan2(toTarget.x, toTarget.z);
-                        float diff = NikoLocoState.WrapYawRad(targetYaw - state.YawRad);
-                        state.YawRad = NikoLocoState.WrapYawRad(state.YawRad + diff * (1f - Mathf.Exp(-14f * dt)));
+                        float diff = CharacterLocomotionState.WrapYawRad(targetYaw - state.YawRad);
+                        state.YawRad = CharacterLocomotionState.WrapYawRad(state.YawRad + diff * (1f - Mathf.Exp(-14f * dt)));
                         root.rotation = Quaternion.Euler(0f, state.YawRad * Mathf.Rad2Deg, 0f);
                     }
                 }
@@ -1539,7 +1541,7 @@ namespace Niko.Locomotion
             return delta;
         }
 
-        public void CancelForAction(NikoRigController rig)
+        public void CancelForAction(CharacterRigController rig)
         {
             if (!state.Rolling) return;
             bool wasLock = state.RollFromLock;
@@ -1551,7 +1553,7 @@ namespace Niko.Locomotion
             state.RollBranchedFlip = false;
             state.RollPerfectJump = false;
             state.RollAirCorkscrew = false;
-            state.RollAirCorkscrewStage = NikoAirCorkscrewStage.None;
+            state.RollAirCorkscrewStage = AirCorkscrewStage.None;
             state.RollAirCorkscrewTotalAirTime = 0f;
             state.RollAirEvade = false;
             state.RollFlipLandFxFired = false;
@@ -1577,7 +1579,7 @@ namespace Niko.Locomotion
             return 1f - Mathf.Pow(1f - u, 1.85f);
         }
 
-        private void FinishRoll(NikoRigController rig, Transform root, Vector3 liveInput, bool hasLockTarget)
+        private void FinishRoll(CharacterRigController rig, Transform root, Vector3 liveInput, bool hasLockTarget)
         {
             bool hasMove = liveInput.sqrMagnitude > 0.0001f;
             bool wasLockRoll = state.RollFromLock;
@@ -1592,7 +1594,7 @@ namespace Niko.Locomotion
             state.RollBranchedFlip = false;
             state.RollPerfectJump = false;
             state.RollAirCorkscrew = false;
-            state.RollAirCorkscrewStage = NikoAirCorkscrewStage.None;
+            state.RollAirCorkscrewStage = AirCorkscrewStage.None;
             state.RollAirCorkscrewTotalAirTime = 0f;
             state.RollAirEvade = false;
             state.RollFlipLandFxFired = false;
@@ -1615,7 +1617,7 @@ namespace Niko.Locomotion
                 state.WasSprinting = false;
                 state.Sprint = 0f;
                 state.GaitLevel = state.ShiftHeld && hasMove ? 1f : 0f;
-                state.GaitTier = state.GaitLevel >= 0.5f ? NikoGaitTier.Run : NikoGaitTier.Jog;
+                state.GaitTier = state.GaitLevel >= 0.5f ? LocomotionGaitTier.Run : LocomotionGaitTier.Jog;
                 state.GaitMix = state.GaitLevel * 0.5f;
                 state.SpeedMeter = hasMove ? (hasLockTarget ? cfg.lockJogSpeed * 0.75f : cfg.jogSpeed * 0.85f) : 0f;
 
@@ -1636,7 +1638,7 @@ namespace Niko.Locomotion
                 state.GaitEvolved = true;
                 state.EvolvedGraceT = 0.22f;
                 state.GaitLevel = 2f;
-                state.GaitTier = NikoGaitTier.Sprint;
+                state.GaitTier = LocomotionGaitTier.Sprint;
                 state.GaitSprint = true;
                 state.GaitMix = 1f;
                 state.RunEvolveT = cfg.sprintEvolveTime;
@@ -1644,14 +1646,14 @@ namespace Niko.Locomotion
             else if (state.RollFromGait >= 1 && state.SprintIntentActive)
             {
                 state.GaitLevel = Mathf.Max(state.GaitLevel, 1f);
-                state.GaitTier = NikoGaitTier.Run;
+                state.GaitTier = LocomotionGaitTier.Run;
                 state.GaitSprint = false;
                 state.GaitMix = 0.5f;
             }
             else if (!state.SprintIntentActive)
             {
                 state.GaitLevel = 0f;
-                state.GaitTier = NikoGaitTier.Jog;
+                state.GaitTier = LocomotionGaitTier.Jog;
                 state.GaitSprint = false;
                 state.GaitMix = 0f;
             }
@@ -1662,24 +1664,24 @@ namespace Niko.Locomotion
             bool endStop = !hasMove && !hasLockTarget;
             if (endStop)
             {
-                stopLoco.Start(rig, root, fromJump: true, sourceClipEnd: NikoClipId.Roll);
+                stopLoco.Start(rig, root, fromJump: true, sourceClipEnd: CharacterClipId.Roll);
             }
-            else if (poseInertia.CaptureClipEnd(library, NikoClipId.Roll))
+            else if (poseInertia.CaptureClipEnd(library, CharacterClipId.Roll))
             {
                 if (state.GaitEvolved)
                 {
-                    float p = poseInertia.MatchClipPhase(library, NikoClipId.Sprint, poseInertia.SnapshotQuats);
-                    strideClock.SyncStridesFrom(NikoGaitTier.Sprint, p);
+                    float p = poseInertia.MatchClipPhase(library, CharacterClipId.Sprint, poseInertia.SnapshotQuats);
+                    strideClock.SyncStridesFrom(LocomotionGaitTier.Sprint, p);
                 }
                 else if (state.GaitLevel >= 0.5f || state.SprintIntentActive)
                 {
-                    float p = poseInertia.MatchClipPhase(library, NikoClipId.Run, poseInertia.SnapshotQuats);
-                    strideClock.SyncStridesFrom(NikoGaitTier.Run, p);
+                    float p = poseInertia.MatchClipPhase(library, CharacterClipId.Run, poseInertia.SnapshotQuats);
+                    strideClock.SyncStridesFrom(LocomotionGaitTier.Run, p);
                 }
                 else if (hasMove)
                 {
-                    float p = poseInertia.MatchClipPhase(library, NikoClipId.Jog, poseInertia.SnapshotQuats);
-                    strideClock.SyncStridesFrom(NikoGaitTier.Jog, p);
+                    float p = poseInertia.MatchClipPhase(library, CharacterClipId.Jog, poseInertia.SnapshotQuats);
+                    strideClock.SyncStridesFrom(LocomotionGaitTier.Jog, p);
                 }
                 poseInertia.Play("roll-out", cfg.rollBlendOut);
             }

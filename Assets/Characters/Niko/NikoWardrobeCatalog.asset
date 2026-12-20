@@ -11,7 +11,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: c984cb4cb24817447bb7a739976456cf, type: 3}
   m_Name: NikoWardrobeCatalog
-  m_EditorClassIdentifier: Assembly-CSharp::Niko.Character.NikoWardrobeCatalog
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Character.CharacterWardrobeCatalog
   defaultTopId: adventurer-tunic
   defaultBottomId: explorer-shorts
   defaultShoesId: explorer-boots

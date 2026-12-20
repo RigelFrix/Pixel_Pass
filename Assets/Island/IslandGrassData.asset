@@ -11,7 +11,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: fb3439ea956fcc842b6d3c8f7656c16a, type: 3}
   m_Name: IslandGrassData
-  m_EditorClassIdentifier: Assembly-CSharp::Niko.Island.IslandGrassData
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.World.Island.IslandGrassData
   BoundsMinXZ: {x: -44, y: -44}
   Span: 88
   ChunkSize: 12

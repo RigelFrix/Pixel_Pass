@@ -12,43 +12,48 @@
 
 When starting the next session or switching machines, read:
 
-> Read `.agents/rules/core-memory.md`, `.agents/rules/anim-migration-memory.md`, `Docs/animation-direction.md`, and `Docs/session-handoff.md`. Open `Assets/Scenes/MovementGym.unity` (or `Assets/Scenes/Island.unity`), run EditMode tests (`PunchImpactVfxTests`, `ColossusBossTests`, `MangaMotionDeformTests`, `PerfectDodgeVfxTests`, `LocomotionSystemTests`, `CameraSystemTests`, `TestMissileDroneTests`), and continue from the active Nuke Punch hit-impact (`LMB` confirmed-hit test trigger, `M` cycles `AnimeVefectsHybrid` / `OriginalAnime` / `VefectsOverview`, `J` plain punch, `U` Tornado Kick) & the Boss's dedicated knockback directional motion blur + spiky streak character smear (`BossKnockback_SpikyStreakSmear.asset`).
+> Read `.agents/rules/core-memory.md`, `.agents/rules/anim-migration-memory.md`, `Docs/animation-direction.md`, and `Docs/session-handoff.md`. Open `Assets/Scenes/MovementGym.unity` (or `Assets/Scenes/Island.unity`), run EditMode tests (`MeleeImpactVfxTests`, `ColossusBossTests`, `MangaMotionDeformTests`, `PerfectDodgeVfxTests`, `LocomotionSystemTests`, `CameraSystemTests`, `TestMissileDroneTests`), and continue from the active confirmed-hit Nuke Punch VFX (`LMB` trigger, `M` cycles `AnimeVefectsHybrid` / `OriginalAnime` / `VefectsOverview`, `J` plain punch, `U` Tornado Kick), compact 3D impact-plane radial smoke wave + directional connecting line, continuous Boss crater with lifted 3D ground cube slabs along both sides (`HeavyGroundSkidVfx`), and dedicated knockback directional motion blur + spiky streak character smear (`Assets/Settings/VFX/KnockbackSmear_SpikyStreak.asset`).
 
 ---
 
 ## 2. Latest Local Update Summary (2026-12-20 — Where We Left Off)
 
-### A. Confirmed-Hit Nuke Punch & 3-Style Screen Impact System (`AfterRenderingPostProcessing + 1`, Single Feature)
+### A. Repository-Wide Ethereal Star Naming Convention & Reusability Refactor
+1. **Domain-Based Namespaces & Responsibility Naming:**
+   - Migrated all active scripts into domain-owned `EtherealStar.*` namespaces (`EtherealStar.Character`, `EtherealStar.Locomotion`, `EtherealStar.Combat`, `EtherealStar.Boss`, `EtherealStar.Vfx`, `EtherealStar.Lighting`, `EtherealStar.CameraRig`, `EtherealStar.ScreenImpact`, `EtherealStar.World.Island`, `EtherealStar.DevGym`, `EtherealStar.Diagnostics`).
+   - Renamed reusable classes, scripts, shaders, and shared ScriptableObjects away from character/boss-specific prefixes (`CharacterLocomotionController`, `CharacterAttackController`, `ProjectileCounterController`, `MeleeImpactVfxDriver`, `CombatImpactReleaseVfx`, `HeavyGroundSkidVfx`, `KnockbackSmearVfx`/`Preset`, `FootSkidMarkVfx`, `FootDustVfx`, `SprintWindTearVfx`, `CharacterMangaMotionDeformController`, `Stylized/Ground Gouge`, `Stylized/Knockback Spiky Smear`, `Stylized/Knockback Motion Blur`, `Stylized/Character Eyes`).
+   - Preserved entity identity strictly on entity-specific assets & unique mechanics (`Niko.prefab`, `NikoAnimationLibrary.asset`, `NikoWardrobeCatalog.asset`, `ColossusBoss*`, `RegentStrike`, `RegentRiftVisual`), and fixed `NikoJsonClipImporter` to write `Assets/Characters/Niko/NikoAnimationLibrary.asset` canonically.
+2. **True Reusability Decoupling & YAML/GUID Hygiene:**
+   - Decoupled reusable VFX and character systems from entity-specific controllers/configs via value structs (`HeavyGroundSkidSettings`, `KnockbackSmearSettings`) and `ICharacterGroundStateProvider`.
+   - Moved shared presets under `Assets/Settings/` (`Assets/Settings/Locomotion/DefaultCharacterLocomotionConfig.asset`, `Assets/Settings/VFX/KnockbackSmear_SpikyStreak.asset`) with `.meta` GUIDs preserved and scene/prefab `m_EditorClassIdentifier` entries updated cleanly.
+
+### B. Confirmed-Hit Nuke Punch, Sequence-Wide Directional Blur, Compact 3D Radial Smoke Wave & Connecting Line
 1. **3-Pass Single-Blit `ScreenImpactFilter.shader` + `ScreenImpactFrame.hlsl`** (`Assets/Scripts/ScreenImpact/`):
+   - **Cohesive Sequence-Wide Directional Blur:** Added 10-tap IGN-jittered punch-axis directional motion blur (`SiSampleDirectionalMotionBlur`) and 6-tap directional background streaks (`SiSampleDirectionalSceneStreak`) across Contact Snap → Impact Frames → Launch Release for all 3 modes (`AnimeVefectsHybrid`, `OriginalAnime`, `VefectsOverview`), exposed as `animeDirectionalBlurCohesion` on `ScreenImpactTintFlash` / `ScreenImpactDirector` / `ScreenImpactPreset` / `ScreenImpactPresetEditor` and tuned on all three `HitImpact_*.asset` presets.
    - **Unified Hybrid (`HitImpact_AnimeVefectsHybrid.asset`, active default in `MovementGym.unity` & `Island.unity`):**
-     - **Phase 1 (`0 → ~0.135`):** Directional wedge and crisp hollow jagged energy corona composite strictly **behind** Niko and the Boss (`bgOnly`) while Niko (sharp punching pose + contact-facing gold/ember rim) and the Boss (negative-film hit flash + Vefects radial streaks) stay unobstructed in front, anchored by a tight fist-sized pinpoint contact spark (`r = 0.012 → 0.032`), thin hollow shock ring, and translucent 4-way white cross flash (`beamAlong + beamCross`).
-     - **Beat 2A (`~0.135 → ~0.275`):** Vefects-readable warped color-inverted live 3D scene and color-inverted 3D characters (`SiInvertReadableCharacter`, tight recoil/kinetic UVs inside solid silhouettes) framed by Original Anime fracture lines and Vefects polar torn outer silhouette streaks with cyan tip glints.
-     - **Beat 2B (`~0.275 → ~0.445`, ~51 ms):** Brief stark high-contrast **Black & White** manga impact frame (`isBwBeat`, pure ink `#080A12` & pure paper `#FBFBFF`) with crisp 2-tone etched arena edges, 2-tone B&W cel lighting on Niko & Boss so poses stay readable, pure-white cracks/pin/rims, and bold B&W torn Vefects streaks.
-     - **Beat 3 (`~0.445 → 0.685+`):** Jagged pure-white shock-wipe tears open from the fist back to full-color 3D gameplay with lingering Vefects radial edge scratches and clean release.
-   - **Original Anime (`HitImpact_AnimePunch.asset`, `OriginalAnime`):** Pure Stage 6 Kinetic Ink Fracture preserved verbatim (`animeCharStreakWarp = 0`, `animeHybridSceneReadability = 0`).
-   - **Vefects Overview (`HitImpact_VefectsOverview.asset`, `VefectsOverview`):** Dedicated Stage 7 Pass 2 (`ScreenImpactVefectsOverview`) inspired by `Assets/Vefects/Easy Impact Frames/Demo/Scene/Vefects Easy Impact Frames Overview Scene.unity` (`Assets/Vefects/` left untouched).
-   - **Live Comparison & Input Routing (`NikoPunchImpactVfxDriver`):** `M` cycles live between `AnimeVefectsHybrid` → `OriginalAnime` → `VefectsOverview`; `testLmbAnimeImpactPunch` routes grounded `LMB` to `DekuSmashPunch` + active impact preset without triggering the 3-hit kick combo (`J` = plain punch, `U` = Tornado Kick; disabling toggle restores normal `LMB` kick combo).
-2. **Confirmed-Hit-Only Gating, Niko Post-Impact Fall & Coordinated 3D Impact VFX:**
-   - `NikoAttackController.OnAttackConfirmedHit` / `OnAttackMissed` + `CombatImpactTargetResolver` + `CombatImpactContract` (`ICombatImpactReceiver`, `ConfirmedCombatHit`, `CombatImpactDummyResponder` on `TrainingDummy_Hub`) guarantee missed punches never trigger Screen Impact, radial waves, wind, or stagger.
-   - On confirmed hit, Niko holds briefly near impact (`f48..f56`) → transitions into a controlled downward fall → stationary `HardLand` collapse rather than rolling forward.
-   - Coordinated world-space VFX staggered cleanly behind the Screen Impact peak: contact-centered open radial smoke burst (`PunchImpactReleaseVfx` / `Stylized/Impact Smoke Burst`), slow circular radial pressure wave (`Stylized/Impact Ring` Mode 1, `0.68s`), and 12-slot bilateral 3D pressure wind (`CombatRadialWindVfx` / `Stylized/Radial Pressure Ribbon`: forward boss barrier/peel ribbons + rear behind-Niko backblast ribbons).
+     - **Phase 1 (`0 → ~0.135`):** Behind-character directional wedge & hollow jagged corona (`bgOnly`), sharp unobstructed Niko & Boss silhouettes, pinpoint fist contact spark, and translucent 4-way white cross flash.
+     - **Beat 2A (`~0.135 → ~0.275`):** Vefects-readable warped color-inverted live 3D scene & characters (`SiInvertReadableCharacter`) framed by fracture lines and polar torn streaks with cyan tips.
+     - **Beat 2B (`~0.275 → ~0.445`):** Brief stark high-contrast Black & White manga impact frame (`isBwBeat`) with 2-tone cel lighting so character poses stay readable.
+     - **Beat 3 (`~0.445 → 0.685+`):** Jagged white shock-wipe back to gameplay with directional motion blur handoff into the Boss's knockback (`1.22× → 1.0×` early-launch boost in `KnockbackSmearVfx`).
+   - **Live Mode Cycling & Input Routing (`MeleeImpactVfxDriver`):** `M` cycles `AnimeVefectsHybrid` → `OriginalAnime` → `VefectsOverview`; `testLmbAnimeImpactPunch` routes grounded `LMB` to `DekuSmashPunch` + active impact preset without activating the 3-hit kick combo (`J` = plain punch, `U` = Tornado Kick).
+2. **Restrained Impact Smoke, Compact 3D Calligraphic Radial Wave & Directional Connecting Line (`CombatImpactReleaseVfx`, `StylizedImpactSmokeBurst.shader`, `StylizedImpactRing.shader`, `MeleeImpactVfxDriver`):**
+   - Restored `Stylized/Impact Smoke Burst` to its restrained contact-centered smoke appearance (removed excessive dark/heavy smoke plumes).
+   - Replaced flat billboarded radial wave with **`Stylized/Impact Ring` Mode 2**: a compact, crisp calligraphic pure-white 3D radial smoke wave rendered on a **48×16 curved 3D shell mesh** (volumetric thickness from any camera angle), oriented strictly to the **world-space hit-impact contact plane** via `ComputeImpactWavePlaneNormal` (`radialWaveStartRadius = 0.42`, `radialWaveEndRadius = 2.45`, `radialWaveDuration = 0.58`, synced in `MovementGym.unity` & `Island.unity`).
+   - Added **`Stylized/Impact Ring` Mode 3 (`enableImpactConnectingLine = true`)**: a crisp, tapering pure-white/ice-blue directional connecting beam linking the exact hit contact location directly to the launched target's live travel position.
+   - Strict confirmed-hit-only gating preserved via `CharacterAttackController.OnAttackConfirmedHit` / `OnAttackMissed` (missed punches never trigger Screen Impact, radial wave, connecting line, wind, or boss stagger).
 
-### B. Colossus Boss Heavy Stagger Override, Giant Knockback, Ground Gouges, Directional Motion Blur & Dedicated Spiky Streak Smear
-1. **Heavy Stagger Override & Giant Knockback (`ColossusBossController`, `ColossusBossAnimator`, `ColossusBossConfig`, `DefaultColossusBossConfig.asset`):**
-   - Confirmed Nuke Punch (`ForceHeavyStaggerOverride`) decisively interrupts idle, pursuit, or active swings into a frame-0 backward shock stagger (`allowHeavyStaggerInterruptDuringSwing = true`, `impactPushbackDistance = 8.2m`, `impactPushbackDecay = 2.65`, `staggerDuration = 1.75s`) while preserving AI recovery afterward.
-   - `BossGroundSkidVfx` (`Stylized/Boss Ground Gouge`) carves twin terrain trenches along both sliding feet and launches up to 48 ballistic chiseled rocks + low skid dust coupled to live knockback speed.
-2. **Dedicated Boss Knockback Spiky Streak Character Smear + One-Sided Directional Motion Blur (`BossKnockbackSmearVfx`, `BossKnockbackSmearPreset`, `BossKnockback_SpikyStreakSmear.asset`, `Stylized/Boss Knockback Motion Blur`, `Stylized/Boss Knockback Speedline Smear`):**
-   - Permanently saved & dedicated as `Assets/Characters/Boss/BossKnockback_SpikyStreakSmear.asset` wired onto `DefaultColossusBossConfig.asset` (reusable across future heavy bosses/enemies; zero draw calls & zero GC at rest; ~0.25–0.50 ms/frame total active across both passes on the Boss's `12,461` verts / `22` bones).
-   - **Pass A — One-Sided Directional Motion Blur (`Stylized/Boss Knockback Motion Blur`, `Queue = Transparent+4`):** Reuses `_SmearCurrBoneTex` and `annotatedSkinnedMesh` with zero extra CPU bone work; stays off during frame-0 hitstop so Screen Impact silhouettes stay crisp, then gathers 10 IGN-jittered bilinear taps from URP's `_CameraOpaqueTexture` along `+knockbackDir` so the Boss's cel-shaded armor, rims, outlines, and camera-plane-projected trailing skirt (`wakePerp`) smear back toward `-knockbackDir` (where the knockback came from) while keeping the leading silhouette crisp. Protected by ortho+perspective `_CameraDepthTexture` rejection (zero ground/sky/Niko bleed) and URP user stencil bit 3 (`Ref 8`, zero limb-overlap overdraw).
-   - **Pass B — Spiky Streak Character Smear (`Stylized/Boss Knockback Speedline Smear`, `Queue = Transparent+5`):** Single-pass anchored GPU-skinned character smear (`ZTest LEqual`, zero detached afterimage slices, zero separate speedline quads) borrowing `StylizedSkinnedSmear`'s 4×80 `Curr/Mid/Lag` Quadratic-Bezier bone-matrix skinning, ridged 3D multifractal spike deformation (`noiseScale=9.2`, `noisePower=2.85`, `stretch=1.48`), 3-layer `max()` spiky streak carving (65–75% open gaps), 22 fps stepped sakuga jitter, cel-matched `_BaseMap` Boss colors, charcoal ink edges, and 360° camera-facing interior protection.
+### C. Colossus Boss Heavy Stagger, Continuous Ground Crater with Lifted 3D Ground Cube Slabs, & Dedicated Knockback Smear
+1. **Continuous Ground Crater/Furrow + Procedural Opaque 3D Lifted-Ground Cube Models (`HeavyGroundSkidVfx`, `StylizedGroundGouge.shader`, `ColossusBossConfig`, `DefaultColossusBossConfig.asset`):**
+   - Replaced separate per-foot flat ribbons with **ONE continuous stance-wide excavated ground crater/furrow** (`Stylized/Ground Gouge`, `skidMarkWidth = 1.55` scaling automatically with Boss scale to `~2.4–2.9 m`, dark churned center bed, lengthwise drag scrape grooves, fracture cracks, and jagged rim).
+   - **Procedural Lifted-Ground Cube Models (`MaxLiftedCubes = 96`, 3 crisp flat-shaded 24-vertex planar cube/slab variants, zero per-frame GC):** Rendered opaque with `Stylized/World Toon Lit` (`_UseVertexColor = 1`, `ShadowCastingMode.On`, `receiveShadows = true`, full `DepthNormals` for PixelPass outlines) so top faces read as the lifted floor surface (auto-adapting tint via `SampleGroundSurfaceTint` for MovementGym concrete or Island grass) and vertical faces read as darker torn cross-section stone/soil.
+   - Erupts tilted outward (`25°–46°`) along **both left and right crater sides**, around the initial crater origin, and along a curved front braking rim with a snappy pop-up burst (`0.085–0.135s`), holds solid in world space (`3.4s`), and smoothly sinks back down into the ground on fade (`2.0s`, zero ghost fade). Paired with up to 48 ballistic lifting rock shards and low ground dust.
+2. **Heavy Stagger Override, Dedicated Spiky Streak Smear & One-Sided Directional Motion Blur (`ColossusBossController`, `KnockbackSmearVfx`, `Assets/Settings/VFX/KnockbackSmear_SpikyStreak.asset`):**
+   - Confirmed Nuke Punch (`ForceHeavyStaggerOverride`) decisively interrupts idle, pursuit, or active swings into a frame-0 backward shock stagger (`impactPushbackDistance = 8.2m`, `staggerDuration = 1.75s`) while preserving AI recovery.
+   - Dedicated `KnockbackSmear_SpikyStreak.asset` wired onto `DefaultColossusBossConfig.asset` drives Pass A (`Stylized/Knockback Motion Blur`, 10-tap IGN `_CameraOpaqueTexture` one-sided directional motion blur with depth rejection + URP stencil bit 3 + `1.22×` early-launch boost) and Pass B (`Stylized/Knockback Spiky Smear`, anchored GPU-skinned ridged 3D FBM spiky streaks + 22 fps sakuga jitter).
 
-### C. Perfect Dodge VFX Refinements & Opt-In Manga Motion Deformation
-1. **Perfect Dodge VFX (`PerfectDodgeVfxDirector`, `StylizedWindRibbons`, `NikoSkidFootTrailVfx`):**
-   - Removed Perfect Dodge shockwave modules (`PerfectDodgeSmokeBurstModule.cs` & `StylizedPerfectDodgeSmoke.shader` deleted).
-   - Restricted progressive world-space silhouette wind lines (`StylizedWindRibbons`) strictly to aerial dodges (fixed mid-air Perfect Dodge recognition; never fires on grounded dodges).
-   - Refined `NikoSkidFootTrailVfx` / `StylizedGroundSkidMark.shader` to subtle, readable human-shoe-scale friction scuffs with per-foot contact width/opacity variation.
-2. **Opt-In Colorized Manga Motion Deformation (`NikoMangaMotionDeformController`, `MangaMotionDeformConfig`, `MangaContourEchoRenderer`, `StylizedMangaMotionDeform.hlsl`, `StylizedMangaContourEcho.shader`):**
-   - Strictly opt-in (`allowAutoLocomotionTriggers = false`); currently enabled exclusively during Niko's projectile counterattack spin-and-swing (`NikoPerfectCounterController.IsSpinning`), tapering smoothly before release.
+### D. Perfect Dodge VFX & Opt-In Counter-Spin Manga Deformation
+- Perfect Dodge shockwaves remain removed; `StylizedWindRibbons` remains strictly aerial-dodge-only; `FootSkidMarkVfx` retains subtle human-shoe friction scuffs.
+- `CharacterMangaMotionDeformController` remains strictly opt-in (`allowAutoLocomotionTriggers = false`), active exclusively during `ProjectileCounterController.IsSpinning`.
 
 ---
 
@@ -56,26 +61,23 @@ When starting the next session or switching machines, read:
 
 ### Already Verified (Passed)
 - **`powershell -ExecutionPolicy Bypass -File Tools\compile-check.ps1`:**
-  - `Assembly-CSharp-check OK` (**123 files**, 0 errors, 0 warnings across touched files)
+  - `Assembly-CSharp-check OK` (**124 files**, 0 errors, 0 new warnings)
   - `Assembly-CSharp-Editor-check OK` (**32 files**, 0 errors)
 - **HLSL (`d3dcompiler_47.dll`, `-O3`, 512 KB stack):**
-  - `StylizedBossKnockbackMotionBlur.shader`: `VertBlur [vs_4_0]` (`8.7 KB`), `FragBlur [ps_4_0]` (`14.9 KB`) — `hr=0x00000000`, `0` warnings.
-  - `StylizedBossKnockbackSmear.shader`: `VertSkinned [vs_4_0]` (`30.5 KB`), `FragSkinned [ps_4_0]` (`22.7 KB`) — `hr=0x00000000`, `0` warnings.
-  - `ScreenImpactFilter.shader` / `ScreenImpactFrame.hlsl`: `Pass0_Filter [ps_4_0]` (`63.6 KB`), `Pass1_ProceduralAnime [ps_5_0]` (`114.3 KB`), `Pass2_VefectsOverview [ps_5_0]` (`47.8 KB`) — all `hr=0x00000000`, `0` warnings.
-  - `StylizedCharacterDodgeSmear.shader`: `vert [vs_4_0]` (`4.7 KB`), `frag [ps_4_0]` (`12.6 KB`) — `hr=0x00000000`, `0` warnings.
-  - `StylizedDodgeSpeedLine.shader`: `vert [vs_4_0]` (`0.9 KB`), `frag [ps_4_0]` (`9.3 KB`) — `hr=0x00000000`, `0` warnings.
-- **`Assets/Vefects/` hygiene:** Completely untouched (`git status -s Assets/Vefects` empty).
-- **Unit tests expanded:** `PunchImpactVfxTests.cs`, `ColossusBossTests.cs` (preset asset wiring + spiky smear + directional motion blur launch/taper/reset), `MangaMotionDeformTests.cs`, and `PerfectDodgeVfxTests.cs`.
+  - `StylizedGroundGouge.shader`: `vert [vs_4_0]` (`1.5 KB`), `frag [ps_4_0]` (`9.3 KB`) — `hr=0x00000000`, `0` warnings.
+  - `StylizedImpactRing.shader` (Modes 0–3), `StylizedImpactSmokeBurst.shader`, `StylizedKnockbackSmear.shader`, `StylizedKnockbackMotionBlur.shader`, `ScreenImpactFilter.shader` / `ScreenImpactFrame.hlsl` — all `hr=0x00000000`, `0` warnings.
+- **`Assets/Vefects/` hygiene:** Untouched (`git status -s Assets/Vefects` empty).
+- **Unit tests updated & expanded:** `ColossusBossTests.cs` (unified single crater strip, both-side lifted 3D ground cubes, height/width bounds, clean sink & expiry + dedicated `HeavyGroundSkidVfx` standalone test), `MeleeImpactVfxTests.cs` (compact 3D radial wave, world-space impact-plane orientation, connecting line, sequence-wide directional blur cohesion), `MangaMotionDeformTests.cs`, `PerfectDodgeVfxTests.cs`.
 
 ### Pending in Unity Editor (First Check for Next Session)
-1. Open **Window → General → Test Runner → EditMode** and run `PunchImpactVfxTests`, `ColossusBossTests`, `MangaMotionDeformTests`, `PerfectDodgeVfxTests`, `LocomotionSystemTests`, `CameraSystemTests`, and `TestMissileDroneTests`.
+1. Open **Window → General → Test Runner → EditMode** and run `MeleeImpactVfxTests`, `ColossusBossTests`, `MangaMotionDeformTests`, `PerfectDodgeVfxTests`, `LocomotionSystemTests`, `CameraSystemTests`, and `TestMissileDroneTests`.
 2. Play Mode visual pass in `Assets/Scenes/MovementGym.unity` & `Assets/Scenes/Island.unity`:
-   - Land locked-on and unlocked Nuke Punches (**LMB**) on `ColossusBoss` and `TrainingDummy_Hub` (compare `AnimeVefectsHybrid` / `OriginalAnime` / `VefectsOverview` live with **`M`**, and plain punch on **`J`**).
-   - Inspect Phase 1 behind-character burst + pinpoint fist spark, Beat 2A inverted readability, Beat 2B brief stark B&W punch, and the Boss's one-sided directional knockback motion blur + dedicated spiky streak character smear (`BossKnockback_SpikyStreakSmear.asset`) from multiple camera angles.
+   - Land locked-on and unlocked Nuke Punches (**LMB**) on `ColossusBoss` and `TrainingDummy_Hub` (`M` cycles `AnimeVefectsHybrid` / `OriginalAnime` / `VefectsOverview`, `J` plain punch).
+   - Evaluate the continuous ground crater bed + lifted 3D ground cube slabs erupting on both sides (`skidMarkWidth`, `skidBermHeight`, cube tilt/spacing/pop-up speed), the compact 3D impact-plane radial smoke wave + connecting line, and the sequence-wide directional blur handoff into the Boss's knockback.
 
 ---
 
 ## 4. Next Milestones (Where to Pick Up)
-1. **Hit-Impact & Knockback Visual Polish:** Tune Hybrid timing/contrast (`HitImpact_AnimeVefectsHybrid.asset`) and Boss directional motion blur / spiky smear parameters (`BossKnockback_SpikyStreakSmear.asset`) from Play Mode eye-checks, and optionally reuse `BossKnockbackSmearPreset` + `BossKnockbackSmearVfx` on future heavy enemies/bosses.
+1. **Hit-Impact & Ground Destruction Visual Polish:** Tune lifted ground cube slab dimensions/density/tilt (`HeavyGroundSkidVfx` / `DefaultColossusBossConfig.asset`), compact 3D radial wave & connecting line balance (`MeleeImpactVfxDriver`), and Hybrid impact timing (`HitImpact_AnimeVefectsHybrid.asset`) from Play Mode eye-checks.
 2. **Player Combat & Weapons:** Import remaining `punch*` clips, Xiphos + Longsword grips, arm/blade smear, `CameraImpulseFeedback.AddShake`, and wire player attack damage/HP reactions into `ColossusBossController`.
-3. **Wardrobe UI & Audio Polish:** Runtime uGUI wardrobe switcher on `NikoWardrobe`, footsteps/skid scrape SFX, shockwave/wind ambience, and combat impact SFX.
+3. **Wardrobe UI & Audio Polish:** Runtime uGUI wardrobe switcher on `CharacterWardrobe`, footsteps/crater-rupture SFX, shockwave/wind ambience, and combat impact SFX.

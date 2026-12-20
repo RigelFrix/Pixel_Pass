@@ -1,14 +1,14 @@
-using Stylized.Lighting;
+using EtherealStar.Lighting;
 using UnityEngine;
 
-namespace Niko.Island
+namespace EtherealStar.World.Island
 {
     /// <summary>
     /// Exact 1:1 port of RigelFrix.github.io's 140 drifting golden pollen motes (world-stops.js:706-734).
     /// Drawn in a single GPU-instanced DrawMeshInstanced batch with zero per-frame heap allocations.
     /// </summary>
     [DisallowMultipleComponent]
-    [AddComponentMenu("Niko/Island/Island Pollen Motes")]
+    [AddComponentMenu("Ethereal Star/Island/Island Pollen Motes")]
     public sealed class IslandPollenMotes : MonoBehaviour
     {
         private static readonly int InstanceColorId = Shader.PropertyToID("_InstanceColor");

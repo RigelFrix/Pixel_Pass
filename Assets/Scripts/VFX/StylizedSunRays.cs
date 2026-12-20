@@ -1,8 +1,8 @@
-using Stylized.Lighting;
+using EtherealStar.Lighting;
 using UnityEngine;
 using UnityEngine.Rendering;
 
-namespace Stylized.Vfx
+namespace EtherealStar.Vfx
 {
     /// <summary>
     /// Volumetric screen-blended sun god-rays & sunlit air slices migrated 1:1 from
@@ -13,7 +13,7 @@ namespace Stylized.Vfx
     /// Zero draw calls at night, during heavy overcast/storm, or when Rays + Air Haze are off.
     /// </summary>
     [DisallowMultipleComponent]
-    [AddComponentMenu("Stylized/Volumetric Sun Rays")]
+    [AddComponentMenu("Ethereal Star/VFX/Volumetric Sun Rays")]
     public sealed class StylizedSunRays : MonoBehaviour
     {
         private const int SliceCount = 8;

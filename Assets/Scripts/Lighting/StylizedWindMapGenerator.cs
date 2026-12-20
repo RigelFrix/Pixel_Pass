@@ -1,6 +1,6 @@
 using UnityEngine;
 
-namespace Stylized.Lighting
+namespace EtherealStar.Lighting
 {
     /// <summary>
     /// Generates and caches a single seamless, tileable 256x256 linear wind-wave field texture

@@ -50,7 +50,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: c31a3c01a2e665449a92e72c59efd160, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::Stylized.Lighting.StylizedSceneLighting
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Lighting.StylizedSceneLighting
   preset: {fileID: 11400000, guid: eef2cac0b9a2aba4c94e4f139a41b49d, type: 2}
   timeOfDay: 9.5
   weather: 0
@@ -81,7 +81,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: f037f56896db92145a4e2d75c42ef1e0, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::Stylized.Vfx.StylizedWindRibbons
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Vfx.StylizedWindRibbons
   enableRibbons: 1
   ribbonCount: 6
   ribbonMaterial: {fileID: 0}
@@ -107,7 +107,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 298d4bbd1df407d4bb59a5feaa4c8894, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::Stylized.Vfx.StylizedRainSystem
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Vfx.StylizedRainSystem
   enableRain: 1
   maxDrops: 1600
   maxSplashes: 72
@@ -135,7 +135,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: c8e00f76d76467f4599806ab6be4b338, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::Stylized.Vfx.StylizedSunRays
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Vfx.StylizedSunRays
   enableSunRays: 1
   raysMaterial: {fileID: 0}
   volumeAirBase: 0.035
@@ -154,7 +154,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 2fc943f974ccb0c4aa7f820e2ca392ff, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::Stylized.Lighting.StylizedWeatherTesterHud
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Lighting.StylizedWeatherTesterHud
   sceneLighting: {fileID: 0}
   showHud: 1
   startExpanded: 0

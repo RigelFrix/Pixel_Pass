@@ -1,7 +1,8 @@
-using Niko.Character;
+using EtherealStar.Character;
 using UnityEngine;
+using EtherealStar.Diagnostics;
 
-namespace Niko.Locomotion
+namespace EtherealStar.Locomotion
 {
     /// <summary>
     /// Single-clock authored 180-degree stagger turn controller (loco/move-turn180.js).
@@ -10,19 +11,19 @@ namespace Niko.Locomotion
     /// </summary>
     public sealed class MoveTurn180Controller
     {
-        private readonly NikoLocoState state;
-        private readonly NikoLocoConfig cfg;
-        private readonly NikoAnimationLibrary library;
+        private readonly CharacterLocomotionState state;
+        private readonly CharacterLocomotionConfig cfg;
+        private readonly CharacterAnimationLibrary library;
         private readonly PoseInertiaBridge poseInertia;
-        private readonly NikoStrideClock strideClock;
+        private readonly CharacterStrideClock strideClock;
         private readonly MoveDirectionClassifier direction;
 
         public MoveTurn180Controller(
-            NikoLocoState locoState,
-            NikoLocoConfig config,
-            NikoAnimationLibrary animLibrary,
+            CharacterLocomotionState locoState,
+            CharacterLocomotionConfig config,
+            CharacterAnimationLibrary animLibrary,
             PoseInertiaBridge inertia,
-            NikoStrideClock clock,
+            CharacterStrideClock clock,
             MoveDirectionClassifier dirClassifier)
         {
             state = locoState;
@@ -33,9 +34,9 @@ namespace Niko.Locomotion
             direction = dirClassifier;
         }
 
-        public float SampleYaw(float norm) => NikoAnimationLibrary.SampleCurve(library.turn180YawCurve, norm, norm);
+        public float SampleYaw(float norm) => CharacterAnimationLibrary.SampleCurve(library.turn180YawCurve, norm, norm);
 
-        public Vector2 SampleRoot(float norm) => NikoAnimationLibrary.SampleRoot2D(library.turn180Root, norm);
+        public Vector2 SampleRoot(float norm) => CharacterAnimationLibrary.SampleRoot2D(library.turn180Root, norm);
 
         public float AuthoredSpeed(int frameA, int frameB)
         {
@@ -84,7 +85,7 @@ namespace Niko.Locomotion
             if (state.Stopping && !intent.CommitLive) return "blocked";
             if (!state.WasMoving && !intent.CommitLive) return "not-moving";
 
-            if (intent.Kind != NikoDirectionKind.Direct180)
+            if (intent.Kind != MoveDirectionKind.Direct180)
             {
                 return intent.ArcActive ? "gradual-arc" : "not-reverse";
             }
@@ -113,7 +114,7 @@ namespace Niko.Locomotion
         {
             if (!state.Turning180) return;
 
-            float endYaw = NikoLocoState.WrapYawRad(state.Turn180StartYawRad + state.Turn180YawDeltaRad);
+            float endYaw = CharacterLocomotionState.WrapYawRad(state.Turn180StartYawRad + state.Turn180YawDeltaRad);
             state.YawRad = endYaw;
             if (root != null) root.rotation = Quaternion.Euler(0f, endYaw * Mathf.Rad2Deg, 0f);
             state.MoveDir = new Vector3(Mathf.Sin(endYaw), 0f, Mathf.Cos(endYaw));
@@ -137,7 +138,7 @@ namespace Niko.Locomotion
                     state.GaitEvolved = true;
                     state.EvolvedGraceT = 0.22f;
                     state.GaitLevel = 2f;
-                    state.GaitTier = NikoGaitTier.Sprint;
+                    state.GaitTier = LocomotionGaitTier.Sprint;
                     state.GaitSprint = true;
                     state.GaitMix = 1f;
                     state.RunEvolveT = cfg.sprintEvolveTime;
@@ -147,9 +148,9 @@ namespace Niko.Locomotion
             direction.SyncTravel(state.MoveDir);
         }
 
-        public void Start(NikoRigController rig, Transform root, in DirectionEvalResult intent)
+        public void Start(CharacterRigController rig, Transform root, in DirectionEvalResult intent)
         {
-            float clipDur = library.GetDuration(NikoClipId.Turn180, 0.6667f);
+            float clipDur = library.GetDuration(CharacterClipId.Turn180, 0.6667f);
             Vector3 face = intent.RefDir.sqrMagnitude > 0.001f ? intent.RefDir : direction.GetReferenceDir();
 
             state.Turn180StartDir = new Vector3(face.x, 0f, face.z).normalized;
@@ -231,14 +232,14 @@ namespace Niko.Locomotion
             float apexNorm = library.turn180ApexFrame / (float)Mathf.Max(1, library.turn180LastFrame);
             state.MoveDir = turnNorm < apexNorm ? dir : state.Turn180TargetDir;
 
-            float yaw = NikoLocoState.WrapYawRad(state.Turn180StartYawRad + state.Turn180YawDeltaRad * SampleYaw(turnNorm));
+            float yaw = CharacterLocomotionState.WrapYawRad(state.Turn180StartYawRad + state.Turn180YawDeltaRad * SampleYaw(turnNorm));
             state.YawRad = yaw;
             if (root != null) root.rotation = Quaternion.Euler(0f, yaw * Mathf.Rad2Deg, 0f);
 
             state.Sprint = Mathf.Clamp01((state.SpeedMeter - cfg.jogSpeed) / Mathf.Max(0.001f, cfg.sprintSpeed - cfg.jogSpeed));
             state.SprintMul = Mathf.Max(1f, state.SpeedMeter / cfg.jogSpeed);
             state.WasSprinting = state.Turn180FromEvolved && state.SpeedMeter >= cfg.stopThreshold;
-            state.Pace = NikoLocoState.Damp(state.Pace, 1f, 12f, dt);
+            state.Pace = CharacterLocomotionState.Damp(state.Pace, 1f, 12f, dt);
 
             if (state.Turn180Timer < turnDur)
             {
@@ -247,7 +248,7 @@ namespace Niko.Locomotion
             }
 
             // Exact handoff at norm = 1.0
-            float endYaw = NikoLocoState.WrapYawRad(state.Turn180StartYawRad + state.Turn180YawDeltaRad);
+            float endYaw = CharacterLocomotionState.WrapYawRad(state.Turn180StartYawRad + state.Turn180YawDeltaRad);
             bool shiftActive = isSprint || state.SprintIntentActive;
             state.Turning180 = false;
             state.MoveDir = state.Turn180TargetDir;
@@ -271,7 +272,7 @@ namespace Niko.Locomotion
                     state.GaitEvolved = true;
                     state.EvolvedGraceT = 0.22f;
                     state.GaitLevel = 2f;
-                    state.GaitTier = NikoGaitTier.Sprint;
+                    state.GaitTier = LocomotionGaitTier.Sprint;
                     state.GaitSprint = true;
                     state.GaitMix = 1f;
                     state.RunEvolveT = cfg.sprintEvolveTime;
@@ -282,7 +283,7 @@ namespace Niko.Locomotion
                     state.GaitEvolved = false;
                     state.EvolvedGraceT = 0f;
                     state.GaitLevel = 1f;
-                    state.GaitTier = NikoGaitTier.Run;
+                    state.GaitTier = LocomotionGaitTier.Run;
                     state.GaitSprint = false;
                     state.GaitMix = 0.5f;
                 }
@@ -294,7 +295,7 @@ namespace Niko.Locomotion
                 state.GaitEvolved = false;
                 state.EvolvedGraceT = 0f;
                 state.GaitLevel = 0f;
-                state.GaitTier = NikoGaitTier.Jog;
+                state.GaitTier = LocomotionGaitTier.Jog;
                 state.GaitSprint = false;
                 state.GaitMix = 0f;
                 state.RunEvolveT = 0f;
@@ -302,14 +303,14 @@ namespace Niko.Locomotion
 
             direction.SyncTravel(state.MoveDir);
 
-            if (poseInertia.CaptureClipEnd(library, NikoClipId.Turn180))
+            if (poseInertia.CaptureClipEnd(library, CharacterClipId.Turn180))
             {
-                NikoGaitTier exitTier = state.GaitEvolved
-                    ? NikoGaitTier.Sprint
-                    : (shiftActive ? NikoGaitTier.Run : NikoGaitTier.Jog);
-                NikoClipId exitClip = exitTier == NikoGaitTier.Sprint
-                    ? NikoClipId.Sprint
-                    : (exitTier == NikoGaitTier.Run ? NikoClipId.Run : NikoClipId.Jog);
+                LocomotionGaitTier exitTier = state.GaitEvolved
+                    ? LocomotionGaitTier.Sprint
+                    : (shiftActive ? LocomotionGaitTier.Run : LocomotionGaitTier.Jog);
+                CharacterClipId exitClip = exitTier == LocomotionGaitTier.Sprint
+                    ? CharacterClipId.Sprint
+                    : (exitTier == LocomotionGaitTier.Run ? CharacterClipId.Run : CharacterClipId.Jog);
                 float phase = poseInertia.MatchClipPhase(library, exitClip, poseInertia.SnapshotQuats);
                 strideClock.SyncStridesFrom(exitTier, phase);
                 state.Turn180SprintPhase = state.SprintAnimPhase;

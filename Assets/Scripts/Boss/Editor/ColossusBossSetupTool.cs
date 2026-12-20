@@ -1,12 +1,14 @@
 using System.IO;
-using Stylized.Vfx;
+using EtherealStar.Vfx;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.SceneManagement;
+using EtherealStar.CameraRig;
+using EtherealStar.Diagnostics;
 
-namespace Niko.Boss.Editor
+namespace EtherealStar.Boss.Editor
 {
     /// <summary>
     /// Ensures AshenRegent.fbx and AshenRegent.png import cleanly with Generic skeleton,
@@ -248,7 +250,7 @@ namespace Niko.Boss.Editor
             return false;
         }
 
-        [MenuItem("Tools/RigelFrix/Build Colossus Boss Prefab & Wire Active Scene")]
+        [MenuItem("Tools/Ethereal Star/Build Colossus Boss Prefab & Wire Active Scene")]
         public static void BuildAndWireBossMenu()
         {
             BuildBossAssetsAndPrefab();

@@ -1,11 +1,12 @@
 using System.Collections.Generic;
-using Niko.Character;
-using Niko.Locomotion;
+using EtherealStar.Character;
+using EtherealStar.Locomotion;
 using NUnit.Framework;
-using Stylized.Vfx;
+using EtherealStar.Vfx;
 using UnityEngine;
+using EtherealStar.CameraRig;
 
-namespace Stylized.Vfx.Tests
+namespace EtherealStar.Vfx.Tests
 {
     public sealed class PerfectDodgeVfxTests
     {
@@ -66,8 +67,8 @@ namespace Stylized.Vfx.Tests
         [Test]
         public void OrdinaryDodgesNeverTriggerVfx_WhileDirectionalAndNonDirectionalPerfectDodgesDispatchCorrectly()
         {
-            NikoLocoConfig cfg = ScriptableObject.CreateInstance<NikoLocoConfig>();
-            NikoAnimationLibrary lib = ScriptableObject.CreateInstance<NikoAnimationLibrary>();
+            CharacterLocomotionConfig cfg = ScriptableObject.CreateInstance<CharacterLocomotionConfig>();
+            CharacterAnimationLibrary lib = ScriptableObject.CreateInstance<CharacterAnimationLibrary>();
             PerfectDodgeVfxConfig vfxCfg = ScriptableObject.CreateInstance<PerfectDodgeVfxConfig>();
             AnimationClip rollClip = new() { name = "Niko_Roll" };
             AnimationClip corkClip = new() { name = "Niko_DodgeStepFwdDiag" };
@@ -120,9 +121,9 @@ namespace Stylized.Vfx.Tests
                 SpyVfxModule spy = new();
                 director.RegisterModule(spy);
 
-                NikoLocoState state = new() { LockTargetActive = true, LockTargetPos = new Vector3(0f, 1.5f, 6f) };
+                CharacterLocomotionState state = new() { LockTargetActive = true, LockTargetPos = new Vector3(0f, 1.5f, 6f) };
                 PoseInertiaBridge inertia = new();
-                NikoStrideClock clock = new(inertia, state, lib);
+                CharacterStrideClock clock = new(inertia, state, lib);
                 MoveDirectionClassifier dir = new(state, cfg, inertia);
                 MoveStopController stop = new(state, cfg, lib, inertia, clock);
                 MoveTurn180Controller turn = new(state, cfg, lib, inertia, clock, dir);
@@ -135,20 +136,20 @@ namespace Stylized.Vfx.Tests
 
                 // Verification 1: Ordinary non-perfect dodges (DodgeRoll, CenterBlock, HandstandDive) -> ZERO VFX!
                 Assert.IsTrue(dodge.Request(null, rootGo.transform, focus, Vector3.right, hasLockTarget: false, threat, null, null));
-                Assert.AreEqual(NikoDodgeMode.DodgeRoll, state.DodgeMode);
+                Assert.AreEqual(DodgeMode.DodgeRoll, state.DodgeMode);
                 Assert.AreEqual(0, director.ActiveAfterimageCount, "Ordinary DodgeRoll must not spawn an afterimage.");
                 Assert.AreEqual(0, director.ActiveCharacterSmearCount, "Ordinary DodgeRoll must not spawn character smear.");
                 Assert.AreEqual(0, director.ActiveSpeedLineBurstCount, "Ordinary DodgeRoll must not spawn speed lines.");
                 dodge.Cancel();
 
                 Assert.IsTrue(dodge.Request(null, rootGo.transform, focus, Vector3.zero, hasLockTarget: true, threat, null, null));
-                Assert.AreEqual(NikoDodgeMode.CenterBlock, state.DodgeMode);
+                Assert.AreEqual(DodgeMode.CenterBlock, state.DodgeMode);
                 Assert.AreEqual(0, director.ActiveAfterimageCount, "CenterBlock must not spawn Perfect Dodge VFX.");
                 dodge.Cancel();
 
                 state.OpenPerfectDodgeFollowUp(1.45f);
                 Assert.IsTrue(dodge.Request(null, rootGo.transform, focus, Vector3.left, hasLockTarget: true, threat, null, null));
-                Assert.AreEqual(NikoDodgeMode.PerfectMacaco, state.DodgeMode);
+                Assert.AreEqual(DodgeMode.PerfectMacaco, state.DodgeMode);
                 Assert.AreEqual(0, director.ActiveAfterimageCount, "Outside-threat Handstand Dive must not spawn Perfect Dodge VFX.");
                 dodge.Cancel();
                 state.PerfectDodgeFollowUpT = 0f;
@@ -275,8 +276,8 @@ namespace Stylized.Vfx.Tests
             Assert.IsTrue(PerfectDodgeAfterimageModule.ShouldIncludeRenderer("Niko_Body", "Stylized/Character Lit"));
             Assert.IsTrue(PerfectDodgeAfterimageModule.ShouldIncludeRenderer("Niko_Hair", "Stylized/Character Lit"));
             Assert.IsFalse(PerfectDodgeAfterimageModule.ShouldIncludeRenderer("ContactShadowDisc", "Stylized/Contact Shadow"));
-            Assert.IsFalse(PerfectDodgeAfterimageModule.ShouldIncludeRenderer("Niko_Eye_L", "Stylized/Niko Eyes"));
-            Assert.IsFalse(PerfectDodgeAfterimageModule.ShouldIncludeRenderer("NikoHitboxes", "Stylized/Debug Wireframe"));
+            Assert.IsFalse(PerfectDodgeAfterimageModule.ShouldIncludeRenderer("Niko_Eye_L", "Stylized/Character Eyes"));
+            Assert.IsFalse(PerfectDodgeAfterimageModule.ShouldIncludeRenderer("CharacterHitboxes", "Stylized/Debug Wireframe"));
 
             // Verify subtle afterimage opacity envelope & sliver dissolve progression
             PerfectDodgeAfterimageModule.EvaluateFadeAndDissolve(0.03f, 0.34f, 0.02f, 0.42f, 0.24f, out float earlyAlpha, out float earlyDissolve);
@@ -308,22 +309,22 @@ namespace Stylized.Vfx.Tests
         public void EnvironmentalWindRibbons_RestrictedToAerialDodges_ZeroOnGroundedPerfectDodges_StayStationaryInWorldSpace()
         {
             // 1. State classifier: ONLY aerial dodges qualify; grounded Perfect Dodges, sprinting, and normal jumps do NOT
-            NikoLocoState s = new();
+            CharacterLocomotionState s = new();
             Assert.IsFalse(StylizedWindRibbons.IsPerfectDashState(s, out _));
 
             // Grounded Perfect Skid must NOT generate wind lines
             s.Dodging = true;
             s.DodgeIsPerfect = true;
-            s.DodgeMode = NikoDodgeMode.PerfectSkid;
+            s.DodgeMode = DodgeMode.PerfectSkid;
             s.Airborne = false;
             Assert.IsFalse(StylizedWindRibbons.IsPerfectDashState(s, out _),
                 "Grounded Perfect Skid must NOT trigger aerial wind lines.");
 
             // Grounded 360 Corkscrew / Duck must NOT generate wind lines
-            s.DodgeMode = NikoDodgeMode.DirectionalStep;
+            s.DodgeMode = DodgeMode.DirectionalStep;
             Assert.IsFalse(StylizedWindRibbons.IsPerfectDashState(s, out _),
                 "Grounded DirectionalStep Perfect Dodge must NOT trigger aerial wind lines.");
-            s.DodgeMode = NikoDodgeMode.PerfectDuck;
+            s.DodgeMode = DodgeMode.PerfectDuck;
             Assert.IsFalse(StylizedWindRibbons.IsPerfectDashState(s, out _),
                 "Grounded neutral Perfect Dodge must NOT trigger aerial wind lines.");
 
@@ -339,18 +340,18 @@ namespace Stylized.Vfx.Tests
             s.JumpAirborne = false;
             s.Rolling = true;
             s.RollAirCorkscrew = true;
-            s.RollAirCorkscrewStage = NikoAirCorkscrewStage.Loop;
+            s.RollAirCorkscrewStage = AirCorkscrewStage.Loop;
             Assert.IsTrue(StylizedWindRibbons.IsPerfectDashState(s, out bool corkAirborne));
             Assert.IsTrue(corkAirborne);
 
-            s.RollAirCorkscrewStage = NikoAirCorkscrewStage.Land;
+            s.RollAirCorkscrewStage = AirCorkscrewStage.Land;
             s.Airborne = false;
             Assert.IsFalse(StylizedWindRibbons.IsPerfectDashState(s, out _),
                 "Grounded Corkscrew Land stage must stop drawing aerial wind lines.");
 
             // Twist Flip before landing qualifies; after RollFlipLandFxFired stops qualifying
             s.RollAirCorkscrew = false;
-            s.RollAirCorkscrewStage = NikoAirCorkscrewStage.None;
+            s.RollAirCorkscrewStage = AirCorkscrewStage.None;
             s.RollBranchedFlip = true;
             s.RollFlipLandFxFired = false;
             Assert.IsTrue(StylizedWindRibbons.IsPerfectDashState(s, out bool flipAirborne));
@@ -442,28 +443,28 @@ namespace Stylized.Vfx.Tests
         public void GroundSkidMark_CarvesSubtleHumanFootScuffFromContactFoot_VariesNaturally_PersistsThenFades()
         {
             // 1. Grounded Perfect Skid state classifier (rejects ordinary movement, corkscrew, and aerial states)
-            NikoLocoState s = new();
-            Assert.IsFalse(NikoSkidFootTrailVfx.IsGroundedPerfectSkidState(s));
+            CharacterLocomotionState s = new();
+            Assert.IsFalse(FootSkidMarkVfx.IsGroundedPerfectSkidState(s));
 
             s.Dodging = true;
             s.DodgeIsPerfect = true;
-            s.DodgeMode = NikoDodgeMode.DirectionalStep; // Corkscrew Evade is not a grounded skid
-            Assert.IsFalse(NikoSkidFootTrailVfx.IsGroundedPerfectSkidState(s));
+            s.DodgeMode = DodgeMode.DirectionalStep; // Corkscrew Evade is not a grounded skid
+            Assert.IsFalse(FootSkidMarkVfx.IsGroundedPerfectSkidState(s));
 
-            s.DodgeMode = NikoDodgeMode.PerfectSkid;
-            Assert.IsTrue(NikoSkidFootTrailVfx.IsGroundedPerfectSkidState(s));
+            s.DodgeMode = DodgeMode.PerfectSkid;
+            Assert.IsTrue(FootSkidMarkVfx.IsGroundedPerfectSkidState(s));
 
             s.Airborne = true;
-            Assert.IsFalse(NikoSkidFootTrailVfx.IsGroundedPerfectSkidState(s), "Aerial Perfect Dodges must never generate ground skid marks.");
+            Assert.IsFalse(FootSkidMarkVfx.IsGroundedPerfectSkidState(s), "Aerial Perfect Dodges must never generate ground skid marks.");
             s.Airborne = false;
 
             // Verify human foot-contact weight & sole-flatness evaluation
-            Assert.IsTrue(NikoSkidFootTrailVfx.EvaluateFootSkidContact(
+            Assert.IsTrue(FootSkidMarkVfx.EvaluateFootSkidContact(
                 new Vector3(0.3f, 0.03f, 0f), hasToe: true, new Vector3(0.45f, 0.03f, 0f),
                 groundY: 0f, maxContactHeight: 0.24f, prevContactPos: Vector3.zero, hadPrev: true,
                 minSpeed: 1.6f, dt: 0.05f,
                 out _, out _, out _, out float plantedWeight, out float flatSole));
-            Assert.IsTrue(NikoSkidFootTrailVfx.EvaluateFootSkidContact(
+            Assert.IsTrue(FootSkidMarkVfx.EvaluateFootSkidContact(
                 new Vector3(0.3f, 0.19f, 0f), hasToe: true, new Vector3(0.45f, 0.30f, 0f),
                 groundY: 0f, maxContactHeight: 0.24f, prevContactPos: Vector3.zero, hadPrev: true,
                 minSpeed: 1.6f, dt: 0.05f,
@@ -475,7 +476,7 @@ namespace Stylized.Vfx.Tests
             GameObject go = new("TestGroundSkidMark");
             try
             {
-                NikoSkidFootTrailVfx skid = go.AddComponent<NikoSkidFootTrailVfx>();
+                FootSkidMarkVfx skid = go.AddComponent<FootSkidMarkVfx>();
                 skid.EnsureInitialized();
 
                 // Appearance guard: visible weathered shoe scuff tone (NOT invisible, NOT pitch-black car tire marks)
@@ -557,7 +558,7 @@ namespace Stylized.Vfx.Tests
         {
             // 1. Aerial-dodge-only tier classifier: grounded jog, evolved sprint, ordinary jump, and grounded Perfect Dodge ALL return None;
             //    slower aerial dodge -> SubtleAerial; faster aerial dodge -> PerfectDash
-            NikoLocoState state = new();
+            CharacterLocomotionState state = new();
             Assert.AreEqual(WindFormationTier.None, StylizedWindRibbons.ClassifyFormationTier(state, speed: 4.0f, 1.6f, 7.4f, out _),
                 "Normal grounded jog must stay completely clean with zero character-drawn wind lines.");
 
@@ -575,7 +576,7 @@ namespace Stylized.Vfx.Tests
             state.GaitEvolved = false;
             state.Dodging = true;
             state.DodgeIsPerfect = true;
-            state.DodgeMode = NikoDodgeMode.PerfectSkid;
+            state.DodgeMode = DodgeMode.PerfectSkid;
             Assert.AreEqual(WindFormationTier.None, StylizedWindRibbons.ClassifyFormationTier(state, speed: 11.0f, 1.6f, 7.4f, out _),
                 "Grounded Perfect Dodge must NOT generate aerial wind lines.");
 
@@ -583,13 +584,13 @@ namespace Stylized.Vfx.Tests
             state.DodgeIsPerfect = false;
             state.Rolling = true;
             state.RollAirCorkscrew = true;
-            state.RollAirCorkscrewStage = NikoAirCorkscrewStage.Loop;
+            state.RollAirCorkscrewStage = AirCorkscrewStage.Loop;
             Assert.AreEqual(WindFormationTier.SubtleAerial, StylizedWindRibbons.ClassifyFormationTier(state, speed: 4.2f, 1.6f, 7.4f, out bool slowAirDodge));
             Assert.IsTrue(slowAirDodge);
             Assert.AreEqual(WindFormationTier.PerfectDash, StylizedWindRibbons.ClassifyFormationTier(state, speed: 12.0f, 1.6f, 7.4f, out bool fastAirDodge));
             Assert.IsTrue(fastAirDodge);
 
-            // 2. Silhouette anchor resolution on a live NikoRigController places origins right along Niko's outer shoulders, arms, torso & legs
+            // 2. Silhouette anchor resolution on a live CharacterRigController places origins right along Niko's outer shoulders, arms, torso & legs
             GameObject rigRoot = new("TestSilhouetteRigRoot");
             GameObject windGo = new("TestProgressiveWind");
             try
@@ -613,7 +614,7 @@ namespace Stylized.Vfx.Tests
                 Transform lLeg = MakeBone("LeftLeg", new Vector3(-0.14f, 0.50f, 0f));
                 Transform rLeg = MakeBone("RightLeg", new Vector3(0.14f, 0.50f, 0f));
 
-                NikoRigController rig = rigRoot.AddComponent<NikoRigController>();
+                CharacterRigController rig = rigRoot.AddComponent<CharacterRigController>();
                 rig.Configure(armRoot.transform, null, null, null, null, null);
 
                 rigRoot.transform.position = new Vector3(3f, 2.0f, 2f);
@@ -735,12 +736,12 @@ namespace Stylized.Vfx.Tests
                     GameObject multiDirWindGo = new("TestMultiDirAerialWind");
                     try
                     {
-                        playerParent.AddComponent<NikoLocomotionController>();
+                        playerParent.AddComponent<CharacterLocomotionController>();
                         StylizedWindRibbons multiWind = multiDirWindGo.AddComponent<StylizedWindRibbons>();
                         multiWind.EnsureInitialized();
                         multiWind.SetFocusTarget(modelChild.transform);
                         Assert.IsTrue(multiWind.HasResolvedLocomotion,
-                            "StylizedWindRibbons must walk up from a child FollowTarget (PlayerModel) to resolve NikoLocomotionController on Player.");
+                            "StylizedWindRibbons must walk up from a child FollowTarget (PlayerModel) to resolve CharacterLocomotionController on Player.");
 
                         Vector3[] testDirs =
                         {

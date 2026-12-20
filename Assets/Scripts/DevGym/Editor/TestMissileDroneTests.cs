@@ -1,8 +1,9 @@
 using System.Collections.Generic;
 using NUnit.Framework;
 using UnityEngine;
+using EtherealStar.Locomotion;
 
-namespace Niko.DevGym.Editor
+namespace EtherealStar.DevGym.Tests
 {
     public sealed class TestMissileDroneTests
     {
@@ -248,7 +249,7 @@ namespace Niko.DevGym.Editor
 
             // Advance bullet until it enters the ~0.26s Perfect Dodge window ahead of Niko
             bool sawWindow = false;
-            Niko.Locomotion.DodgeThreatInfo threat = default;
+            EtherealStar.Locomotion.DodgeThreatInfo threat = default;
             for (int i = 0; i < 20 && !sawWindow; i++)
             {
                 bullet.Step(0.02f);
@@ -283,7 +284,7 @@ namespace Niko.DevGym.Editor
             Track(missile.gameObject);
 
             bool sawWindow = false;
-            Niko.Locomotion.DodgeThreatInfo threat = default;
+            EtherealStar.Locomotion.DodgeThreatInfo threat = default;
             for (int i = 0; i < 30 && !sawWindow; i++)
             {
                 missile.Step(0.02f);

@@ -1,10 +1,10 @@
 using UnityEngine;
 
-namespace Niko.Locomotion
+namespace EtherealStar.Locomotion
 {
     public struct DirectionEvalResult
     {
-        public NikoDirectionKind Kind;
+        public MoveDirectionKind Kind;
         public bool HasInput;
         public Vector3 InputDir;
         public float TravelDot;
@@ -26,8 +26,8 @@ namespace Niko.Locomotion
     /// </summary>
     public sealed class MoveDirectionClassifier
     {
-        private readonly NikoLocoState state;
-        private readonly NikoLocoConfig cfg;
+        private readonly CharacterLocomotionState state;
+        private readonly CharacterLocomotionConfig cfg;
         private readonly PoseInertiaBridge poseInertia;
 
         private Vector3 lastActiveDir;
@@ -67,7 +67,7 @@ namespace Niko.Locomotion
             return state.SpeedMeter > cfg.jogSpeed + cfg.runGaitEnterOffset || state.Sprint > 0.08f;
         }
 
-        public MoveDirectionClassifier(NikoLocoState locoState, NikoLocoConfig config, PoseInertiaBridge inertia)
+        public MoveDirectionClassifier(CharacterLocomotionState locoState, CharacterLocomotionConfig config, PoseInertiaBridge inertia)
         {
             state = locoState;
             cfg = config;
@@ -169,11 +169,11 @@ namespace Niko.Locomotion
                     hasPrevAnchor = false;
                 }
 
-                state.DirIntent = NikoDirectionKind.None;
+                state.DirIntent = MoveDirectionKind.None;
                 state.ArcSteering = false;
                 return new DirectionEvalResult
                 {
-                    Kind = NikoDirectionKind.None,
+                    Kind = MoveDirectionKind.None,
                     HasInput = false,
                     InputDir = Vector3.zero,
                     TravelDot = 0f,
@@ -310,14 +310,14 @@ namespace Niko.Locomotion
                 }
             }
 
-            NikoDirectionKind kind = NikoDirectionKind.Straight;
+            MoveDirectionKind kind = MoveDirectionKind.Straight;
             if (directPending && travelDot <= cfg.turn180ReverseDot)
             {
-                kind = NikoDirectionKind.Direct180;
+                kind = MoveDirectionKind.Direct180;
             }
             else if (allowArc && (arcActive || travelDot < 0.98f))
             {
-                kind = NikoDirectionKind.Arc;
+                kind = MoveDirectionKind.Arc;
             }
 
             state.DirIntent = kind;
@@ -361,7 +361,7 @@ namespace Niko.Locomotion
                 return desiredYaw;
             }
 
-            float yawErr = NikoLocoState.WrapYawRad(desiredYaw - travelYaw);
+            float yawErr = CharacterLocomotionState.WrapYawRad(desiredYaw - travelYaw);
             if (Mathf.Abs(yawErr) < 0.07f)
             {
                 state.MoveDir = new Vector3(Mathf.Sin(desiredYaw), 0f, Mathf.Cos(desiredYaw));
@@ -380,7 +380,7 @@ namespace Niko.Locomotion
                 }
                 else if (Mathf.Abs(yawErr) > 2.85f)
                 {
-                    float faceBias = NikoLocoState.WrapYawRad(currentFaceYawRad - travelYaw);
+                    float faceBias = CharacterLocomotionState.WrapYawRad(currentFaceYawRad - travelYaw);
                     if (Mathf.Abs(faceBias) > 0.01f) yawErr = Mathf.Sign(faceBias) * Mathf.Abs(yawErr);
                 }
             }
@@ -391,7 +391,7 @@ namespace Niko.Locomotion
             float steerMul = t * t * (3f - 2f * t);
             float step = Mathf.Clamp(yawErr, -maxOmega * dt, maxOmega * dt) * steerMul;
 
-            travelYaw = NikoLocoState.WrapYawRad(travelYaw + step);
+            travelYaw = CharacterLocomotionState.WrapYawRad(travelYaw + step);
             state.MoveDir = new Vector3(Mathf.Sin(travelYaw), 0f, Mathf.Cos(travelYaw));
             state.PathOmega = dt > 1e-4f ? step / dt : 0f;
             return travelYaw;

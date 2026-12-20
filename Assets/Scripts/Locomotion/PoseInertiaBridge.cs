@@ -1,8 +1,8 @@
 using System.Collections.Generic;
-using Niko.Character;
+using EtherealStar.Character;
 using UnityEngine;
 
-namespace Niko.Locomotion
+namespace EtherealStar.Locomotion
 {
     /// <summary>
     /// Snapshot-to-live-clip slerp transition bridge + phase matcher (loco/pose-inertia.js).
@@ -33,7 +33,7 @@ namespace Niko.Locomotion
             return name.StartsWith("Cape");
         }
 
-        public void CaptureLive(NikoRigController rig)
+        public void CaptureLive(CharacterRigController rig)
         {
             snapshotQuats.Clear();
             hasHipsPos = false;
@@ -44,7 +44,7 @@ namespace Niko.Locomotion
             {
                 Transform b = bones[i];
                 if (b == null || b == rig.ArmatureRoot || IsAuxiliaryWardrobeBone(b.name)) continue;
-                if (b.name == "Niko_Hair") continue;
+                if (b == rig.HairTransform || b.name.EndsWith("_Hair", System.StringComparison.OrdinalIgnoreCase)) continue;
                 if (!snapshotQuats.ContainsKey(b.name))
                 {
                     snapshotQuats.Add(b.name, b.localRotation);
@@ -57,13 +57,13 @@ namespace Niko.Locomotion
             }
         }
 
-        public Dictionary<string, Quaternion> ReadLiveMatchQuats(NikoRigController rig, Dictionary<string, Quaternion> target = null)
+        public Dictionary<string, Quaternion> ReadLiveMatchQuats(CharacterRigController rig, Dictionary<string, Quaternion> target = null)
         {
             Dictionary<string, Quaternion> map = target ?? new Dictionary<string, Quaternion>(16);
             map.Clear();
             if (rig == null) return map;
 
-            string[] matchNames = NikoAnimationLibrary.MatchBoneNames;
+            string[] matchNames = CharacterAnimationLibrary.MatchBoneNames;
             for (int i = 0; i < matchNames.Length; i++)
             {
                 if (rig.TryGetBone(matchNames[i], out Transform b) && b != null)
@@ -74,13 +74,13 @@ namespace Niko.Locomotion
             return map;
         }
 
-        public bool CaptureClipEnd(NikoAnimationLibrary library, NikoClipId clipId)
+        public bool CaptureClipEnd(CharacterAnimationLibrary library, CharacterClipId clipId)
         {
             snapshotQuats.Clear();
             hasHipsPos = false;
             if (library == null) return false;
 
-            NikoClipPoseSamples table = library.GetPoseSamples(clipId);
+            ClipPoseSamples table = library.GetPoseSamples(clipId);
             if (table == null || table.endBoneNames == null || table.endBoneQuats == null)
             {
                 return false;
@@ -101,13 +101,13 @@ namespace Niko.Locomotion
             return snapshotQuats.Count >= 8;
         }
 
-        public float MatchClipPhase(NikoAnimationLibrary library, NikoClipId targetClip, Dictionary<string, Quaternion> sourceQuats)
+        public float MatchClipPhase(CharacterAnimationLibrary library, CharacterClipId targetClip, Dictionary<string, Quaternion> sourceQuats)
         {
             if (library == null || sourceQuats == null || sourceQuats.Count == 0) return 0f;
-            NikoClipPoseSamples table = library.GetPoseSamples(targetClip);
+            ClipPoseSamples table = library.GetPoseSamples(targetClip);
             if (table == null || table.sampleCount <= 0 || table.matchQuats == null) return 0f;
 
-            string[] matchNames = NikoAnimationLibrary.MatchBoneNames;
+            string[] matchNames = CharacterAnimationLibrary.MatchBoneNames;
             int boneCount = matchNames.Length;
             float bestPhase = 0f;
             float bestScore = float.PositiveInfinity;
@@ -170,7 +170,7 @@ namespace Niko.Locomotion
             Duration = Mathf.Min(Duration, Elapsed + Mathf.Max(0.01f, maxRemaining));
         }
 
-        public void Apply(NikoRigController rig, float dt)
+        public void Apply(CharacterRigController rig, float dt)
         {
             if (!Active || rig == null || snapshotQuats.Count == 0) return;
 
@@ -221,19 +221,19 @@ namespace Niko.Locomotion
 
     /// <summary>
     /// Master phase-locked stride clock keeping Jog, Run, and Sprint aligned via circular
-    /// phase offsets computed once from NikoAnimationLibrary (loco/pose-inertia.js createStrideClock).
+    /// phase offsets computed once from CharacterAnimationLibrary (loco/pose-inertia.js createStrideClock).
     /// </summary>
-    public sealed class NikoStrideClock
+    public sealed class CharacterStrideClock
     {
         private readonly PoseInertiaBridge poseInertia;
-        private readonly NikoLocoState state;
-        private readonly NikoAnimationLibrary library;
+        private readonly CharacterLocomotionState state;
+        private readonly CharacterAnimationLibrary library;
 
         private bool offsetsComputed;
         private float runOffset;
         private float sprintOffset;
 
-        public NikoStrideClock(PoseInertiaBridge inertia, NikoLocoState locoState, NikoAnimationLibrary animLibrary)
+        public CharacterStrideClock(PoseInertiaBridge inertia, CharacterLocomotionState locoState, CharacterAnimationLibrary animLibrary)
         {
             poseInertia = inertia;
             state = locoState;
@@ -244,17 +244,17 @@ namespace Niko.Locomotion
         {
             if (offsetsComputed || library == null) return;
             offsetsComputed = true;
-            runOffset = ComputeCircularOffset(NikoClipId.Jog, NikoClipId.Run);
-            sprintOffset = ComputeCircularOffset(NikoClipId.Jog, NikoClipId.Sprint);
+            runOffset = ComputeCircularOffset(CharacterClipId.Jog, CharacterClipId.Run);
+            sprintOffset = ComputeCircularOffset(CharacterClipId.Jog, CharacterClipId.Sprint);
         }
 
-        private float ComputeCircularOffset(NikoClipId srcId, NikoClipId dstId)
+        private float ComputeCircularOffset(CharacterClipId srcId, CharacterClipId dstId)
         {
-            NikoClipPoseSamples src = library.GetPoseSamples(srcId);
-            NikoClipPoseSamples dst = library.GetPoseSamples(dstId);
+            ClipPoseSamples src = library.GetPoseSamples(srcId);
+            ClipPoseSamples dst = library.GetPoseSamples(dstId);
             if (src == null || dst == null || src.sampleCount <= 0 || dst.sampleCount <= 0) return 0f;
 
-            string[] matchNames = NikoAnimationLibrary.MatchBoneNames;
+            string[] matchNames = CharacterAnimationLibrary.MatchBoneNames;
             int boneCount = matchNames.Length;
             Dictionary<string, Quaternion> tmpQuats = new(boneCount);
 
@@ -289,15 +289,15 @@ namespace Niko.Locomotion
             state.SprintAnimPhase = (state.LocoStridePhase + sprintOffset) % 1f;
         }
 
-        public void SyncStridesFrom(NikoGaitTier sourceGait, float phase)
+        public void SyncStridesFrom(LocomotionGaitTier sourceGait, float phase)
         {
             EnsureOffsets();
             float p = ((phase % 1f) + 1f) % 1f;
-            if (sourceGait == NikoGaitTier.Sprint)
+            if (sourceGait == LocomotionGaitTier.Sprint)
             {
                 state.LocoStridePhase = (((p - sprintOffset) % 1f) + 1f) % 1f;
             }
-            else if (sourceGait == NikoGaitTier.Run)
+            else if (sourceGait == LocomotionGaitTier.Run)
             {
                 state.LocoStridePhase = (((p - runOffset) % 1f) + 1f) % 1f;
             }
@@ -316,7 +316,7 @@ namespace Niko.Locomotion
                 float paceStep = moving ? pace : Mathf.Max(0.6f, pace);
                 if (inTurnBody || (poseInertia.Active && poseInertia.FreezeSprint))
                 {
-                    SyncStridesFrom(NikoGaitTier.Sprint, state.Turn180SprintPhase);
+                    SyncStridesFrom(LocomotionGaitTier.Sprint, state.Turn180SprintPhase);
                 }
                 else
                 {

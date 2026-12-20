@@ -1,7 +1,10 @@
 using System.Collections.Generic;
 using UnityEngine;
+using EtherealStar.CameraRig;
+using EtherealStar.Diagnostics;
+using EtherealStar.Locomotion;
 
-namespace Stylized.Vfx
+namespace EtherealStar.Vfx
 {
     /// <summary>
     /// Decoupled Perfect Dodge VFX coordinator attached alongside Niko's locomotion controller.
@@ -11,7 +14,7 @@ namespace Stylized.Vfx
     /// </summary>
     [DisallowMultipleComponent]
     [DefaultExecutionOrder(220)]
-    [AddComponentMenu("Niko/Perfect Dodge VFX Director")]
+    [AddComponentMenu("Ethereal Star/VFX/Perfect Dodge VFX Director")]
     public sealed class PerfectDodgeVfxDirector : MonoBehaviour
     {
         [Header("Configuration")]
@@ -72,7 +75,7 @@ namespace Stylized.Vfx
 
         /// <summary>
         /// Receives a confirmed Perfect Dodge event and dispatches it to all registered VFX modules.
-        /// Bound to <c>NikoLocomotionController.PerfectDodgeConfirmed</c>.
+        /// Bound to <c>CharacterLocomotionController.PerfectDodgeConfirmed</c>.
         /// </summary>
         public void HandlePerfectDodge(PerfectDodgeEvent evt)
         {

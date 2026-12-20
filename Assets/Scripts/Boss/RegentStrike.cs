@@ -1,6 +1,6 @@
 using UnityEngine;
 
-namespace Niko.Boss
+namespace EtherealStar.Boss
 {
     /// <summary>One committed beat. Pose, smear, threat and contact share this clock.</summary>
     public readonly struct RegentStrike

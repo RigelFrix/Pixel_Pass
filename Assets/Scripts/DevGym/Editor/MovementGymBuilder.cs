@@ -1,19 +1,20 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using Niko.Boss.Editor;
-using Niko.Character;
-using Niko.Locomotion;
+using EtherealStar.Boss.Editor;
+using EtherealStar.Character;
+using EtherealStar.Locomotion;
 using PixelPass.World;
-using Stylized.Vfx;
+using EtherealStar.Vfx;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 using UnityEngine.SceneManagement;
+using EtherealStar.CameraRig;
 
-namespace Niko.DevGym.Editor
+namespace EtherealStar.DevGym.Editor
 {
     /// <summary>
     /// Builds a dedicated, native Unity Movement Animation Developer Gym scene
@@ -42,7 +43,7 @@ namespace Niko.DevGym.Editor
         private const string LightingRigPrefabPath = "Assets/Prefabs/Lighting/RigelFrixLightingRig.prefab";
         private const string VolumeProfilePath = "Assets/Settings/SampleSceneProfile.asset";
         private const string DefaultCameraSettingsPath = "Assets/Settings/Camera/DefaultCameraSettings.asset";
-        private const string LocoConfigPath = "Assets/Settings/Locomotion/DefaultNikoLocoConfig.asset";
+        private const string LocoConfigPath = "Assets/Settings/Locomotion/DefaultCharacterLocomotionConfig.asset";
         private const string AnimLibraryPath = "Assets/Characters/Niko/NikoAnimationLibrary.asset";
 
         private const float ArenaSize = 180f;
@@ -141,13 +142,13 @@ namespace Niko.DevGym.Editor
             BuildMovementGymInternal(openAfterBuild: gymIsActive);
         }
 
-        [MenuItem("Tools/RigelFrix/Build & Open Movement Gym Scene")]
+        [MenuItem("Tools/Ethereal Star/Build & Open Movement Gym Scene")]
         public static void BuildAndOpenGymMenu()
         {
             BuildMovementGymInternal(openAfterBuild: true);
         }
 
-        [MenuItem("Tools/RigelFrix/Rebuild Movement Gym Scene (Background)")]
+        [MenuItem("Tools/Ethereal Star/Rebuild Movement Gym Scene (Background)")]
         public static void RebuildGymBackgroundMenu()
         {
             BuildMovementGymInternal(openAfterBuild: false);
@@ -463,15 +464,15 @@ namespace Niko.DevGym.Editor
 
             // 2. Player + Niko.prefab at exact Spawn: Three (0, 0, 5) -> Unity (5, 0, 0), facing NW toward dummy/camera-up
             Vector3 spawnPos = ThreeToUnity(0f, 0f, 5f);
-            GameObject player = CreatePlayer(spawnPos, -135f, out Transform playerModel, out NikoRigController rig, out Animator nikoAnimator);
+            GameObject player = CreatePlayer(spawnPos, -135f, out Transform playerModel, out CharacterRigController rig, out Animator nikoAnimator);
 
             // 3. Main Camera + CameraRig (using MovementGymCameraSettings.asset: near -40, far 160, bounds 85)
             CameraImpulseFeedback impulse = CreateCameraAndRig(player, playerModel, gymCamSettings);
 
-            // Wire NikoLocomotionController
-            NikoLocomotionController loco = player.GetComponent<NikoLocomotionController>();
-            NikoLocoConfig locoConfig = AssetDatabase.LoadAssetAtPath<NikoLocoConfig>(LocoConfigPath);
-            NikoAnimationLibrary animLib = AssetDatabase.LoadAssetAtPath<NikoAnimationLibrary>(AnimLibraryPath);
+            // Wire CharacterLocomotionController
+            CharacterLocomotionController loco = player.GetComponent<CharacterLocomotionController>();
+            CharacterLocomotionConfig locoConfig = AssetDatabase.LoadAssetAtPath<CharacterLocomotionConfig>(LocoConfigPath);
+            CharacterAnimationLibrary animLib = AssetDatabase.LoadAssetAtPath<CharacterAnimationLibrary>(AnimLibraryPath);
             CameraTargeting targeting = player.GetComponent<CameraTargeting>();
             loco.Configure(locoConfig, animLib, rig, nikoAnimator, targeting, impulse);
 
@@ -489,8 +490,8 @@ namespace Niko.DevGym.Editor
             CreateRigelFrixTrainingDummy(actorsRoot, "TrainingDummy_Hub", dummyPos, spawnPos, palette);
 
             // 4a. Sample Miorine & BaseFemale Humanoid models idling beside the spawn hub when imported
-            Niko.Character.Editor.MiorineSampleSetupTool.WireIntoActiveScene(actorsRoot);
-            Niko.Character.Editor.BaseFemaleSampleSetupTool.WireIntoActiveScene(actorsRoot);
+            EtherealStar.Character.Editor.MiorineSampleSetupTool.WireIntoActiveScene(actorsRoot);
+            EtherealStar.Character.Editor.BaseFemaleSampleSetupTool.WireIntoActiveScene(actorsRoot);
 
             // 4b. Colossus Boss in Painted Boss Spar Ring: Three (0, 0, -28) -> Unity (-28, 0, 0)
             Vector3 bossPos = ThreeToUnity(0f, 0f, -28f);
@@ -519,7 +520,7 @@ namespace Niko.DevGym.Editor
             Vector3 spawnPos,
             float yawDeg,
             out Transform playerModel,
-            out NikoRigController rig,
+            out CharacterRigController rig,
             out Animator nikoAnimator)
         {
             GameObject player = new("Player");
@@ -534,17 +535,17 @@ namespace Niko.DevGym.Editor
             cc.stepOffset = 0.45f;
             cc.slopeLimit = 55f;
             cc.minMoveDistance = 0f;
-            cc.enabled = false; // NikoMoveCollider owns flat-bottom cylinder movement collision
+            cc.enabled = false; // CharacterMoveCollider owns flat-bottom cylinder movement collision
 
-            player.AddComponent<NikoMoveCollider>();
-            player.AddComponent<NikoHitboxes>();
+            player.AddComponent<CharacterMoveCollider>();
+            player.AddComponent<CharacterHitboxes>();
             StylizedSkinnedSmear nikoSmear = player.AddComponent<StylizedSkinnedSmear>();
             nikoSmear.Configure(8.0f, 15.6f, 2.4f, 1.45f, new Color(0.28f, 0.09f, 0.02f, 1f));
             player.AddComponent<CameraTargeting>();
             player.AddComponent<PlayerMotor>();
-            player.AddComponent<NikoFootDustVfx>();
-            player.AddComponent<NikoWindTearVfx>();
-            player.AddComponent<NikoLocomotionController>();
+            player.AddComponent<FootDustVfx>();
+            player.AddComponent<SprintWindTearVfx>();
+            player.AddComponent<CharacterLocomotionController>();
 
             GameObject modelHolder = new("PlayerModel");
             modelHolder.transform.SetParent(player.transform, false);
@@ -562,7 +563,7 @@ namespace Niko.DevGym.Editor
                     nikoInst.name = "Niko";
                     nikoInst.transform.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
                     nikoInst.transform.localScale = Vector3.one;
-                    rig = nikoInst.GetComponent<NikoRigController>();
+                    rig = nikoInst.GetComponent<CharacterRigController>();
                     nikoAnimator = nikoInst.GetComponent<Animator>();
                     if (nikoAnimator != null)
                     {

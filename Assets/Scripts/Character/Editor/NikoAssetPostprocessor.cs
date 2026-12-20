@@ -1,7 +1,7 @@
 using UnityEditor;
 using UnityEngine;
 
-namespace Niko.Character.Editor
+namespace EtherealStar.Character.Editor
 {
     /// <summary>
     /// Automatically applies exact Unity import settings to Niko FBX models and textures
@@ -85,7 +85,7 @@ namespace Niko.Character.Editor
                 return;
             }
 
-            NikoSmoothOutlineNormals.BakeHierarchy(root.transform);
+            SmoothOutlineNormals.BakeHierarchy(root.transform);
         }
     }
 }

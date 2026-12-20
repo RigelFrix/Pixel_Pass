@@ -1,18 +1,20 @@
 using System;
-using Niko.Character;
-using Niko.Combat;
-using Niko.Locomotion;
-using Stylized.Vfx;
+using EtherealStar.Character;
+using EtherealStar.Combat;
+using EtherealStar.Locomotion;
+using EtherealStar.Vfx;
 using UnityEngine;
+using EtherealStar.CameraRig;
+using EtherealStar.Diagnostics;
 
-namespace Niko.Boss
+namespace EtherealStar.Boss
 {
     /// <summary>
     /// Planted giant with a telegraph, committed strike and punishable recovery per beat.
     /// </summary>
     [DisallowMultipleComponent]
     [DefaultExecutionOrder(120)]
-    [AddComponentMenu("Niko/Boss/Colossus Boss Controller")]
+    [AddComponentMenu("Ethereal Star/Boss/Colossus Boss Controller")]
     public sealed class ColossusBossController : MonoBehaviour, IDodgeableThreat, ICameraCombatActor, ICombatImpactReceiver
     {
         [Header("Configuration & Mode")]
@@ -32,8 +34,8 @@ namespace Niko.Boss
         private StylizedSkinnedSmear bossSmear;
         private CameraTargeting playerTargeting;
         private CameraImpulseFeedback cameraImpulse;
-        private NikoHitboxes playerHitboxes;
-        private NikoLocomotionController playerLocomotion;
+        private CharacterHitboxes playerHitboxes;
+        private CharacterLocomotionController playerLocomotion;
 
         private Vector3 homePosition;
         private float homeYawDeg;
@@ -56,8 +58,8 @@ namespace Niko.Boss
         private float reach;
         private Vector3 lastPalm;
         private RegentRiftVisual rift;
-        private BossGroundSkidVfx groundSkidVfx;
-        private BossKnockbackSmearVfx knockbackSmearVfx;
+        private HeavyGroundSkidVfx groundSkidVfx;
+        private KnockbackSmearVfx knockbackSmearVfx;
         private MaterialPropertyBlock fissureBlock;
         private Vector3 riftCentre;
         private bool riftPlaced;
@@ -109,8 +111,8 @@ namespace Niko.Boss
         public bool IsStaggered => staggerActive;
         public float StaggerProgress01 => staggerActive && staggerDuration > 0.01f ? Mathf.Clamp01(staggerTimer / staggerDuration) : 0f;
         public bool IsInImpactRecoil => staggerActive || impactRecoilIntensity01 > 0.02f || impactPushVelocity.sqrMagnitude > 0.01f;
-        public BossGroundSkidVfx GroundSkidVfx => groundSkidVfx;
-        public BossKnockbackSmearVfx KnockbackSmearVfx => knockbackSmearVfx;
+        public HeavyGroundSkidVfx GroundSkidVfx => groundSkidVfx;
+        public KnockbackSmearVfx KnockbackSmearVfx => knockbackSmearVfx;
         public bool HasActiveKnockbackSmear => knockbackSmearVfx != null && knockbackSmearVfx.IsActive;
         public int TotalKnockbackSmearTriggers => knockbackSmearVfx != null ? knockbackSmearVfx.TotalTriggers : 0;
 
@@ -201,9 +203,9 @@ namespace Niko.Boss
                 bossAnimator.Bind(transform);
             }
             EnsureSolidBodyCollider();
-            if (BossKnockbackSmearPreset.Resolve(config).AnyEnabled)
+            if (ResolveKnockbackSmearSettings().AnyEnabled)
             {
-                knockbackSmearVfx ??= new BossKnockbackSmearVfx();
+                knockbackSmearVfx ??= new KnockbackSmearVfx();
                 knockbackSmearVfx.Bind(transform);
             }
         }
@@ -212,7 +214,7 @@ namespace Niko.Boss
         {
             if (playerTarget == null)
             {
-                NikoLocomotionController loco = FindAnyObjectByType<NikoLocomotionController>();
+                CharacterLocomotionController loco = FindAnyObjectByType<CharacterLocomotionController>();
                 if (loco != null)
                 {
                     playerTarget = loco.transform;
@@ -227,8 +229,8 @@ namespace Niko.Boss
             if (playerTarget != null)
             {
                 playerTargeting ??= playerTarget.GetComponent<CameraTargeting>();
-                playerHitboxes ??= playerTarget.GetComponent<NikoHitboxes>();
-                playerLocomotion ??= playerTarget.GetComponent<NikoLocomotionController>();
+                playerHitboxes ??= playerTarget.GetComponent<CharacterHitboxes>();
+                playerLocomotion ??= playerTarget.GetComponent<CharacterLocomotionController>();
             }
 
             if (cameraImpulse == null)
@@ -373,13 +375,14 @@ namespace Niko.Boss
                         ? impactPushVelocity.normalized
                         : -transform.forward;
                     EnsureGroundSkidVfx();
+                    HeavyGroundSkidSettings skidSettings = config != null ? config.ResolveGroundSkidSettings() : HeavyGroundSkidSettings.Default;
                     groundSkidVfx.TriggerStompBurst(
                         bossPos,
                         bossAnimator.LeftFootBone,
                         bossAnimator.RightFootBone,
                         burstDir,
                         bodyScale,
-                        config,
+                        in skidSettings,
                         TryGround);
                 }
 
@@ -668,7 +671,7 @@ namespace Niko.Boss
         {
             if (groundSkidVfx == null)
             {
-                groundSkidVfx = new BossGroundSkidVfx();
+                groundSkidVfx = new HeavyGroundSkidVfx();
             }
         }
 
@@ -693,6 +696,7 @@ namespace Niko.Boss
                 EnsureGroundSkidVfx();
             }
 
+            HeavyGroundSkidSettings skidSettings = config != null ? config.ResolveGroundSkidSettings() : HeavyGroundSkidSettings.Default;
             groundSkidVfx.StepAndRender(
                 dt,
                 transform,
@@ -700,7 +704,7 @@ namespace Niko.Boss
                 bossAnimator.RightFootBone,
                 skidVel,
                 bodyScale,
-                config,
+                in skidSettings,
                 TryGround,
                 activeCam,
                 gameObject.layer);
@@ -708,13 +712,14 @@ namespace Niko.Boss
 
         private void TriggerKnockbackMotionVfx(Vector3 pushDir, float initialSpeed, float bodyScale, float impulse)
         {
-            knockbackSmearVfx ??= new BossKnockbackSmearVfx();
+            knockbackSmearVfx ??= new KnockbackSmearVfx();
             knockbackSmearVfx.OnKnockbackImpact(transform, pushDir, initialSpeed, impulse, bodyScale);
         }
 
         private void StepKnockbackMotionVfx(float dt, float bodyScale, bool inHitFreeze, Camera activeCam)
         {
             if (knockbackSmearVfx == null || !knockbackSmearVfx.IsActive) return;
+            KnockbackSmearSettings smearSettings = ResolveKnockbackSmearSettings();
             knockbackSmearVfx.StepAndRender(
                 dt,
                 transform,
@@ -722,9 +727,14 @@ namespace Niko.Boss
                 estimatedBossVelocity,
                 bodyScale,
                 inHitFreeze,
-                config,
+                in smearSettings,
                 activeCam,
                 gameObject.layer);
+        }
+
+        private KnockbackSmearSettings ResolveKnockbackSmearSettings()
+        {
+            return config != null ? config.ResolveKnockbackSmearSettings() : KnockbackSmearSettings.Default;
         }
 
         private void SweepPalm(float previous, float current, Vector3 playerPos)
@@ -893,7 +903,7 @@ namespace Niko.Boss
 
             // Anchor knockback speedline-smear lag pose right AFTER the frame-0 shock override so strands
             // grow seamlessly out of the stunned boss silhouette the moment launch accelerates out of hitstop.
-            BossKnockbackSmearPreset.ResolvedSettings smearCfg = BossKnockbackSmearPreset.Resolve(config);
+            KnockbackSmearSettings smearCfg = ResolveKnockbackSmearSettings();
             if (!inPlace && smearCfg.AnyEnabled && initialSpeed >= smearCfg.MinSpeed)
             {
                 TriggerKnockbackMotionVfx(flatDir, initialSpeed, bodyScale, impulse);

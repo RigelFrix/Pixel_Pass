@@ -1,4 +1,5 @@
 #if UNITY_EDITOR
+using EtherealStar.Diagnostics;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -137,3 +138,7 @@ public static class DevLogMenu
     }
 }
 #endif
+
+namespace EtherealStar.Diagnostics.Editor
+{
+}

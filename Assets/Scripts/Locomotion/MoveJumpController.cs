@@ -1,8 +1,11 @@
 using System;
-using Niko.Character;
+using EtherealStar.Character;
 using UnityEngine;
+using EtherealStar.CameraRig;
+using EtherealStar.Diagnostics;
+using EtherealStar.Vfx;
 
-namespace Niko.Locomotion
+namespace EtherealStar.Locomotion
 {
     /// <summary>
     /// Responsive 3-tier physical jump controller (loco/move-jump.js):
@@ -13,11 +16,11 @@ namespace Niko.Locomotion
     /// </summary>
     public sealed class MoveJumpController
     {
-        private readonly NikoLocoState state;
-        private readonly NikoLocoConfig cfg;
-        private readonly NikoAnimationLibrary library;
+        private readonly CharacterLocomotionState state;
+        private readonly CharacterLocomotionConfig cfg;
+        private readonly CharacterAnimationLibrary library;
         private readonly PoseInertiaBridge poseInertia;
-        private readonly NikoStrideClock strideClock;
+        private readonly CharacterStrideClock strideClock;
         private readonly MoveStopController stopLoco;
         private readonly MoveTurn180Controller turnLoco;
         private readonly MoveLandingController landingLoco;
@@ -25,11 +28,11 @@ namespace Niko.Locomotion
         private float airWispTimer;
 
         public MoveJumpController(
-            NikoLocoState locoState,
-            NikoLocoConfig config,
-            NikoAnimationLibrary animLibrary,
+            CharacterLocomotionState locoState,
+            CharacterLocomotionConfig config,
+            CharacterAnimationLibrary animLibrary,
             PoseInertiaBridge inertia,
-            NikoStrideClock clock,
+            CharacterStrideClock clock,
             MoveStopController stop,
             MoveTurn180Controller turn,
             MoveLandingController landing)
@@ -54,9 +57,9 @@ namespace Niko.Locomotion
             out float[] upTrack,
             out float authoredUpMax)
         {
-            isIdle = state.JumpVariant == NikoJumpVariant.Idle;
-            isWalk = state.JumpVariant == NikoJumpVariant.Walk;
-            bool isBig = state.JumpVariant == NikoJumpVariant.Big;
+            isIdle = state.JumpVariant == JumpVariant.Idle;
+            isWalk = state.JumpVariant == JumpVariant.Walk;
+            bool isBig = state.JumpVariant == JumpVariant.Big;
 
             lastF = Mathf.Max(1, isIdle ? library.jumpIdleLastFrame : (isWalk ? library.jumpWalkLastFrame : library.jumpLastFrame));
             takeF = isIdle ? cfg.jumpIdleTakeoffFrame : (isWalk ? cfg.jumpWalkTakeoffFrame : cfg.jumpTakeoffFrame);
@@ -68,7 +71,7 @@ namespace Niko.Locomotion
 
         public float StartNorm()
         {
-            if (state.JumpVariant == NikoJumpVariant.Idle || state.JumpVariant == NikoJumpVariant.Walk) return 0f;
+            if (state.JumpVariant == JumpVariant.Idle || state.JumpVariant == JumpVariant.Walk) return 0f;
             return Mathf.Clamp(cfg.jumpStartFrame / (float)Mathf.Max(1, library.jumpLastFrame), 0f, 0.8f);
         }
 
@@ -82,11 +85,11 @@ namespace Niko.Locomotion
 
         public float LandCancelNorm()
         {
-            if (state.JumpVariant == NikoJumpVariant.Idle)
+            if (state.JumpVariant == JumpVariant.Idle)
             {
                 return Mathf.Clamp(cfg.jumpIdleLandFrame / (float)Mathf.Max(1, library.jumpIdleLastFrame), 0.7f, 1f);
             }
-            if (state.JumpVariant == NikoJumpVariant.Walk)
+            if (state.JumpVariant == JumpVariant.Walk)
             {
                 return Mathf.Clamp(cfg.jumpWalkLandFrame / (float)Mathf.Max(1, library.jumpWalkLastFrame), 0.7f, 1f);
             }
@@ -101,19 +104,19 @@ namespace Niko.Locomotion
             return (sn + Mathf.Clamp01(norm) * (1f - sn)) * clipDur;
         }
 
-        public NikoClipId ActiveClipId()
+        public CharacterClipId ActiveClipId()
         {
             bool m = state.JumpMirror;
             switch (state.JumpVariant)
             {
-                case NikoJumpVariant.Idle:
-                    return m && library.jumpIdleMirror != null ? NikoClipId.JumpIdleMirror : NikoClipId.JumpIdle;
-                case NikoJumpVariant.Walk:
-                    return m && library.jumpWalkMirror != null ? NikoClipId.JumpWalkMirror : NikoClipId.JumpWalk;
-                case NikoJumpVariant.Big:
-                    return m && library.jumpBigMirror != null ? NikoClipId.JumpBigMirror : NikoClipId.JumpBig;
+                case JumpVariant.Idle:
+                    return m && library.jumpIdleMirror != null ? CharacterClipId.JumpIdleMirror : CharacterClipId.JumpIdle;
+                case JumpVariant.Walk:
+                    return m && library.jumpWalkMirror != null ? CharacterClipId.JumpWalkMirror : CharacterClipId.JumpWalk;
+                case JumpVariant.Big:
+                    return m && library.jumpBigMirror != null ? CharacterClipId.JumpBigMirror : CharacterClipId.JumpBig;
                 default:
-                    return m && library.jumpMirror != null ? NikoClipId.JumpMirror : NikoClipId.Jump;
+                    return m && library.jumpMirror != null ? CharacterClipId.JumpMirror : CharacterClipId.Jump;
             }
         }
 
@@ -121,7 +124,7 @@ namespace Niko.Locomotion
         /// Strips baked upward Hips lift right after PlayableGraph.Evaluate() because real root physics
         /// drives vertical displacement (zero double-lift or ledge snap).
         /// </summary>
-        public void StripBakedLift(NikoRigController rig, Transform root)
+        public void StripBakedLift(CharacterRigController rig, Transform root)
         {
             if (!state.Jumping || state.JumpLanded || rig == null || root == null) return;
             if (!rig.TryGetBone("Hips", out Transform hips) || hips == null) return;
@@ -135,7 +138,7 @@ namespace Niko.Locomotion
             float clipNorm = sn + norm * (1f - sn);
             if (clipNorm * lastF >= touchF) return;
 
-            float rawUp = Mathf.Max(0f, NikoAnimationLibrary.SampleCurve(upTrack, clipNorm, 0f)) * jumpShare;
+            float rawUp = Mathf.Max(0f, CharacterAnimationLibrary.SampleCurve(upTrack, clipNorm, 0f)) * jumpShare;
             if (rawUp <= 1e-5f) return;
 
             float stripWorld = rawUp * state.JumpScale;
@@ -146,7 +149,7 @@ namespace Niko.Locomotion
 
         public string RejectReason(bool hasLockTarget, bool hasMoveInput = false)
         {
-            if (library.GetClip(NikoClipId.Jump) == null) return "no-clip";
+            if (library.GetClip(CharacterClipId.Jump) == null) return "no-clip";
             if (state.Jumping) return "busy-jump";
             if (state.Attacking) return "busy-attack";
             bool inCoyote = state.Falling && !state.Jumping && state.FallTimer <= cfg.coyoteSec;
@@ -159,7 +162,7 @@ namespace Niko.Locomotion
             return null;
         }
 
-        public bool Request(NikoRigController rig, Transform root, Vector3 liveInput, bool hasLockTarget)
+        public bool Request(CharacterRigController rig, Transform root, Vector3 liveInput, bool hasLockTarget)
         {
             bool hasMoveInput = new Vector2(liveInput.x, liveInput.z).sqrMagnitude > 0.04f;
             if (state.Jumping && state.JumpLanded)
@@ -180,11 +183,11 @@ namespace Niko.Locomotion
         }
 
         public bool Start(
-            NikoRigController rig,
+            CharacterRigController rig,
             Transform root,
             Vector3 liveInput,
             bool hasLockTarget,
-            NikoJumpVariant? variantOverride = null)
+            JumpVariant? variantOverride = null)
         {
             bool hasMoveInput = new Vector2(liveInput.x, liveInput.z).sqrMagnitude > 0.04f;
             string reason = RejectReason(hasLockTarget, hasMoveInput);
@@ -199,36 +202,36 @@ namespace Niko.Locomotion
             float launchSpeed = hasInput ? state.SpeedMeter : 0f;
             bool isRunOrSprint = hasInput && (state.GaitLevel >= 0.5f || state.GaitEvolved) && launchSpeed >= cfg.RunGaitEnter;
 
-            NikoJumpVariant variant;
+            JumpVariant variant;
             if (variantOverride.HasValue)
             {
                 variant = variantOverride.Value;
             }
             else if ((!hasInput || launchSpeed < 1.5f) && library.jumpIdle != null)
             {
-                variant = NikoJumpVariant.Idle;
+                variant = JumpVariant.Idle;
             }
             else if (!isRunOrSprint && library.jumpWalk != null)
             {
-                variant = NikoJumpVariant.Walk;
+                variant = JumpVariant.Walk;
             }
             else if (!isRunOrSprint && library.jumpIdle != null)
             {
-                variant = NikoJumpVariant.Idle;
+                variant = JumpVariant.Idle;
             }
             else
             {
                 variant = (library.jumpBig != null && UnityEngine.Random.value < 0.5f)
-                    ? NikoJumpVariant.Big
-                    : NikoJumpVariant.Run;
+                    ? JumpVariant.Big
+                    : JumpVariant.Run;
             }
 
             state.JumpVariant = variant;
-            if (variant == NikoJumpVariant.Idle)
+            if (variant == JumpVariant.Idle)
             {
                 state.JumpMirror = !state.JumpMirror;
             }
-            else if (variant == NikoJumpVariant.Walk)
+            else if (variant == JumpVariant.Walk)
             {
                 state.JumpMirror = stopLoco.LiveLeadFoot(rig, root) != "L";
             }
@@ -259,7 +262,7 @@ namespace Niko.Locomotion
             state.FallStartY = fromCoyote ? state.FallStartY : root.position.y;
             state.FallPeakY = Mathf.Max(state.FallStartY, root.position.y);
 
-            float curFaceYaw = NikoLocoState.WrapYawRad(root.eulerAngles.y * Mathf.Deg2Rad);
+            float curFaceYaw = CharacterLocomotionState.WrapYawRad(root.eulerAngles.y * Mathf.Deg2Rad);
             Vector3 launchDir = state.AirVel.sqrMagnitude > 0.04f
                 ? new Vector3(state.AirVel.x, 0f, state.AirVel.z).normalized
                 : new Vector3(Mathf.Sin(state.YawRad), 0f, Mathf.Cos(state.YawRad)).normalized;
@@ -270,7 +273,7 @@ namespace Niko.Locomotion
                 state.SpeedMeter = 0f;
                 state.GaitEvolved = false;
                 state.GaitLevel = 0f;
-                state.GaitTier = NikoGaitTier.Jog;
+                state.GaitTier = LocomotionGaitTier.Jog;
                 state.GaitSprint = false;
                 state.GaitMix = 0f;
                 state.RunEvolveT = 0f;
@@ -286,14 +289,14 @@ namespace Niko.Locomotion
             state.JumpTouchSpeed = 0f;
             state.JumpAirBraked = false;
             state.JumpNoInputAirT = 0f;
-            state.LandingTier = NikoLandingTier.None;
+            state.LandingTier = LandingTier.None;
             state.JumpFromGait = (state.GaitEvolved || state.GaitLevel >= 1.5f)
                 ? 2
                 : ((state.GaitLevel >= 0.5f || state.SprintIntentActive) ? 1 : ((launchSpeed > 0.4f || hasInput) ? 0 : -1));
 
             state.JumpScale = library.modelToWorldScale;
             float apexScale = cfg.jumpApexScale > 0.1f ? cfg.jumpApexScale : state.JumpScale;
-            NikoGravityPhysics.ComputeJumpArc(
+            CharacterGravityPhysics.ComputeJumpArc(
                 authoredUpMax,
                 apexScale,
                 cfg.jumpHeightScale,
@@ -327,16 +330,16 @@ namespace Niko.Locomotion
         }
 
         public void FinishLanding(
-            NikoRigController rig,
+            CharacterRigController rig,
             Transform root,
             Vector3 liveInput,
             bool chaining,
             bool hasLockTarget)
         {
             bool hasMove = liveInput.sqrMagnitude > 0.0001f;
-            NikoClipId endedClip = ActiveClipId();
-            bool isIdleJump = state.JumpVariant == NikoJumpVariant.Idle;
-            bool isWalkJump = state.JumpVariant == NikoJumpVariant.Walk;
+            CharacterClipId endedClip = ActiveClipId();
+            bool isIdleJump = state.JumpVariant == JumpVariant.Idle;
+            bool isWalkJump = state.JumpVariant == JumpVariant.Walk;
             bool isSoftJump = isIdleJump || isWalkJump;
 
             state.Jumping = false;
@@ -366,7 +369,7 @@ namespace Niko.Locomotion
                 state.EvolvedGraceT = 0.28f;
                 state.JumpLandGraceT = 0.28f;
                 state.GaitLevel = 2f;
-                state.GaitTier = NikoGaitTier.Sprint;
+                state.GaitTier = LocomotionGaitTier.Sprint;
                 state.GaitSprint = true;
                 state.GaitMix = 1f;
                 state.RunEvolveT = cfg.sprintEvolveTime;
@@ -378,7 +381,7 @@ namespace Niko.Locomotion
                 state.RunEvolveT = 0f;
                 state.EvolvedGraceT = 0f;
                 state.GaitLevel = hasLockTarget ? 1f : Mathf.Max(state.GaitLevel, 1f);
-                state.GaitTier = NikoGaitTier.Run;
+                state.GaitTier = LocomotionGaitTier.Run;
                 state.GaitSprint = false;
                 state.GaitMix = 0.5f;
                 state.JumpLandGraceT = 0.22f;
@@ -394,7 +397,7 @@ namespace Niko.Locomotion
                 state.DodgeDriveSprintActive = false;
                 state.GaitEvolved = false;
                 state.GaitLevel = 0f;
-                state.GaitTier = NikoGaitTier.Jog;
+                state.GaitTier = LocomotionGaitTier.Jog;
                 state.GaitSprint = false;
                 state.GaitMix = 0f;
                 state.RunEvolveT = 0f;
@@ -407,7 +410,7 @@ namespace Niko.Locomotion
                 if (!hasMove) state.DodgeDriveSprintActive = false;
                 state.GaitEvolved = false;
                 state.GaitLevel = 0f;
-                state.GaitTier = NikoGaitTier.Jog;
+                state.GaitTier = LocomotionGaitTier.Jog;
                 state.GaitSprint = false;
                 state.GaitMix = 0f;
                 if (!hasMove) state.Walk = 0f;
@@ -428,18 +431,18 @@ namespace Niko.Locomotion
                 poseInertia.CaptureLive(rig);
                 if (state.GaitEvolved)
                 {
-                    float p = poseInertia.MatchClipPhase(library, NikoClipId.Sprint, poseInertia.SnapshotQuats);
-                    strideClock.SyncStridesFrom(NikoGaitTier.Sprint, p);
+                    float p = poseInertia.MatchClipPhase(library, CharacterClipId.Sprint, poseInertia.SnapshotQuats);
+                    strideClock.SyncStridesFrom(LocomotionGaitTier.Sprint, p);
                 }
                 else if (state.GaitLevel >= 0.5f || state.SprintIntentActive)
                 {
-                    float p = poseInertia.MatchClipPhase(library, NikoClipId.Run, poseInertia.SnapshotQuats);
-                    strideClock.SyncStridesFrom(NikoGaitTier.Run, p);
+                    float p = poseInertia.MatchClipPhase(library, CharacterClipId.Run, poseInertia.SnapshotQuats);
+                    strideClock.SyncStridesFrom(LocomotionGaitTier.Run, p);
                 }
                 else if (hasMove)
                 {
-                    float p = poseInertia.MatchClipPhase(library, NikoClipId.Jog, poseInertia.SnapshotQuats);
-                    strideClock.SyncStridesFrom(NikoGaitTier.Jog, p);
+                    float p = poseInertia.MatchClipPhase(library, CharacterClipId.Jog, poseInertia.SnapshotQuats);
+                    strideClock.SyncStridesFrom(LocomotionGaitTier.Jog, p);
                 }
 
                 float outBlend = (!hasMove && isSoftJump)
@@ -454,10 +457,10 @@ namespace Niko.Locomotion
         public delegate bool FloorProbeFunc(Vector3 pos, out float floorY);
 
         public bool Step(
-            NikoRigController rig,
+            CharacterRigController rig,
             Transform root,
             CameraImpulseFeedback cameraImpulse,
-            NikoFootDustVfx footDust,
+            FootDustVfx footDust,
             float dt,
             Vector3 liveInput,
             bool hasLockTarget,
@@ -518,10 +521,10 @@ namespace Niko.Locomotion
                     if (footDust != null && hasGroundHere && root.position.y <= groundHere + 0.25f)
                     {
                         float takeoffInt = isIdleJump ? 0.65f : (isWalkJump ? 0.80f : 1.05f);
-                        footDust.SpawnBurst(root.position, NikoDustBurstKind.Takeoff, state.JumpDir, takeoffInt);
+                        footDust.SpawnBurst(root.position, DustBurstKind.Takeoff, state.JumpDir, takeoffInt);
                     }
 
-                    deltaY = NikoGravityPhysics.IntegrateVertical(state.VelY, state.JumpGravity, cfg.terminalVel, dt, out float nextVy);
+                    deltaY = CharacterGravityPhysics.IntegrateVertical(state.VelY, state.JumpGravity, cfg.terminalVel, dt, out float nextVy);
                     state.VelY = nextVy;
                     state.FallPeakY = Mathf.Max(state.FallPeakY, root.position.y + deltaY);
                 }
@@ -531,7 +534,7 @@ namespace Niko.Locomotion
                 float g = (state.VelY < 0f && root.position.y < state.JumpLaunchY)
                     ? cfg.fallGravity
                     : state.JumpGravity;
-                deltaY = NikoGravityPhysics.IntegrateVertical(state.VelY, g, cfg.terminalVel, dt, out float nextVy);
+                deltaY = CharacterGravityPhysics.IntegrateVertical(state.VelY, g, cfg.terminalVel, dt, out float nextVy);
                 state.VelY = nextVy;
                 state.FallPeakY = Mathf.Max(state.FallPeakY, root.position.y + deltaY);
 
@@ -541,7 +544,7 @@ namespace Niko.Locomotion
                     if (airWispTimer >= 0.16f)
                     {
                         airWispTimer = 0f;
-                        footDust.SpawnBurst(root.position, NikoDustBurstKind.AirWisp, state.JumpDir, 0.7f);
+                        footDust.SpawnBurst(root.position, DustBurstKind.AirWisp, state.JumpDir, 0.7f);
                     }
                 }
 
@@ -586,7 +589,7 @@ namespace Niko.Locomotion
                     state.VelY = state.JumpV0;
                     state.JumpLaunchY = root.position.y;
                     airWispTimer = 0f;
-                    float liftDy = NikoGravityPhysics.IntegrateVertical(state.VelY, state.JumpGravity, cfg.terminalVel, dt, out float nextVy);
+                    float liftDy = CharacterGravityPhysics.IntegrateVertical(state.VelY, state.JumpGravity, cfg.terminalVel, dt, out float nextVy);
                     moveRoot(new Vector3(0f, liftDy, 0f));
                     state.VelY = nextVy;
                     state.FallPeakY = Mathf.Max(state.FallPeakY, root.position.y);
@@ -599,7 +602,7 @@ namespace Niko.Locomotion
             else if (state.JumpAirborne && !state.JumpLanded)
             {
                 bool touchedGround =
-                    NikoGravityPhysics.HasTouchedFloor(before.y, root.position.y, state.VelY, hasCurFloor, curFloor) ||
+                    CharacterGravityPhysics.HasTouchedFloor(before.y, root.position.y, state.VelY, hasCurFloor, curFloor) ||
                     ((moveFlags & CollisionFlags.Below) != 0 && hasCurFloor && state.VelY <= 0f && root.position.y <= curFloor + 0.05f);
                 if (touchedGround)
                 {
@@ -617,7 +620,7 @@ namespace Niko.Locomotion
                         return false;
                     }
 
-                    state.LandingTier = NikoLandingTier.Normal;
+                    state.LandingTier = LandingTier.Normal;
                     state.JumpTouchSpeed = touchSpd;
                     float cushionAmp = Mathf.Clamp(impactVy / 12.5f, 0.45f, 1.15f);
                     state.LandCushionVel = Mathf.Min(state.LandCushionVel, -0.78f * cushionAmp);
@@ -627,7 +630,7 @@ namespace Niko.Locomotion
                     if (footDust != null)
                     {
                         float landInt = Mathf.Clamp(impactVy / 11f, 0.60f, 1.45f);
-                        footDust.SpawnBurst(root.position, NikoDustBurstKind.Land, state.JumpDir, landInt);
+                        footDust.SpawnBurst(root.position, DustBurstKind.Land, state.JumpDir, landInt);
                     }
 
                     state.VelY = 0f;
@@ -809,14 +812,14 @@ namespace Niko.Locomotion
         private void SteerJumpYaw(Vector3 liveInput, float rate, float dt)
         {
             float intentYaw = Mathf.Atan2(liveInput.x, liveInput.z);
-            float curYaw = NikoLocoState.WrapYawRad(state.YawRad);
-            float diff = NikoLocoState.WrapYawRad(intentYaw - curYaw);
+            float curYaw = CharacterLocomotionState.WrapYawRad(state.YawRad);
+            float diff = CharacterLocomotionState.WrapYawRad(intentYaw - curYaw);
             if (Mathf.Abs(Mathf.Abs(diff) - Mathf.PI) < 1e-3f)
             {
                 diff = (state.JumpMirror ? -1f : 1f) * Mathf.PI;
             }
 
-            float nextYaw = NikoLocoState.WrapYawRad(curYaw + Mathf.Clamp(diff, -rate * dt, rate * dt));
+            float nextYaw = CharacterLocomotionState.WrapYawRad(curYaw + Mathf.Clamp(diff, -rate * dt, rate * dt));
             state.YawRad = nextYaw;
             state.JumpDir = new Vector3(Mathf.Sin(nextYaw), 0f, Mathf.Cos(nextYaw)).normalized;
         }

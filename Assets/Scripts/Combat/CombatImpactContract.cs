@@ -1,6 +1,6 @@
 using UnityEngine;
 
-namespace Niko.Combat
+namespace EtherealStar.Combat
 {
     /// <summary>
     /// Reusable collision payload dispatched from any player attack to a struck target
