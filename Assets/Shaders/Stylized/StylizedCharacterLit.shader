@@ -62,6 +62,12 @@ Shader "Stylized/Character Lit"
         [HideInInspector] _SmearMidBoneTex("Smear Mid Bone Tex", 2D) = "black" {}
         [HideInInspector] _SmearLagBoneTex("Smear Lag Bone Tex", 2D) = "black" {}
 
+        [HideInInspector] _MangaDeformPivotWS("Manga Deform Pivot WS", Vector) = (0, 1, 0, 2.1)
+        [HideInInspector] _MangaDeformDirWS("Manga Deform Dir WS", Vector) = (0, 0, 1, 0)
+        [HideInInspector] _MangaDeformParams("Manga Deform Params", Vector) = (0, 0, 0, 0)
+        [HideInInspector] _MangaSmearParams("Manga Smear Params", Vector) = (0, 0, 0, 0)
+        [HideInInspector] _MangaAccentColor("Manga Accent Color", Color) = (0.24, 0.78, 1.0, 0.45)
+
         [HideInInspector] _Surface("__surface", Float) = 0.0
         [HideInInspector] _Blend("__blend", Float) = 0.0
         [HideInInspector] _SrcBlend("__src", Float) = 1.0
@@ -127,6 +133,7 @@ Shader "Stylized/Character Lit"
             #include "StylizedCharacterLitInput.hlsl"
             #include "ShaderLibrary/StylizedCommon.hlsl"
             #include "ShaderLibrary/StylizedSkinnedSmear.hlsl"
+            #include "ShaderLibrary/StylizedMangaMotionDeform.hlsl"
             #include "../../PixelPass/ShaderLibrary/PixelPassCustomLights.hlsl"
 
             struct Attributes
@@ -147,6 +154,7 @@ Shader "Stylized/Character Lit"
                 half3 normalWS : TEXCOORD2;
                 half fogFactor : TEXCOORD3;
                 half smearT : TEXCOORD4;
+                half mangaSmearT : TEXCOORD6;
             #if defined(REQUIRES_VERTEX_SHADOW_COORD_INTERPOLATOR)
                 float4 shadowCoord : TEXCOORD5;
             #endif
@@ -175,6 +183,18 @@ Shader "Stylized/Character Lit"
                     input.smearBoneW,
                     smearT);
 
+                half mangaSmearT = 0.0h;
+                half mangaTrailMask = 0.0h;
+                float allowSpikes = _IsFace > 0.5h ? 0.0 : 1.0;
+                float regionSpikeScale = _IsHair > 0.5h ? 1.35 : 1.0;
+                positionWS = StylizedApplyMangaDeformWS(
+                    positionWS,
+                    normalWS,
+                    allowSpikes,
+                    regionSpikeScale,
+                    mangaSmearT,
+                    mangaTrailMask);
+
                 float4 positionCS = TransformWorldToHClip(positionWS);
 
                 output.positionWS = positionWS;
@@ -183,6 +203,7 @@ Shader "Stylized/Character Lit"
                 output.positionCS = positionCS;
                 output.fogFactor = ComputeFogFactor(positionCS.z);
                 output.smearT = smearT;
+                output.mangaSmearT = mangaSmearT;
 
             #if defined(REQUIRES_VERTEX_SHADOW_COORD_INTERPOLATOR)
                 VertexPositionInputs posInputs = (VertexPositionInputs)0;
@@ -406,6 +427,9 @@ Shader "Stylized/Character Lit"
                     color = lerp(color, color * 1.14h + _SmearSheenColor.rgb, ridge * 0.68h);
                 }
 
+                // Colorized manga directional hatching & rim accent on stretched trailing silhouette
+                color = StylizedApplyMangaFragmentShading(color, input.positionWS, normalWS, viewDirWS, input.mangaSmearT);
+
                 // Subtle cool cloud tint matching world.js CLOUD_SHADE(vCharPos, 0.8)
                 color *= lerp(half3(1.0h, 1.0h, 1.0h), half3(0.76h, 0.82h, 0.96h), cloudK * 0.22h);
 
@@ -463,6 +487,7 @@ Shader "Stylized/Character Lit"
 
             #include "StylizedCharacterLitInput.hlsl"
             #include "ShaderLibrary/StylizedSkinnedSmear.hlsl"
+            #include "ShaderLibrary/StylizedMangaMotionDeform.hlsl"
 
             struct OutlineAttributes
             {
@@ -482,6 +507,7 @@ Shader "Stylized/Character Lit"
                 float2 uv : TEXCOORD0;
                 half fogFactor : TEXCOORD1;
                 half outlineWeight : TEXCOORD2;
+                half mangaTrailMask : TEXCOORD3;
                 float4 positionCS : SV_POSITION;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
                 UNITY_VERTEX_OUTPUT_STEREO
@@ -519,6 +545,26 @@ Shader "Stylized/Character Lit"
                     input.smearBoneW,
                     smearT);
 
+                half mangaSmearT = 0.0h;
+                half mangaTrailBody = 0.0h;
+                float allowSpikes = _IsFace > 0.5h ? 0.0 : 1.0;
+                float regionSpikeScale = _IsHair > 0.5h ? 1.35 : 1.0;
+                positionWS = StylizedApplyMangaDeformWS(
+                    positionWS,
+                    normalWS,
+                    allowSpikes,
+                    regionSpikeScale,
+                    mangaSmearT,
+                    mangaTrailBody);
+
+                float3 extraInkPullWS;
+                half mangaTrailOutline;
+                float mangaWidthMul = StylizedComputeMangaOutlineMod(positionWS, normalWS, extraInkPullWS, mangaTrailOutline);
+                if (allowSpikes > 0.5)
+                {
+                    positionWS += extraInkPullWS * regionSpikeScale;
+                }
+
                 float4 positionCS = TransformWorldToHClip(positionWS);
 
                 float3 normalVS = TransformWorldToViewDir(normalWS, true);
@@ -530,7 +576,8 @@ Shader "Stylized/Character Lit"
                 // Match RigelFrix CSS-pixel resolution scaling (~760-800 CSS px height) so 0.85px outlines
                 // stay crisply defined on 1080p/1440p/4K displays instead of vanishing under 4x MSAA.
                 float cssScale = clamp(viewport.y / 760.0, 1.0, 2.5);
-                positionCS.xy += clipNormal * (_OutlineWidthPx * cssScale * outlineWeight * 2.0 / viewport) * positionCS.w;
+                float effOutlineMul = allowSpikes > 0.5 ? mangaWidthMul : lerp(1.0, mangaWidthMul, 0.35);
+                positionCS.xy += clipNormal * (_OutlineWidthPx * effOutlineMul * cssScale * outlineWeight * 2.0 / viewport) * positionCS.w;
 
                 if (_OutlineZBias > 1e-6)
                 {
@@ -545,6 +592,7 @@ Shader "Stylized/Character Lit"
                 output.uv = TRANSFORM_TEX(input.uv, _BaseMap);
                 output.fogFactor = ComputeFogFactor(positionCS.z);
                 output.outlineWeight = outlineWeight;
+                output.mangaTrailMask = mangaTrailOutline;
 
                 return output;
             }
@@ -575,6 +623,11 @@ Shader "Stylized/Character Lit"
                 }
 
                 half3 color = genshinInk * _OutlineDarken;
+                if (input.mangaTrailMask > 0.01h && _MangaSmearParams.z > 0.005)
+                {
+                    half3 mangaInkTint = lerp(genshinInk * 0.65h, _MangaAccentColor.rgb * 0.42h, 0.65h);
+                    color = lerp(color, mangaInkTint, input.mangaTrailMask * saturate((half)_MangaSmearParams.z));
+                }
                 color = MixFog(color, input.fogFactor);
 
                 return half4(color, alpha);
@@ -612,6 +665,7 @@ Shader "Stylized/Character Lit"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Shadows.hlsl"
             #include "StylizedCharacterLitInput.hlsl"
             #include "ShaderLibrary/StylizedSkinnedSmear.hlsl"
+            #include "ShaderLibrary/StylizedMangaMotionDeform.hlsl"
 
             float3 _LightDirection;
             float3 _LightPosition;
@@ -653,6 +707,16 @@ Shader "Stylized/Character Lit"
                     input.smearBoneIdx,
                     input.smearBoneW,
                     smearT);
+
+                half mangaSmearT = 0.0h;
+                half mangaTrailMask = 0.0h;
+                positionWS = StylizedApplyMangaDeformWS(
+                    positionWS,
+                    normalWS,
+                    _IsFace > 0.5h ? 0.0 : 1.0,
+                    _IsHair > 0.5h ? 1.35 : 1.0,
+                    mangaSmearT,
+                    mangaTrailMask);
 
             #if _CASTING_PUNCTUAL_LIGHT_SHADOW
                 float3 lightDirectionWS = normalize(_LightPosition - positionWS);
@@ -712,6 +776,7 @@ Shader "Stylized/Character Lit"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/SurfaceInput.hlsl"
             #include "StylizedCharacterLitInput.hlsl"
             #include "ShaderLibrary/StylizedSkinnedSmear.hlsl"
+            #include "ShaderLibrary/StylizedMangaMotionDeform.hlsl"
 
             struct DepthAttributes
             {
@@ -750,6 +815,16 @@ Shader "Stylized/Character Lit"
                     input.smearBoneIdx,
                     input.smearBoneW,
                     smearT);
+
+                half mangaSmearT = 0.0h;
+                half mangaTrailMask = 0.0h;
+                positionWS = StylizedApplyMangaDeformWS(
+                    positionWS,
+                    normalWS,
+                    _IsFace > 0.5h ? 0.0 : 1.0,
+                    _IsHair > 0.5h ? 1.35 : 1.0,
+                    mangaSmearT,
+                    mangaTrailMask);
 
                 output.uv = TRANSFORM_TEX(input.uv, _BaseMap);
                 output.positionCS = TransformWorldToHClip(positionWS);
@@ -796,6 +871,7 @@ Shader "Stylized/Character Lit"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/SurfaceInput.hlsl"
             #include "StylizedCharacterLitInput.hlsl"
             #include "ShaderLibrary/StylizedSkinnedSmear.hlsl"
+            #include "ShaderLibrary/StylizedMangaMotionDeform.hlsl"
 
             struct DN_Attributes
             {
@@ -835,6 +911,16 @@ Shader "Stylized/Character Lit"
                     input.smearBoneIdx,
                     input.smearBoneW,
                     smearT);
+
+                half mangaSmearT = 0.0h;
+                half mangaTrailMask = 0.0h;
+                positionWS = StylizedApplyMangaDeformWS(
+                    positionWS,
+                    normalWS,
+                    _IsFace > 0.5h ? 0.0 : 1.0,
+                    _IsHair > 0.5h ? 1.35 : 1.0,
+                    mangaSmearT,
+                    mangaTrailMask);
 
                 output.uv = TRANSFORM_TEX(input.uv, _BaseMap);
                 output.normalWS = NormalizeNormalPerVertex(normalWS);

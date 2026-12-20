@@ -1,5 +1,6 @@
 using System;
 using Niko.Character;
+using Niko.Combat;
 using Niko.Locomotion;
 using Stylized.Vfx;
 using UnityEngine;
@@ -12,7 +13,7 @@ namespace Niko.Boss
     [DisallowMultipleComponent]
     [DefaultExecutionOrder(120)]
     [AddComponentMenu("Niko/Boss/Colossus Boss Controller")]
-    public sealed class ColossusBossController : MonoBehaviour, IDodgeableThreat, ICameraCombatActor
+    public sealed class ColossusBossController : MonoBehaviour, IDodgeableThreat, ICameraCombatActor, ICombatImpactReceiver
     {
         [Header("Configuration & Mode")]
         [SerializeField] private ColossusBossConfig config;
@@ -55,9 +56,31 @@ namespace Niko.Boss
         private float reach;
         private Vector3 lastPalm;
         private RegentRiftVisual rift;
+        private BossGroundSkidVfx groundSkidVfx;
+        private PerfectDodgeCharacterSmearModule knockbackSmearModule;
+        private PerfectDodgeSpeedLineModule knockbackStreakModule;
+        private PerfectDodgeVfxConfig.CharacterSmearSettings knockbackSmearSettings;
+        private PerfectDodgeVfxConfig.SpeedLineSettings knockbackStreakSettings;
+        private int knockbackVfxSeq;
         private MaterialPropertyBlock fissureBlock;
         private Vector3 riftCentre;
         private bool riftPlaced;
+        private Vector3 impactPushVelocity;
+        private float impactFreezeTimer;
+        private float impactRecoilIntensity01;
+        private float lastImpactLocalHitX;
+        private bool staggerActive;
+        private bool staggerEntryOverridePending;
+        private float staggerTimer;
+        private float staggerDuration;
+        private Vector3 staggerLocalForce;
+        private float staggerHitSideX;
+        private float staggerIntensity;
+        private SecondOrderSpring3 hipsRecoilSpring;
+        private SecondOrderSpring3 torsoRecoilSpring;
+        private SecondOrderSpring3 headRecoilSpring;
+        private bool springsConfigured;
+        private readonly RaycastHit[] wallHits = new RaycastHit[8];
         public RegentDrill Drill => practiceOverride ?? config.drill;
         public RegentAttack CurrentAttack => strike.Kind;
         public bool IsRecovering => attackActive && punchTime >= strike.End;
@@ -85,6 +108,16 @@ namespace Niko.Boss
         public float PunchTime => punchTime;
         public bool IsTargetLockedInSwing => targetLocked;
         public float CurrentYawDeg => currentYawDeg;
+        public Vector3 CurrentImpactVelocity => impactPushVelocity;
+        public float CurrentRecoilIntensity01 => impactRecoilIntensity01;
+        public bool IsStaggered => staggerActive;
+        public float StaggerProgress01 => staggerActive && staggerDuration > 0.01f ? Mathf.Clamp01(staggerTimer / staggerDuration) : 0f;
+        public bool IsInImpactRecoil => staggerActive || impactRecoilIntensity01 > 0.02f || impactPushVelocity.sqrMagnitude > 0.01f;
+        public BossGroundSkidVfx GroundSkidVfx => groundSkidVfx;
+        public bool HasActiveKnockbackSmear => knockbackSmearModule != null && knockbackSmearModule.ActiveCount > 0;
+        public int ActiveKnockbackStreakBurstCount => knockbackStreakModule != null ? knockbackStreakModule.ActiveCount : 0;
+        public int TotalKnockbackSmearTriggers => knockbackSmearModule != null ? knockbackSmearModule.TotalTriggers : 0;
+        public int TotalKnockbackStreakBursts => knockbackStreakModule != null ? knockbackStreakModule.TotalBurstsSpawned : 0;
 
         public void Configure(ColossusBossConfig bossConfig, GameObject ringVisual, Transform focusPt)
         {
@@ -112,6 +145,7 @@ namespace Niko.Boss
                     config.smearSheenColor);
             }
             bossAnimator.Bind(transform);
+            EnsureRecoilSprings();
 
             if (targetRingVisual != null)
             {
@@ -137,8 +171,34 @@ namespace Niko.Boss
             bossSmear?.ResetSmear();
             rift?.Dispose();
             rift = null;
+            groundSkidVfx?.ClearAll();
+            knockbackSmearModule?.ClearAll();
+            knockbackStreakModule?.ClearAll();
             attackActive = targetLocked = riftPlaced = false;
             punchTime = -1f;
+            impactPushVelocity = Vector3.zero;
+            impactFreezeTimer = 0f;
+            impactRecoilIntensity01 = 0f;
+            staggerActive = false;
+            staggerEntryOverridePending = false;
+            staggerTimer = 0f;
+            staggerDuration = 0f;
+            if (springsConfigured)
+            {
+                hipsRecoilSpring.Reset(Vector3.zero);
+                torsoRecoilSpring.Reset(Vector3.zero);
+                headRecoilSpring.Reset(Vector3.zero);
+            }
+        }
+
+        private void OnDestroy()
+        {
+            groundSkidVfx?.Dispose();
+            groundSkidVfx = null;
+            knockbackSmearModule?.Dispose();
+            knockbackSmearModule = null;
+            knockbackStreakModule?.Dispose();
+            knockbackStreakModule = null;
         }
 
         private void Start()
@@ -282,9 +342,70 @@ namespace Niko.Boss
                 hasHeadLook = true;
             }
 
+            bool inHitFreeze = impactFreezeTimer > 0f;
+            if (inHitFreeze)
+            {
+                impactFreezeTimer = Mathf.Max(0f, impactFreezeTimer - dt);
+            }
+
             // Lock facing and range after the tell. A miss leaves the giant open during recovery.
             float activeTurnNorm = 0f;
-            if (mode == ColossusBossMode.Idle)
+            if (inHitFreeze)
+            {
+                // Hold committed combat/stagger state and pose clock during brief impact compression freeze
+            }
+            else if (staggerActive)
+            {
+                float prevNorm = staggerDuration > 0.01f ? Mathf.Clamp01(staggerTimer / staggerDuration) : 1f;
+                staggerTimer += dt;
+                float curNorm = staggerDuration > 0.01f ? Mathf.Clamp01(staggerTimer / staggerDuration) : 1f;
+                activeState = ColossusBossState.Stagger;
+                attackActive = false;
+                punchTime = -1f;
+                targetLocked = false;
+
+                // Heavy braking stomp rumble & ground-catch rock burst when the titan slams down to stop skidding
+                if (ColossusBossAnimator.IsStaggerStompFrame(prevNorm, curNorm))
+                {
+                    if (distPlayer < 18f)
+                    {
+                        float atten = 1f - Mathf.Clamp01(distPlayer / 18f);
+                        cameraImpulse?.AddVerticalImpact(0.055f * atten);
+                    }
+                    Vector3 burstDir = impactPushVelocity.sqrMagnitude > 0.04f
+                        ? impactPushVelocity.normalized
+                        : -transform.forward;
+                    EnsureGroundSkidVfx();
+                    groundSkidVfx.TriggerStompBurst(
+                        bossPos,
+                        bossAnimator.LeftFootBone,
+                        bossAnimator.RightFootBone,
+                        burstDir,
+                        bodyScale,
+                        config,
+                        TryGround);
+                }
+
+                // Allow slow weight-recovery facing alignment only during final recovery settle
+                if (curNorm > 0.75f && playerTarget != null && mode == ColossusBossMode.Auto)
+                {
+                    StepGiantYaw(yawToPlayerDeg, recoveryTurnMax * 0.65f, yawAccel * 0.55f, dt);
+                }
+                else
+                {
+                    currentYawVelDeg = Mathf.MoveTowards(currentYawVelDeg, 0f, yawAccel * 1.4f * dt);
+                }
+
+                if (staggerTimer >= staggerDuration)
+                {
+                    staggerActive = false;
+                    staggerTimer = 0f;
+                    activeState = ColossusBossState.Idle;
+                    float recCd = config != null ? config.staggerRecoveryCooldown : 0.35f;
+                    comboCooldown = Mathf.Max(comboCooldown, recCd);
+                }
+            }
+            else if (mode == ColossusBossMode.Idle)
             {
                 activeState = ColossusBossState.Idle;
                 attackActive = false;
@@ -425,13 +546,31 @@ namespace Niko.Boss
                 }
             }
 
+            // Apply grounded, wall-safe pushback velocity from confirmed player hits (never teleports or breaks AI ownership).
+            // During the brief hit-freeze compression beat, hold most pushback momentum so the full heavy titan skid
+            // erupts visibly right as hitstop and Screen Impact release!
+            float pushDecay = config != null ? Mathf.Max(1.5f, config.impactPushbackDecay) : 2.65f;
+            if (impactPushVelocity.sqrMagnitude > 0.0004f)
+            {
+                float slideDt = inHitFreeze ? dt * 0.14f : dt;
+                if (!inPlace)
+                {
+                    MoveHorizontallyByVector(ref bossPos, impactPushVelocity * slideDt, bodyScale);
+                }
+                impactPushVelocity *= Mathf.Exp(-pushDecay * slideDt);
+                if (impactPushVelocity.sqrMagnitude < 0.0004f)
+                {
+                    impactPushVelocity = Vector3.zero;
+                }
+            }
+
             // Plant soles cleanly on ground
             bossPos.y = SampleGroundY(bossPos, bodyScale);
             if (dt > 1e-4f)
             {
                 Vector3 rawVel = (bossPos - lastSampledBossPos) / dt;
                 rawVel.y = 0f;
-                estimatedBossVelocity = Vector3.Lerp(estimatedBossVelocity, Vector3.ClampMagnitude(rawVel, 14f), 1f - Mathf.Exp(-10f * dt));
+                estimatedBossVelocity = Vector3.Lerp(estimatedBossVelocity, Vector3.ClampMagnitude(rawVel, 26f), 1f - Mathf.Exp(-10f * dt));
             }
             lastSampledBossPos = bossPos;
             transform.SetPositionAndRotation(bossPos, Quaternion.Euler(0f, currentYawDeg, 0f));
@@ -442,18 +581,58 @@ namespace Niko.Boss
                 lockOnFocusPoint.localPosition = new Vector3(0f, focusH, 0f);
             }
 
+            ColossusBossRecoilOffsets recoilOffsets = StepRecoilSprings(inHitFreeze ? dt * 0.35f : dt);
+
+            if (staggerActive)
+            {
+                float staggerNorm = staggerDuration > 0.01f ? Mathf.Clamp01(staggerTimer / staggerDuration) : 1f;
+                float evalNorm = inHitFreeze ? Mathf.Max(0.025f, staggerNorm) : staggerNorm;
+                float slideSpeed01 = Mathf.Clamp01(impactPushVelocity.magnitude / 14f);
+                var staggerPose = ColossusBossAnimator.ComputeStaggerPose(
+                    evalNorm,
+                    staggerLocalForce,
+                    staggerHitSideX,
+                    staggerIntensity,
+                    time,
+                    slideSpeed01);
+                float headLookWeight = Mathf.SmoothStep(0.76f, 0.96f, staggerNorm);
+                // Decisive pose override on entry (instant frame-0 break out of walk/idle/attack pose),
+                // then crisp responsive tracking through heavy skid & recovery.
+                float poseDampRate = staggerEntryOverridePending
+                    ? 0f
+                    : (staggerNorm < 0.14f ? 42f : 22f);
+                staggerEntryOverridePending = false;
+                bossAnimator.ApplyPose(
+                    staggerPose,
+                    poseDampRate,
+                    dt,
+                    hasHeadLook && headLookWeight > 0.01f,
+                    headLookPitch * headLookWeight,
+                    headLookYaw * headLookWeight);
+
+                // Blend high-frequency spring snap cleanly over the stagger pose so impact reads with explosive weight
+                float overlayScale = Mathf.Lerp(0.56f, 0.22f, Mathf.SmoothStep(0.06f, 0.38f, staggerNorm));
+                ColossusBossRecoilOffsets scaledRecoil = ScaleRecoilOffsets(in recoilOffsets, overlayScale);
+                bossAnimator.ApplyRecoilOverlay(in scaledRecoil);
+                bossSmear?.ResetSmear(SmearArmSide.Both);
+                StepGroundSkidVfx(dt, bodyScale, inHitFreeze);
+                return;
+            }
+
             if (!attackActive)
             {
                 var pose = ColossusBossAnimator.ComputePose(activeState, time, runPhase, activeTurnNorm, turnStepPhase);
                 bossAnimator.ApplyPose(pose, 12f, dt, hasHeadLook, headLookPitch, headLookYaw);
+                bossAnimator.ApplyRecoilOverlay(in recoilOffsets);
                 bossSmear?.ResetSmear(SmearArmSide.Both);
+                StepGroundSkidVfx(dt, bodyScale, inHitFreeze);
                 return;
             }
 
-            float previousTime = punchTime - dt * attackTimeScale;
+            float previousTime = inHitFreeze ? punchTime : (punchTime - dt * attackTimeScale);
             // A 170 ms swing can span 60 degrees in one slow frame. Sample the actual
             // posed hand along the arc so a long chord cannot cut inside the player.
-            if (havePalm && !resolved && !strike.Stomp && !strike.Slam && playerTarget != null &&
+            if (!inHitFreeze && havePalm && !resolved && !strike.Stomp && !strike.Slam && playerTarget != null &&
                 punchTime >= strike.ActiveStart && previousTime < strike.ActiveEnd)
             {
                 float step = strike.Swing / 14f;
@@ -466,6 +645,7 @@ namespace Niko.Boss
                 }
             }
             bossAnimator.ApplyStrike(strike, punchTime, time, reach, bodyScale, dt, headLookPitch, headLookYaw);
+            bossAnimator.ApplyRecoilOverlay(in recoilOffsets);
             float smear = strike.Smear(punchTime);
             if (smear > 0f)
             {
@@ -484,6 +664,135 @@ namespace Niko.Boss
                 Outcome = "MISS";
                 resolved = true;
             }
+            StepGroundSkidVfx(dt, bodyScale, inHitFreeze);
+        }
+
+        private void EnsureGroundSkidVfx()
+        {
+            if (groundSkidVfx == null)
+            {
+                groundSkidVfx = new BossGroundSkidVfx();
+            }
+        }
+
+        private void StepGroundSkidVfx(float dt, float bodyScale, bool inHitFreeze)
+        {
+            Camera activeCam = GameCameraController.Active != null && GameCameraController.Active.DrivenCamera != null
+                ? GameCameraController.Active.DrivenCamera
+                : (Camera.main != null ? Camera.main : (Camera.allCamerasCount > 0 ? Camera.allCameras[0] : null));
+
+            StepKnockbackMotionVfx(dt, inHitFreeze, activeCam);
+
+            if (config != null && !config.enableGroundSkidVfx && (groundSkidVfx == null || !groundSkidVfx.HasActiveEffects))
+            {
+                return;
+            }
+
+            Vector3 skidVel = (!inHitFreeze && !inPlace) ? impactPushVelocity : Vector3.zero;
+            if (groundSkidVfx == null)
+            {
+                float minSpd = config != null ? config.skidMinSpeed : 1.8f;
+                if (skidVel.sqrMagnitude < minSpd * minSpd) return;
+                EnsureGroundSkidVfx();
+            }
+
+            groundSkidVfx.StepAndRender(
+                dt,
+                transform,
+                bossAnimator.LeftFootBone,
+                bossAnimator.RightFootBone,
+                skidVel,
+                bodyScale,
+                config,
+                TryGround,
+                activeCam,
+                gameObject.layer);
+        }
+
+        private void TriggerKnockbackMotionVfx(Vector3 originWorldPos, Vector3 pushDir, float bodyScale, float impulse)
+        {
+            float scale = Mathf.Max(0.75f, bodyScale);
+            float impScale = Mathf.Lerp(0.82f, 1.18f, Mathf.InverseLerp(0.60f, 1.45f, impulse));
+            float smearDur = config != null ? Mathf.Clamp(config.knockbackSmearDuration, 0.20f, 1.40f) : 0.74f;
+            float streakDur = config != null ? Mathf.Clamp(config.knockbackStreakDuration, 0.20f, 1.20f) : 0.68f;
+            float smearMaxLen = (config != null ? Mathf.Clamp(config.knockbackSmearMaxLength, 0.8f, 6.0f) : 2.85f) * scale * impScale;
+            float smearOpacity = config != null ? Mathf.Clamp01(config.knockbackSmearOpacity) : 0.88f;
+            float camEdgeSketch = config != null ? Mathf.Clamp01(config.knockbackCameraEdgeSketch) : 1.0f;
+            float charColorBlend = config != null ? Mathf.Clamp01(config.knockbackCharacterColorBlend) : 0.88f;
+            float sketchInkMix = config != null ? Mathf.Clamp01(config.knockbackSketchInkMix) : 0.74f;
+            float rimAccentMix = config != null ? Mathf.Clamp01(config.knockbackRimAccentMix) : 0.22f;
+            int lineCount = config != null ? Mathf.Clamp(config.knockbackStreakLineCount, 3, 18) : 14;
+            float streakOpacity = config != null ? Mathf.Clamp01(config.knockbackStreakOpacity) : 0.86f;
+            Color coreCol = config != null ? config.knockbackStreakCoreColor : new Color(1.0f, 0.78f, 0.48f, 1f);
+            Color edgeCol = config != null ? config.knockbackStreakEdgeColor : new Color(0.08f, 0.06f, 0.07f, 1f);
+
+            knockbackSmearSettings ??= new PerfectDodgeVfxConfig.CharacterSmearSettings();
+            knockbackSmearSettings.enabled = true;
+            knockbackSmearSettings.duration = smearDur;
+            knockbackSmearSettings.maxLength = smearMaxLen;
+            knockbackSmearSettings.minDisplacementToShow = 0.20f * Mathf.Lerp(1f, scale, 0.4f);
+            knockbackSmearSettings.lagFollowRate = 4.6f;
+            knockbackSmearSettings.streakDensity = Mathf.Clamp(6.2f / Mathf.Sqrt(scale), 3.6f, 10.5f);
+            knockbackSmearSettings.thinness = 0.32f;
+            knockbackSmearSettings.lengthVariation = 0.64f;
+            knockbackSmearSettings.tailFadePower = 0.88f;
+            knockbackSmearSettings.colorDesaturate = 0.08f;
+            knockbackSmearSettings.tipBrighten = 0.18f;
+            knockbackSmearSettings.peakOpacity = smearOpacity;
+            knockbackSmearSettings.cameraEdgeSketchMode = camEdgeSketch;
+            knockbackSmearSettings.edgeRimPower = 1.65f;
+            knockbackSmearSettings.sketchInkMix = sketchInkMix;
+            knockbackSmearSettings.sketchInkColor = edgeCol;
+            knockbackSmearSettings.accentRimColor = coreCol;
+            knockbackSmearSettings.accentRimMix = rimAccentMix;
+
+            knockbackStreakSettings ??= new PerfectDodgeVfxConfig.SpeedLineSettings();
+            knockbackStreakSettings.enabled = true;
+            knockbackStreakSettings.lineCount = lineCount;
+            knockbackStreakSettings.minDisplacementToShow = 0.28f * Mathf.Lerp(1f, scale, 0.4f);
+            knockbackStreakSettings.minLifetime = streakDur * 0.62f;
+            knockbackStreakSettings.maxLifetime = streakDur;
+            knockbackStreakSettings.trackDurationSec = streakDur * 0.84f;
+            knockbackStreakSettings.headLeadFraction = 0.96f;
+            knockbackStreakSettings.minLineLengthFraction = 0.48f;
+            knockbackStreakSettings.maxLineLengthFraction = 0.94f;
+            float thickScale = Mathf.Lerp(1f, scale, 0.62f);
+            knockbackStreakSettings.minThickness = 0.036f * thickScale;
+            knockbackStreakSettings.maxThickness = 0.092f * thickScale;
+            knockbackStreakSettings.lateralSpread = 0.78f * scale;
+            knockbackStreakSettings.minHeight = 0.32f * scale;
+            knockbackStreakSettings.maxHeight = 2.28f * scale;
+            knockbackStreakSettings.peakOpacity = streakOpacity;
+            knockbackStreakSettings.coreColor = coreCol;
+            knockbackStreakSettings.edgeColor = edgeCol;
+            knockbackStreakSettings.characterColorBlend = charColorBlend;
+            knockbackStreakSettings.raggedSketchStyle = camEdgeSketch;
+            knockbackStreakSettings.burstPoolSize = 3;
+
+            knockbackSmearModule ??= new PerfectDodgeCharacterSmearModule(knockbackSmearSettings);
+            knockbackStreakModule ??= new PerfectDodgeSpeedLineModule(knockbackStreakSettings);
+
+            var evt = new PerfectDodgeEvent(
+                characterRoot: transform,
+                originPosition: originWorldPos,
+                originRotation: transform.rotation,
+                dodgeDirection: pushDir,
+                isDirectional: true,
+                expectedDuration: Mathf.Max(smearDur, streakDur) + 0.12f,
+                attackId: ++knockbackVfxSeq,
+                activatedDodgeDrive: false,
+                isAerial: false);
+
+            knockbackSmearModule.Trigger(in evt);
+            knockbackStreakModule.Trigger(in evt);
+        }
+
+        private void StepKnockbackMotionVfx(float dt, bool inHitFreeze, Camera activeCam)
+        {
+            if (knockbackSmearModule == null && knockbackStreakModule == null) return;
+            float motionDt = inHitFreeze ? dt * 0.12f : dt;
+            knockbackSmearModule?.TickAndRender(motionDt, activeCam, gameObject.layer);
+            knockbackStreakModule?.TickAndRender(motionDt, activeCam, gameObject.layer);
         }
 
         private void SweepPalm(float previous, float current, Vector3 playerPos)
@@ -558,6 +867,255 @@ namespace Niko.Boss
             DevLog.Action("Boss", "Strike", $"id={attackId} kind={kind} reach={reach:F2} impact={strike.Impact:F2}");
         }
 
+        public CombatImpactReactionReport ReceiveCombatImpact(in CombatImpactHit hit)
+        {
+            EnsureRecoilSprings();
+
+            float bodyScale = ComputeBodyScale();
+            float idleRes = config != null ? Mathf.Clamp01(config.idleArmorResistance) : 0.12f;
+            float swingRes = config != null ? Mathf.Clamp01(config.activeSwingArmorResistance) : 0.50f;
+            float pushDistBase = config != null ? Mathf.Max(0f, config.impactPushbackDistance) : 8.2f;
+            float decay = config != null ? Mathf.Max(1.5f, config.impactPushbackDecay) : 2.65f;
+            float freezeCap = config != null ? Mathf.Max(0f, config.impactHitFreezeSec) : 0.055f;
+
+            // Respect combat state & armor:
+            // - Overwhelming confirmed heavy hits (ForceHeavyStaggerOverride, e.g. Niko's Nuke Punch) overpower
+            //   even committed swings to decisively break the boss out of its current stance into heavy stagger.
+            // - Standard non-overriding hits still respect committed-swing hyper-armor without breaking AI.
+            bool committedActiveSwing = attackActive && punchTime >= strike.Commit && punchTime < strike.End;
+            bool allowInterruptSwing = hit.ForceHeavyStaggerOverride && (config == null || config.allowHeavyStaggerInterruptDuringSwing);
+            float resistance;
+            if (committedActiveSwing)
+            {
+                resistance = allowInterruptSwing ? Mathf.Lerp(idleRes, swingRes, 0.28f) : swingRes;
+            }
+            else if (IsRecovering)
+            {
+                resistance = idleRes * 0.5f;
+            }
+            else
+            {
+                resistance = idleRes;
+            }
+
+            Vector3 flatDir = hit.ImpactDirection;
+            flatDir.y = 0f;
+            if (flatDir.sqrMagnitude < 1e-4f)
+            {
+                flatDir = transform.position - hit.ContactWorldPos;
+                flatDir.y = 0f;
+            }
+            flatDir = flatDir.sqrMagnitude > 1e-4f ? flatDir.normalized : -transform.forward;
+
+            float impulse = Mathf.Clamp(hit.ImpulseStrength > 0.01f ? hit.ImpulseStrength : 1f, 0.50f, 1.60f);
+            float scaleMassFactor = Mathf.Lerp(1.0f, 0.88f, Mathf.InverseLerp(1.0f, 2.0f, bodyScale));
+            float pushDist = pushDistBase * (1f - resistance) * impulse * scaleMassFactor;
+            float initialSpeed = Mathf.Clamp(pushDist * decay, 0f, 26f);
+            impactPushVelocity = flatDir * initialSpeed;
+
+            float minKnockbackVfxSpeed = config != null ? config.knockbackMotionMinSpeed : 3.5f;
+            if (!inPlace && (config == null || config.enableKnockbackSmearAndStreaks) && initialSpeed >= minKnockbackVfxSpeed)
+            {
+                TriggerKnockbackMotionVfx(transform.position, flatDir, bodyScale, impulse);
+            }
+
+            // Compute directional & struck-side asymmetric recoil kick in Three.js boss-pose axes (+X left, +Y up, +Z fwd)
+            Vector3 localForce = transform.InverseTransformDirection(flatDir);
+            Vector3 localContact = transform.InverseTransformPoint(hit.ContactWorldPos);
+            float hitSideX = Mathf.Clamp(localContact.x / Mathf.Max(0.4f, 0.85f * bodyScale), -1f, 1f);
+            lastImpactLocalHitX = hitSideX;
+
+            // Decisively interrupt current locomotion, idle, windup, or active swing and override with heavy stagger
+            bool allowStagger = config == null || config.enableHeavyStagger;
+            float staggerThreshold = config != null ? config.staggerImpulseThreshold : 0.72f;
+            if (allowStagger && impulse >= staggerThreshold && (!committedActiveSwing || allowInterruptSwing))
+            {
+                attackActive = false;
+                punchTime = -1f;
+                targetLocked = false;
+                riftPlaced = false;
+                resolved = true;
+                Outcome = "STAGGERED";
+                bossSmear?.ResetSmear(SmearArmSide.Both);
+
+                staggerActive = true;
+                staggerEntryOverridePending = true;
+                staggerTimer = 0f;
+                staggerDuration = config != null ? Mathf.Max(0.75f, config.staggerDuration) : 1.75f;
+                staggerLocalForce = localForce.sqrMagnitude > 1e-4f ? localForce.normalized : Vector3.back;
+                staggerHitSideX = hitSideX;
+                float poseMul = config != null ? config.staggerPoseIntensity : 1.08f;
+                staggerIntensity = Mathf.Clamp(Mathf.Lerp(0.92f, 1.28f, (impulse - 0.65f) / 0.75f) * poseMul, 0.75f, 1.38f);
+                activeState = ColossusBossState.Stagger;
+                currentYawVelDeg = 0f;
+
+                // Immediately apply frame-0 shock stagger override so even the Screen Impact silhouette pass
+                // on this exact frame captures the boss decisively breaking backward out of its previous pose!
+                if (!bossAnimator.IsBound) bossAnimator.Bind(transform);
+                if (bossAnimator.IsBound)
+                {
+                    var frame0Stagger = ColossusBossAnimator.ComputeStaggerPose(
+                        0.025f,
+                        staggerLocalForce,
+                        staggerHitSideX,
+                        staggerIntensity,
+                        Time.time,
+                        Mathf.Clamp01(initialSpeed / 14f));
+                    bossAnimator.ApplyPose(frame0Stagger, 0f, 0.016f, false, 0f, 0f);
+                }
+            }
+
+            float recoilW = Mathf.Clamp(Mathf.Lerp(0.72f, 1.24f, 1f - resistance * 0.50f) * impulse, 0.50f, 1.48f);
+            // Push straight into chest (-localForce.z) pitches torso backward (-x in Three.js X rotation); side push banks (+z)
+            Vector3 kickAxis = new Vector3(
+                -localForce.z,
+                Mathf.Clamp(-hitSideX * localForce.z * 0.85f - localForce.x * 0.35f, -1f, 1f),
+                Mathf.Clamp(localForce.x, -1f, 1f));
+            if (kickAxis.sqrMagnitude < 0.08f) kickAxis = new Vector3(-1f, 0f, 0f);
+
+            hipsRecoilSpring.AddVelocityImpulse(kickAxis * (8.6f * recoilW));
+            torsoRecoilSpring.AddVelocityImpulse(kickAxis * (14.4f * recoilW));
+            headRecoilSpring.AddVelocityImpulse(new Vector3(kickAxis.x * 1.18f - 0.38f, kickAxis.y * 1.28f, kickAxis.z) * (17.2f * recoilW));
+
+            impactRecoilIntensity01 = Mathf.Max(impactRecoilIntensity01, Mathf.Clamp01(recoilW));
+            impactFreezeTimer = Mathf.Max(impactFreezeTimer, Mathf.Min(Mathf.Max(0f, hit.HitstopSec) * 0.80f, freezeCap));
+
+            DevLog.Action("Boss", "ImpactRecoil",
+                $"state={activeState} stagger={staggerActive} recovering={IsRecovering} res={resistance:F2} pushSpd={initialSpeed:F2} recoilW={recoilW:F2} sideX={hitSideX:F2}");
+
+            return new CombatImpactReactionReport
+            {
+                Accepted = true,
+                AppliedPushbackSpeed = initialSpeed,
+                RecoilWeight01 = Mathf.Clamp01(recoilW),
+                Resistance01 = resistance,
+                TargetVelocityAfterHit = impactPushVelocity
+            };
+        }
+
+        private void EnsureRecoilSprings()
+        {
+            if (springsConfigured) return;
+            hipsRecoilSpring.Configure(4.2f, 0.74f, 0.6f);
+            torsoRecoilSpring.Configure(3.1f, 0.54f, 0.9f);
+            headRecoilSpring.Configure(2.35f, 0.44f, 1.1f);
+            hipsRecoilSpring.Reset(Vector3.zero);
+            torsoRecoilSpring.Reset(Vector3.zero);
+            headRecoilSpring.Reset(Vector3.zero);
+            springsConfigured = true;
+        }
+
+        private ColossusBossRecoilOffsets StepRecoilSprings(float dt)
+        {
+            EnsureRecoilSprings();
+            float staggerRecoilFloor = 0f;
+            if (staggerActive && staggerDuration > 0.01f)
+            {
+                float sn = Mathf.Clamp01(staggerTimer / staggerDuration);
+                staggerRecoilFloor = Mathf.Clamp01(1f - Mathf.SmoothStep(0.28f, 0.78f, sn)) * 0.72f;
+            }
+
+            if (hipsRecoilSpring.IsSettled && torsoRecoilSpring.IsSettled && headRecoilSpring.IsSettled)
+            {
+                impactRecoilIntensity01 = Mathf.Max(staggerRecoilFloor, Mathf.Clamp01(impactPushVelocity.magnitude / 9f));
+                return default;
+            }
+
+            Vector3 hipsVal = hipsRecoilSpring.Step(dt, Vector3.zero);
+            Vector3 torsoVal = torsoRecoilSpring.Step(dt, Vector3.zero);
+            Vector3 headVal = headRecoilSpring.Step(dt, Vector3.zero);
+
+            float torsoAmp = config != null ? config.recoilTorsoRadians : 0.54f;
+            float headAmp = config != null ? config.recoilHeadRadians : 0.76f;
+            float shoulderAmp = config != null ? config.recoilShoulderRadians : 0.52f;
+
+            Vector3 clampedHips = Vector3.ClampMagnitude(hipsVal, 1.25f);
+            Vector3 clampedTorso = Vector3.ClampMagnitude(torsoVal, 1.38f);
+            Vector3 clampedHead = Vector3.ClampMagnitude(headVal, 1.48f);
+
+            float peakMag = Mathf.Max(clampedTorso.magnitude, clampedHead.magnitude * 0.85f, impactPushVelocity.magnitude / 9f, staggerRecoilFloor);
+            impactRecoilIntensity01 = Mathf.Clamp01(peakMag);
+
+            float recoilPushMag = Mathf.Clamp(clampedHips.x * -0.022f, -0.03f, 0.045f);
+            float sideFlare = Mathf.Clamp01(Mathf.Abs(clampedTorso.x) + Mathf.Abs(clampedTorso.z));
+            float hitRightBias = Mathf.Clamp01(lastImpactLocalHitX + 0.35f);
+            float hitLeftBias = Mathf.Clamp01(-lastImpactLocalHitX + 0.35f);
+
+            return new ColossusBossRecoilOffsets
+            {
+                HipsPos = new Vector3(clampedHips.z * 0.018f, -Mathf.Abs(clampedHips.x) * 0.018f, -recoilPushMag),
+                Hips = new Vector3(clampedHips.x * 0.14f, clampedHips.y * 0.12f, clampedHips.z * 0.10f),
+                Spine = clampedTorso * (torsoAmp * 0.34f),
+                Spine1 = clampedTorso * (torsoAmp * 0.35f),
+                Spine2 = clampedTorso * (torsoAmp * 0.31f),
+                Neck = clampedHead * (headAmp * 0.36f),
+                Head = clampedHead * (headAmp * 0.64f),
+                LeftShoulder = new Vector3(0f, -sideFlare * shoulderAmp * 0.35f * hitLeftBias, sideFlare * shoulderAmp * 0.25f),
+                RightShoulder = new Vector3(0f, sideFlare * shoulderAmp * 0.35f * hitRightBias, -sideFlare * shoulderAmp * 0.25f),
+                LeftArm = new Vector3(-sideFlare * shoulderAmp * 0.55f * (0.4f + 0.6f * hitLeftBias), 0f, sideFlare * shoulderAmp * 0.68f),
+                RightArm = new Vector3(-sideFlare * shoulderAmp * 0.55f * (0.4f + 0.6f * hitRightBias), 0f, -sideFlare * shoulderAmp * 0.68f),
+            };
+        }
+
+        private static ColossusBossRecoilOffsets ScaleRecoilOffsets(in ColossusBossRecoilOffsets o, float s)
+        {
+            return new ColossusBossRecoilOffsets
+            {
+                HipsPos = o.HipsPos * s,
+                Hips = o.Hips * s,
+                Spine = o.Spine * s,
+                Spine1 = o.Spine1 * s,
+                Spine2 = o.Spine2 * s,
+                Neck = o.Neck * s,
+                Head = o.Head * s,
+                LeftShoulder = o.LeftShoulder * s,
+                RightShoulder = o.RightShoulder * s,
+                LeftArm = o.LeftArm * s,
+                RightArm = o.RightArm * s,
+            };
+        }
+
+        private void MoveHorizontallyByVector(ref Vector3 pos, Vector3 delta, float bodyScale)
+        {
+            delta.y = 0f;
+            float dist = delta.magnitude;
+            if (dist <= 1e-5f) return;
+
+            Vector3 dir = delta / dist;
+            float radius = (config != null ? config.colliderRadius : 0.85f) * Mathf.Max(0.7f, bodyScale) * 0.82f;
+            Vector3 castOrigin = new Vector3(pos.x, pos.y + Mathf.Max(0.95f, radius * 1.15f), pos.z);
+            int hits = Physics.SphereCastNonAlloc(castOrigin, radius * 0.65f, dir, wallHits, dist + 0.12f, groundLayers, QueryTriggerInteraction.Ignore);
+            float allowed = dist;
+            for (int i = 0; i < hits; i++)
+            {
+                RaycastHit h = wallHits[i];
+                if (h.collider == null || h.collider.isTrigger) continue;
+                Transform ht = h.collider.transform;
+                if (ht == transform || ht.IsChildOf(transform) ||
+                    (playerTarget != null && (ht == playerTarget || ht.IsChildOf(playerTarget)))) continue;
+                if (h.normal.y > 0.55f) continue; // ignore floor/ramp slopes
+                allowed = Mathf.Min(allowed, Mathf.Max(0f, h.distance - 0.08f));
+            }
+
+            if (allowed <= 1e-5f)
+            {
+                impactPushVelocity = Vector3.zero;
+                return;
+            }
+
+            Vector3 next = new Vector3(pos.x + dir.x * allowed, pos.y, pos.z + dir.z * allowed);
+            float nextGround = SampleGroundY(next, bodyScale);
+            if (Mathf.Abs(nextGround - pos.y) <= 0.75f * Mathf.Max(1f, bodyScale))
+            {
+                pos.x = next.x;
+                pos.z = next.z;
+            }
+            else
+            {
+                impactPushVelocity = Vector3.zero;
+            }
+        }
+
         public bool TryQueryPerfectDodgeWindow(Vector3 playerPos, float maxThreatRange, out DodgeThreatInfo threat)
         {
             threat = default;
@@ -624,7 +1182,12 @@ namespace Niko.Boss
 
             if (mode != ColossusBossMode.Idle)
             {
-                if (attackActive)
+                if (staggerActive)
+                {
+                    awareness = CameraEnemyAwareness.Recovering;
+                    urgency = 0.22f;
+                }
+                else if (attackActive)
                 {
                     if (IsRecovering)
                     {

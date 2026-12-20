@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Stylized.Lighting;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -12,6 +13,11 @@ namespace Stylized.Vfx
     /// </summary>
     public sealed class PerfectDodgeSpeedLineModule : IPerfectDodgeVfxModule
     {
+        private static readonly int BaseMapId = Shader.PropertyToID("_BaseMap");
+        private static readonly int BaseMapSTId = Shader.PropertyToID("_BaseMap_ST");
+        private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
+        private static readonly int MainTexId = Shader.PropertyToID("_MainTex");
+        private static readonly int LegacyColorId = Shader.PropertyToID("_Color");
         private static readonly int CoreColorId = Shader.PropertyToID("_CoreColor");
         private static readonly int EdgeColorId = Shader.PropertyToID("_EdgeColor");
         private static readonly int AlphaId = Shader.PropertyToID("_Alpha");
@@ -19,6 +25,9 @@ namespace Stylized.Vfx
         private static readonly int TailId = Shader.PropertyToID("_Tail");
         private static readonly int ClipId = Shader.PropertyToID("_Clip");
         private static readonly int SeedId = Shader.PropertyToID("_Seed");
+        private static readonly int SourceColorBlendId = Shader.PropertyToID("_SourceColorBlend");
+        private static readonly int SketchStyleId = Shader.PropertyToID("_SketchStyle");
+        private static readonly int SourceUvHintId = Shader.PropertyToID("_SourceUvHint");
 
         private const int MaxLinesPerBurst = 18;
 
@@ -32,6 +41,7 @@ namespace Stylized.Vfx
             public float Lifetime;
             public float Delay;
             public float Seed;
+            public Vector4 SourceUvHint;
             public MaterialPropertyBlock Mpb;
         }
 
@@ -46,12 +56,17 @@ namespace Stylized.Vfx
             public Vector3 IntendedDirection;
             public float PeakDisplacement;
             public Transform TrackedRoot;
+            public Texture SourceMap;
+            public Vector4 SourceMapST = new(1f, 1f, 0f, 0f);
+            public Color SourceBaseColor = Color.white;
+            public bool HasSourceSurface;
             public int LineCount;
             public readonly SpeedLineSlot[] Lines = new SpeedLineSlot[MaxLinesPerBurst];
         }
 
         private readonly PerfectDodgeVfxConfig.SpeedLineSettings settings;
         private readonly SpeedLineBurst[] bursts;
+        private readonly List<Renderer> surfaceScratch = new(16);
         private Mesh unitQuad;
         private Material material;
         private Material runtimeMaterial;
@@ -178,6 +193,8 @@ namespace Stylized.Vfx
             burst.IntendedDirection = evt.DodgeDirection;
             burst.PeakDisplacement = 0f;
             burst.TrackedRoot = evt.CharacterRoot;
+            burst.HasSourceSurface = settings.characterColorBlend > 0.01f
+                && TryCapturePrimarySurface(evt.CharacterRoot, out burst.SourceMap, out burst.SourceMapST, out burst.SourceBaseColor);
 
             int count = Mathf.Clamp(settings.lineCount, 3, MaxLinesPerBurst);
             burst.LineCount = count;
@@ -210,6 +227,11 @@ namespace Stylized.Vfx
                 line.Lifetime = Mathf.Lerp(settings.minLifetime, settings.maxLifetime, Hash01(seedBase + i * 11 + 6));
                 line.Delay = (i % 3) * 0.010f + h2 * 0.012f;
                 line.Seed = 1.0f + Hash01(seedBase + i * 11 + 7) * 80f;
+                line.SourceUvHint = new Vector4(
+                    Mathf.Lerp(0.18f, 0.82f, h1),
+                    Mathf.Lerp(0.16f, 0.84f, strataT),
+                    0.14f,
+                    0f);
 
                 maxLife = Mathf.Max(maxLife, line.Delay + line.Lifetime);
             }
@@ -317,6 +339,16 @@ namespace Stylized.Vfx
                     line.Mpb.SetFloat(TailId, tail);
                     line.Mpb.SetFloat(ClipId, breakupClip);
                     line.Mpb.SetFloat(SeedId, line.Seed);
+                    float colorBlend = burst.HasSourceSurface ? Mathf.Clamp01(settings.characterColorBlend) : 0f;
+                    line.Mpb.SetFloat(SourceColorBlendId, colorBlend);
+                    line.Mpb.SetFloat(SketchStyleId, Mathf.Clamp01(settings.raggedSketchStyle));
+                    line.Mpb.SetVector(SourceUvHintId, line.SourceUvHint);
+                    if (colorBlend > 0.01f)
+                    {
+                        line.Mpb.SetTexture(BaseMapId, burst.SourceMap != null ? burst.SourceMap : Texture2D.whiteTexture);
+                        line.Mpb.SetVector(BaseMapSTId, burst.SourceMapST);
+                        line.Mpb.SetColor(BaseColorId, burst.SourceBaseColor);
+                    }
 
                     Graphics.DrawMesh(
                         unitQuad,
@@ -342,6 +374,8 @@ namespace Stylized.Vfx
                 bursts[i].Age = 0f;
                 bursts[i].PeakDisplacement = 0f;
                 bursts[i].TrackedRoot = null;
+                bursts[i].SourceMap = null;
+                bursts[i].HasSourceSurface = false;
             }
         }
 
@@ -362,6 +396,64 @@ namespace Stylized.Vfx
                 runtimeMaterial = null;
             }
             material = null;
+        }
+
+        private bool TryCapturePrimarySurface(Transform root, out Texture map, out Vector4 mapST, out Color baseColor)
+        {
+            map = Texture2D.whiteTexture;
+            mapST = new Vector4(1f, 1f, 0f, 0f);
+            baseColor = Color.white;
+            if (root == null) return false;
+
+            surfaceScratch.Clear();
+            root.GetComponentsInChildren(includeInactive: false, surfaceScratch);
+            Renderer best = null;
+            float bestScore = -1f;
+            for (int i = 0; i < surfaceScratch.Count; i++)
+            {
+                Renderer r = surfaceScratch[i];
+                if (r == null || !r.enabled) continue;
+                bool isSkinned = r is SkinnedMeshRenderer;
+                if (!isSkinned && !(r is MeshRenderer)) continue;
+
+                Material mat = r.sharedMaterial;
+                if (mat == null) continue;
+                string shaderName = mat.shader != null ? mat.shader.name : null;
+                if (!PerfectDodgeAfterimageModule.ShouldIncludeRenderer(r.gameObject.name, shaderName)) continue;
+
+                Vector3 sz = r.bounds.size;
+                float vol = Mathf.Max(0.01f, sz.x * sz.y * sz.z);
+                float score = vol * (isSkinned ? 4.0f : 1.0f);
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    best = r;
+                }
+            }
+
+            if (best == null || best.sharedMaterial == null) return false;
+
+            Material srcMat = best.sharedMaterial;
+            if (srcMat.HasProperty(BaseMapId))
+            {
+                Texture t = srcMat.GetTexture(BaseMapId);
+                if (t != null) map = t;
+                Vector2 scale = srcMat.GetTextureScale(BaseMapId);
+                Vector2 offset = srcMat.GetTextureOffset(BaseMapId);
+                mapST = new Vector4(scale.x, scale.y, offset.x, offset.y);
+            }
+            else if (srcMat.HasProperty(MainTexId))
+            {
+                Texture t = srcMat.GetTexture(MainTexId);
+                if (t != null) map = t;
+                Vector2 scale = srcMat.GetTextureScale(MainTexId);
+                Vector2 offset = srcMat.GetTextureOffset(MainTexId);
+                mapST = new Vector4(scale.x, scale.y, offset.x, offset.y);
+            }
+
+            if (srcMat.HasProperty(BaseColorId)) baseColor = srcMat.GetColor(BaseColorId);
+            else if (srcMat.HasProperty(LegacyColorId)) baseColor = srcMat.GetColor(LegacyColorId);
+            return true;
         }
 
         private SpeedLineBurst AcquireBurst()

@@ -349,5 +349,339 @@ namespace Niko.Boss.Editor
                 Object.DestroyImmediate(cfg);
             }
         }
+
+        [Test]
+        public void ColossusBoss_ImpactRecoilAndPushback_RespectsArmorMassAndPreservesAI()
+        {
+            GameObject bossGo = new("ColossusBoss_RecoilTest");
+            GameObject spineGo = new("mixamorig:Spine1");
+            GameObject headGo = new("mixamorig:Head");
+            GameObject hipsGo = new("mixamorig:Hips");
+            GameObject playerGo = new("Player_RecoilTest");
+            ColossusBossConfig cfg = ScriptableObject.CreateInstance<ColossusBossConfig>();
+
+            try
+            {
+                hipsGo.transform.SetParent(bossGo.transform, false);
+                spineGo.transform.SetParent(hipsGo.transform, false);
+                headGo.transform.SetParent(spineGo.transform, false);
+
+                cfg.allowAttackLungeMovement = false;
+                cfg.impactPushbackDistance = 1.65f;
+                cfg.impactPushbackDecay = 7.5f;
+                cfg.idleArmorResistance = 0.18f;
+                cfg.activeSwingArmorResistance = 0.62f;
+
+                bossGo.transform.position = Vector3.zero;
+                bossGo.transform.rotation = Quaternion.identity;
+                playerGo.transform.position = new Vector3(0f, 0f, 2.2f);
+
+                ColossusBossController ctrl = bossGo.AddComponent<ColossusBossController>();
+                ctrl.Configure(cfg, null, null);
+                ctrl.Mode = ColossusBossMode.Idle;
+                ctrl.StepBoss(0.02f, 0.02f);
+
+                Quaternion spineIdleRot = spineGo.transform.localRotation;
+                Quaternion headIdleRot = headGo.transform.localRotation;
+
+                var punchHit = new Niko.Combat.CombatImpactHit
+                {
+                    ContactWorldPos = new Vector3(0.25f, 1.5f, 0.7f),
+                    SurfaceNormal = Vector3.forward,
+                    ImpactDirection = Vector3.back,
+                    AttackerWorldPos = new Vector3(0f, 1.2f, 2.2f),
+                    ImpulseStrength = 1.1f,
+                    HitstopSec = 0.072f
+                };
+
+                // 1. Idle hit: substantial pushback along force (-Z) + visible torso/head recoil + clean recovery
+                var idleReport = ctrl.ReceiveCombatImpact(in punchHit);
+                Assert.IsTrue(idleReport.Accepted);
+                float maxSpineDelta = 0f;
+                float maxHeadDelta = 0f;
+                for (int i = 0; i < 40; i++)
+                {
+                    ctrl.StepBoss(1f / 60f, 0.04f + i * (1f / 60f));
+                    maxSpineDelta = Mathf.Max(maxSpineDelta, Quaternion.Angle(spineIdleRot, spineGo.transform.localRotation));
+                    maxHeadDelta = Mathf.Max(maxHeadDelta, Quaternion.Angle(headIdleRot, headGo.transform.localRotation));
+                }
+                float idleDisp = -bossGo.transform.position.z;
+                Assert.Greater(idleDisp, 0.55f, $"Idle boss hit must produce noticeable grounded pushback (got {idleDisp:F2}m).");
+                Assert.Greater(maxSpineDelta, 6.0f, "Boss torso must visibly recoil on punch contact.");
+                Assert.Greater(maxHeadDelta, 10.0f, "Boss head must visibly whip backward on punch contact.");
+
+                for (int i = 0; i < 120; i++)
+                {
+                    ctrl.StepBoss(1f / 60f, 1.0f + i * (1f / 60f));
+                }
+                Assert.Less(ctrl.CurrentRecoilIntensity01, 0.08f, "Boss recoil must recover naturally back to idle.");
+
+                // 2. Active committed swing hit (past strike.Commit): hyper-armor cuts pushback, preserves strong recoil, and keeps AI in Punch!
+                bossGo.transform.position = Vector3.zero;
+                ctrl.Mode = ColossusBossMode.Punch;
+                for (int i = 0; i < 35 && !ctrl.IsTargetLockedInSwing; i++)
+                {
+                    ctrl.StepBoss(0.02f, 3.0f + i * 0.02f);
+                }
+                Assert.AreEqual(ColossusBossState.Punch, ctrl.ActiveState);
+                Assert.IsTrue(ctrl.IsTargetLockedInSwing, "Boss must reach committed active swing before hyper-armor hit.");
+                Vector3 swingStartPos = bossGo.transform.position;
+
+                var swingReport = ctrl.ReceiveCombatImpact(in punchHit);
+                Assert.IsTrue(swingReport.Accepted);
+                Assert.Greater(swingReport.Resistance01, idleReport.Resistance01, "Active swing must carry higher hyper-armor resistance.");
+                Assert.GreaterOrEqual(swingReport.RecoilWeight01, 0.50f, "Boss resistance must not eliminate visible upper-body recoil.");
+
+                for (int i = 0; i < 20; i++)
+                {
+                    ctrl.StepBoss(1f / 60f, 3.80f + i * (1f / 60f));
+                }
+                float swingDisp = swingStartPos.z - bossGo.transform.position.z;
+                Assert.Less(swingDisp, idleDisp * 0.70f, "Hyper-armor during active swing must resist bulk pushback.");
+                Assert.AreEqual(ColossusBossState.Punch, ctrl.ActiveState, "Hit recoil must NOT break or cancel boss AI attack pattern.");
+            }
+            finally
+            {
+                Object.DestroyImmediate(bossGo);
+                Object.DestroyImmediate(playerGo);
+                Object.DestroyImmediate(cfg);
+            }
+        }
+
+        [Test]
+        public void ColossusBoss_HeavySmashPunch_TriggersWeightyStaggerSampleIncreasedPushbackAndRecovers()
+        {
+            var prefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(ColossusBossSetupTool.BossPrefabPath);
+            var cfg = UnityEditor.AssetDatabase.LoadAssetAtPath<ColossusBossConfig>(ColossusBossSetupTool.BossConfigPath);
+            Assert.IsNotNull(prefab);
+            Assert.IsNotNull(cfg);
+            Assert.GreaterOrEqual(cfg.impactPushbackDistance, 7.0f, "DefaultColossusBossConfig must use Dragon-Ball-scale titan knockback.");
+            Assert.LessOrEqual(cfg.impactPushbackDecay, 3.2f, "DefaultColossusBossConfig must sustain a long foot-scraping skid.");
+            Assert.IsTrue(cfg.enableHeavyStagger);
+            Assert.IsTrue(cfg.enableGroundSkidVfx);
+
+            // Verify end-of-stagger pose blends cleanly back into Idle with zero snap
+            var endStagger = ColossusBossAnimator.ComputeStaggerPose(1f, Vector3.back, 0.25f, 1.08f, 2.5f, 0f);
+            var exactIdle = ColossusBossAnimator.ComputePose(ColossusBossState.Idle, 2.5f, 0f);
+            Assert.Less(Vector3.Distance(endStagger.HipsPos, exactIdle.HipsPos), 1e-4f);
+            Assert.Less(Vector3.Distance(endStagger.Spine1, exactIdle.Spine1), 1e-4f);
+            Assert.Less(Vector3.Distance(endStagger.Head, exactIdle.Head), 1e-4f);
+            Assert.Less(Vector3.Distance(endStagger.RightUpLeg, exactIdle.RightUpLeg), 1e-4f);
+
+            // Verify Beat 1-3 skid-stagger choreography: torso arch, delayed head whip, low braced crouch & wide plowing legs
+            var beat1 = ColossusBossAnimator.ComputeStaggerPose(0.11f, Vector3.back, 0.35f, 1.08f, 0f, 0.9f);
+            var beat2Head = ColossusBossAnimator.ComputeStaggerPose(0.17f, Vector3.back, 0.35f, 1.08f, 0.1f, 0.85f);
+            var beat2Skid = ColossusBossAnimator.ComputeStaggerPose(0.38f, Vector3.back, 0.35f, 1.08f, 0.4f, 0.70f);
+            Assert.Less(beat1.Spine1.x, exactIdle.Spine1.x - 0.18f, "Beat 1 must arch torso visibly backward on frontal punch.");
+            Assert.Less(beat2Head.Head.x, exactIdle.Head.x - 0.35f, "Delayed head follow-through must whip backward past torso peak.");
+            Assert.Less(beat2Skid.HipsPos.y, exactIdle.HipsPos.y - 0.04f, "Beat 2 ground-skid brace must sink hips low to resist sliding.");
+            Assert.Greater(beat2Skid.RightLeg.x, exactIdle.RightLeg.x + 0.35f, "Beat 2 rear catch leg must flex deeply into braced skid.");
+            Assert.IsTrue(ColossusBossAnimator.IsStaggerStompFrame(0.52f, 0.56f));
+
+            // Regression: sweep critical stagger timestamps (including sin(pi) boundaries) with live slide speed for zero NaNs
+            float[] criticalNorms = { 0f, 0.11f, 0.25f, 0.42f, 0.54f, 0.74f, 0.88f, 0.92f, 0.99f, 1.0f };
+            for (int i = 0; i < criticalNorms.Length; i++)
+            {
+                var p = ColossusBossAnimator.ComputeStaggerPose(criticalNorms[i], Vector3.back, 0.35f, 1.08f, i * 0.1f, 0.80f);
+                Assert.IsTrue(float.IsFinite(p.HipsPos.x) && float.IsFinite(p.HipsPos.y) && float.IsFinite(p.HipsPos.z),
+                    $"Stagger HipsPos produced NaN/Inf at u={criticalNorms[i]}");
+                Assert.IsTrue(float.IsFinite(p.Hips.x) && float.IsFinite(p.Hips.y) && float.IsFinite(p.Hips.z),
+                    $"Stagger Hips rot produced NaN/Inf at u={criticalNorms[i]}");
+                Assert.IsTrue(float.IsFinite(p.RightUpLeg.x) && float.IsFinite(p.RightLeg.x) && float.IsFinite(p.RightFoot.x),
+                    $"Stagger catch leg produced NaN/Inf at u={criticalNorms[i]}");
+            }
+
+            GameObject floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            GameObject bossGo = Object.Instantiate(prefab);
+            GameObject playerGo = new("StaggerTestPlayer");
+            try
+            {
+                floor.transform.localScale = new Vector3(40f, 1f, 40f);
+                floor.transform.position = new Vector3(0f, -0.5f, -5f);
+                bossGo.transform.localScale = Vector3.one * 1.95f;
+                bossGo.transform.position = Vector3.zero;
+                bossGo.transform.rotation = Quaternion.identity;
+                playerGo.transform.position = new Vector3(0f, 0f, 3.0f);
+                Physics.SyncTransforms();
+
+                ColossusBossController ctrl = bossGo.GetComponent<ColossusBossController>();
+                ctrl.Configure(cfg, null, null);
+                ctrl.Mode = ColossusBossMode.Idle;
+                ctrl.StepBoss(0.02f, 0.02f);
+
+                var nukePunch = new Niko.Combat.CombatImpactHit
+                {
+                    ContactWorldPos = new Vector3(0.45f, 2.2f, 1.1f),
+                    SurfaceNormal = Vector3.forward,
+                    ImpactDirection = Vector3.back,
+                    AttackerWorldPos = new Vector3(0f, 1.4f, 3.0f),
+                    ImpulseStrength = 1.25f,
+                    HitstopSec = 0.072f
+                };
+
+                var report = ctrl.ReceiveCombatImpact(in nukePunch);
+                Assert.IsTrue(report.Accepted);
+                Assert.IsTrue(ctrl.IsStaggered, "Heavy Nuke Punch outside committed active-swing hyper-armor must trigger ColossusBossState.Stagger.");
+                Assert.AreEqual(ColossusBossState.Stagger, ctrl.ActiveState);
+
+                // Step through knockback skid (t=0.00..1.10s), verifying continuous travel (no teleport!), ground gouges, and lifting rocks
+                float maxSingleStep = 0f;
+                Vector3 prevPos = bossGo.transform.position;
+                float dispAtScreenImpactClear = 0f;
+                for (int i = 0; i < 66; i++)
+                {
+                    ctrl.StepBoss(1f / 60f, 0.04f + i * (1f / 60f));
+                    float stepDist = Vector3.Distance(prevPos, bossGo.transform.position);
+                    maxSingleStep = Mathf.Max(maxSingleStep, stepDist);
+                    prevPos = bossGo.transform.position;
+                    if (i == 6) dispAtScreenImpactClear = -bossGo.transform.position.z;
+                }
+                float dispAfterSkid = -bossGo.transform.position.z;
+
+                Assert.Less(maxSingleStep, 0.55f, "Boss knockback must travel continuously through space, never teleporting.");
+                Assert.Greater(dispAfterSkid - dispAtScreenImpactClear, 3.5f,
+                    $"Titan pushback must visibly continue skidding far backward after Screen Impact clears (t0.12={dispAtScreenImpactClear:F2}m -> t1.10={dispAfterSkid:F2}m).");
+                Assert.Greater(dispAfterSkid, 5.0f,
+                    $"Giant boss total knockback on Nuke Punch must be dramatically stronger (got {dispAfterSkid:F2}m).");
+                Assert.IsTrue(ctrl.IsStaggered, "Boss must remain in weighty stagger struggle during recovery rather than snapping back immediately.");
+
+                Assert.IsNotNull(ctrl.GroundSkidVfx, "BossGroundSkidVfx must activate during knockback skid.");
+                Assert.GreaterOrEqual(ctrl.GroundSkidVfx.ActiveGougeStripCount, 2,
+                    "Both sliding giant feet must carve ground-gouge friction trenches along the terrain.");
+                Assert.GreaterOrEqual(ctrl.GroundSkidVfx.TotalGougePointsRecorded, 8,
+                    "Ground gouges must record elongated foot trajectories across the skid.");
+                Assert.GreaterOrEqual(ctrl.GroundSkidVfx.TotalRocksSpawned, 6,
+                    "Skidding giant feet must displace and kick up rocks/debris from the ground.");
+                Assert.Greater(ctrl.GroundSkidVfx.MaxRockElevationObserved, 0.20f,
+                    "Displaced rocks must visibly lift upward off the terrain rather than staying flat.");
+
+                // Finish full stagger recovery (~1.75s + margin) -> clean return to Idle
+                for (int i = 0; i < 60; i++) ctrl.StepBoss(1f / 60f, 1.20f + i * (1f / 60f));
+                Assert.IsFalse(ctrl.IsStaggered, "Boss must cleanly exit Stagger after staggerDuration.");
+                Assert.AreEqual(ColossusBossState.Idle, ctrl.ActiveState);
+                Assert.Less(ctrl.CurrentRecoilIntensity01, 0.08f, "Boss recoil intensity must settle cleanly after recovery.");
+            }
+            finally
+            {
+                Object.DestroyImmediate(bossGo);
+                Object.DestroyImmediate(playerGo);
+                Object.DestroyImmediate(floor);
+            }
+        }
+
+        [Test]
+        public void ColossusBoss_HeavyStaggerOverride_InterruptsActiveSwingWithDecisiveFrame0Pose_ThenRecoversAI()
+        {
+            var prefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(ColossusBossSetupTool.BossPrefabPath);
+            var cfg = UnityEditor.AssetDatabase.LoadAssetAtPath<ColossusBossConfig>(ColossusBossSetupTool.BossConfigPath);
+            Assert.IsNotNull(prefab);
+            Assert.IsNotNull(cfg);
+            Assert.IsTrue(cfg.allowHeavyStaggerInterruptDuringSwing,
+                "DefaultColossusBossConfig must allow confirmed Nuke Punch heavy stagger to override active swings.");
+
+            // Frame 0 of ComputeStaggerPose must already break decisively out of Idle (never upright idle on frame 0!)
+            var frame0Stagger = ColossusBossAnimator.ComputeStaggerPose(0.0f, Vector3.back, 0.35f, 1.08f, 0f, 0.85f);
+            var idlePose = ColossusBossAnimator.ComputePose(ColossusBossState.Idle, 0f, 0f);
+            Assert.Less(frame0Stagger.Spine1.x, idlePose.Spine1.x - 0.14f,
+                "Frame 0 of heavy stagger must immediately arch torso backward instead of starting in Idle.");
+
+            GameObject floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            GameObject bossGo = Object.Instantiate(prefab);
+            GameObject playerGo = new("OverrideTestPlayer");
+            try
+            {
+                floor.transform.localScale = new Vector3(40f, 1f, 40f);
+                floor.transform.position = new Vector3(0f, -0.5f, -5f);
+                bossGo.transform.localScale = Vector3.one * 1.95f;
+                bossGo.transform.position = Vector3.zero;
+                bossGo.transform.rotation = Quaternion.identity;
+                playerGo.transform.position = new Vector3(0f, 0f, 3.20f);
+                Physics.SyncTransforms();
+
+                ColossusBossController ctrl = bossGo.GetComponent<ColossusBossController>();
+                ctrl.Configure(cfg, null, null);
+                var so = new UnityEditor.SerializedObject(ctrl);
+                so.FindProperty("playerTarget").objectReferenceValue = playerGo.transform;
+                so.ApplyModifiedPropertiesWithoutUndo();
+
+                Transform spineBone = System.Array.Find(bossGo.GetComponentsInChildren<Transform>(),
+                    t => t.name.EndsWith("Spine1"));
+                Assert.IsNotNull(spineBone);
+
+                // Advance boss into a committed active swing (IsTargetLockedInSwing == true)
+                for (int i = 0; i < 45 && !ctrl.IsTargetLockedInSwing; i++)
+                {
+                    ctrl.StepBoss(0.02f, i * 0.02f);
+                }
+                Assert.AreEqual(ColossusBossState.Punch, ctrl.ActiveState);
+                Assert.IsTrue(ctrl.IsTargetLockedInSwing, "Boss must be mid-committed active swing before override test.");
+                Quaternion preHitSpineRot = spineBone.localRotation;
+
+                // Confirmed Nuke Punch with ForceHeavyStaggerOverride = true must interrupt active swing decisively
+                var nukeOverrideHit = new Niko.Combat.CombatImpactHit
+                {
+                    ContactWorldPos = new Vector3(0.35f, 2.2f, 1.2f),
+                    SurfaceNormal = Vector3.forward,
+                    ImpactDirection = Vector3.back,
+                    AttackerWorldPos = new Vector3(0f, 1.4f, 3.1f),
+                    ImpulseStrength = 1.22f,
+                    HitstopSec = 0.072f,
+                    ForceHeavyStaggerOverride = true,
+                };
+
+                var report = ctrl.ReceiveCombatImpact(in nukeOverrideHit);
+                Assert.IsTrue(report.Accepted);
+                Assert.IsTrue(ctrl.IsStaggered, "Confirmed Nuke Punch must override active boss swing into heavy stagger.");
+                Assert.IsFalse(ctrl.IsAttacking, "Active boss attack must be cleanly interrupted on heavy stagger override.");
+                Assert.AreEqual(ColossusBossState.Stagger, ctrl.ActiveState);
+                Assert.Greater(Quaternion.Angle(preHitSpineRot, spineBone.localRotation), 10.0f,
+                    "Boss skeleton must immediately snap out of its swing pose on frame 0 rather than blending lazily.");
+                Assert.GreaterOrEqual(ctrl.TotalKnockbackSmearTriggers, 1,
+                    "Heavy boss knockback must trigger trailing boss-colored motion smear strands.");
+                Assert.GreaterOrEqual(ctrl.TotalKnockbackStreakBursts, 1,
+                    "Heavy boss knockback must emit directional anime streaklines along the knockback wake.");
+                Assert.GreaterOrEqual(cfg.knockbackCameraEdgeSketch, 0.8f,
+                    "DefaultColossusBossConfig must enable camera-edge ragged sketch mode on knockback smears.");
+                Assert.GreaterOrEqual(cfg.knockbackCharacterColorBlend, 0.75f,
+                    "DefaultColossusBossConfig must blend knockback streaklines directly into the boss's surface colors.");
+                Assert.IsFalse(Stylized.Vfx.PerfectDodgeAfterimageModule.ShouldIncludeRenderer("TargetRingVisual", "URP/Lit"),
+                    "Boss lock-on target ring must stay excluded from knockback character smear meshes.");
+
+                // Step through stagger skid & recovery -> verify smear + streaklines stay alive mid-slide, then clear cleanly!
+                bool sawActiveSmearMidSlide = false;
+                bool sawActiveStreaksMidSlide = false;
+                for (int i = 0; i < 120; i++)
+                {
+                    ctrl.StepBoss(1f / 60f, 1.0f + i * (1f / 60f));
+                    if (i >= 10 && i <= 32)
+                    {
+                        if (ctrl.HasActiveKnockbackSmear) sawActiveSmearMidSlide = true;
+                        if (ctrl.ActiveKnockbackStreakBurstCount > 0) sawActiveStreaksMidSlide = true;
+                    }
+                }
+                Assert.IsTrue(sawActiveSmearMidSlide, "Boss knockback smear must remain active visibly across the fast slide.");
+                Assert.IsTrue(sawActiveStreaksMidSlide, "Boss knockback streaklines must remain active visibly across the fast slide.");
+                Assert.IsFalse(ctrl.HasActiveKnockbackSmear, "Boss knockback smear must expire cleanly by end of stagger.");
+                Assert.AreEqual(0, ctrl.ActiveKnockbackStreakBurstCount, "Boss knockback streaklines must expire cleanly by end of stagger.");
+                Assert.Less(bossGo.transform.position.z, -4.0f,
+                    "Interrupted heavy stagger must still deliver dramatic grounded knockback.");
+                Assert.IsFalse(ctrl.IsStaggered, "Boss must exit stagger naturally once staggerDuration completes.");
+                Assert.AreNotEqual(ColossusBossState.Stagger, ctrl.ActiveState);
+
+                // Confirm boss AI remains alive and resumes pursuit/attacking toward player after recovery
+                for (int i = 0; i < 45; i++)
+                {
+                    ctrl.StepBoss(1f / 60f, 3.2f + i * (1f / 60f));
+                }
+                Assert.IsTrue(ctrl.ActiveState == ColossusBossState.Run || ctrl.ActiveState == ColossusBossState.Punch,
+                    $"Boss AI must naturally resume active combat after stagger recovery (got {ctrl.ActiveState}).");
+            }
+            finally
+            {
+                Object.DestroyImmediate(bossGo);
+                Object.DestroyImmediate(playerGo);
+                Object.DestroyImmediate(floor);
+            }
+        }
     }
 }

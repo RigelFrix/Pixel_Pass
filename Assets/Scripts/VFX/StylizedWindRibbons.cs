@@ -1,3 +1,4 @@
+using Niko.Character;
 using Niko.Locomotion;
 using Stylized.Lighting;
 using UnityEngine;
@@ -6,9 +7,8 @@ using UnityEngine.Rendering;
 namespace Stylized.Vfx
 {
     /// <summary>
-    /// Shared snapshot of environmental wind and decaying Perfect Dodge air displacement used by
-    /// <see cref="StylizedWindRibbons"/> and <see cref="PerfectDodgeSmokeBurstModule"/> so wind
-    /// formations and explosive smoke disperse coherently from the same physical event.
+    /// Shared snapshot of environmental wind and decaying aerial dodge air displacement used by
+    /// <see cref="StylizedWindRibbons"/>.
     /// </summary>
     public struct EnvironmentalAirflowState
     {
@@ -25,22 +25,51 @@ namespace Stylized.Vfx
     }
 
     /// <summary>
+    /// Intensity tier for silhouette-originated progressive world-space wind formations.
+    /// </summary>
+    public enum WindFormationTier
+    {
+        None = 0,
+        SubtleAerial = 1,
+        HighSpeed = 2,
+        PerfectDash = 3,
+    }
+
+    /// <summary>
+    /// Outer silhouette anchor points around Niko's body from which progressive world-space wind lines originate.
+    /// </summary>
+    public enum WindSilhouetteAnchor
+    {
+        LeftShoulder = 0,
+        RightShoulder = 1,
+        LeftArmOuter = 2,
+        RightArmOuter = 3,
+        TorsoLeft = 4,
+        TorsoRight = 5,
+        LeftLegOuter = 6,
+        RightLegOuter = 7,
+    }
+
+    /// <summary>
     /// Environmental solid-white curling wind lines (migrated from RigelFrix world-wind.js)
-    /// upgraded with a detached jet-wake generator:
+    /// upgraded with aerial-dodge progressive world-space silhouette drawing:
     /// - Ambient ribbons drift calmly across the environment on the global wind and NEVER track Niko.
-    /// - During fast grounded and aerial Perfect Dashes, new independent environmental wind formations
-    ///   emerge along the trajectory Niko just traveled through (like a jet leaving wingtip vortices behind
-    ///   its flight path), scale with his speed, curl naturally as they disperse, remain suspended in
-    ///   world space after he leaves, and wipe smoothly tail-to-head.
+    /// - Character-drawn wind lines are restricted strictly to aerial dodges (never grounded Perfect Dodges
+    ///   or ordinary locomotion). They originate subtly around Niko's outer silhouette edges (shoulders, arms,
+    ///   torso, legs); as Niko moves through the air, ONLY the actively forming leading tip traces new
+    ///   sections while every previously committed world-space section remains strictly stationary in world
+    ///   space, preserving his curved aerial path and momentum changes before gradually fading.
     /// </summary>
     [DisallowMultipleComponent]
+    [DefaultExecutionOrder(225)]
     [AddComponentMenu("Stylized/Ambient Wind Ribbons")]
     public sealed class StylizedWindRibbons : MonoBehaviour
     {
         private const int Points = 80;
         private const int VertexCount = (Points + 1) * 2;
-        private const int MaxJetWakeSlots = 8;
-        private const int WakePathCapacity = 32;
+        private const int MaxJetWakeSlots = 12;
+        private const int MaxDrawPoints = 56;
+        private const int AnchorCount = 8;
 
         private static readonly int HeadId = Shader.PropertyToID("_Head");
         private static readonly int TailId = Shader.PropertyToID("_Tail");
@@ -49,15 +78,6 @@ namespace Stylized.Vfx
         private static readonly int OpacityId = Shader.PropertyToID("_Opacity");
         private static readonly int TintColorId = Shader.PropertyToID("_TintColor");
 
-        private struct WakePathSample
-        {
-            public Vector3 Position;
-            public Vector3 Velocity;
-            public float Speed;
-            public float FloorY;
-            public bool Airborne;
-        }
-
         private sealed class RibbonSlot
         {
             public Mesh Mesh;
@@ -65,15 +85,32 @@ namespace Stylized.Vfx
             public Vector3[] Vertices;
             public Vector3[] NextVertices;
             public MaterialPropertyBlock Mpb;
-            public float Age;
-            public float Life = 2.8f;
+
+            // Progressive world-space drawing storage (used only when IsJetWake == true)
+            public Vector3[] DrawPoints;
+            public int DrawCount;
+            public float DrawnArcLength;
+            public float DrawTime;
+            public float MaxDrawDuration;
+            public float MaxArcLength;
+            public float DetachedAge;
+            public float FadeLife;
             public float FloorClampY;
             public float WidthScale = 1f;
             public float OpacityScale = 1f;
-            public float DispersionCurl;
-            public float CurlPhase;
-            public float CurlSign = 1f;
-            public Vector3 ResidualDriftVel;
+            public float WaveAmp;
+            public float WaveFreq;
+            public float WavePhase;
+            public float SideSign = 1f;
+            public Vector3 SmoothedTipPos;
+            public WindSilhouetteAnchor Anchor;
+            public WindFormationTier Tier;
+            public bool IsDrawing;
+
+            // Ambient ribbon timing (used when IsJetWake == false)
+            public float Age;
+            public float Life = 2.8f;
+
             public bool IsJetWake;
             public bool Live;
         }
@@ -97,16 +134,22 @@ namespace Stylized.Vfx
         [SerializeField] private LayerMask groundLayers = ~0;
         [SerializeField] private Transform focusTarget = null;
 
-        [Header("Perfect Dash Jet-Wake Formations")]
+        [Header("Progressive Silhouette Wind Drawing")]
         [SerializeField] private bool enableJetWake = true;
-        [Range(1.5f, 6.0f)] [Tooltip("Minimum world travel speed (m/s) during a Perfect Dash to carve environmental wake wind lines.")]
-        [SerializeField] private float minWakeSpeed = 2.4f;
-        [Range(0.6f, 3.0f)] [Tooltip("Distance traveled (meters) along a Perfect Dash path between new environmental wake wind formations.")]
-        [SerializeField] private float wakeEmitSpacing = 1.35f;
-        [Range(0.6f, 2.4f)] [Tooltip("Base duration (seconds) a jet-wake wind line stays suspended in the environment before wiping out.")]
-        [SerializeField] private float wakeLifetime = 1.35f;
-        [Range(0.0f, 1.5f)] [Tooltip("Gentle dispersion curl speed (m/s) bending wake lines naturally as the disturbed air settles.")]
-        [SerializeField] private float wakeDispersionCurl = 0.55f;
+        [Range(1.0f, 4.5f)] [Tooltip("Minimum world speed (m/s) for subtle normal aerial silhouette wind lines.")]
+        [SerializeField] private float subtleAerialMinSpeed = 1.6f;
+        [Range(5.0f, 12.0f)] [Tooltip("Minimum world speed (m/s) for pronounced high-speed wind formations.")]
+        [SerializeField] private float highSpeedThreshold = 7.4f;
+        [Range(1.5f, 6.0f)] [Tooltip("Minimum world speed (m/s) during a Perfect Dash to draw wind lines.")]
+        [SerializeField] private float minWakeSpeed = 2.2f;
+        [Range(0.08f, 0.35f)] [Tooltip("World-space distance (m) between permanently committed curve points along a forming line.")]
+        [SerializeField] private float drawSampleSpacing = 0.14f;
+        [Range(0.6f, 3.0f)] [Tooltip("Base travel distance (m) between launching staggered silhouette-edge wind strokes.")]
+        [SerializeField] private float wakeEmitSpacing = 1.15f;
+        [Range(0.5f, 2.2f)] [Tooltip("Base suspension & fade duration (seconds) after a completed wind line detaches in world space.")]
+        [SerializeField] private float wakeLifetime = 1.15f;
+        [Range(0.04f, 0.30f)] [Tooltip("Subtle fluid curve wave amplitude (m) applied only to newly emerging air sections.")]
+        [SerializeField] private float wakeDispersionCurl = 0.14f;
         [Range(0.25f, 1.20f)] [Tooltip("Duration (seconds) of the directional airflow impulse shared with Perfect Dodge smoke dispersion.")]
         [SerializeField] private float dodgeImpulseDuration = 0.68f;
         [Range(2.0f, 14.0f)] [Tooltip("Peak directional gust speed (m/s) shared with Perfect Dodge smoke dispersion.")]
@@ -115,23 +158,28 @@ namespace Stylized.Vfx
         private RibbonSlot[] ribbons;
         private Vector3[] spawnCurvePoints;
         private float[] spawnCurveLift;
+        private float[] arcCumulScratch;
         private readonly RaycastHit[] groundHits = new RaycastHit[8];
 
-        private WakePathSample[] wakePath;
-        private int wakePathCount;
-        private float wakeDistSinceSpawn;
-        private float wakeSessionRemainT;
-        private bool wakeSessionActive;
+        private float distSinceLastStart;
+        private float timeSinceLastStart;
+        private float perfectDashBoostRemainT;
         private int wakeSpawnCounter;
         private int totalJetWakesSpawned;
 
         private Material runtimeMaterial;
         private Camera cachedMainCamera;
         private NikoLocomotionController cachedLocomotion;
+        private NikoRigController cachedRig;
         private float spawnWait = 0.6f;
 
         private Vector3 prevActorPos;
         private Vector3 smoothedActorVel;
+        private Vector3 prevHipsPos;
+        private Vector3 smoothedHipsVel;
+        private bool hasPrevHipsPos;
+        private Vector3 prevSmoothedVel;
+        private Vector3 smoothedLatAccel;
         private bool hasPrevActorPos;
         private float clock;
 
@@ -145,6 +193,15 @@ namespace Stylized.Vfx
 
         public EnvironmentalAirflowState CurrentAirflowState => airflowState;
         public int TotalJetWakesSpawned => totalJetWakesSpawned;
+        public bool HasResolvedLocomotion => cachedLocomotion != null;
+
+        public void SetFocusTarget(Transform target)
+        {
+            focusTarget = target;
+            cachedLocomotion = null;
+            cachedRig = null;
+            ResolveActorTransform();
+        }
 
         public int ActiveRibbonCount
         {
@@ -169,6 +226,34 @@ namespace Stylized.Vfx
                 for (int i = 0; i < ribbons.Length; i++)
                 {
                     if (ribbons[i].Live && ribbons[i].IsJetWake) count++;
+                }
+                return count;
+            }
+        }
+
+        public int ActiveDrawingCount
+        {
+            get
+            {
+                if (ribbons == null) return 0;
+                int count = 0;
+                for (int i = 0; i < ribbons.Length; i++)
+                {
+                    if (ribbons[i].Live && ribbons[i].IsJetWake && ribbons[i].IsDrawing) count++;
+                }
+                return count;
+            }
+        }
+
+        public int ActiveSuspendedCount
+        {
+            get
+            {
+                if (ribbons == null) return 0;
+                int count = 0;
+                for (int i = 0; i < ribbons.Length; i++)
+                {
+                    if (ribbons[i].Live && ribbons[i].IsJetWake && !ribbons[i].IsDrawing) count++;
                 }
                 return count;
             }
@@ -222,7 +307,7 @@ namespace Stylized.Vfx
             EnsureMaterial();
             spawnCurvePoints = new Vector3[Points + 1];
             spawnCurveLift = new float[Points + 1];
-            wakePath = new WakePathSample[WakePathCapacity];
+            arcCumulScratch = new float[MaxDrawPoints];
 
             int ambientCount = Mathf.Clamp(ribbonCount, 1, 12);
             int totalSlots = ambientCount + MaxJetWakeSlots;
@@ -237,15 +322,18 @@ namespace Stylized.Vfx
         }
 
         /// <summary>
-        /// Begins a jet-wake flight-path recording window when Niko triggers a Perfect Dodge / Perfect Dash,
-        /// and publishes the directional airflow impulse shared with Perfect Dodge smoke dispersion.
+        /// Notifies the wind system of a confirmed Perfect Dodge.
+        /// Silhouette wind lines are strictly restricted to aerial dodges (<paramref name="isAerial"/> == true);
+        /// grounded Perfect Dodges do NOT generate wind lines.
         /// </summary>
-        public void NotifyPerfectDodge(Vector3 origin, Vector3 dodgeDir, bool isDirectional, float strengthScale = 1.0f)
+        public void NotifyPerfectDodge(Vector3 origin, Vector3 dodgeDir, bool isDirectional, float strengthScale = 1.0f, bool isAerial = false)
         {
             EnsureInitialized();
+            if (!isAerial) return;
+
             Vector3 dir = isDirectional && dodgeDir.sqrMagnitude > 1e-4f
                 ? dodgeDir.normalized
-                : airflowState.AmbientWindDir;
+                : Vector3.up;
 
             airflowState.HasDodgeImpulse = true;
             airflowState.ImpulseOrigin = origin;
@@ -257,27 +345,38 @@ namespace Stylized.Vfx
 
             if (!enableRibbons || !enableJetWake) return;
 
-            // Flush any carved tail from a chained dash before beginning the new dash trajectory
-            if (wakeSessionActive && wakePathCount >= 2 && wakeDistSinceSpawn >= 0.65f)
-            {
-                EmitJetWakeFromRecordedPath();
-            }
+            // Leave any previously forming strokes frozen where they are in world space
+            DetachAllDrawingRibbons();
 
-            // Start fresh trajectory recording from the exact launch point so wake wind forms strictly along his path
-            wakePathCount = 0;
-            wakeDistSinceSpawn = 0f;
-            wakeSessionActive = true;
-            wakeSessionRemainT = Mathf.Max(wakeSessionRemainT, 0.72f);
+            perfectDashBoostRemainT = Mathf.Max(perfectDashBoostRemainT, 0.55f);
+            distSinceLastStart = 0f;
+            timeSinceLastStart = 0f;
 
-            float floorY = origin.y;
-            bool airborne = cachedLocomotion != null && cachedLocomotion.State != null && IsAirborneState(cachedLocomotion.State);
-            PushWakePathSample(origin, dir * (isDirectional ? 6.5f : 2.5f), isDirectional ? 6.5f : 2.5f, floorY, airborne);
+            ResolveActorTransform();
+            float floorY = Mathf.Min(origin.y, SampleGroundHeight(origin.x, origin.z, origin.y));
+            float initSpeed = isDirectional && dodgeDir.sqrMagnitude > 1e-4f
+                ? Mathf.Lerp(7.2f, 11.8f, Mathf.Clamp01((strengthScale - 0.8f) * 1.5f))
+                : 6.2f;
+            Vector3 initialVel = dir * initSpeed;
+            WindFormationTier startTier = initSpeed >= highSpeedThreshold
+                ? WindFormationTier.PerfectDash
+                : WindFormationTier.SubtleAerial;
+
+            // Immediately start two opposing silhouette-edge lines so every aerial dodge (directional or upward jump)
+            // begins tracing fluidly right off Niko's body edges.
+            WindSilhouetteAnchor primaryAnchor = PickNextAnchor(avoidActive: true);
+            BeginSilhouetteRibbon(primaryAnchor, origin, initialVel, floorY, startTier, airborne: true, cachedRig);
+
+            WindSilhouetteAnchor opposingAnchor = GetOpposingAnchor(primaryAnchor);
+            BeginSilhouetteRibbon(opposingAnchor, origin, initialVel, floorY, startTier, airborne: true, cachedRig);
+
+            DevLog.Action("WindRibbons", "AerialDodgeStart",
+                $"dir=({dir.x:F2},{dir.y:F2},{dir.z:F2}) directional={isDirectional} tier={startTier} loco={(cachedLocomotion != null)} rig={(cachedRig != null)}");
         }
 
         /// <summary>
         /// Evaluates the shared environmental airflow velocity at <paramref name="worldPos"/>
-        /// (ambient wind + decaying Perfect Dodge gust wave + subtle atmospheric swirl).
-        /// Used by <see cref="PerfectDodgeSmokeBurstModule"/> so smoke disperses coherently with the wind.
+        /// (ambient wind + decaying aerial dodge gust wave + subtle atmospheric swirl).
         /// </summary>
         public Vector3 SampleAirflowVelocity(Vector3 worldPos)
         {
@@ -337,15 +436,14 @@ namespace Stylized.Vfx
         }
 
         /// <summary>
-        /// Determines whether Niko is currently executing a grounded or aerial Perfect Dash whose
-        /// flight path should leave detached jet-wake environmental wind formations behind it.
+        /// Determines whether Niko is currently executing an aerial dodge whose airborne trajectory
+        /// should progressively draw silhouette-anchored world-space wind formations.
+        /// Strictly rejects grounded Perfect Dodges, ordinary movement, and non-dodge jumps/falls.
         /// </summary>
         public static bool IsPerfectDashState(NikoLocoState state, out bool isAirborne)
         {
             isAirborne = false;
             if (state == null) return false;
-
-            isAirborne = IsAirborneState(state);
 
             if (state.CounterAttacking)
             {
@@ -353,19 +451,151 @@ namespace Stylized.Vfx
                 return true;
             }
 
-            if (state.Rolling &&
-                (state.RollAirCorkscrew || state.RollAirEvade || state.RollBranchedFlip || state.RollPerfectJump || state.RollIsPerfectFollowUp))
+            if (state.Rolling)
             {
-                isAirborne = isAirborne || state.RollAirCorkscrew || state.RollAirEvade || state.RollBranchedFlip || state.RollPerfectJump;
-                return true;
+                bool activeAirCorkscrew = state.RollAirCorkscrew && state.RollAirCorkscrewStage != NikoAirCorkscrewStage.Land;
+                bool activeAirFlip = state.RollBranchedFlip && !state.RollFlipLandFxFired;
+                bool activeAirPerfectJump = state.RollPerfectJump && !state.RollFlipLandFxFired;
+                bool activeAirFollowUp = state.RollIsPerfectFollowUp && state.Airborne;
+                if (state.RollAirEvade || activeAirCorkscrew || activeAirFlip || activeAirPerfectJump || activeAirFollowUp)
+                {
+                    isAirborne = true;
+                    return true;
+                }
             }
 
-            if (state.Dodging && state.DodgeIsPerfect && state.DodgeMode != NikoDodgeMode.CenterBlock)
+            if (state.Dodging && state.DodgeIsPerfect && state.DodgeMode != NikoDodgeMode.CenterBlock && state.Airborne)
             {
+                isAirborne = true;
                 return true;
             }
 
             return false;
+        }
+
+        /// <summary>
+        /// Classifies Niko's live locomotion state &amp; speed for character-drawn silhouette wind lines.
+        /// Restricted strictly to aerial dodges: non-aerial-dodge states (including grounded Perfect Dodges,
+        /// ordinary jumps/falls, and sprinting) return <see cref="WindFormationTier.None"/>.
+        /// Within aerial dodges, slower movement uses <see cref="WindFormationTier.SubtleAerial"/> and
+        /// faster aerial dodges scale up into <see cref="WindFormationTier.PerfectDash"/>.
+        /// </summary>
+        public static WindFormationTier ClassifyFormationTier(
+            NikoLocoState state,
+            float speed,
+            float subtleAirMinSpeed,
+            float highSpeedMin,
+            out bool isAirborne)
+        {
+            if (!IsPerfectDashState(state, out isAirborne))
+            {
+                isAirborne = state != null && IsAirborneState(state);
+                return WindFormationTier.None;
+            }
+
+            if (speed >= highSpeedMin)
+            {
+                return WindFormationTier.PerfectDash;
+            }
+
+            if (speed >= subtleAirMinSpeed)
+            {
+                return WindFormationTier.SubtleAerial;
+            }
+
+            return WindFormationTier.None;
+        }
+
+        /// <summary>
+        /// Resolves a world-space point right on the outer edge of Niko's silhouette for the given anchor
+        /// (shoulders, arms, torso flanks, or legs). Uses live post-pose bones from <paramref name="rig"/>
+        /// when available and falls back cleanly to anatomical silhouette offsets around <paramref name="actorPos"/>.
+        /// </summary>
+        public static Vector3 ResolveSilhouetteAnchorWorldPos(
+            WindSilhouetteAnchor anchor,
+            Vector3 actorPos,
+            Vector3 moveDir,
+            NikoRigController rig = null)
+        {
+            Vector3 fwd = moveDir.sqrMagnitude > 1e-4f ? moveDir.normalized : Vector3.forward;
+            Vector3 refUp = Mathf.Abs(fwd.y) > 0.90f ? Vector3.right : Vector3.up;
+            Vector3 lateral = Vector3.Cross(refUp, fwd).normalized;
+            Vector3 orthoUp = Vector3.Cross(fwd, lateral).normalized;
+
+            float sideSign = ((int)anchor % 2 == 0) ? -1f : 1f; // Even = Left (-lateral), Odd = Right (+lateral)
+
+            if (rig != null)
+            {
+                Transform bone = null;
+                float edgeMargin = 0.14f;
+                switch (anchor)
+                {
+                    case WindSilhouetteAnchor.LeftShoulder:
+                        if (!rig.TryGetBone("LeftArm", out bone)) rig.TryGetBone("LeftShoulder", out bone);
+                        edgeMargin = 0.15f;
+                        break;
+                    case WindSilhouetteAnchor.RightShoulder:
+                        if (!rig.TryGetBone("RightArm", out bone)) rig.TryGetBone("RightShoulder", out bone);
+                        edgeMargin = 0.15f;
+                        break;
+                    case WindSilhouetteAnchor.LeftArmOuter:
+                        if (!rig.TryGetBone("LeftForeArm", out bone)) rig.TryGetBone("LeftHand", out bone);
+                        edgeMargin = 0.13f;
+                        break;
+                    case WindSilhouetteAnchor.RightArmOuter:
+                        if (!rig.TryGetBone("RightForeArm", out bone)) rig.TryGetBone("RightHand", out bone);
+                        edgeMargin = 0.13f;
+                        break;
+                    case WindSilhouetteAnchor.TorsoLeft:
+                    case WindSilhouetteAnchor.TorsoRight:
+                        if (!rig.TryGetBone("Spine2", out bone)) rig.TryGetBone("Spine1", out bone);
+                        edgeMargin = 0.22f;
+                        break;
+                    case WindSilhouetteAnchor.LeftLegOuter:
+                        if (!rig.TryGetBone("LeftLeg", out bone)) rig.TryGetBone("LeftFoot", out bone);
+                        edgeMargin = 0.14f;
+                        break;
+                    case WindSilhouetteAnchor.RightLegOuter:
+                        if (!rig.TryGetBone("RightLeg", out bone)) rig.TryGetBone("RightFoot", out bone);
+                        edgeMargin = 0.14f;
+                        break;
+                }
+
+                if (bone != null)
+                {
+                    Vector3 bodyCenter = rig.TryGetBone("Spine1", out Transform spine) && spine != null
+                        ? spine.position
+                        : (actorPos + Vector3.up * 1.05f);
+
+                    Vector3 radial = bone.position - bodyCenter;
+                    // Remove forward component so outward silhouette push hugs the perpendicular airflow boundary
+                    Vector3 perpRadial = radial - fwd * Vector3.Dot(radial, fwd);
+                    Vector3 edgeDir = perpRadial.sqrMagnitude > 0.0025f
+                        ? perpRadial.normalized
+                        : (lateral * sideSign + orthoUp * 0.15f).normalized;
+
+                    // For torso anchors, explicitly bias outward toward the chosen left/right chest flank
+                    if (anchor == WindSilhouetteAnchor.TorsoLeft || anchor == WindSilhouetteAnchor.TorsoRight)
+                    {
+                        edgeDir = (lateral * sideSign + orthoUp * 0.12f).normalized;
+                    }
+
+                    return bone.position + edgeDir * edgeMargin - fwd * 0.05f;
+                }
+            }
+
+            // Anatomical silhouette fallback (deterministic for headless/EditMode tests or unrigged actors)
+            return anchor switch
+            {
+                WindSilhouetteAnchor.LeftShoulder => actorPos + orthoUp * 1.44f + lateral * -0.34f - fwd * 0.05f,
+                WindSilhouetteAnchor.RightShoulder => actorPos + orthoUp * 1.44f + lateral * 0.34f - fwd * 0.05f,
+                WindSilhouetteAnchor.LeftArmOuter => actorPos + orthoUp * 1.16f + lateral * -0.46f - fwd * 0.06f,
+                WindSilhouetteAnchor.RightArmOuter => actorPos + orthoUp * 1.16f + lateral * 0.46f - fwd * 0.06f,
+                WindSilhouetteAnchor.TorsoLeft => actorPos + orthoUp * 1.08f + lateral * -0.28f - fwd * 0.05f,
+                WindSilhouetteAnchor.TorsoRight => actorPos + orthoUp * 1.08f + lateral * 0.28f - fwd * 0.05f,
+                WindSilhouetteAnchor.LeftLegOuter => actorPos + orthoUp * 0.50f + lateral * -0.26f - fwd * 0.06f,
+                _ => actorPos + orthoUp * 0.50f + lateral * 0.26f - fwd * 0.06f,
+            };
         }
 
         private static bool IsAirborneState(NikoLocoState s)
@@ -383,17 +613,21 @@ namespace Stylized.Vfx
             float dt = Mathf.Min(Time.deltaTime, 0.05f);
             if (dt <= 1e-6f) return;
 
-            if (cachedMainCamera == null || !cachedMainCamera.isActiveAndEnabled)
+            Camera activeCam = GameCameraController.Active != null && GameCameraController.Active.DrivenCamera != null
+                ? GameCameraController.Active.DrivenCamera
+                : cachedMainCamera;
+            if (activeCam == null || !activeCam.isActiveAndEnabled)
             {
-                cachedMainCamera = Camera.main;
+                cachedMainCamera = Camera.main != null ? Camera.main : (Camera.allCamerasCount > 0 ? Camera.allCameras[0] : null);
+                activeCam = cachedMainCamera;
             }
 
-            StepAndRender(dt, cachedMainCamera);
+            StepAndRender(dt, activeCam);
         }
 
         /// <summary>
-        /// Steps ambient ribbons, records Perfect Dash paths to emit detached jet-wake wind lines,
-        /// advances all suspended ribbons cleanly, and renders them.
+        /// Steps ambient ribbons, advances progressive world-space silhouette drawing from Niko's body edges,
+        /// keeps completed lines stationary in world space while fading, and renders all active ribbons.
         /// </summary>
         public void StepAndRender(float dt, Camera cam)
         {
@@ -433,10 +667,10 @@ namespace Stylized.Vfx
                 }
             }
 
-            // 1. Sample Niko's real trajectory during active Perfect Dashes -> carve jet-wake wind behind him
+            // 1. Sample Niko's live silhouette & movement -> progressively draw world-space wind lines
             if (enableRibbons && enableJetWake)
             {
-                UpdateJetWakeFromLiveActor(dt);
+                UpdateSilhouetteWindFromLiveActor(dt);
             }
 
             // 2. Calm ambient environmental spawns (completely independent of Niko)
@@ -453,7 +687,7 @@ namespace Stylized.Vfx
                 spawnWait = (0.55f + Random.value * 0.85f) / Mathf.Max(0.35f, spawnRate * 0.85f);
             }
 
-            // 3. Advance & render all live ribbons (each ribbon is 100% independent of Niko once spawned!)
+            // 3. Advance & render all live ribbons
             float opacity = maxOpacity * (0.25f + light * 0.75f);
             float dpiScale = Screen.dpi > 96f ? Mathf.Clamp(Screen.dpi / 96f, 1f, 2f) : 1f;
             float effectiveWidth = widthPixels * dpiScale;
@@ -464,77 +698,63 @@ namespace Stylized.Vfx
                 RibbonSlot slot = ribbons[i];
                 if (!slot.Live) continue;
 
-                slot.Age += dt;
-                float t = slot.Age / Mathf.Max(0.1f, slot.Life);
-                if (t >= 1f)
-                {
-                    slot.Live = false;
-                    continue;
-                }
-
-                float head = slot.IsJetWake
-                    ? EaseOutCubic(Mathf.Min(1f, t / 0.42f))
-                    : EaseOutCubic(Mathf.Min(1f, t / 0.62f));
-                float tail = slot.IsJetWake
-                    ? EaseInCubic(Mathf.Clamp01((t - 0.28f) / 0.72f))
-                    : EaseInCubic(Mathf.Clamp01((t - 0.38f) / 0.62f));
-
                 if (slot.IsJetWake)
                 {
-                    // Detached jet-wake ribbon: stays in the environment where Niko passed,
-                    // drifts gently into the ambient wind, and bends/curls naturally as it disperses
-                    slot.ResidualDriftVel *= Mathf.Exp(-2.3f * dt);
-                    Vector3 baseVel = ambientDrift + slot.ResidualDriftVel;
-                    float curlAmp = slot.DispersionCurl * Mathf.Lerp(0.45f, 1.25f, t);
+                    float head = 1f;
+                    float tail = 0f;
+                    float fadeMul;
 
-                    Vector3[] pts = slot.CurvePoints;
-                    Vector3[] verts = slot.Vertices;
-                    Vector3[] nexts = slot.NextVertices;
-
-                    for (int p = 0; p <= Points; p++)
+                    if (slot.IsDrawing)
                     {
-                        float s = p / (float)Points;
-                        // Smooth spatially coherent dispersion bend along the curve (zero kinks, never tracks Niko)
-                        float waveArg = s * 4.2f + slot.CurlPhase + slot.Age * 1.65f;
-                        float cx = Mathf.Sin(waveArg) * curlAmp * slot.CurlSign;
-                        float cz = Mathf.Cos(waveArg * 0.85f) * curlAmp * slot.CurlSign;
-                        float cy = Mathf.Sin(waveArg * 0.65f + 0.8f) * (curlAmp * 0.32f);
-
-                        // Subtle downstream stretch so the leading wake elongates naturally as it fades
-                        Vector3 stepVel = baseVel * Mathf.Lerp(0.82f, 1.18f, s) + new Vector3(cx, cy, cz);
-                        pts[p] += stepVel * dt;
-                        if (pts[p].y < slot.FloorClampY)
+                        // Actively forming line: previously committed world points stay stationary;
+                        // fade in smoothly as soon as the stroke emerges off Niko's silhouette.
+                        if (slot.DrawnArcLength < 0.06f) continue;
+                        fadeMul = Smoothstep(0.06f, 0.28f, slot.DrawnArcLength);
+                    }
+                    else
+                    {
+                        // Completed line: remains 100% stationary in world space, preserving its drawn curve
+                        // while wiping gently tail-to-head and fading out cleanly.
+                        slot.DetachedAge += dt;
+                        float u = slot.DetachedAge / Mathf.Max(0.15f, slot.FadeLife);
+                        if (u >= 1f)
                         {
-                            pts[p].y = slot.FloorClampY;
+                            slot.Live = false;
+                            continue;
                         }
-                    }
+                        if (slot.DrawnArcLength < 0.12f)
+                        {
+                            slot.Live = false;
+                            continue;
+                        }
 
-                    for (int p = 0; p <= Points; p++)
-                    {
-                        Vector3 cur = pts[p];
-                        Vector3 nxt = p < Points ? pts[p + 1] : (cur * 2f - pts[p - 1]);
-                        verts[p * 2] = cur;
-                        verts[p * 2 + 1] = cur;
-                        nexts[p * 2] = nxt;
-                        nexts[p * 2 + 1] = nxt;
+                        tail = EaseInCubic(Mathf.Clamp01((u - 0.24f) / 0.76f));
+                        fadeMul = (1f - Smoothstep(0.58f, 1.0f, u)) * Smoothstep(0.06f, 0.28f, slot.DrawnArcLength);
                     }
-
-                    slot.Mesh.vertices = verts;
-                    slot.Mesh.SetUVs(1, nexts);
 
                     if (cam == null || ribbonMaterial == null) continue;
 
-                    float fadeOut = 1f - Smoothstep(0.70f, 1.0f, t);
                     slot.Mpb.SetColor(TintColorId, ribbonTint);
                     slot.Mpb.SetFloat(HeadId, head);
                     slot.Mpb.SetFloat(TailId, tail);
                     slot.Mpb.SetFloat(WidthId, effectiveWidth * slot.WidthScale);
                     slot.Mpb.SetVector(DriftId, Vector4.zero);
-                    slot.Mpb.SetFloat(OpacityId, Mathf.Clamp01(opacity * slot.OpacityScale * fadeOut));
+                    slot.Mpb.SetFloat(OpacityId, Mathf.Clamp01(opacity * slot.OpacityScale * fadeMul));
                 }
                 else
                 {
+                    slot.Age += dt;
+                    float t = slot.Age / Mathf.Max(0.1f, slot.Life);
+                    if (t >= 1f)
+                    {
+                        slot.Live = false;
+                        continue;
+                    }
+
                     if (cam == null || ribbonMaterial == null) continue;
+
+                    float head = EaseOutCubic(Mathf.Min(1f, t / 0.62f));
+                    float tail = EaseInCubic(Mathf.Clamp01((t - 0.38f) / 0.62f));
 
                     // Pure ambient environmental wind line: glides steadily along ambient wind, zero character coupling
                     Vector3 drift = ambientDrift * slot.Age;
@@ -562,74 +782,129 @@ namespace Stylized.Vfx
         }
 
         /// <summary>
-        /// Directly feeds a Perfect Dash trajectory sample (also used by deterministic EditMode unit tests).
-        /// Emits detached jet-wake wind formations strictly along the space just traveled through.
+        /// Feeds a Perfect Dodge motion sample into progressive world-space silhouette drawing.
+        /// Strictly restricted to aerial dodges (<paramref name="airborne"/> &amp;&amp; <paramref name="isPerfectDash"/>).
         /// </summary>
         public void RecordPerfectDashSample(Vector3 position, Vector3 velocity, float floorY, bool airborne, bool isPerfectDash, float dt)
         {
+            float spd = velocity.magnitude;
+            WindFormationTier tier = (airborne && isPerfectDash)
+                ? (spd >= highSpeedThreshold
+                    ? WindFormationTier.PerfectDash
+                    : (spd >= subtleAerialMinSpeed ? WindFormationTier.SubtleAerial : WindFormationTier.None))
+                : WindFormationTier.None;
+            RecordActorMotionSample(position, velocity, floorY, tier, airborne && isPerfectDash, dt, null);
+        }
+
+        /// <summary>
+        /// Feeds an aerial dodge motion sample to progressively draw world-space wind lines from Niko's silhouette edges.
+        /// Grounded samples (<paramref name="airborne"/> == false) never generate wind lines and cleanly detach any
+        /// previously forming aerial strokes so they remain suspended in world space.
+        /// </summary>
+        public void RecordActorMotionSample(
+            Vector3 position,
+            Vector3 velocity,
+            float floorY,
+            WindFormationTier tier,
+            bool airborne,
+            float dt,
+            NikoRigController rig = null)
+        {
             EnsureInitialized();
-            if (!enableRibbons || !enableJetWake) return;
+            if (!enableRibbons || !enableJetWake || dt <= 1e-6f) return;
 
-            if (wakeSessionRemainT > 0f)
-            {
-                wakeSessionRemainT = Mathf.Max(0f, wakeSessionRemainT - dt);
-            }
-
-            bool recording = isPerfectDash || wakeSessionRemainT > 0f;
             float speed = velocity.magnitude;
-
-            if (!recording)
+            if (!airborne)
             {
-                // Flush a final wake ribbon if the dash just finished after carving meaningful distance
-                if (wakeSessionActive && wakePathCount >= 2 && wakeDistSinceSpawn >= 0.65f)
+                perfectDashBoostRemainT = 0f;
+                tier = WindFormationTier.None;
+            }
+            else if (perfectDashBoostRemainT > 0f)
+            {
+                perfectDashBoostRemainT = Mathf.Max(0f, perfectDashBoostRemainT - dt);
+                if (tier == WindFormationTier.None)
                 {
-                    EmitJetWakeFromRecordedPath();
+                    tier = speed >= highSpeedThreshold ? WindFormationTier.PerfectDash : WindFormationTier.SubtleAerial;
                 }
-                wakeSessionActive = false;
-                wakePathCount = 0;
-                wakeDistSinceSpawn = 0f;
+            }
+
+            // Compute smoothed lateral acceleration (turning / momentum change) to bend newly forming curves naturally
+            Vector3 rawAccel = (velocity - prevSmoothedVel) / dt;
+            if (rawAccel.magnitude > 90f) rawAccel = Vector3.zero;
+            prevSmoothedVel = velocity;
+
+            Vector3 moveDir = speed > 0.1f
+                ? (velocity / speed)
+                : (airflowState.HasDodgeImpulse && airflowState.ImpulseDirection.sqrMagnitude > 1e-4f
+                    ? airflowState.ImpulseDirection
+                    : Vector3.forward);
+            Vector3 rawLatAccel = rawAccel - moveDir * Vector3.Dot(rawAccel, moveDir);
+            smoothedLatAccel = Vector3.Lerp(smoothedLatAccel, rawLatAccel, 1f - Mathf.Exp(-14f * dt));
+
+            // 1. Advance all currently drawing silhouette ribbons (freezing previously committed points in world space)
+            // Keep drawing continuously through active aerial dodges (even across brief launch ramp or parabola apex)
+            float continueMinSpeed = airborne ? Mathf.Min(0.85f, subtleAerialMinSpeed) : GetTierMinSpeed(tier);
+            bool canContinueDrawing = airborne && tier != WindFormationTier.None && (speed >= continueMinSpeed || perfectDashBoostRemainT > 0f);
+            int activeDrawing = 0;
+
+            for (int i = 0; i < ribbons.Length; i++)
+            {
+                RibbonSlot slot = ribbons[i];
+                if (!slot.Live || !slot.IsJetWake || !slot.IsDrawing) continue;
+
+                // Give newly spawned aerial dodge ribbons a brief launch grace (80ms) while airborne velocity ramps up
+                if (!canContinueDrawing && !(airborne && slot.DrawTime < 0.08f))
+                {
+                    DetachRibbonSlot(slot);
+                    continue;
+                }
+
+                if (AdvanceDrawingRibbon(slot, position, velocity, moveDir, speed, floorY, airborne, dt, rig))
+                {
+                    activeDrawing++;
+                }
+            }
+
+            bool canStartNew = airborne && tier != WindFormationTier.None && speed >= GetTierMinSpeed(tier);
+            if (!canStartNew)
+            {
+                distSinceLastStart = 0f;
+                timeSinceLastStart = 0f;
                 return;
             }
 
-            wakeSessionActive = true;
-            if (speed < minWakeSpeed) return;
+            // 2. Start new staggered silhouette-edge wind strokes according to movement tier, speed, and momentum turns
+            distSinceLastStart += speed * dt;
+            timeSinceLastStart += dt;
 
-            float stepDist = 0f;
-            if (wakePathCount == 0)
+            int maxConcurrent = GetTierMaxConcurrentDrawing(tier, airborne, speed);
+            float distSpacing = GetTierStartSpacing(tier, speed, smoothedLatAccel.magnitude);
+            float timeSpacing = GetTierStartInterval(tier);
+
+            bool shouldStart = activeDrawing < maxConcurrent &&
+                               (activeDrawing == 0 ||
+                                (distSinceLastStart >= distSpacing && timeSinceLastStart >= timeSpacing));
+
+            if (shouldStart)
             {
-                PushWakePathSample(position, velocity, speed, floorY, airborne);
-                return;
-            }
+                WindSilhouetteAnchor anchor = PickNextAnchor(avoidActive: true);
+                BeginSilhouetteRibbon(anchor, position, velocity, floorY, tier, airborne, rig);
+                activeDrawing++;
 
-            Vector3 prevPt = wakePath[wakePathCount - 1].Position;
-            stepDist = Vector3.Distance(prevPt, position);
-            if (stepDist > 4.5f)
-            {
-                // Teleport guard
-                wakePathCount = 0;
-                wakeDistSinceSpawn = 0f;
-                return;
-            }
+                // High-speed aerial or Perfect Dash can pair an opposing silhouette edge immediately
+                if (tier == WindFormationTier.PerfectDash && activeDrawing < maxConcurrent && (airborne || speed >= 8.0f))
+                {
+                    WindSilhouetteAnchor opp = GetOpposingAnchor(anchor);
+                    BeginSilhouetteRibbon(opp, position, velocity, floorY, tier, airborne, rig);
+                }
 
-            if (stepDist >= 0.14f)
-            {
-                PushWakePathSample(position, velocity, speed, floorY, airborne);
-                wakeDistSinceSpawn += stepDist;
-            }
-
-            // Faster movement produces tighter spacing & stronger, longer wind formations along the carved flight path
-            float speed01 = Mathf.Clamp01((speed - minWakeSpeed) / 10.5f);
-            float effectiveSpacing = Mathf.Lerp(wakeEmitSpacing * 1.15f, wakeEmitSpacing * 0.72f, speed01);
-
-            if (wakeDistSinceSpawn >= effectiveSpacing && wakePathCount >= 2)
-            {
-                EmitJetWakeFromRecordedPath();
-                wakeDistSinceSpawn = 0f;
+                distSinceLastStart = 0f;
+                timeSinceLastStart = 0f;
             }
         }
 
         /// <summary>
-        /// Returns the current world midpoint of a live jet-wake ribbon (used for unit-test independence verification).
+        /// Returns the current world midpoint of the first live character-drawn ribbon (used by unit tests).
         /// </summary>
         public bool TryGetFirstJetWakeMidpoint(out Vector3 midpoint)
         {
@@ -637,7 +912,7 @@ namespace Stylized.Vfx
             if (ribbons == null) return false;
             for (int i = 0; i < ribbons.Length; i++)
             {
-                if (ribbons[i].Live && ribbons[i].IsJetWake)
+                if (ribbons[i].Live && ribbons[i].IsJetWake && ribbons[i].DrawCount >= 2)
                 {
                     midpoint = ribbons[i].CurvePoints[Points / 2];
                     return true;
@@ -646,7 +921,67 @@ namespace Stylized.Vfx
             return false;
         }
 
-        private void UpdateJetWakeFromLiveActor(float dt)
+        /// <summary>
+        /// Inspects the first live character-drawn ribbon's frozen world origin, leading tip, drawing state,
+        /// committed point count, and style scales (used by deterministic EditMode verification tests).
+        /// </summary>
+        public bool TryGetFirstJetWakeEndpoints(
+            out Vector3 originWorld,
+            out Vector3 tipWorld,
+            out bool isDrawing,
+            out int drawCount,
+            out float widthScale,
+            out float opacityScale)
+        {
+            originWorld = Vector3.zero;
+            tipWorld = Vector3.zero;
+            isDrawing = false;
+            drawCount = 0;
+            widthScale = 0f;
+            opacityScale = 0f;
+            if (ribbons == null) return false;
+
+            for (int i = 0; i < ribbons.Length; i++)
+            {
+                RibbonSlot slot = ribbons[i];
+                if (slot.Live && slot.IsJetWake && slot.DrawCount >= 2)
+                {
+                    originWorld = slot.DrawPoints[0];
+                    tipWorld = slot.DrawPoints[slot.DrawCount - 1];
+                    isDrawing = slot.IsDrawing;
+                    drawCount = slot.DrawCount;
+                    widthScale = slot.WidthScale;
+                    opacityScale = slot.OpacityScale;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Copies the committed world-space control points of the first live character-drawn ribbon
+        /// into <paramref name="buffer"/> and returns the count (for curve/momentum-change verification).
+        /// </summary>
+        public int CopyFirstJetWakeDrawPoints(Vector3[] buffer)
+        {
+            if (ribbons == null || buffer == null || buffer.Length == 0) return 0;
+            for (int i = 0; i < ribbons.Length; i++)
+            {
+                RibbonSlot slot = ribbons[i];
+                if (slot.Live && slot.IsJetWake && slot.DrawCount >= 2)
+                {
+                    int n = Mathf.Min(slot.DrawCount, buffer.Length);
+                    for (int k = 0; k < n; k++)
+                    {
+                        buffer[k] = slot.DrawPoints[k];
+                    }
+                    return n;
+                }
+            }
+            return 0;
+        }
+
+        private void UpdateSilhouetteWindFromLiveActor(float dt)
         {
             Transform actorTransform = ResolveActorTransform();
             if (actorTransform == null) return;
@@ -655,14 +990,19 @@ namespace Stylized.Vfx
             Vector3 rawVel = Vector3.zero;
             if (hasPrevActorPos)
             {
-                rawVel = (pos - prevActorPos) / dt;
-                if (rawVel.magnitude > 48f)
+                Vector3 frameDelta = pos - prevActorPos;
+                if (frameDelta.magnitude > 3.5f)
                 {
+                    // True teleport / arena warp guard (never triggers on 0.6-1.0m Corkscrew vertical Hips transfer)
                     rawVel = Vector3.zero;
                     smoothedActorVel = Vector3.zero;
-                    wakePathCount = 0;
-                    wakeDistSinceSpawn = 0f;
-                    wakeSessionActive = false;
+                    prevSmoothedVel = Vector3.zero;
+                    smoothedLatAccel = Vector3.zero;
+                    DetachAllDrawingRibbons();
+                }
+                else
+                {
+                    rawVel = frameDelta / dt;
                 }
             }
             prevActorPos = pos;
@@ -670,231 +1010,402 @@ namespace Stylized.Vfx
 
             smoothedActorVel = Vector3.Lerp(smoothedActorVel, rawVel, 1f - Mathf.Exp(-18f * dt));
 
-            NikoLocoState state = cachedLocomotion != null ? cachedLocomotion.State : null;
-            bool isPerfectDash = IsPerfectDashState(state, out bool isAirborne);
-            float floorY = isAirborne ? Mathf.Min(pos.y, SampleGroundHeight(pos.x, pos.z, pos.y)) : pos.y;
-
-            RecordPerfectDashSample(pos, smoothedActorVel, floorY, isAirborne, isPerfectDash, dt);
-        }
-
-        private void PushWakePathSample(Vector3 pos, Vector3 vel, float speed, float floorY, bool airborne)
-        {
-            if (wakePathCount >= WakePathCapacity)
+            // Also track live Hips bone velocity separately so root-baked aerial flips/backflips
+            // (e.g. RollPerfectJump / Twist Flip vertical arc) trace their true 3D aerial motion cleanly.
+            if (cachedRig != null && cachedRig.TryGetBone("Hips", out Transform hipsBone) && hipsBone != null)
             {
-                for (int i = 1; i < WakePathCapacity; i++)
+                Vector3 hipsPos = hipsBone.position;
+                Vector3 rawHipsVel = Vector3.zero;
+                if (hasPrevHipsPos)
                 {
-                    wakePath[i - 1] = wakePath[i];
-                }
-                wakePathCount = WakePathCapacity - 1;
-            }
-
-            wakePath[wakePathCount++] = new WakePathSample
-            {
-                Position = pos,
-                Velocity = vel,
-                Speed = speed,
-                FloorY = floorY,
-                Airborne = airborne,
-            };
-        }
-
-        private void EmitJetWakeFromRecordedPath()
-        {
-            if (wakePathCount < 2) return;
-
-            // Walk backward along Niko's actual recorded 3D flight path (covering curved aerial arcs cleanly)
-            int endIdx = wakePathCount - 1;
-            int startIdx = endIdx - 1;
-            float recordedArcLen = Vector3.Distance(wakePath[endIdx].Position, wakePath[startIdx].Position);
-            int maxWalkBack = Mathf.Max(0, endIdx - 18);
-            while (startIdx > maxWalkBack && recordedArcLen < 4.8f)
-            {
-                recordedArcLen += Vector3.Distance(wakePath[startIdx].Position, wakePath[startIdx - 1].Position);
-                startIdx--;
-            }
-
-            Vector3 pStart = wakePath[startIdx].Position;
-            Vector3 pEnd = wakePath[endIdx].Position;
-            Vector3 chord = pEnd - pStart;
-            float chordLen = chord.magnitude;
-            if (chordLen < 0.25f) return;
-
-            float peakSpeed = 0f;
-            bool anyAirborne = false;
-            float minFloorY = wakePath[startIdx].FloorY;
-            for (int i = startIdx; i <= endIdx; i++)
-            {
-                if (wakePath[i].Speed > peakSpeed) peakSpeed = wakePath[i].Speed;
-                if (wakePath[i].Airborne) anyAirborne = true;
-                if (wakePath[i].FloorY < minFloorY) minFloorY = wakePath[i].FloorY;
-            }
-
-            Vector3 pathDir = chord / chordLen;
-            float speed01 = Mathf.Clamp01((peakSpeed - minWakeSpeed) / 11.0f);
-
-            // Fast aerial / high-speed Perfect Dashes spawn twin flanking wingtip streams; moderate dashes spawn 1 crisp stream
-            int streamsToSpawn = (anyAirborne || speed01 >= 0.45f) ? 2 : 1;
-
-            for (int k = 0; k < streamsToSpawn; k++)
-            {
-                RibbonSlot slot = AcquireJetWakeSlot();
-                if (slot == null) break;
-
-                wakeSpawnCounter++;
-                totalJetWakesSpawned++;
-                float sideSign = ((wakeSpawnCounter + k) % 2 == 0) ? 1f : -1f;
-
-                BuildJetWakeRibbon(
-                    slot,
-                    startIdx,
-                    endIdx,
-                    pathDir,
-                    Mathf.Max(chordLen, recordedArcLen),
-                    speed01,
-                    anyAirborne,
-                    minFloorY,
-                    sideSign);
-            }
-        }
-
-        private void BuildJetWakeRibbon(
-            RibbonSlot slot,
-            int startIdx,
-            int endIdx,
-            Vector3 pathDir,
-            float recordedLen,
-            float speed01,
-            bool isAirborne,
-            float floorY,
-            float sideSign)
-        {
-            float h0 = Hash01(wakeSpawnCounter * 37 + 1);
-            float h1 = Hash01(wakeSpawnCounter * 37 + 5);
-            float h2 = Hash01(wakeSpawnCounter * 37 + 11);
-            float h3 = Hash01(wakeSpawnCounter * 37 + 17);
-
-            Vector3 refUp = Mathf.Abs(pathDir.y) > 0.90f ? Vector3.right : Vector3.up;
-            Vector3 lateral = Vector3.Cross(refUp, pathDir).normalized;
-            Vector3 orthoUp = Vector3.Cross(pathDir, lateral).normalized;
-
-            // Wingtip offset framing the corridor Niko just passed through (never glued on top of his torso!)
-            float latOffset = sideSign * Mathf.Lerp(0.75f, 1.95f, h0) * (isAirborne ? 1.15f : 1.0f);
-            float vertOffset = isAirborne
-                ? Mathf.Lerp(0.25f, 1.55f, h1) + (sideSign > 0f ? 0.25f : -0.15f)
-                : Mathf.Lerp(0.50f, 1.75f, h1);
-
-            // Total arc length stretches noticeably longer with Niko's actual dash velocity,
-            // anchored strictly BEHIND and ALONG his traveled path (never shooting meters ahead of him)
-            float targetLen = Mathf.Max(recordedLen * 1.15f, Mathf.Lerp(4.2f, 8.8f, speed01) * Mathf.Lerp(0.86f, 1.16f, h2));
-            float postCap = Mathf.Min(0.45f, Mathf.Max(0.12f, (targetLen - recordedLen) * 0.12f));
-            float preLead = Mathf.Max(0.35f, targetLen - recordedLen - postCap);
-            targetLen = preLead + recordedLen + postCap;
-
-            bool doLoop = h3 < Mathf.Lerp(0.48f, 0.72f, speed01);
-            float loopRadius = Mathf.Lerp(0.32f, 0.62f, h0);
-            float loopAt = targetLen * Mathf.Lerp(0.42f, 0.68f, h2);
-            float loopCircum = Mathf.PI * 2f * loopRadius;
-            float totalArc = targetLen + (doLoop ? loopCircum : 0f);
-
-            float waveAmp = Mathf.Lerp(0.18f, 0.42f, h1);
-            float waveFreq = Mathf.Lerp(0.55f, 0.95f, h2);
-            float wavePhase = h0 * Mathf.PI * 2f;
-
-            Vector3 pFirst = wakePath[startIdx].Position;
-            Vector3 pLast = wakePath[endIdx].Position;
-            Vector3 startTangent = wakePath[startIdx].Velocity.sqrMagnitude > 1e-4f
-                ? wakePath[startIdx].Velocity.normalized
-                : pathDir;
-            Vector3 endTangent = wakePath[endIdx].Velocity.sqrMagnitude > 1e-4f
-                ? wakePath[endIdx].Velocity.normalized
-                : pathDir;
-
-            for (int i = 0; i <= Points; i++)
-            {
-                float q = (i / (float)Points) * totalArc;
-                float d = q;
-                float loopLift = 0f;
-                float loopOut = 0f;
-
-                if (doLoop && q > loopAt)
-                {
-                    if (q > loopAt + loopCircum)
+                    Vector3 hipsDelta = hipsPos - prevHipsPos;
+                    if (hipsDelta.magnitude > 3.5f)
                     {
-                        d = q - loopCircum;
+                        rawHipsVel = Vector3.zero;
+                        smoothedHipsVel = Vector3.zero;
                     }
                     else
                     {
-                        float a = (q - loopAt) / loopRadius;
-                        d = loopAt + loopRadius * Mathf.Sin(a);
-                        float c = 1f - Mathf.Cos(a);
-                        loopLift = loopRadius * c * 0.78f;
-                        loopOut = loopRadius * c * 0.52f * sideSign;
+                        rawHipsVel = hipsDelta / dt;
                     }
                 }
-
-                // Map d along the traveled flight corridor: [0..preLead] behind launch -> recorded curved path -> tiny cap at pLast
-                Vector3 spinePos;
-                if (d < preLead)
-                {
-                    spinePos = pFirst - startTangent * (preLead - d);
-                }
-                else if (d <= preLead + recordedLen && endIdx > startIdx)
-                {
-                    float uPath = (d - preLead) / Mathf.Max(0.05f, recordedLen);
-                    float fIdx = Mathf.Lerp(startIdx, endIdx, uPath);
-                    int i0 = Mathf.FloorToInt(fIdx);
-                    int i1 = Mathf.Min(endIdx, i0 + 1);
-                    spinePos = Vector3.Lerp(wakePath[i0].Position, wakePath[i1].Position, fIdx - i0);
-                }
-                else
-                {
-                    spinePos = pLast + endTangent * (d - (preLead + recordedLen));
-                }
-
-                // Gentle outward flaring as the jet wake trails further back into the environment
-                float flare = Mathf.Lerp(0.85f, 1.35f, d / Mathf.Max(0.1f, targetLen));
-                float sway = Mathf.Sin(d * waveFreq + wavePhase) * waveAmp;
-
-                Vector3 p = spinePos
-                    + lateral * (latOffset * flare + sway + loopOut)
-                    + orthoUp * (vertOffset + loopLift + Mathf.Cos(d * 0.7f + wavePhase) * 0.14f);
-
-                if (!isAirborne)
-                {
-                    p.y = Mathf.Max(floorY + 0.35f, p.y);
-                }
-                else
-                {
-                    p.y = Mathf.Max(floorY + 0.25f, p.y);
-                }
-
-                slot.CurvePoints[i] = p;
+                prevHipsPos = hipsPos;
+                hasPrevHipsPos = true;
+                smoothedHipsVel = Vector3.Lerp(smoothedHipsVel, rawHipsVel, 1f - Mathf.Exp(-18f * dt));
             }
-
-            for (int i = 0; i <= Points; i++)
+            else
             {
-                Vector3 cur = slot.CurvePoints[i];
-                Vector3 nxt = i < Points ? slot.CurvePoints[i + 1] : (cur * 2f - slot.CurvePoints[i - 1]);
-                slot.Vertices[i * 2] = cur;
-                slot.Vertices[i * 2 + 1] = cur;
-                slot.NextVertices[i * 2] = nxt;
-                slot.NextVertices[i * 2 + 1] = nxt;
+                hasPrevHipsPos = false;
+                smoothedHipsVel = Vector3.zero;
             }
 
-            slot.Mesh.vertices = slot.Vertices;
-            slot.Mesh.SetUVs(1, slot.NextVertices);
-            slot.Age = 0f;
-            slot.Life = wakeLifetime * Mathf.Lerp(0.85f, 1.20f, speed01);
-            slot.FloorClampY = floorY + 0.22f;
-            slot.WidthScale = Mathf.Lerp(0.95f, 1.35f, speed01);
-            slot.OpacityScale = Mathf.Lerp(0.86f, 1.05f, speed01);
-            slot.DispersionCurl = wakeDispersionCurl * Mathf.Lerp(0.75f, 1.25f, speed01);
-            slot.CurlPhase = h1 * Mathf.PI * 2f;
-            slot.CurlSign = sideSign;
-            // Mild initial forward-and-outward air drift that quickly settles into ambient wind
-            slot.ResidualDriftVel = pathDir * Mathf.Lerp(1.2f, 3.0f, speed01) + lateral * (sideSign * Mathf.Lerp(0.4f, 1.1f, speed01));
+            NikoLocoState state = cachedLocomotion != null ? cachedLocomotion.State : null;
+            bool isAerialDodge = IsPerfectDashState(state, out bool isAirborne);
+            Vector3 effectiveVel = (isAerialDodge && smoothedHipsVel.sqrMagnitude > smoothedActorVel.sqrMagnitude)
+                ? smoothedHipsVel
+                : smoothedActorVel;
+            float speed = effectiveVel.magnitude;
+            WindFormationTier tier = ClassifyFormationTier(state, speed, subtleAerialMinSpeed, highSpeedThreshold, out isAirborne);
+            float floorY = isAerialDodge ? Mathf.Min(pos.y, SampleGroundHeight(pos.x, pos.z, pos.y)) : pos.y;
+
+            // Keep aerial boost alive only while still in an aerial dodge state (or while state hasn't cleared yet)
+            bool activeAirDodge = isAerialDodge && isAirborne;
+            RecordActorMotionSample(pos, effectiveVel, floorY, tier, activeAirDodge, dt, cachedRig);
+        }
+
+        private void BeginSilhouetteRibbon(
+            WindSilhouetteAnchor anchor,
+            Vector3 actorPos,
+            Vector3 velocity,
+            float floorY,
+            WindFormationTier tier,
+            bool airborne,
+            NikoRigController rig)
+        {
+            RibbonSlot slot = AcquireJetWakeSlot();
+            if (slot == null) return;
+
+            wakeSpawnCounter++;
+            totalJetWakesSpawned++;
+
+            float h0 = Hash01(wakeSpawnCounter * 41 + 3);
+            float h1 = Hash01(wakeSpawnCounter * 41 + 11);
+            float h2 = Hash01(wakeSpawnCounter * 41 + 19);
+
+            float speed = velocity.magnitude;
+            Vector3 moveDir = speed > 0.1f ? (velocity / speed) : Vector3.forward;
+            Vector3 startPos = ResolveSilhouetteAnchorWorldPos(anchor, actorPos, moveDir, rig);
+            float clampY = floorY + 0.16f;
+            if (startPos.y < clampY) startPos.y = clampY;
+
+            slot.DrawPoints[0] = startPos;
+            slot.DrawPoints[1] = startPos;
+            slot.DrawCount = 2;
+            slot.DrawnArcLength = 0f;
+            slot.DrawTime = 0f;
+            slot.DetachedAge = 0f;
+            slot.SmoothedTipPos = startPos;
+            slot.Anchor = anchor;
+            slot.Tier = tier;
+            slot.FloorClampY = clampY;
+            slot.SideSign = ((int)anchor % 2 == 0) ? -1f : 1f;
+            slot.WavePhase = h0 * Mathf.PI * 2f;
+            slot.WaveFreq = Mathf.Lerp(1.15f, 1.85f, h1);
+
+            float speed01 = Mathf.Clamp01((speed - subtleAerialMinSpeed) / 11.5f);
+
+            switch (tier)
+            {
+                case WindFormationTier.SubtleAerial:
+                    slot.MaxDrawDuration = Mathf.Lerp(0.30f, 0.42f, h2);
+                    slot.MaxArcLength = Mathf.Lerp(3.0f, 4.6f, h1);
+                    slot.FadeLife = wakeLifetime * Mathf.Lerp(0.76f, 0.96f, h0);
+                    slot.WidthScale = Mathf.Lerp(0.86f, 1.06f, h2);
+                    slot.OpacityScale = Mathf.Lerp(0.60f, 0.76f, h1);
+                    slot.WaveAmp = wakeDispersionCurl * 0.85f;
+                    break;
+
+                case WindFormationTier.HighSpeed:
+                    slot.MaxDrawDuration = Mathf.Lerp(0.34f, 0.46f, h2);
+                    slot.MaxArcLength = Mathf.Lerp(4.0f, 5.8f, speed01) * Mathf.Lerp(0.88f, 1.12f, h1);
+                    slot.FadeLife = wakeLifetime * Mathf.Lerp(0.85f, 1.05f, h0);
+                    slot.WidthScale = Mathf.Lerp(0.96f, 1.16f, speed01);
+                    slot.OpacityScale = Mathf.Lerp(0.70f, 0.86f, speed01);
+                    slot.WaveAmp = wakeDispersionCurl * Mathf.Lerp(0.95f, 1.20f, speed01);
+                    break;
+
+                default: // WindFormationTier.PerfectDash (fast aerial dodge)
+                    slot.MaxDrawDuration = Mathf.Lerp(0.38f, 0.52f, h2);
+                    slot.MaxArcLength = Mathf.Lerp(4.5f, 7.2f, speed01) * Mathf.Lerp(0.88f, 1.14f, h1);
+                    slot.FadeLife = wakeLifetime * Mathf.Lerp(0.94f, 1.24f, h0);
+                    slot.WidthScale = Mathf.Lerp(1.04f, 1.34f, speed01);
+                    slot.OpacityScale = Mathf.Lerp(0.76f, 0.98f, speed01);
+                    slot.WaveAmp = wakeDispersionCurl * Mathf.Lerp(1.05f, 1.42f, speed01);
+                    break;
+            }
+
+            slot.IsDrawing = true;
             slot.IsJetWake = true;
             slot.Live = true;
+
+            RebuildSlotMeshFromDrawPoints(slot);
+        }
+
+        private bool AdvanceDrawingRibbon(
+            RibbonSlot slot,
+            Vector3 actorPos,
+            Vector3 velocity,
+            Vector3 moveDir,
+            float speed,
+            float floorY,
+            bool airborne,
+            float dt,
+            NikoRigController rig)
+        {
+            slot.DrawTime += dt;
+            slot.FloorClampY = Mathf.Min(slot.FloorClampY, floorY + 0.16f);
+
+            // Live world position of this ribbon's assigned silhouette edge on Niko's body
+            Vector3 rawAnchor = ResolveSilhouetteAnchorWorldPos(slot.Anchor, actorPos, moveDir, rig);
+
+            // Guard against large discontinuities (e.g. instant teleport / warp)
+            Vector3 prevCommitted = slot.DrawPoints[slot.DrawCount - 2];
+            if (Vector3.Distance(prevCommitted, rawAnchor) > 3.5f)
+            {
+                DetachRibbonSlot(slot);
+                return false;
+            }
+
+            Vector3 refUp = Mathf.Abs(moveDir.y) > 0.90f ? Vector3.right : Vector3.up;
+            Vector3 lateral = Vector3.Cross(refUp, moveDir).normalized;
+            Vector3 orthoUp = Vector3.Cross(moveDir, lateral).normalized;
+
+            // Gentle fluid-air curve & momentum-change deflection applied ONLY to the newly forming tip
+            float emerge01 = Smoothstep(0.0f, 0.48f, slot.DrawnArcLength);
+            float waveArg = slot.DrawnArcLength * slot.WaveFreq + slot.WavePhase;
+            Vector3 fluidOffset =
+                lateral * (Mathf.Sin(waveArg) * slot.WaveAmp * slot.SideSign * emerge01) +
+                orthoUp * (Mathf.Cos(waveArg * 0.82f + 0.5f) * (slot.WaveAmp * 0.45f) * emerge01);
+
+            // Momentum-change curvature: banking/turning or aerial whip subtly deflects the forming airflow outward
+            Vector3 momentumOffset = Vector3.ClampMagnitude(-smoothedLatAccel * 0.011f, 0.22f) * emerge01;
+
+            Vector3 targetTip = rawAnchor + fluidOffset + momentumOffset;
+            float clampY = floorY + (airborne ? 0.14f : 0.18f);
+            if (targetTip.y < clampY) targetTip.y = clampY;
+
+            // Smooth tip tracking prevents high-frequency animation bone jitter while staying tightly coupled to silhouette
+            slot.SmoothedTipPos = Vector3.Lerp(slot.SmoothedTipPos, targetTip, 1f - Mathf.Exp(-30f * dt));
+            Vector3 liveTip = slot.SmoothedTipPos;
+
+            float spacing = Mathf.Clamp(drawSampleSpacing, 0.08f, 0.35f);
+            float segDist = Vector3.Distance(prevCommitted, liveTip);
+
+            // Commit permanently into world space whenever Niko's silhouette advances past sample spacing.
+            // Previously committed points [0 .. DrawCount - 2] are NEVER altered afterward!
+            if (segDist >= spacing)
+            {
+                slot.DrawPoints[slot.DrawCount - 1] = liveTip;
+                slot.DrawnArcLength += segDist;
+
+                if (slot.DrawCount < MaxDrawPoints)
+                {
+                    slot.DrawPoints[slot.DrawCount] = liveTip;
+                    slot.DrawCount++;
+                }
+                else
+                {
+                    RebuildSlotMeshFromDrawPoints(slot);
+                    DetachRibbonSlot(slot);
+                    return false;
+                }
+            }
+            else
+            {
+                // Update ONLY the actively forming leading tip
+                slot.DrawPoints[slot.DrawCount - 1] = liveTip;
+            }
+
+            RebuildSlotMeshFromDrawPoints(slot);
+
+            float currentTotalLen = slot.DrawnArcLength + Vector3.Distance(slot.DrawPoints[slot.DrawCount - 2], liveTip);
+            if (slot.DrawTime >= slot.MaxDrawDuration || currentTotalLen >= slot.MaxArcLength)
+            {
+                slot.DrawnArcLength = currentTotalLen;
+                DetachRibbonSlot(slot);
+                return false;
+            }
+
+            return true;
+        }
+
+        private void DetachRibbonSlot(RibbonSlot slot)
+        {
+            if (slot == null || !slot.IsDrawing) return;
+            slot.IsDrawing = false;
+            slot.DetachedAge = 0f;
+            if (slot.DrawCount >= 2)
+            {
+                float tailSeg = Vector3.Distance(slot.DrawPoints[slot.DrawCount - 2], slot.DrawPoints[slot.DrawCount - 1]);
+                slot.DrawnArcLength = Mathf.Max(slot.DrawnArcLength, tailSeg);
+            }
+            if (slot.DrawnArcLength < 0.12f)
+            {
+                slot.Live = false;
+            }
+        }
+
+        private void DetachAllDrawingRibbons()
+        {
+            if (ribbons == null) return;
+            for (int i = 0; i < ribbons.Length; i++)
+            {
+                if (ribbons[i].Live && ribbons[i].IsJetWake && ribbons[i].IsDrawing)
+                {
+                    DetachRibbonSlot(ribbons[i]);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Arc-length-parameterized Catmull-Rom resampling of <c>slot.DrawPoints[0..DrawCount-1]</c>
+        /// onto the pre-allocated <c>Points + 1</c> world-space mesh vertices.
+        /// Guarantees smooth curves through all stationary committed world points with zero allocations.
+        /// </summary>
+        private void RebuildSlotMeshFromDrawPoints(RibbonSlot slot)
+        {
+            int count = slot.DrawCount;
+            if (count < 2) return;
+
+            Vector3[] dp = slot.DrawPoints;
+            arcCumulScratch[0] = 0f;
+            for (int i = 1; i < count; i++)
+            {
+                arcCumulScratch[i] = arcCumulScratch[i - 1] + Vector3.Distance(dp[i - 1], dp[i]);
+            }
+
+            float totalLen = arcCumulScratch[count - 1];
+            if (totalLen < 1e-4f) return;
+
+            Vector3[] curvePts = slot.CurvePoints;
+            int seg = 0;
+            for (int p = 0; p <= Points; p++)
+            {
+                float targetArc = (p / (float)Points) * totalLen;
+                while (seg < count - 2 && arcCumulScratch[seg + 1] < targetArc)
+                {
+                    seg++;
+                }
+
+                float segLen = Mathf.Max(1e-5f, arcCumulScratch[seg + 1] - arcCumulScratch[seg]);
+                float u = Mathf.Clamp01((targetArc - arcCumulScratch[seg]) / segLen);
+
+                Vector3 p1 = dp[seg];
+                Vector3 p2 = dp[seg + 1];
+                Vector3 p0 = seg > 0 ? dp[seg - 1] : (p1 * 2f - p2);
+                Vector3 p3 = seg + 2 < count ? dp[seg + 2] : (p2 * 2f - p1);
+
+                curvePts[p] = EvalCatmullRom(p0, p1, p2, p3, u);
+            }
+
+            // Ensure exact world-space origin & tip endpoints
+            curvePts[0] = dp[0];
+            curvePts[Points] = dp[count - 1];
+
+            Vector3[] verts = slot.Vertices;
+            Vector3[] nexts = slot.NextVertices;
+            for (int p = 0; p <= Points; p++)
+            {
+                Vector3 cur = curvePts[p];
+                Vector3 nxt = p < Points ? curvePts[p + 1] : (cur * 2f - curvePts[p - 1]);
+                verts[p * 2] = cur;
+                verts[p * 2 + 1] = cur;
+                nexts[p * 2] = nxt;
+                nexts[p * 2 + 1] = nxt;
+            }
+
+            slot.Mesh.vertices = verts;
+            slot.Mesh.SetUVs(1, nexts);
+        }
+
+        private static Vector3 EvalCatmullRom(Vector3 p0, Vector3 p1, Vector3 p2, Vector3 p3, float t)
+        {
+            float t2 = t * t;
+            float t3 = t2 * t;
+            return 0.5f * (
+                (2f * p1) +
+                (-p0 + p2) * t +
+                (2f * p0 - 5f * p1 + 4f * p2 - p3) * t2 +
+                (-p0 + 3f * p1 - 3f * p2 + p3) * t3);
+        }
+
+        private float GetTierMinSpeed(WindFormationTier tier)
+        {
+            return tier switch
+            {
+                WindFormationTier.SubtleAerial => subtleAerialMinSpeed,
+                WindFormationTier.HighSpeed => Mathf.Min(5.0f, highSpeedThreshold * 0.72f),
+                WindFormationTier.PerfectDash => minWakeSpeed,
+                _ => float.MaxValue,
+            };
+        }
+
+        private static int GetTierMaxConcurrentDrawing(WindFormationTier tier, bool airborne, float speed)
+        {
+            if (!airborne) return 0;
+            return tier switch
+            {
+                WindFormationTier.SubtleAerial => 2,
+                WindFormationTier.HighSpeed => 2,
+                WindFormationTier.PerfectDash => speed >= 9.5f ? 3 : 2,
+                _ => 0,
+            };
+        }
+
+        private float GetTierStartSpacing(WindFormationTier tier, float speed, float latAccelMag)
+        {
+            float turnTighten = latAccelMag > 12f ? 0.80f : 1.0f;
+            float speed01 = Mathf.Clamp01((speed - minWakeSpeed) / 10.0f);
+            return tier switch
+            {
+                WindFormationTier.SubtleAerial => wakeEmitSpacing * 1.55f,
+                WindFormationTier.HighSpeed => wakeEmitSpacing * Mathf.Lerp(1.10f, 0.82f, speed01) * turnTighten,
+                WindFormationTier.PerfectDash => wakeEmitSpacing * Mathf.Lerp(0.88f, 0.62f, speed01) * turnTighten,
+                _ => wakeEmitSpacing * 2f,
+            };
+        }
+
+        private static float GetTierStartInterval(WindFormationTier tier)
+        {
+            return tier switch
+            {
+                WindFormationTier.SubtleAerial => 0.28f,
+                WindFormationTier.HighSpeed => 0.14f,
+                WindFormationTier.PerfectDash => 0.10f,
+                _ => 0.50f,
+            };
+        }
+
+        private WindSilhouetteAnchor PickNextAnchor(bool avoidActive)
+        {
+            // Cycle across shoulders, arms, torso flanks, and legs so wind lines emerge organically around the full silhouette
+            int baseIdx = (wakeSpawnCounter * 3 + 1) % AnchorCount;
+            if (!avoidActive || ribbons == null)
+            {
+                return (WindSilhouetteAnchor)baseIdx;
+            }
+
+            for (int step = 0; step < AnchorCount; step++)
+            {
+                WindSilhouetteAnchor candidate = (WindSilhouetteAnchor)((baseIdx + step) % AnchorCount);
+                bool inUse = false;
+                for (int i = 0; i < ribbons.Length; i++)
+                {
+                    if (ribbons[i].Live && ribbons[i].IsJetWake && ribbons[i].IsDrawing && ribbons[i].Anchor == candidate)
+                    {
+                        inUse = true;
+                        break;
+                    }
+                }
+                if (!inUse) return candidate;
+            }
+
+            return (WindSilhouetteAnchor)baseIdx;
+        }
+
+        private static WindSilhouetteAnchor GetOpposingAnchor(WindSilhouetteAnchor anchor)
+        {
+            return anchor switch
+            {
+                WindSilhouetteAnchor.LeftShoulder => WindSilhouetteAnchor.RightArmOuter,
+                WindSilhouetteAnchor.RightShoulder => WindSilhouetteAnchor.LeftArmOuter,
+                WindSilhouetteAnchor.LeftArmOuter => WindSilhouetteAnchor.RightLegOuter,
+                WindSilhouetteAnchor.RightArmOuter => WindSilhouetteAnchor.LeftLegOuter,
+                WindSilhouetteAnchor.TorsoLeft => WindSilhouetteAnchor.RightShoulder,
+                WindSilhouetteAnchor.TorsoRight => WindSilhouetteAnchor.LeftShoulder,
+                WindSilhouetteAnchor.LeftLegOuter => WindSilhouetteAnchor.RightShoulder,
+                _ => WindSilhouetteAnchor.LeftShoulder,
+            };
         }
 
         private void SpawnAmbientViewportRibbon(RibbonSlot slot, Camera cam, float level, Vector3 wind)
@@ -999,6 +1510,7 @@ namespace Stylized.Vfx
             slot.Life = 2.4f + Random.value * 1.3f;
             slot.WidthScale = 1f;
             slot.OpacityScale = 1f;
+            slot.IsDrawing = false;
             slot.IsJetWake = false;
             slot.Live = true;
         }
@@ -1007,18 +1519,54 @@ namespace Stylized.Vfx
         {
             if (focusTarget != null)
             {
-                if (cachedLocomotion == null) cachedLocomotion = focusTarget.GetComponent<NikoLocomotionController>();
-                return focusTarget;
+                if (cachedLocomotion == null)
+                {
+                    cachedLocomotion = focusTarget.GetComponent<NikoLocomotionController>()
+                        ?? focusTarget.GetComponentInParent<NikoLocomotionController>()
+                        ?? focusTarget.GetComponentInChildren<NikoLocomotionController>(true);
+                }
+                if (cachedRig == null)
+                {
+                    Transform rigRoot = cachedLocomotion != null ? cachedLocomotion.transform : focusTarget;
+                    cachedRig = rigRoot.GetComponent<NikoRigController>() ?? rigRoot.GetComponentInChildren<NikoRigController>(true);
+                }
+                return cachedLocomotion != null ? cachedLocomotion.transform : focusTarget;
             }
-            if (cachedLocomotion != null) return cachedLocomotion.transform;
+            if (cachedLocomotion != null)
+            {
+                if (cachedRig == null)
+                {
+                    cachedRig = cachedLocomotion.GetComponent<NikoRigController>()
+                        ?? cachedLocomotion.GetComponentInChildren<NikoRigController>(true);
+                }
+                return cachedLocomotion.transform;
+            }
             if (GameCameraController.Active != null && GameCameraController.Active.FollowTarget != null)
             {
+                // FollowTarget often points to a child model pivot (e.g. Player/PlayerModel) while
+                // NikoLocomotionController lives on the parent Player root — walk parent/children so
+                // aerial dodge state is always resolved cleanly.
                 Transform t = GameCameraController.Active.FollowTarget;
-                cachedLocomotion = t.GetComponent<NikoLocomotionController>();
-                return t;
+                cachedLocomotion = t.GetComponent<NikoLocomotionController>()
+                    ?? t.GetComponentInParent<NikoLocomotionController>()
+                    ?? t.GetComponentInChildren<NikoLocomotionController>(true);
+                if (cachedLocomotion == null)
+                {
+                    cachedLocomotion = FindAnyObjectByType<NikoLocomotionController>();
+                }
+                Transform rigRoot = cachedLocomotion != null ? cachedLocomotion.transform : t;
+                cachedRig = rigRoot.GetComponent<NikoRigController>()
+                    ?? rigRoot.GetComponentInChildren<NikoRigController>(true);
+                return cachedLocomotion != null ? cachedLocomotion.transform : t;
             }
             cachedLocomotion = FindAnyObjectByType<NikoLocomotionController>();
-            return cachedLocomotion != null ? cachedLocomotion.transform : null;
+            if (cachedLocomotion != null)
+            {
+                cachedRig = cachedLocomotion.GetComponent<NikoRigController>()
+                    ?? cachedLocomotion.GetComponentInChildren<NikoRigController>(true);
+                return cachedLocomotion.transform;
+            }
+            return null;
         }
 
         private float ResolveActorReferenceLevel()
@@ -1086,6 +1634,7 @@ namespace Stylized.Vfx
                 CurvePoints = curvePts,
                 Vertices = verts,
                 NextVertices = nexts,
+                DrawPoints = isJetWake ? new Vector3[MaxDrawPoints] : null,
                 Mpb = new MaterialPropertyBlock(),
                 IsJetWake = isJetWake,
             };
@@ -1120,11 +1669,28 @@ namespace Stylized.Vfx
             int start = Mathf.Min(ribbons.Length, Mathf.Clamp(ribbonCount, 1, 12));
             if (start >= ribbons.Length) return null;
 
-            RibbonSlot oldest = ribbons[start];
+            // Prefer completely inactive slots first
             for (int i = start; i < ribbons.Length; i++)
             {
                 if (!ribbons[i].Live) return ribbons[i];
-                if (ribbons[i].Age > oldest.Age) oldest = ribbons[i];
+            }
+
+            // Next recycle the oldest detached (already fading) slot so actively drawing strokes are never stolen
+            RibbonSlot oldestDetached = null;
+            for (int i = start; i < ribbons.Length; i++)
+            {
+                if (!ribbons[i].IsDrawing && (oldestDetached == null || ribbons[i].DetachedAge > oldestDetached.DetachedAge))
+                {
+                    oldestDetached = ribbons[i];
+                }
+            }
+            if (oldestDetached != null) return oldestDetached;
+
+            // Final fallback: recycle the longest-drawing slot
+            RibbonSlot oldest = ribbons[start];
+            for (int i = start + 1; i < ribbons.Length; i++)
+            {
+                if (ribbons[i].DrawTime > oldest.DrawTime) oldest = ribbons[i];
             }
             return oldest;
         }

@@ -137,7 +137,8 @@ namespace Niko.Locomotion
                 isDirectional: true,
                 expectedDuration: estDiveDur,
                 attackId: dodgedAttackId,
-                activatedDodgeDrive: !wasDriveOpen));
+                activatedDodgeDrive: !wasDriveOpen,
+                isAerial: true));
 
             // Capture live mid-air pose BEFORE redirecting root so PoseInertia blends smoothly down into the handstand dive
             poseInertia.CaptureLive(rig);
@@ -245,7 +246,8 @@ namespace Niko.Locomotion
                 isDirectional: true,
                 expectedDuration: 0.45f,
                 attackId: dodgedAttackId,
-                activatedDodgeDrive: !wasDriveOpen));
+                activatedDodgeDrive: !wasDriveOpen,
+                isAerial: true));
 
             // Transfer baked mid-air Hips height from Flip Twist into root.position.y with exact inverse on Hips
             // so the PoseInertia snapshot preserves Niko's exact world elevation with zero vertical snap!
@@ -581,7 +583,8 @@ namespace Niko.Locomotion
                 isDirectional: true,
                 expectedDuration: evadeDur,
                 attackId: dodgedAttackId,
-                activatedDodgeDrive: !wasDriveOpen));
+                activatedDodgeDrive: !wasDriveOpen,
+                isAerial: true));
 
             // Capture live mid-air Corkscrew pose BEFORE rotating root so PoseInertia blends smoothly into B-Twist entry
             poseInertia.CaptureLive(rig);
@@ -831,7 +834,8 @@ namespace Niko.Locomotion
                     isDirectional: true,
                     expectedDuration: scaledFlipDur,
                     attackId: dodgedAttackId,
-                    activatedDodgeDrive: !wasDriveOpen));
+                    activatedDodgeDrive: !wasDriveOpen,
+                    isAerial: true));
             }
 
             if (flatInput.sqrMagnitude > 0.04f)
@@ -924,7 +928,8 @@ namespace Niko.Locomotion
                     isDirectional: true,
                     expectedDuration: scaledDur,
                     attackId: dodgedAttackId,
-                    activatedDodgeDrive: !wasDriveOpen));
+                    activatedDodgeDrive: !wasDriveOpen,
+                    isAerial: true));
             }
 
             state.YawRad = flipYaw;
@@ -1027,7 +1032,8 @@ namespace Niko.Locomotion
                 isDirectional: false,
                 expectedDuration: clipDur,
                 attackId: dodgedAttackId,
-                activatedDodgeDrive: !wasDriveOpen));
+                activatedDodgeDrive: !wasDriveOpen,
+                isAerial: true));
 
             state.YawRad = faceYaw;
             state.RollDir = faceDir;

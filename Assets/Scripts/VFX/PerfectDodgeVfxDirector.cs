@@ -21,23 +21,21 @@ namespace Stylized.Vfx
         [Header("Master Switch")]
         [SerializeField] private bool enableVfx = true;
 
-        private readonly List<IPerfectDodgeVfxModule> modules = new(5);
+        private readonly List<IPerfectDodgeVfxModule> modules = new(4);
         private PerfectDodgeVfxConfig runtimeFallbackConfig;
         private PerfectDodgeAfterimageModule afterimageModule;
         private PerfectDodgeCharacterSmearModule characterSmearModule;
         private PerfectDodgeSpeedLineModule speedLineModule;
-        private PerfectDodgeSmokeBurstModule smokeBurstModule;
         private bool initialized;
 
         public PerfectDodgeVfxConfig Config => config != null ? config : EnsureRuntimeFallbackConfig();
         public PerfectDodgeAfterimageModule AfterimageModule => afterimageModule;
         public PerfectDodgeCharacterSmearModule CharacterSmearModule => characterSmearModule;
         public PerfectDodgeSpeedLineModule SpeedLineModule => speedLineModule;
-        public PerfectDodgeSmokeBurstModule SmokeBurstModule => smokeBurstModule;
         public int ActiveAfterimageCount => afterimageModule != null ? afterimageModule.ActiveCount : 0;
         public int ActiveCharacterSmearCount => characterSmearModule != null ? characterSmearModule.ActiveCount : 0;
         public int ActiveSpeedLineBurstCount => speedLineModule != null ? speedLineModule.ActiveCount : 0;
-        public int ActiveSmokeBurstCount => smokeBurstModule != null ? smokeBurstModule.ActiveCount : 0;
+        public int RegisteredModuleCount => modules.Count;
 
         private void Awake()
         {
@@ -153,12 +151,10 @@ namespace Stylized.Vfx
             afterimageModule = new PerfectDodgeAfterimageModule(cfg.afterimage);
             characterSmearModule = new PerfectDodgeCharacterSmearModule(cfg.characterSmear);
             speedLineModule = new PerfectDodgeSpeedLineModule(cfg.speedLines);
-            smokeBurstModule = new PerfectDodgeSmokeBurstModule(cfg.smokeBurst);
             modules.Clear();
             modules.Add(afterimageModule);
             modules.Add(characterSmearModule);
             modules.Add(speedLineModule);
-            modules.Add(smokeBurstModule);
             initialized = true;
         }
 
@@ -172,7 +168,6 @@ namespace Stylized.Vfx
             afterimageModule = null;
             characterSmearModule = null;
             speedLineModule = null;
-            smokeBurstModule = null;
         }
 
         private PerfectDodgeVfxConfig EnsureRuntimeFallbackConfig()

@@ -136,7 +136,12 @@ namespace Stylized.Vfx
                     objectName.IndexOf("Wireframe", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
                     objectName.IndexOf("Particle", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
                     objectName.IndexOf("Vfx", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    objectName.IndexOf("Dust", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                    objectName.IndexOf("Dust", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    objectName.IndexOf("TargetRing", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    objectName.IndexOf("LockOn", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    objectName.IndexOf("Rift", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    objectName.IndexOf("Gouge", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    objectName.IndexOf("Laser", System.StringComparison.OrdinalIgnoreCase) >= 0)
                 {
                     return false;
                 }

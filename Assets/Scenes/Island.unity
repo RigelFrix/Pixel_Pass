@@ -8677,6 +8677,8 @@ GameObject:
   - component: {fileID: 387209245}
   - component: {fileID: 387209244}
   - component: {fileID: 387209243}
+  - component: {fileID: 387209290}
+  - component: {fileID: 387209291}
   m_Layer: 0
   m_Name: Player
   m_TagString: Player
@@ -8776,6 +8778,9 @@ MonoBehaviour:
   cameraImpulse: {fileID: 1984839223}
   footDustVfx: {fileID: 0}
   windTearVfx: {fileID: 0}
+  perfectDodgeVfx: {fileID: 0}
+  skidFootTrailVfx: {fileID: 0}
+  punchImpactVfx: {fileID: 387209291}
   movementCamera: {fileID: 0}
   rollKey: 32
   dropClimbKey: 38
@@ -8785,6 +8790,64 @@ MonoBehaviour:
   floorProbeUp: 1
   floorProbeDown: 12
   maxStepUpHeight: 0.5
+  testAttackKey: 35
+  testPunchKey: 24
+  testLmbAnimeImpactPunch: 1
+  testBackflipKey: 16
+--- !u!114 &387209290
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 387209239}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 826eaea18f2a45aca9794cf9695bc025, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::ScreenImpactDirector
+  impactCamera: {fileID: 1036047257}
+--- !u!114 &387209291
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 387209239}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7b4e9c21d8a34f56b1c0e4a8d2f61935, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Stylized.Vfx.NikoPunchImpactVfxDriver
+  animePunchPreset: {fileID: 11400000, guid: c91d4a7e3f5b42809e6c1a2d8b4f7031, type: 2}
+  vefectsOverviewPreset: {fileID: 11400000, guid: e7f4b2c9a18d405e9c3b6f1d28a4e709, type: 2}
+  hybridImpactPreset: {fileID: 11400000, guid: a4c8d1f2e6b940379a5e2c8f71b3d604, type: 2}
+  activeImpactStyle: 2
+  enableStyleToggleKey: 1
+  styleToggleKey: 27
+  screenImpactDirector: {fileID: 387209290}
+  locomotion: {fileID: 387209244}
+  rigController: {fileID: 401695573}
+  requireValidTargetHit: 1
+  strikeRadius: 0.6
+  strikeForwardReach: 0.5
+  strikeDownwardSweep: 0.68
+  targetLayers:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  enablePunchImpactVfx: 1
+  enableReleasePressureVfx: 1
+  enableContactSmokeVfx: 1
+  enableRadialWaveVfx: 1
+  enableTargetWindVfx: 1
+  enableRearBackblastWind: 1
+  radialWaveDuration: 0.68
+  radialWaveStartRadius: 0.55
+  radialWaveEndRadius: 6.2
+  radialWaveThickness: 0.125
+  radialWaveOpacity: 0.9
+  radialWaveDelaySec: 0.085
+  rearWindIntensityScale: 1
 --- !u!114 &387209245
 MonoBehaviour:
   m_ObjectHideFlags: 0

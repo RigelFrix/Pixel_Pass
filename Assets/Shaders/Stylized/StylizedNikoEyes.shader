@@ -35,6 +35,13 @@ Shader "Stylized/Niko Eyes"
         [HideInInspector] _SmearStrength("Smear Strength", Float) = 0.0
         [HideInInspector] _SmearMaxDistance("Smear Max Distance", Float) = 1.0
         [HideInInspector] _SmearNoiseScale("Smear Noise Scale", Float) = 0.0
+
+        // Colorized manga motion deformation compatibility (syncs eyes flush with deformed head; 0 = untouched)
+        [HideInInspector] _MangaDeformPivotWS("Manga Deform Pivot WS", Vector) = (0, 1, 0, 2.1)
+        [HideInInspector] _MangaDeformDirWS("Manga Deform Dir WS", Vector) = (0, 0, 1, 0)
+        [HideInInspector] _MangaDeformParams("Manga Deform Params", Vector) = (0, 0, 0, 0)
+        [HideInInspector] _MangaSmearParams("Manga Smear Params", Vector) = (0, 0, 0, 0)
+        [HideInInspector] _MangaAccentColor("Manga Accent Color", Color) = (0.24, 0.78, 1.0, 0.45)
     }
 
     SubShader
@@ -100,6 +107,11 @@ Shader "Stylized/Niko Eyes"
             half _FaceLightBoost;
             half _CloudShadeStrength;
             half _ImpactSilhouetteTone;
+            float4 _MangaDeformPivotWS;
+            float4 _MangaDeformDirWS;
+            float4 _MangaDeformParams;
+            float4 _MangaSmearParams;
+            half4 _MangaAccentColor;
             PIXELPASS_VERTEX_EFFECT_PROPERTIES
             CBUFFER_END
 
@@ -113,6 +125,7 @@ Shader "Stylized/Niko Eyes"
             half4 _StylizedWeatherFogColor;
 
             #include "../../PixelPass/ShaderLibrary/PixelPassVertexEffects.hlsl"
+            #include "ShaderLibrary/StylizedMangaMotionDeform.hlsl"
 
             struct Attributes
             {
@@ -144,16 +157,25 @@ Shader "Stylized/Niko Eyes"
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
 
                 float3 positionOS = PixelPassApplyVertexEffects(input.positionOS.xyz);
-                VertexPositionInputs posInputs = GetVertexPositionInputs(positionOS);
-                VertexNormalInputs normInputs = GetVertexNormalInputs(input.normalOS);
+                float3 positionWS = TransformObjectToWorld(positionOS);
+                float3 normalWS = TransformObjectToWorldNormal(input.normalOS);
 
-                output.positionWS = posInputs.positionWS;
-                output.normalWS = NormalizeNormalPerVertex(normInputs.normalWS);
+                // Deform eyes cleanly in lockstep with Niko's face (allowContourSpikes=0 keeps eyes crisp & un-torn)
+                half mangaSmearT = 0.0h;
+                half mangaTrailMask = 0.0h;
+                positionWS = StylizedApplyMangaDeformWS(positionWS, normalWS, 0.0, 1.0, mangaSmearT, mangaTrailMask);
+                float4 positionCS = TransformWorldToHClip(positionWS);
+
+                output.positionWS = positionWS;
+                output.normalWS = NormalizeNormalPerVertex(normalWS);
                 output.uv = input.uv;
-                output.positionCS = posInputs.positionCS;
-                output.fogFactor = ComputeFogFactor(posInputs.positionCS.z);
+                output.positionCS = positionCS;
+                output.fogFactor = ComputeFogFactor(positionCS.z);
 
             #if defined(REQUIRES_VERTEX_SHADOW_COORD_INTERPOLATOR)
+                VertexPositionInputs posInputs = (VertexPositionInputs)0;
+                posInputs.positionWS = positionWS;
+                posInputs.positionCS = positionCS;
                 output.shadowCoord = GetShadowCoord(posInputs);
             #endif
                 return output;

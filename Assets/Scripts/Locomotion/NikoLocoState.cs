@@ -344,6 +344,7 @@ namespace Niko.Locomotion
         public float AttackWeight;
         public Vector3 AttackDir = Vector3.forward;
         public bool AttackImpactFired;
+        public bool AttackConfirmedHit;
         public bool AttackTakeoffFired;
         public bool AttackLandFired;
         public bool AttackAirUsed;

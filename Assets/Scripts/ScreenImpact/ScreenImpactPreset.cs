@@ -50,6 +50,82 @@ public sealed class ScreenImpactPreset : ScriptableObject
         };
     }
 
+    public ScreenImpactRequest CreateDirectionalRequest(
+        Vector3 worldImpactPoint,
+        Vector3 worldImpactDirection,
+        Renderer[] subjectRenderers = null)
+    {
+        ScreenImpactTintFlash[] copy = flashes != null && flashes.Count > 0
+            ? flashes.ToArray()
+            : ScreenImpactTintFlash.CreateDefaultProceduralImpactSequence();
+
+        return new ScreenImpactRequest
+        {
+            Priority = priority,
+            Flashes = copy,
+            UseWorldImpactPoint = true,
+            WorldImpactPoint = worldImpactPoint,
+            WorldImpactDirection = worldImpactDirection.sqrMagnitude > 1e-4f ? worldImpactDirection.normalized : Vector3.forward,
+            SubjectRenderers = subjectRenderers,
+            ProceduralStyleOverride = -1,
+            ImpactIntensity = 1f
+        };
+    }
+
+    public ScreenImpactRequest CreateCollisionRequest(in ScreenImpactCollisionContext context)
+    {
+        ScreenImpactTintFlash[] copy = flashes != null && flashes.Count > 0
+            ? flashes.ToArray()
+            : ScreenImpactTintFlash.CreateDefaultProceduralImpactSequence();
+
+        Vector3 dir = context.ImpactDirection.sqrMagnitude > 1e-4f ? context.ImpactDirection.normalized : Vector3.forward;
+        return new ScreenImpactRequest
+        {
+            Priority = priority,
+            Flashes = copy,
+            UseWorldImpactPoint = true,
+            WorldImpactPoint = context.ContactWorldPos,
+            WorldImpactDirection = dir,
+            SubjectRenderers = context.AttackerRenderers,
+            HasCollisionContext = true,
+            AttackerWorldPos = context.AttackerWorldPos,
+            TargetWorldPos = context.TargetWorldPos,
+            TargetForward = context.TargetForward.sqrMagnitude > 1e-4f ? context.TargetForward.normalized : -dir,
+            TargetWorldRadius = Mathf.Max(0.25f, context.TargetWorldRadius),
+            ImpactIntensity = Mathf.Clamp(context.Intensity > 0.01f ? context.Intensity : 1f, 0.55f, 1.55f),
+            ProceduralSeed = context.ProceduralSeed,
+            ProceduralStyleOverride = context.StyleOverride,
+            TargetRenderers = context.TargetRenderers
+        };
+    }
+
+    public static ScreenImpactPreset CreateRuntimeAnimePunchDefault()
+    {
+        ScreenImpactPreset preset = CreateInstance<ScreenImpactPreset>();
+        preset.name = "Runtime_HitImpact_ProceduralCollision";
+        preset.priority = 20;
+        preset.flashes = new List<ScreenImpactTintFlash>(ScreenImpactTintFlash.CreateDefaultProceduralImpactSequence());
+        return preset;
+    }
+
+    public static ScreenImpactPreset CreateRuntimeVefectsOverviewDefault()
+    {
+        ScreenImpactPreset preset = CreateInstance<ScreenImpactPreset>();
+        preset.name = "Runtime_HitImpact_VefectsOverview";
+        preset.priority = 20;
+        preset.flashes = new List<ScreenImpactTintFlash>(ScreenImpactTintFlash.CreateDefaultVefectsOverviewSequence());
+        return preset;
+    }
+
+    public static ScreenImpactPreset CreateRuntimeAnimeVefectsHybridDefault()
+    {
+        ScreenImpactPreset preset = CreateInstance<ScreenImpactPreset>();
+        preset.name = "Runtime_HitImpact_AnimeVefectsHybrid";
+        preset.priority = 20;
+        preset.flashes = new List<ScreenImpactTintFlash>(ScreenImpactTintFlash.CreateDefaultAnimeVefectsHybridSequence());
+        return preset;
+    }
+
 #if UNITY_EDITOR
     private static bool IsEmpty(AnimationCurve curve) => curve == null || curve.length == 0;
 
@@ -100,6 +176,33 @@ public sealed class ScreenImpactPreset : ScriptableObject
                 flash.silhouetteThreshold = 0.5f;
             flash.silhouetteThreshold = Mathf.Clamp(flash.silhouetteThreshold, 0.01f, 0.99f);
             flash.silhouetteEdge = Mathf.Clamp(flash.silhouetteEdge, 0f, 8f);
+            if (flash.animeStage != ScreenImpactAnimeStage.Off)
+            {
+                if (flash.animeSphereRadius <= 0f)
+                    flash.animeSphereRadius = flash.animeStage == ScreenImpactAnimeStage.ProceduralCollision ? 0.42f : 0.25f;
+                flash.animeSphereRadius = Mathf.Clamp(flash.animeSphereRadius, 0.05f, 1.25f);
+                flash.animeSpikeIntensity = Mathf.Clamp(flash.animeSpikeIntensity, 0f, 2.0f);
+                flash.animeBlurStrength = Mathf.Clamp(flash.animeBlurStrength, 0f, 0.08f);
+                if (flash.animeStage == ScreenImpactAnimeStage.ProceduralCollision)
+                {
+                    if (flash.animeTargetEmphasis <= 0f)
+                        flash.animeTargetEmphasis = 1.0f;
+                    flash.animeTargetEmphasis = Mathf.Clamp(flash.animeTargetEmphasis, 0f, 1.6f);
+                    flash.animeDistortionStrength = Mathf.Clamp(flash.animeDistortionStrength, 0f, 0.06f);
+                    flash.animeVariationAmount = Mathf.Clamp01(flash.animeVariationAmount);
+                    flash.animeCharStreakWarp = Mathf.Clamp(flash.animeCharStreakWarp, 0f, 0.12f);
+                    flash.animeCharStreakChroma = Mathf.Clamp(flash.animeCharStreakChroma, 0f, 1.2f);
+                    flash.animeCharStreakAfterglow = Mathf.Clamp(flash.animeCharStreakAfterglow, 0f, 1.5f);
+                    flash.animeHybridSceneReadability = Mathf.Clamp01(flash.animeHybridSceneReadability);
+                }
+                else if (flash.animeStage == ScreenImpactAnimeStage.VefectsOverview)
+                {
+                    if (flash.animeTargetEmphasis <= 0f)
+                        flash.animeTargetEmphasis = 1.15f;
+                    flash.animeTargetEmphasis = Mathf.Clamp(flash.animeTargetEmphasis, 0f, 1.6f);
+                    ScreenImpactTintFlash.SanitizeVefectsOverviewSettings(ref flash);
+                }
+            }
             flashes[i] = flash;
         }
     }

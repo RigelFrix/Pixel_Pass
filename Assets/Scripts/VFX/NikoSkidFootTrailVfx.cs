@@ -7,14 +7,15 @@ using UnityEngine.Rendering;
 namespace Stylized.Vfx
 {
     /// <summary>
-    /// Grounded Perfect Dash skid mark renderer: paints dark, thick, ground-conforming friction
-    /// streaks directly onto the surface wherever Niko's contacting foot(s) slide during a grounded
-    /// Perfect Dash skid.
+    /// Grounded Perfect Dash skid mark renderer: paints subtle, human-shoe-scale ground-conforming
+    /// friction scuffs directly onto the surface wherever Niko's contacting foot(s) slide during a
+    /// grounded Perfect Dash skid.
     ///
-    /// - NOT a smoke or dust particle emitter: builds continuous world-space ribbon meshes hugging
-    ///   the ground surface along each sliding foot's true trajectory.
-    /// - Width and dark scrape intensity scale with slide speed and sustained skid force.
-    /// - Marks remain on the ground after Niko moves away, then gradually dissolve/fade cleanly.
+    /// - NOT a smoke emitter and NOT a dark vehicle tire track: builds thin, soft, organic ribbon
+    ///   meshes along each sliding foot's true floor trajectory.
+    /// - Width and scuff opacity modulate subtly with slide speed, foot contact weight, sole angle
+    ///   (heel/toe edge vs flat sole), and natural slip-stick micro-variation.
+    /// - Marks stay grounded on the surface after Niko moves away, then softly dust away over time.
     /// - Strictly gated to grounded Perfect Skids with actual foot-to-ground contact and sliding speed;
     ///   never activates during ordinary locomotion or aerial dodges.
     /// - Zero per-frame heap allocations; all strip meshes and vertex buffers are pre-allocated.
@@ -95,34 +96,35 @@ namespace Stylized.Vfx
         [SerializeField] private float surfaceOffset = 0.014f;
 
         [Header("Mark Appearance & Persistence")]
-        [Range(0.06f, 0.24f)]
-        [Tooltip("Minimum dark streak width (meters) for light/entry contact.")]
-        [SerializeField] private float minMarkWidth = 0.13f;
+        [Range(0.03f, 0.14f)]
+        [Tooltip("Minimum shoe-edge scuff width (meters) for light/entry contact.")]
+        [SerializeField] private float minMarkWidth = 0.058f;
 
-        [Range(0.14f, 0.42f)]
-        [Tooltip("Maximum dark streak width (meters) under peak skid speed and force.")]
-        [SerializeField] private float maxMarkWidth = 0.27f;
+        [Range(0.07f, 0.22f)]
+        [Tooltip("Maximum shoe-sole scrape width (meters) under peak skid speed and firm foot contact.")]
+        [SerializeField] private float maxMarkWidth = 0.122f;
 
-        [Range(0.04f, 0.22f)]
+        [Range(0.03f, 0.18f)]
         [Tooltip("Minimum world distance (meters) between committed trajectory vertices along the sliding foot path.")]
-        [SerializeField] private float minVertexSpacing = 0.08f;
+        [SerializeField] private float minVertexSpacing = 0.065f;
 
-        [Tooltip("Deep dark charcoal/ink core color of the ground friction scrape.")]
-        [SerializeField] private Color coreColor = new(0.055f, 0.062f, 0.085f, 0.92f);
+        [Tooltip("Weathered charcoal-umber inner scuff tone resembling a human shoe scraping across ground (readable without looking like black tire rubber).")]
+        [SerializeField] private Color coreColor = new(0.165f, 0.160f, 0.158f, 0.76f);
 
-        [Tooltip("Slightly softer dark slate edge color framing the thick friction streak.")]
-        [SerializeField] private Color edgeColor = new(0.155f, 0.168f, 0.205f, 0.72f);
+        [Tooltip("Feathered dusty outer scuff rub color blending softly into the surface.")]
+        [SerializeField] private Color edgeColor = new(0.32f, 0.31f, 0.30f, 0.46f);
 
-        [Range(0.20f, 1.0f)]
-        [SerializeField] private float peakOpacity = 0.90f;
+        [Range(0.15f, 0.90f)]
+        [Tooltip("Peak scuff opacity tuned for clear orthographic gameplay readability without heavy dark streaks.")]
+        [SerializeField] private float peakOpacity = 0.72f;
 
         [Range(0.30f, 4.0f)]
-        [Tooltip("Seconds a finished skid mark stays solidly visible on the ground after Niko moves away.")]
-        [SerializeField] private float holdDuration = 1.65f;
+        [Tooltip("Seconds a finished shoe scuff mark remains visible on the ground after Niko moves away.")]
+        [SerializeField] private float holdDuration = 1.30f;
 
         [Range(0.30f, 3.5f)]
-        [Tooltip("Seconds over which a skid mark gradually fades out after its hold period.")]
-        [SerializeField] private float fadeDuration = 1.15f;
+        [Tooltip("Seconds over which a scuff mark naturally fades out after its hold period.")]
+        [SerializeField] private float fadeDuration = 1.10f;
 
         private readonly RaycastHit[] surfaceHits = new RaycastHit[8];
         private MarkStrip[] stripPool;
@@ -159,6 +161,8 @@ namespace Stylized.Vfx
         public int TotalMarksCreated => totalMarksCreated;
         public int LeftFootMarkCount => leftMarksCreated;
         public int RightFootMarkCount => rightMarksCreated;
+        public Color CoreColor => coreColor;
+        public float PeakOpacity => peakOpacity;
 
         public int TotalActiveVertices
         {
@@ -244,14 +248,47 @@ namespace Stylized.Vfx
             out Vector3 slideDir,
             out float slideSpeed)
         {
+            return EvaluateFootSkidContact(
+                footPos, hasToe, toePos, groundY, maxContactHeight,
+                prevContactPos, hadPrev, minSpeed, dt,
+                out contactGroundPos, out slideDir, out slideSpeed,
+                out _, out _);
+        }
+
+        /// <summary>
+        /// Evaluates physical foot-to-ground sliding contact, also reporting normalized contact firmness
+        /// (<paramref name="contactWeight01"/>) and sole flatness (<paramref name="soleFlatness01"/>:
+        /// 1 = flat planted sole, 0 = pitched heel-dig / toe-edge) so scuff width and opacity reflect
+        /// authentic human foot contact.
+        /// </summary>
+        public static bool EvaluateFootSkidContact(
+            Vector3 footPos,
+            bool hasToe,
+            Vector3 toePos,
+            float groundY,
+            float maxContactHeight,
+            Vector3 prevContactPos,
+            bool hadPrev,
+            float minSpeed,
+            float dt,
+            out Vector3 contactGroundPos,
+            out Vector3 slideDir,
+            out float slideSpeed,
+            out float contactWeight01,
+            out float soleFlatness01)
+        {
             float lowestY = hasToe ? Mathf.Min(footPos.y, toePos.y) : footPos.y;
             float cx = hasToe ? (footPos.x + toePos.x) * 0.5f : footPos.x;
             float cz = hasToe ? (footPos.z + toePos.z) * 0.5f : footPos.z;
             contactGroundPos = new Vector3(cx, groundY, cz);
             slideDir = Vector3.zero;
             slideSpeed = 0f;
+            contactWeight01 = 0f;
+            soleFlatness01 = 0.85f;
 
-            bool touchingGround = (lowestY - groundY) <= Mathf.Max(0.05f, maxContactHeight);
+            float safeMaxH = Mathf.Max(0.05f, maxContactHeight);
+            float contactHeight = Mathf.Max(0f, lowestY - groundY);
+            bool touchingGround = contactHeight <= safeMaxH;
             if (!touchingGround || !hadPrev || dt <= 1e-5f)
             {
                 return false;
@@ -270,7 +307,35 @@ namespace Stylized.Vfx
             }
 
             slideDir = horizDelta / dist;
+            contactWeight01 = 1f - Smoothstep(0.025f, safeMaxH, contactHeight);
+            soleFlatness01 = hasToe
+                ? (1f - Smoothstep(0.02f, 0.14f, Mathf.Abs(footPos.y - toePos.y)))
+                : 0.85f;
             return true;
+        }
+
+        /// <summary>
+        /// Evaluates subtle deterministic human shoe slip-stick variation in width, pressure, and lateral
+        /// sole shift along a skid trajectory so marks never look like uniform vehicle tire tracks.
+        /// </summary>
+        public static void EvaluateSoleModulation(
+            float stripSeed,
+            float distanceMeters,
+            out float widthScale,
+            out float pressureScale,
+            out float lateralOffsetMeters)
+        {
+            float s = stripSeed * 1.73f;
+            float wWave = Mathf.Sin(distanceMeters * 7.4f + s) * 0.55f
+                        + Mathf.Cos(distanceMeters * 16.5f - s * 1.4f) * 0.45f;
+            float pWave = Mathf.Sin(distanceMeters * 9.8f - s * 0.8f) * 0.52f
+                        + Mathf.Sin(distanceMeters * 21.3f + s * 2.1f) * 0.48f;
+            float latWave = Mathf.Sin(distanceMeters * 6.2f + s * 1.15f) * 0.65f
+                          + Mathf.Cos(distanceMeters * 13.7f - s * 0.6f) * 0.35f;
+
+            widthScale = Mathf.Lerp(0.80f, 1.14f, wWave * 0.5f + 0.5f);
+            pressureScale = Mathf.Lerp(0.60f, 1.08f, pWave * 0.5f + 0.5f);
+            lateralOffsetMeters = latWave * 0.007f;
         }
 
         /// <summary>
@@ -402,6 +467,54 @@ namespace Stylized.Vfx
             return true;
         }
 
+        /// <summary>
+        /// Inspects width and pressure variation across interior points of the latest live scuff strip
+        /// (used by tests to verify non-uniform human-shoe width and opacity modulation).
+        /// </summary>
+        public bool TryGetLatestMarkProfile(
+            out float minInteriorWidth,
+            out float maxInteriorWidth,
+            out float minInteriorPressure,
+            out float maxInteriorPressure,
+            out int pointCount)
+        {
+            minInteriorWidth = 0f;
+            maxInteriorWidth = 0f;
+            minInteriorPressure = 0f;
+            maxInteriorPressure = 0f;
+            pointCount = 0;
+            if (stripPool == null) return false;
+
+            MarkStrip newest = null;
+            for (int i = 0; i < stripPool.Length; i++)
+            {
+                MarkStrip s = stripPool[i];
+                if (!s.Alive || s.PointCount < 2) continue;
+                if (newest == null || s.Seed > newest.Seed) newest = s;
+            }
+
+            if (newest == null) return false;
+            pointCount = newest.PointCount;
+            int startIdx = newest.PointCount > 2 ? 1 : 0;
+            int endIdx = (!newest.Recording && newest.PointCount > 3) ? newest.PointCount - 2 : newest.PointCount - 1;
+            minInteriorWidth = float.PositiveInfinity;
+            maxInteriorWidth = 0f;
+            minInteriorPressure = float.PositiveInfinity;
+            maxInteriorPressure = 0f;
+            for (int i = startIdx; i <= endIdx; i++)
+            {
+                float w = newest.Points[i].HalfWidth * 2f;
+                float p = newest.Points[i].Pressure;
+                if (w < minInteriorWidth) minInteriorWidth = w;
+                if (w > maxInteriorWidth) maxInteriorWidth = w;
+                if (p < minInteriorPressure) minInteriorPressure = p;
+                if (p > maxInteriorPressure) maxInteriorPressure = p;
+            }
+            if (float.IsPositiveInfinity(minInteriorWidth)) minInteriorWidth = 0f;
+            if (float.IsPositiveInfinity(minInteriorPressure)) minInteriorPressure = 0f;
+            return true;
+        }
+
         public void ClearAll()
         {
             if (stripPool != null)
@@ -428,15 +541,17 @@ namespace Stylized.Vfx
             bool leftSliding = EvaluateFootSkidContact(
                 leftFootPos, hasLeftToe, leftToePos, groundY, footContactMaxHeight,
                 leftTracker.PrevContactPos, leftTracker.Primed, minSlideSpeed, dt,
-                out Vector3 leftContact, out Vector3 leftSlideDir, out float leftSlideSpd);
+                out Vector3 leftContact, out Vector3 leftSlideDir, out float leftSlideSpd,
+                out float leftContactW, out float leftSoleFlat);
 
             bool rightSliding = EvaluateFootSkidContact(
                 rightFootPos, hasRightToe, rightToePos, groundY, footContactMaxHeight,
                 rightTracker.PrevContactPos, rightTracker.Primed, minSlideSpeed, dt,
-                out Vector3 rightContact, out Vector3 rightSlideDir, out float rightSlideSpd);
+                out Vector3 rightContact, out Vector3 rightSlideDir, out float rightSlideSpd,
+                out float rightContactW, out float rightSoleFlat);
 
-            ProcessSingleFoot(ref leftTracker, leftSliding, leftContact, leftSlideDir, leftSlideSpd, groundY, rootTransform, isLeft: true, dt);
-            ProcessSingleFoot(ref rightTracker, rightSliding, rightContact, rightSlideDir, rightSlideSpd, groundY, rootTransform, isLeft: false, dt);
+            ProcessSingleFoot(ref leftTracker, leftSliding, leftContact, leftSlideDir, leftSlideSpd, leftContactW, leftSoleFlat, groundY, rootTransform, isLeft: true, dt);
+            ProcessSingleFoot(ref rightTracker, rightSliding, rightContact, rightSlideDir, rightSlideSpd, rightContactW, rightSoleFlat, groundY, rootTransform, isLeft: false, dt);
         }
 
         private void ProcessSingleFoot(
@@ -445,6 +560,8 @@ namespace Stylized.Vfx
             Vector3 contactXZ,
             Vector3 slideDir,
             float slideSpeed,
+            float contactWeight01,
+            float soleFlatness01,
             float fallbackGroundY,
             Transform rootTransform,
             bool isLeft,
@@ -454,19 +571,20 @@ namespace Stylized.Vfx
             {
                 tracker.ActiveSlideDuration += dt;
 
-                // Force factor combines instantaneous slide speed + brief contact pressure ramp
+                // Human foot friction force combines slide speed, real ground contact depth, and brief brace ramp
                 float speed01 = Mathf.Clamp01((slideSpeed - minSlideSpeed) / 8.5f);
-                float dur01 = Mathf.Clamp01(tracker.ActiveSlideDuration / 0.12f);
-                float force01 = Mathf.Clamp01(speed01 * 0.78f + dur01 * 0.34f);
-
-                float width = Mathf.Lerp(minMarkWidth, maxMarkWidth, force01);
-                float halfWidth = width * 0.5f;
-                float pressure = Mathf.Lerp(0.55f, 1.0f, force01);
+                float dur01 = Mathf.Clamp01(tracker.ActiveSlideDuration / 0.14f);
+                float force01 = Mathf.Clamp01(speed01 * 0.55f + dur01 * 0.20f + contactWeight01 * 0.32f);
 
                 SampleGroundSurface(contactXZ.x, contactXZ.z, fallbackGroundY, rootTransform, out Vector3 surfPos, out Vector3 surfNormal, out float rawFloorY);
                 Vector3 fwdOnSurface = Vector3.ProjectOnPlane(slideDir, surfNormal);
                 if (fwdOnSurface.sqrMagnitude < 1e-5f) fwdOnSurface = slideDir;
                 fwdOnSurface.Normalize();
+                Vector3 sideOnSurface = Vector3.Cross(surfNormal, fwdOnSurface);
+                if (sideOnSurface.sqrMagnitude < 1e-5f) sideOnSurface = Vector3.right;
+                else sideOnSurface.Normalize();
+
+                float soleShapeScale = Mathf.Lerp(0.74f, 1.0f, soleFlatness01);
 
                 if (tracker.ActiveStrip == null)
                 {
@@ -482,28 +600,36 @@ namespace Stylized.Vfx
                     strip.HoldDuration = holdDuration;
                     strip.FadeDuration = fadeDuration;
                     strip.Seed = totalMarksCreated;
-                    strip.MaxWidth = width;
+                    strip.MaxWidth = 0f;
                     strip.MaxElevationAboveFloor = Mathf.Max(0f, surfPos.y - rawFloorY);
                     strip.PointCount = 0;
 
-                    // Point 0: clean tapered touchdown entry at previous contact position
+                    // Point 0: soft feathered touchdown entry at previous contact position
                     SampleGroundSurface(tracker.PrevContactPos.x, tracker.PrevContactPos.z, fallbackGroundY, rootTransform, out Vector3 startSurfPos, out Vector3 startNormal, out float startFloorY);
+                    float firstDist = Vector3.Distance(startSurfPos, surfPos);
+                    EvaluateSoleModulation(strip.Seed, firstDist, out float widthMod, out float pressureMod, out float latOff);
+                    float width = Mathf.Clamp(Mathf.Lerp(minMarkWidth, maxMarkWidth, force01) * soleShapeScale * widthMod, minMarkWidth * 0.65f, maxMarkWidth * 1.12f);
+                    float halfWidth = width * 0.5f;
+                    float entryRamp = Smoothstep(0.0f, 0.16f, firstDist);
+                    float pressure = Mathf.Clamp01(Mathf.Lerp(0.32f, 0.92f, force01) * pressureMod * Mathf.Lerp(0.45f, 1.0f, entryRamp));
+
+                    strip.MaxWidth = width;
                     strip.Points[0] = new TrackPoint
                     {
                         Position = startSurfPos,
                         Normal = startNormal,
                         Forward = fwdOnSurface,
                         Distance = 0f,
-                        HalfWidth = halfWidth * 0.42f,
+                        HalfWidth = halfWidth * 0.38f,
                         Pressure = 0.0f,
                     };
                     strip.MaxElevationAboveFloor = Mathf.Max(strip.MaxElevationAboveFloor, Mathf.Max(0f, startSurfPos.y - startFloorY));
 
-                    // Point 1: live sliding contact head
-                    float firstDist = Vector3.Distance(startSurfPos, surfPos);
+                    // Point 1: live sliding contact head with subtle organic sole offset
+                    Vector3 headPos = surfPos + sideOnSurface * latOff;
                     strip.Points[1] = new TrackPoint
                     {
-                        Position = surfPos,
+                        Position = headPos,
                         Normal = surfNormal,
                         Forward = fwdOnSurface,
                         Distance = firstDist,
@@ -520,15 +646,22 @@ namespace Stylized.Vfx
                     int lastIdx = strip.PointCount - 1;
                     int prevIdx = Mathf.Max(0, lastIdx - 1);
                     float distFromAnchor = Vector3.Distance(strip.Points[prevIdx].Position, surfPos);
+                    float sampleDist = strip.Points[prevIdx].Distance + distFromAnchor;
+
+                    EvaluateSoleModulation(strip.Seed, sampleDist, out float widthMod, out float pressureMod, out float latOff);
+                    float width = Mathf.Clamp(Mathf.Lerp(minMarkWidth, maxMarkWidth, force01) * soleShapeScale * widthMod, minMarkWidth * 0.65f, maxMarkWidth * 1.12f);
+                    float halfWidth = width * 0.5f;
+                    float entryRamp = Smoothstep(0.0f, 0.16f, sampleDist);
+                    float pressure = Mathf.Clamp01(Mathf.Lerp(0.32f, 0.92f, force01) * pressureMod * Mathf.Lerp(0.45f, 1.0f, entryRamp));
+                    Vector3 modulatedPos = surfPos + sideOnSurface * latOff;
 
                     if (distFromAnchor >= minVertexSpacing && strip.PointCount < MaxPointsPerStrip - 1)
                     {
-                        // Lock previous head vertex and advance a fresh leading contact vertex
-                        strip.Points[lastIdx].Pressure = Mathf.Max(strip.Points[lastIdx].Pressure, pressure * 0.92f);
-                        float newDist = strip.Points[lastIdx].Distance + Vector3.Distance(strip.Points[lastIdx].Position, surfPos);
+                        // Commit previous head vertex permanently and advance a fresh leading contact vertex
+                        float newDist = strip.Points[lastIdx].Distance + Vector3.Distance(strip.Points[lastIdx].Position, modulatedPos);
                         strip.Points[strip.PointCount] = new TrackPoint
                         {
-                            Position = surfPos,
+                            Position = modulatedPos,
                             Normal = surfNormal,
                             Forward = fwdOnSurface,
                             Distance = newDist,
@@ -540,13 +673,12 @@ namespace Stylized.Vfx
                     else
                     {
                         // Smoothly stretch the active leading vertex directly under the moving sole
-                        float updatedDist = strip.Points[prevIdx].Distance + distFromAnchor;
                         strip.Points[lastIdx] = new TrackPoint
                         {
-                            Position = surfPos,
+                            Position = modulatedPos,
                             Normal = surfNormal,
                             Forward = fwdOnSurface,
-                            Distance = updatedDist,
+                            Distance = sampleDist,
                             HalfWidth = halfWidth,
                             Pressure = pressure,
                         };
@@ -606,9 +738,9 @@ namespace Stylized.Vfx
                 return;
             }
 
-            // Append a clean tapered release tail so the skid mark ends like a lifting sole rather than a hard cutoff
+            // Append a soft feathered release tail so the scuff lifts off like a human shoe rather than a blunt cutoff
             TrackPoint tail = strip.Points[strip.PointCount - 1];
-            Vector3 capPos = tail.Position + tail.Forward * 0.08f;
+            Vector3 capPos = tail.Position + tail.Forward * 0.11f;
             if (strip.PointCount < MaxPointsPerStrip)
             {
                 strip.Points[strip.PointCount] = new TrackPoint
@@ -616,8 +748,8 @@ namespace Stylized.Vfx
                     Position = capPos,
                     Normal = tail.Normal,
                     Forward = tail.Forward,
-                    Distance = tail.Distance + 0.08f,
-                    HalfWidth = tail.HalfWidth * 0.45f,
+                    Distance = tail.Distance + 0.11f,
+                    HalfWidth = tail.HalfWidth * 0.36f,
                     Pressure = 0.0f,
                 };
                 strip.PointCount++;
@@ -625,7 +757,7 @@ namespace Stylized.Vfx
             else
             {
                 strip.Points[strip.PointCount - 1].Pressure = 0.0f;
-                strip.Points[strip.PointCount - 1].HalfWidth *= 0.45f;
+                strip.Points[strip.PointCount - 1].HalfWidth *= 0.36f;
             }
             strip.MeshDirty = true;
         }

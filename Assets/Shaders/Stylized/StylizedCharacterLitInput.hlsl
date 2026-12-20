@@ -47,6 +47,12 @@ float _SmearStretch;
 float _SmearNoiseScale;
 float _SmearNoisePower;
 half4 _SmearSheenColor;
+// Colorized manga motion deformation & outline smearing (0 intensity = untouched)
+float4 _MangaDeformPivotWS;
+float4 _MangaDeformDirWS;
+float4 _MangaDeformParams;
+float4 _MangaSmearParams;
+half4 _MangaAccentColor;
 CBUFFER_END
 
 // Optional scene-wide climate globals published by StylizedSceneLighting (0 = use per-material defaults)

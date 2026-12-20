@@ -18,6 +18,7 @@ namespace Niko.Boss
         Idle,
         Run,
         Punch,
+        Stagger,
     }
 
     /// <summary>
@@ -91,6 +92,84 @@ namespace Niko.Boss
         public float lockOnFocusHeight = 1.65f;
         public float hit1CameraShake = 0.25f;
         public float hit2CameraShake = 0.28f;
+
+        [Header("Combat Hit Recoil, Knockback & Stagger")]
+        [Tooltip("Maximum grounded knockback distance (meters) on an overwhelming Nuke Punch before armor resistance scales it.")]
+        [Min(0f)] public float impactPushbackDistance = 8.2f;
+        [Tooltip("Exponential ground-friction damping rate for boss knockback skid (lower = longer, heavier foot-scraping slide).")]
+        [Min(1.5f)] public float impactPushbackDecay = 2.65f;
+        [Tooltip("Knockback resistance while idle, pursuing, or early windup (0 = full knockback, 1 = immovable).")]
+        [Range(0f, 0.95f)] public float idleArmorResistance = 0.12f;
+        [Tooltip("Hyper-armor knockback resistance during committed active swings (preserves swing AI while still delivering strong recoil & shove).")]
+        [Range(0f, 0.95f)] public float activeSwingArmorResistance = 0.50f;
+        [Tooltip("Peak additive torso pitch/twist recoil amplitude (radians).")]
+        [Range(0f, 0.85f)] public float recoilTorsoRadians = 0.58f;
+        [Tooltip("Peak additive neck/head whip recoil amplitude (radians).")]
+        [Range(0f, 1.10f)] public float recoilHeadRadians = 0.80f;
+        [Tooltip("Peak additive asymmetric shoulder flare recoil amplitude (radians).")]
+        [Range(0f, 0.85f)] public float recoilShoulderRadians = 0.56f;
+        [Tooltip("Brief local hit-freeze pause on boss motion when struck solidly (seconds).")]
+        [Range(0f, 0.12f)] public float impactHitFreezeSec = 0.055f;
+        [Tooltip("Enables the weighty foot-scraping titan stagger animation sample when struck by heavy impacts.")]
+        public bool enableHeavyStagger = true;
+        [Tooltip("Allows overwhelming confirmed heavy attacks (such as Niko's Nuke Punch) to interrupt and override the boss's active swing pose into heavy stagger.")]
+        public bool allowHeavyStaggerInterruptDuringSwing = true;
+        [Tooltip("Total duration of the heavy titan skid stagger & balance-recovery animation sample (seconds).")]
+        [Range(0.75f, 2.80f)] public float staggerDuration = 1.75f;
+        [Tooltip("Minimum combat impact impulse required to overpower the boss's stability into a full heavy stagger.")]
+        [Range(0.40f, 1.50f)] public float staggerImpulseThreshold = 0.72f;
+        [Tooltip("Overall pose amplitude multiplier for the titan stagger animation sample.")]
+        [Range(0.60f, 1.40f)] public float staggerPoseIntensity = 1.08f;
+        [Tooltip("Brief combat grace cooldown after recovering from a full stagger before initiating the next combo (seconds).")]
+        [Min(0f)] public float staggerRecoveryCooldown = 0.40f;
+
+        [Header("Ground Skidding, Gouge Marks & Lifting Rocks")]
+        [Tooltip("Carves heavy creature ground-gouge marks and kicks up rocks/debris from both feet during knockback skids.")]
+        public bool enableGroundSkidVfx = true;
+        [Tooltip("Minimum horizontal knockback slide speed (m/s) required to carve ground gouges and kick up rocks.")]
+        [Range(0.5f, 6.0f)] public float skidMinSpeed = 1.8f;
+        [Tooltip("Base ground-gouge trench width per foot at 1.0x scale (meters; scales automatically with boss scale).")]
+        [Range(0.18f, 1.20f)] public float skidMarkWidth = 0.58f;
+        [Tooltip("Seconds carved ground-gouge trenches remain crisp before fading away.")]
+        [Range(0.5f, 8.0f)] public float skidMarkHoldSec = 3.2f;
+        [Tooltip("Seconds over which ground-gouge trenches gradually dust away.")]
+        [Range(0.5f, 6.0f)] public float skidMarkFadeSec = 2.0f;
+        [Tooltip("Peak rocks/clods kicked up per second across both skidding feet at high knockback speed.")]
+        [Range(4f, 60f)] public float skidRockSpawnRate = 30f;
+        [Tooltip("Scale multiplier for ground-displaced rock chunks and pebbles.")]
+        [Range(0.5f, 2.0f)] public float skidRockSizeScale = 1.0f;
+        [Tooltip("Upward and forward launch speed scale for kicked-up rocks (m/s).")]
+        [Range(2.0f, 12.0f)] public float skidRockLaunchSpeed = 6.2f;
+
+        [Header("Knockback Motion Smear & Streaklines")]
+        [Tooltip("Streams character-colored motion smear strands and directional anime streaklines behind the boss during heavy knockback slides.")]
+        public bool enableKnockbackSmearAndStreaks = true;
+        [Tooltip("Minimum initial knockback push speed (m/s) required to trigger knockback smear & streaklines.")]
+        [Range(1.0f, 12.0f)] public float knockbackMotionMinSpeed = 3.5f;
+        [Tooltip("Active duration (seconds) of the trailing boss-colored knockback smear strands.")]
+        [Range(0.20f, 1.40f)] public float knockbackSmearDuration = 0.74f;
+        [Tooltip("Base maximum knockback smear trail length at 1.0x boss scale (meters; scales automatically with giant scale).")]
+        [Range(0.8f, 6.0f)] public float knockbackSmearMaxLength = 2.85f;
+        [Tooltip("Peak opacity of the trailing boss-colored knockback smear strands.")]
+        [Range(0.15f, 1.0f)] public float knockbackSmearOpacity = 0.88f;
+        [Tooltip("Enables Mob-Psycho-style camera-silhouette ragged sketched ink & color-fused edge smears without deforming the boss body.")]
+        [Range(0f, 1f)] public float knockbackCameraEdgeSketch = 1.0f;
+        [Tooltip("Blends the trailing speedlines directly into the boss's actual surface texture & color (0 = pure core/edge tint, 0.88 = seamless body-color blend).")]
+        [Range(0f, 1f)] public float knockbackCharacterColorBlend = 0.88f;
+        [Tooltip("How darkly the ragged silhouette ink sketches deepen the boss's pigment.")]
+        [Range(0f, 1f)] public float knockbackSketchInkMix = 0.74f;
+        [Tooltip("Subtle warm kinetic accent strength along inner edge-smear spines.")]
+        [Range(0f, 1f)] public float knockbackRimAccentMix = 0.22f;
+        [Tooltip("Number of camera-facing directional anime streaklines framing the boss's knockback trajectory.")]
+        [Range(3, 18)] public int knockbackStreakLineCount = 14;
+        [Tooltip("Maximum lifetime (seconds) of the knockback streaklines trailing behind the sliding boss.")]
+        [Range(0.20f, 1.20f)] public float knockbackStreakDuration = 0.68f;
+        [Tooltip("Peak opacity of the knockback streaklines.")]
+        [Range(0.15f, 1.0f)] public float knockbackStreakOpacity = 0.86f;
+        [Tooltip("Warm highlight blend color mixed subtly into the character-matched knockback streak cores.")]
+        public Color knockbackStreakCoreColor = new(1.0f, 0.78f, 0.48f, 1f);
+        [Tooltip("Dark charcoal ink edge tint blended with the boss's pigment along ragged sketch edges.")]
+        public Color knockbackStreakEdgeColor = new(0.08f, 0.06f, 0.07f, 1f);
 
         [Header("RigelFrix Per-Bone Claw Smear (world-smear.js)")]
         public float smearLagWeight = 6.8f;

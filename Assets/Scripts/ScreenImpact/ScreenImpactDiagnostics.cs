@@ -84,10 +84,25 @@ public static class ScreenImpactDiagnostics
             $"floor={ScreenImpactFrameState.SilhouetteFloor}  " +
             $"mode={ScreenImpactFrameState.SilhouetteMode}  " +
             $"threshold={ScreenImpactFrameState.SilhouetteThreshold:F3}  " +
-            $"rimPx={ScreenImpactFrameState.SilhouetteEdge:F2}");
+            $"rimPx={ScreenImpactFrameState.SilhouetteEdge:F2}  " +
+            $"animeStage={ScreenImpactFrameState.AnimeStage}  " +
+            $"style={ScreenImpactFrameState.ProceduralStyleIndex}  " +
+            $"intensity={ScreenImpactFrameState.ProceduralIntensity:F2}  " +
+            $"animeDir={ScreenImpactFrameState.AnimeScreenDirection}  " +
+            $"targetUV={ScreenImpactFrameState.TargetUV}  " +
+            $"actors=atk:{ScreenImpactFrameState.SubjectRenderers?.Length ?? 0}/tgt:{ScreenImpactFrameState.TargetRenderers?.Length ?? 0}");
 
         ScreenImpactDirector dir = ScreenImpactDirector.Active;
         sb.AppendLine($"Director.Active={(dir != null ? dir.name : "null")} playing={(dir != null && dir.IsPlaying)}");
+        Stylized.Vfx.NikoPunchImpactVfxDriver punchVfx = Object.FindAnyObjectByType<Stylized.Vfx.NikoPunchImpactVfxDriver>();
+        if (punchVfx != null)
+        {
+            sb.AppendLine(
+                $"punchVfx target={(punchVfx.LastHitTarget != null ? punchVfx.LastHitTarget.name : "none")} " +
+                $"hits={punchVfx.TotalImpactsTriggered} misses={punchVfx.TotalMissedPunches} " +
+                $"smoke={punchVfx.ActiveSmokeCount} wind={punchVfx.ActiveTargetWindCount} " +
+                $"recoilAccepted={punchVfx.LastReactionReport.Accepted} pushSpd={punchVfx.LastReactionReport.AppliedPushbackSpeed:F2}");
+        }
     }
 
     private static void AppendSceneInventory(StringBuilder sb)

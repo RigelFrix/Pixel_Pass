@@ -29,6 +29,38 @@ namespace Niko.Boss
     }
 
     /// <summary>
+    /// Additive root-space recoil offsets layered cleanly over the boss's base animation pose
+    /// without mutating or feeding back into the base pose Slerp state.
+    /// </summary>
+    public struct ColossusBossRecoilOffsets
+    {
+        public Vector3 HipsPos;
+        public Vector3 Hips;
+        public Vector3 Spine;
+        public Vector3 Spine1;
+        public Vector3 Spine2;
+        public Vector3 Neck;
+        public Vector3 Head;
+        public Vector3 LeftShoulder;
+        public Vector3 RightShoulder;
+        public Vector3 LeftArm;
+        public Vector3 RightArm;
+
+        public bool HasRecoil =>
+            HipsPos.sqrMagnitude > 1e-7f ||
+            Hips.sqrMagnitude > 1e-6f ||
+            Spine.sqrMagnitude > 1e-6f ||
+            Spine1.sqrMagnitude > 1e-6f ||
+            Spine2.sqrMagnitude > 1e-6f ||
+            Neck.sqrMagnitude > 1e-6f ||
+            Head.sqrMagnitude > 1e-6f ||
+            LeftShoulder.sqrMagnitude > 1e-6f ||
+            RightShoulder.sqrMagnitude > 1e-6f ||
+            LeftArm.sqrMagnitude > 1e-6f ||
+            RightArm.sqrMagnitude > 1e-6f;
+    }
+
+    /// <summary>
     /// Procedural idle, pursuit and committed attacks on the Colossus bind pose.
     /// Root-space rotations preserve the imported rig's bone roll. The striking arm
     /// is solved last so a single ground-relative arc works at either boss scale.
@@ -57,6 +89,8 @@ namespace Niko.Boss
             public bool IsArmOrder;
             public Vector3 ChainPosition;
             public Quaternion ChainRotation;
+            public Vector3 BaseLocalPos;
+            public Quaternion BaseLocalRot;
         }
 
         private readonly Dictionary<string, BoneBinding> bindings = new(24);
@@ -69,7 +103,9 @@ namespace Niko.Boss
         public bool IsBound => hipsBinding != null && hipsBinding.Bone != null;
         public Transform RightHandBone => rightHandBinding?.Bone;
         public Transform LeftHandBone => leftHandBinding?.Bone;
-        public Transform StompFoot => bindings.TryGetValue("LeftFoot", out var foot) ? foot.Bone : null;
+        public Transform LeftFootBone => bindings.TryGetValue("LeftFoot", out var foot) ? foot.Bone : null;
+        public Transform RightFootBone => bindings.TryGetValue("RightFoot", out var foot) ? foot.Bone : null;
+        public Transform StompFoot => LeftFootBone;
         public Transform HeadBone => bindings.TryGetValue("Head", out BoneBinding b) ? b.Bone : null;
 
         public void Bind(Transform root)
@@ -97,6 +133,8 @@ namespace Niko.Boss
                     Bone = t,
                     RestLocalPos = t.localPosition,
                     RestLocalRot = t.localRotation,
+                    BaseLocalPos = t.localPosition,
+                    BaseLocalRot = t.localRotation,
                     RestInRootRot = restInRoot,
                     InvRestInRootRot = Quaternion.Inverse(restInRoot),
                     IsArmOrder = clean == "LeftArm" || clean == "RightArm" || clean == "LeftForeArm" || clean == "RightForeArm",
@@ -209,14 +247,221 @@ namespace Niko.Boss
             return pose;
         }
 
+        /// <summary>
+        /// Returns true on the exact frame the titan's heavy braking catch-foot slams down to halt its knockback skid.
+        /// </summary>
+        public static bool IsStaggerStompFrame(float prevNorm, float curNorm) => prevNorm < 0.54f && curNorm >= 0.54f;
+
+        /// <summary>
+        /// Procedural heavyweight titan skid-stagger animation sample synchronized to live knockback velocity:
+        ///   Beat 1 (0.00-0.14): Explosive upper-body shock snap (chest arch + asymmetric twist + counterweight arm flare)
+        ///                       with delayed secondary head whip follow-through.
+        ///   Beat 2 (0.14-0.58): Wide low foot-scraping ground-brake skid driven by live slide speed (lead foot plowing
+        ///                       forward, rear foot braced wide, knees deeply bent, subtle terrain-grinding shudder).
+        ///   Beat 3 (0.58-0.76): Final braking stomp catch, low crouched mass absorption, heavy torso heave &amp; chin drop.
+        ///   Beat 4 (0.76-0.90): Exhausted counter-balance weight shift, heavy reset step, and slow glaring head lift.
+        ///   Beat 5 (0.90-1.00): Weighted ease-out settle seamlessly back into Idle combat guard.
+        /// </summary>
+        public static ColossusBossPose ComputeStaggerPose(
+            float norm,
+            Vector3 localForceDir,
+            float hitSideX,
+            float intensity,
+            float time,
+            float slideSpeed01 = 0f)
+        {
+            ColossusBossPose idle = ComputePose(ColossusBossState.Idle, time, 0f);
+            float u = Mathf.Clamp01(norm);
+            if (u >= 0.999f) return idle;
+
+            float amp = Mathf.Clamp(intensity, 0.55f, 1.38f);
+            float slide01 = Mathf.Clamp01(slideSpeed01);
+            float frontBack = Mathf.Clamp(-localForceDir.z, -1f, 1f);
+            float sidePush = Mathf.Clamp(localForceDir.x, -1f, 1f);
+            if (Mathf.Abs(frontBack) < 0.25f && Mathf.Abs(sidePush) < 0.25f)
+            {
+                frontBack = 1f;
+            }
+
+            float frontSign = frontBack >= 0f ? 1f : -1f;
+            float rawTwist = -hitSideX * frontSign * 0.85f - sidePush * 0.45f;
+            float twistSign = Mathf.Abs(rawTwist) < 0.24f ? -0.38f : Mathf.Clamp(rawTwist, -1f, 1f);
+            bool catchRight = twistSign <= 0f;
+
+            // Five-beat skid-coupled envelopes (every Pow base clamped strictly >= 0 for NaN safety).
+            // Starts immediately in an unmistakable shock recoil at u=0 (never returning upright idle on frame 0!)
+            // so confirmed heavy hits decisively break the boss out of its previous walk/idle/attack pose.
+            float shockRise = Mathf.Lerp(0.72f, 1.00f, EaseOutCubic(Mathf.InverseLerp(0.00f, 0.075f, u)));
+            float shock = shockRise * (1f - Smoothstep(0.18f, 0.44f, u));
+            float headRise = Mathf.Lerp(0.30f, 1.00f, EaseOutCubic(Mathf.InverseLerp(0.015f, 0.145f, u)));
+            float headBack = headRise * (1f - Smoothstep(0.24f, 0.46f, u));
+            float skidCurve = Smoothstep(0.04f, 0.18f, u) * (1f - Smoothstep(0.52f, 0.74f, u));
+            float skidEffort = Mathf.Clamp01(Mathf.Max(skidCurve, slide01 * (1f - Smoothstep(0.56f, 0.78f, u))));
+            float headStrain = Smoothstep(0.32f, 0.56f, u) * (1f - Smoothstep(0.76f, 0.92f, u));
+            float stompSink = Smoothstep(0.48f, 0.60f, u) * (1f - Smoothstep(0.72f, 0.92f, u));
+            float resetStepLift = Mathf.Max(0f, Mathf.Sin(Mathf.Clamp01(Mathf.InverseLerp(0.74f, 0.92f, u)) * Mathf.PI));
+            float heave = Smoothstep(0.50f, 0.66f, u) * (1f - Smoothstep(0.80f, 0.96f, u));
+            float sway = Mathf.Sin(Mathf.Clamp01(Mathf.InverseLerp(0.48f, 0.94f, u)) * Mathf.PI * 1.35f) *
+                         (1f - Smoothstep(0.82f, 0.96f, u));
+            float idleBlend = Smoothstep(0.88f, 1.00f, u);
+
+            // Subtle high-frequency terrain-scraping shudder while skidding fast across stone/ground
+            float groundChatter = Mathf.Sin(time * 32f) * slide01 * (1f - idleBlend);
+
+            ColossusBossPose pose = idle;
+
+            // 1. Center-of-mass weight shift, low braced skid crouch & heavy mass absorption
+            float lateralShift = (sidePush * 0.026f + (catchRight ? -0.032f : 0.032f) * skidEffort +
+                                  (catchRight ? 0.018f : -0.018f) * sway) * amp;
+            float verticalDrop = (-0.024f * shock - 0.064f * skidEffort - 0.042f * stompSink + groundChatter * 0.008f) * amp;
+            float backShift = -0.062f * frontBack * (shock * 0.55f + skidEffort * 1.05f) * amp;
+            pose.HipsPos = idle.HipsPos + new Vector3(lateralShift, verticalDrop, backShift);
+
+            pose.Hips = idle.Hips + new Vector3(
+                (-0.20f * frontBack * shock + 0.12f * skidEffort + 0.16f * heave) * amp,
+                twistSign * 0.28f * (shock + skidEffort * 0.65f) * amp,
+                (sidePush * 0.14f * shock + (catchRight ? 0.12f : -0.12f) * (skidEffort * 0.85f + stompSink * 0.50f) -
+                 (catchRight ? 0.07f : -0.07f) * sway + groundChatter * 0.03f) * amp);
+
+            // 2. Ribcage / Spine chain shock arch -> forward counter-skid strain -> heavy recovery heave
+            Vector3 torsoTotal = new Vector3(
+                (-0.76f * frontBack * shock + 0.26f * frontBack * skidEffort * (1f - shock * 0.7f) + 0.34f * heave) * amp,
+                (twistSign * 0.68f * shock + twistSign * 0.36f * skidEffort - twistSign * 0.16f * sway) * amp,
+                (sidePush * 0.28f * shock - twistSign * 0.18f * shock + (catchRight ? -0.15f : 0.15f) * sway) * amp);
+            pose.Spine = idle.Spine + torsoTotal * 0.30f;
+            pose.Spine1 = idle.Spine1 + torsoTotal * 0.34f;
+            pose.Spine2 = idle.Spine2 + torsoTotal * 0.36f;
+
+            // 3. Delayed secondary head whip -> fierce downward brace during skid -> heavy chin drop & lift
+            Vector3 headTotal = new Vector3(
+                (-0.84f * frontBack * headBack + 0.44f * headStrain) * amp,
+                (twistSign * 0.48f * headBack - twistSign * 0.18f * headStrain) * amp,
+                (sidePush * 0.24f * headBack - twistSign * 0.16f * headBack) * amp);
+            pose.Neck = idle.Neck + headTotal * 0.36f;
+            pose.Head = idle.Head + headTotal * 0.64f;
+
+            // 4. Asymmetric shoulders & massive low-wide counterweight arms fighting the skid
+            float leftFlare = (shock * (catchRight ? 0.66f : 0.90f) + skidEffort * 0.58f + heave * 0.18f) * amp;
+            float rightFlare = (shock * (catchRight ? 0.90f : 0.66f) + skidEffort * 0.58f + heave * 0.18f) * amp;
+
+            pose.LeftShoulder = idle.LeftShoulder + new Vector3(
+                0f,
+                -twistSign * 0.18f * (shock + skidEffort * 0.45f) * amp,
+                0.22f * leftFlare);
+            pose.RightShoulder = idle.RightShoulder + new Vector3(
+                0f,
+                -twistSign * 0.18f * (shock + skidEffort * 0.45f) * amp,
+                -0.22f * rightFlare);
+
+            pose.LeftArm = idle.LeftArm + new Vector3(
+                (0.40f * frontBack * shock * (catchRight ? 0.55f : 1.0f) - 0.34f * skidEffort - 0.28f * heave) * amp,
+                -0.24f * leftFlare,
+                0.66f * leftFlare);
+            pose.RightArm = idle.RightArm + new Vector3(
+                (0.40f * frontBack * shock * (catchRight ? 1.0f : 0.55f) - 0.34f * skidEffort - 0.28f * heave) * amp,
+                0.24f * rightFlare,
+                -0.66f * rightFlare);
+
+            pose.LeftForeArm = idle.LeftForeArm + new Vector3((0.26f * shock - 0.24f * skidEffort - 0.20f * heave) * amp, 0f, 0.10f * leftFlare);
+            pose.RightForeArm = idle.RightForeArm + new Vector3((0.26f * shock - 0.24f * skidEffort - 0.20f * heave) * amp, 0f, -0.10f * rightFlare);
+
+            // 5. Wide foot-scraping skid stance: both feet physically grounded & plowing the earth, then heavy reset step!
+            Vector3 catchUpDelta = new Vector3(
+                (0.42f * frontBack * skidEffort - 0.26f * resetStepLift) * amp,
+                (catchRight ? -0.14f : 0.14f) * skidEffort * amp,
+                (catchRight ? -0.24f : 0.24f) * (skidEffort + stompSink * 0.35f) * amp);
+            Vector3 catchLegDelta = new Vector3(
+                (0.56f * skidEffort + 0.34f * stompSink + 0.36f * resetStepLift + groundChatter * 0.06f) * amp,
+                0f,
+                0f);
+            Vector3 catchFootDelta = new Vector3(
+                (-0.24f * skidEffort - 0.20f * stompSink - 0.08f * resetStepLift) * amp,
+                0f,
+                0f);
+
+            Vector3 leadUpDelta = new Vector3(
+                (-0.52f * frontBack * (shock * 0.35f + skidEffort * 0.96f) - 0.14f * stompSink) * amp,
+                (catchRight ? 0.12f : -0.12f) * skidEffort * amp,
+                (catchRight ? 0.16f : -0.16f) * (skidEffort + stompSink * 0.30f) * amp);
+            Vector3 leadLegDelta = new Vector3(
+                (0.16f * shock + 0.44f * skidEffort + 0.36f * stompSink - groundChatter * 0.06f) * amp,
+                0f,
+                0f);
+            Vector3 leadFootDelta = new Vector3(
+                (-0.34f * (shock * 0.40f + skidEffort * 0.92f) - 0.14f * stompSink) * amp,
+                0f,
+                0f);
+
+            if (catchRight)
+            {
+                pose.RightUpLeg = idle.RightUpLeg + catchUpDelta;
+                pose.RightLeg = idle.RightLeg + catchLegDelta;
+                pose.RightFoot = idle.RightFoot + catchFootDelta;
+                pose.LeftUpLeg = idle.LeftUpLeg + leadUpDelta;
+                pose.LeftLeg = idle.LeftLeg + leadLegDelta;
+                pose.LeftFoot = idle.LeftFoot + leadFootDelta;
+            }
+            else
+            {
+                pose.LeftUpLeg = idle.LeftUpLeg + catchUpDelta;
+                pose.LeftLeg = idle.LeftLeg + catchLegDelta;
+                pose.LeftFoot = idle.LeftFoot + catchFootDelta;
+                pose.RightUpLeg = idle.RightUpLeg + leadUpDelta;
+                pose.RightLeg = idle.RightLeg + leadLegDelta;
+                pose.RightFoot = idle.RightFoot + leadFootDelta;
+            }
+
+            return idleBlend > 0.001f ? LerpPose(pose, idle, idleBlend) : pose;
+        }
+
+        private static ColossusBossPose LerpPose(in ColossusBossPose a, in ColossusBossPose b, float t)
+        {
+            return new ColossusBossPose
+            {
+                HipsPos = Vector3.Lerp(a.HipsPos, b.HipsPos, t),
+                Hips = Vector3.Lerp(a.Hips, b.Hips, t),
+                Spine = Vector3.Lerp(a.Spine, b.Spine, t),
+                Spine1 = Vector3.Lerp(a.Spine1, b.Spine1, t),
+                Spine2 = Vector3.Lerp(a.Spine2, b.Spine2, t),
+                Neck = Vector3.Lerp(a.Neck, b.Neck, t),
+                Head = Vector3.Lerp(a.Head, b.Head, t),
+                LeftShoulder = Vector3.Lerp(a.LeftShoulder, b.LeftShoulder, t),
+                LeftArm = Vector3.Lerp(a.LeftArm, b.LeftArm, t),
+                LeftForeArm = Vector3.Lerp(a.LeftForeArm, b.LeftForeArm, t),
+                LeftHand = Vector3.Lerp(a.LeftHand, b.LeftHand, t),
+                RightShoulder = Vector3.Lerp(a.RightShoulder, b.RightShoulder, t),
+                RightArm = Vector3.Lerp(a.RightArm, b.RightArm, t),
+                RightForeArm = Vector3.Lerp(a.RightForeArm, b.RightForeArm, t),
+                RightHand = Vector3.Lerp(a.RightHand, b.RightHand, t),
+                LeftUpLeg = Vector3.Lerp(a.LeftUpLeg, b.LeftUpLeg, t),
+                LeftLeg = Vector3.Lerp(a.LeftLeg, b.LeftLeg, t),
+                LeftFoot = Vector3.Lerp(a.LeftFoot, b.LeftFoot, t),
+                RightUpLeg = Vector3.Lerp(a.RightUpLeg, b.RightUpLeg, t),
+                RightLeg = Vector3.Lerp(a.RightLeg, b.RightLeg, t),
+                RightFoot = Vector3.Lerp(a.RightFoot, b.RightFoot, t),
+            };
+        }
+
+        private static float EaseOutCubic(float t)
+        {
+            float c = 1f - Mathf.Clamp01(t);
+            return 1f - c * c * c;
+        }
+
+        private static float Smoothstep(float edge0, float edge1, float x)
+        {
+            float t = Mathf.Clamp01((x - edge0) / Mathf.Max(1e-5f, edge1 - edge0));
+            return t * t * (3f - 2f * t);
+        }
+
         // Keep the outgoing pose across the hand change. Blend into the next
         // loaded pose directly, without passing through the idle guard.
         public void CaptureFollowThrough()
         {
             foreach (var b in bindings.Values)
             {
-                b.ChainPosition = b.Bone.localPosition;
-                b.ChainRotation = b.Bone.localRotation;
+                b.ChainPosition = b.BaseLocalPos;
+                b.ChainRotation = b.BaseLocalRot;
             }
         }
 
@@ -305,9 +550,9 @@ namespace Niko.Boss
                 float blend = Mathf.SmoothStep(0f, 1f, t / (strike.Windup * 0.78f));
                 foreach (var b in bindings.Values)
                 {
-                    b.Bone.SetLocalPositionAndRotation(
-                        Vector3.Lerp(b.ChainPosition, b.Bone.localPosition, blend),
-                        Quaternion.Slerp(b.ChainRotation, b.Bone.localRotation, blend));
+                    b.BaseLocalPos = Vector3.Lerp(b.ChainPosition, b.BaseLocalPos, blend);
+                    b.BaseLocalRot = Quaternion.Slerp(b.ChainRotation, b.BaseLocalRot, blend);
+                    b.Bone.SetLocalPositionAndRotation(b.BaseLocalPos, b.BaseLocalRot);
                 }
             }
         }
@@ -360,15 +605,21 @@ namespace Niko.Boss
             // Hips root position offset (converted from unscaled Three.js RH to baked-scale Unity LH)
             if (hipsBinding != null && hipsBinding.Bone != null)
             {
-                Vector3 rootOffset = new Vector3(-pose.HipsPos.x, pose.HipsPos.y, pose.HipsPos.z) * BakedBossScale;
+                Vector3 safeHipsPos = IsFinite(pose.HipsPos) ? pose.HipsPos : Vector3.zero;
+                Vector3 rootOffset = new Vector3(-safeHipsPos.x, safeHipsPos.y, safeHipsPos.z) * BakedBossScale;
                 Transform hipsParent = hipsBinding.Bone.parent;
                 Vector3 localOffset = hipsParent != null && bossRoot != null
                     ? hipsParent.InverseTransformVector(bossRoot.TransformVector(rootOffset))
                     : rootOffset;
-                hipsBinding.Bone.localPosition = Vector3.Lerp(
-                    hipsBinding.Bone.localPosition,
-                    hipsBinding.RestLocalPos + localOffset,
-                    alpha);
+                if (!IsFinite(hipsBinding.BaseLocalPos)) hipsBinding.BaseLocalPos = hipsBinding.RestLocalPos;
+                if (IsFinite(localOffset))
+                {
+                    hipsBinding.BaseLocalPos = Vector3.Lerp(
+                        hipsBinding.BaseLocalPos,
+                        hipsBinding.RestLocalPos + localOffset,
+                        alpha);
+                }
+                hipsBinding.Bone.localPosition = hipsBinding.BaseLocalPos;
             }
 
             // Remove last frame's arm extension before solving the new pose.
@@ -376,7 +627,10 @@ namespace Niko.Boss
             {
                 BoneBinding b = pair.Value;
                 if (b.IsArmOrder || b == leftHandBinding || b == rightHandBinding)
+                {
+                    b.BaseLocalPos = b.RestLocalPos;
                     b.Bone.localPosition = b.RestLocalPos;
+                }
             }
 
             // Apply all 20 procedural joint rotations in rest-conjugated boss-root axes
@@ -416,20 +670,78 @@ namespace Niko.Boss
         private void ApplyBone(string key, Vector3 threeEulerRad, float alpha)
         {
             if (!bindings.TryGetValue(key, out BoneBinding b) || b.Bone == null) return;
+            if (!IsFinite(threeEulerRad)) return;
 
             Quaternion qDeltaRoot = ThreeEulerToUnityQuat(threeEulerRad.x, threeEulerRad.y, threeEulerRad.z, b.IsArmOrder);
             Quaternion qInBoneLocal = b.InvRestInRootRot * qDeltaRoot * b.RestInRootRot;
             Quaternion targetLocal = b.RestLocalRot * qInBoneLocal;
+            if (!IsFinite(targetLocal)) return;
+            if (!IsFinite(b.BaseLocalRot)) b.BaseLocalRot = b.RestLocalRot;
 
             if (alpha >= 0.999f)
             {
-                b.Bone.localRotation = targetLocal;
+                b.BaseLocalRot = targetLocal;
             }
             else
             {
-                b.Bone.localRotation = Quaternion.Slerp(b.Bone.localRotation, targetLocal, alpha);
+                b.BaseLocalRot = Quaternion.Slerp(b.BaseLocalRot, targetLocal, alpha);
+            }
+            b.Bone.localRotation = b.BaseLocalRot;
+        }
+
+        /// <summary>
+        /// Layers transient second-order hit recoil directly over the posed skeleton without
+        /// modifying <c>BaseLocalPos</c> / <c>BaseLocalRot</c> so recoil never drifts or accumulates.
+        /// </summary>
+        public void ApplyRecoilOverlay(in ColossusBossRecoilOffsets recoil)
+        {
+            if (!IsBound || !recoil.HasRecoil) return;
+
+            if (hipsBinding != null && hipsBinding.Bone != null && recoil.HipsPos.sqrMagnitude > 1e-7f && IsFinite(recoil.HipsPos))
+            {
+                Vector3 rootOffset = new Vector3(-recoil.HipsPos.x, recoil.HipsPos.y, recoil.HipsPos.z) * BakedBossScale;
+                Transform hipsParent = hipsBinding.Bone.parent;
+                Vector3 localOffset = hipsParent != null && bossRoot != null
+                    ? hipsParent.InverseTransformVector(bossRoot.TransformVector(rootOffset))
+                    : rootOffset;
+                Vector3 nextPos = hipsBinding.Bone.localPosition + localOffset;
+                if (IsFinite(nextPos))
+                {
+                    hipsBinding.Bone.localPosition = nextPos;
+                }
+            }
+
+            ApplyAdditiveBone("Hips", recoil.Hips);
+            ApplyAdditiveBone("Spine", recoil.Spine);
+            ApplyAdditiveBone("Spine1", recoil.Spine1);
+            ApplyAdditiveBone("Spine2", recoil.Spine2);
+            ApplyAdditiveBone("Neck", recoil.Neck);
+            ApplyAdditiveBone("Head", recoil.Head);
+            ApplyAdditiveBone("LeftShoulder", recoil.LeftShoulder);
+            ApplyAdditiveBone("RightShoulder", recoil.RightShoulder);
+            ApplyAdditiveBone("LeftArm", recoil.LeftArm);
+            ApplyAdditiveBone("RightArm", recoil.RightArm);
+        }
+
+        private void ApplyAdditiveBone(string key, Vector3 threeEulerRad)
+        {
+            if (!IsFinite(threeEulerRad) || threeEulerRad.sqrMagnitude < 1e-6f) return;
+            if (!bindings.TryGetValue(key, out BoneBinding b) || b.Bone == null) return;
+
+            Quaternion qDeltaRoot = ThreeEulerToUnityQuat(threeEulerRad.x, threeEulerRad.y, threeEulerRad.z, b.IsArmOrder);
+            Quaternion qInBoneLocal = b.InvRestInRootRot * qDeltaRoot * b.RestInRootRot;
+            Quaternion nextRot = b.Bone.localRotation * qInBoneLocal;
+            if (IsFinite(nextRot))
+            {
+                b.Bone.localRotation = nextRot;
             }
         }
+
+        private static bool IsFinite(Vector3 v) =>
+            float.IsFinite(v.x) && float.IsFinite(v.y) && float.IsFinite(v.z);
+
+        private static bool IsFinite(Quaternion q) =>
+            float.IsFinite(q.x) && float.IsFinite(q.y) && float.IsFinite(q.z) && float.IsFinite(q.w);
 
         /// <summary>
         /// Converts a Three.js RH glTF bone Euler (radians; +X=left, +Y=up, +Z=fwd) into a Unity LH

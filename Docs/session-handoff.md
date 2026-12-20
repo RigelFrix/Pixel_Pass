@@ -1,6 +1,6 @@
 # Pixel_Pass Migration — Session Export & Machine Handoff
 
-- **Updated:** 2026-12-18
+- **Updated:** 2026-12-20
 - **Repository:** `Pixel_Pass` (`https://github.com/RigelFrix/Pixel_Pass.git`), branch `main`
 - **Source Reference Repo:** sibling folder `../RigelFrix.github.io` (Three.js Niko game prototype)
 - **Unity Version:** `6000.3.10f1` (URP `17.5.0`, Cinemachine `3.1.7`, Input System `1.20.0`, Test Framework `1.7.0`)
@@ -12,40 +12,42 @@
 
 When starting the next session or switching machines, read:
 
-> Read `.agents/rules/core-memory.md`, `.agents/rules/anim-migration-memory.md`, `Docs/animation-direction.md`, and `Docs/session-handoff.md`. Focus Unity `6000.3.10f1` so `NikoJsonClipImporter` (`VerifiedV122`, **95 `.anim` clips**) auto-imports `Niko_PerfectCounterSlip.anim` / `Mirror`, run EditMode tests (`PerfectDodgeVfxTests`, `LocomotionSystemTests`, `CameraSystemTests`, `ColossusBossTests`, `TestMissileDroneTests`), and eye-check the refined Perfect Dash VFX (dark ground skid mark, directional smoke shockwave barrier, detached jet-wake wind lines) and two-beat interactive Aerial Perfect Counterattack in `Assets/Scenes/MovementGym.unity`.
+> Read `.agents/rules/core-memory.md`, `.agents/rules/anim-migration-memory.md`, `Docs/animation-direction.md`, and `Docs/session-handoff.md`. Open `Assets/Scenes/MovementGym.unity` (or `Assets/Scenes/Island.unity`), run EditMode tests (`PunchImpactVfxTests`, `ColossusBossTests`, `MangaMotionDeformTests`, `PerfectDodgeVfxTests`, `LocomotionSystemTests`, `CameraSystemTests`, `TestMissileDroneTests`), and continue from the active Nuke Punch hit-impact (`LMB` confirmed-hit test trigger, `M` cycles `AnimeVefectsHybrid` / `OriginalAnime` / `VefectsOverview`, `J` plain punch, `U` Tornado Kick) & Boss knockback camera-edge sketched smear / color-blended speedlines.
 
 ---
 
-## 2. Latest Local Update Summary (2026-12-18 — Where We Left Off)
+## 2. Latest Local Update Summary (2026-12-20 — Where We Left Off)
 
-### A. Perfect Dash VFX Architecture — Three Distinct, Visually Clean Systems
-1. **Ground Skid Mark — Dark, Thick Contact Streak (Zero Smoke Particles)** ([NikoSkidFootTrailVfx.cs](file:///c:/Users/User/Documents/personal/Pixel_Pass/Assets/Scripts/VFX/NikoSkidFootTrailVfx.cs), [StylizedGroundSkidMark.shader](file:///c:/Users/User/Documents/personal/Pixel_Pass/Assets/Shaders/Stylized/StylizedGroundSkidMark.shader)):
-   - Replaced the previous dust-billboard skid trail with a zero-GC pooled (`10` strips × `64` points) **ground-conforming ribbon mesh** renderer (`Stylized/Ground Skid Mark`, `Offset -2, -2`, longitudinal scrape grooves, organic rough borders, dry-grain fade dissolve).
-   - Wired post-IK in `NikoLocomotionController.LateUpdate()`; tracks `LeftFoot`/`LeftToeBase` and `RightFoot`/`RightToeBase` independently strictly during grounded `PerfectSkid` states (never activates on ordinary movement, non-perfect dodges, Corkscrew Evade, or aerial dodges).
-   - Raycasts the actual floor beneath each contacting sliding foot (ignoring Niko's own colliders) and extrudes along the true surface normal at `surfaceOffset = 0.014 m` (no floating, no Z-fighting). Width (`0.13 m → 0.27 m`) and dark scrape intensity scale with slide speed & duration; seals with a tapered tail the frame the foot lifts or skid ends, persists for `holdDuration = 1.65 s`, then fades over `fadeDuration = 1.15 s`.
-2. **Perfect Dash Smoke — Directional Smoke-and-Wind Shockwave Barrier** ([PerfectDodgeSmokeBurstModule.cs](file:///c:/Users/User/Documents/personal/Pixel_Pass/Assets/Scripts/VFX/PerfectDodgeSmokeBurstModule.cs), [StylizedPerfectDodgeSmoke.shader](file:///c:/Users/User/Documents/personal/Pixel_Pass/Assets/Shaders/Stylized/StylizedPerfectDodgeSmoke.shader), [PerfectDodgeVfxConfig.cs](file:///c:/Users/User/Documents/personal/Pixel_Pass/Assets/Scripts/VFX/PerfectDodgeVfxConfig.cs)):
-   - Replaced the bulky 16-puff 360° cloud burst with a short-lived, sculpted **curved 3D crescent shockwave barrier mesh** (`20×5` pooled mesh per burst, shader `Style = 2`) that erupts once at the dash origin and surges outward along Niko's exact dash direction (`0.34 s` life, `2.15 m` surge) with a bright sunlit shock crest over a cool slate undercut before tearing apart into wind-sheared wisps.
-   - Reduced accompanying billows/flecks to `5` compact forward-arc billows (`±58°`, `0.54 m`, `0.24–0.40 s`) + `4` leading wind flecks (`0.14–0.25 s`) stretched along the dash vector; directionless Perfect Dodges suppress the directional barrier wall.
-   - Removed stacked redundant `NikoFootDustVfx` bursts firing on frame 0 of Perfect Dodges/Skids in `MoveDodgeController.cs` and mid-air Perfect Dash launches (`AirCorkscrewLaunch`, `AirEvadeLaunch`) in `MoveRollController.cs`.
-3. **Environmental Wind Lines — Detached Jet-Like Wake** ([StylizedWindRibbons.cs](file:///c:/Users/User/Documents/personal/Pixel_Pass/Assets/Scripts/VFX/StylizedWindRibbons.cs)):
-   - Ambient solid-white wind lines stay purely environmental and never track Niko.
-   - Added `MaxJetWakeSlots = 8` dedicated wake slots + `WakePathSample[32]` trajectory recorder: during fast grounded and aerial Perfect Dashes, new independent wind lines form strictly behind and along Niko's real curved 3D traveled path (flanking wingtip streams on fast/aerial dashes), curl gently as airflow disperses, and wipe cleanly in world space with zero transform attachment once emitted.
-   - Publishes `EnvironmentalAirflowState` / `SampleAirflowVelocity` so shockwave wisps disperse coherently with the directional gust.
+### A. Confirmed-Hit Nuke Punch & 3-Style Screen Impact System (`AfterRenderingPostProcessing + 1`, Single Feature)
+1. **3-Pass Single-Blit `ScreenImpactFilter.shader` + `ScreenImpactFrame.hlsl`** (`Assets/Scripts/ScreenImpact/`):
+   - **Unified Hybrid (`HitImpact_AnimeVefectsHybrid.asset`, active default in `MovementGym.unity` & `Island.unity`):**
+     - **Phase 1 (`0 → ~0.135`):** Directional wedge and crisp hollow jagged energy corona composite strictly **behind** Niko and the Boss (`bgOnly`) while Niko (sharp punching pose + contact-facing gold/ember rim) and the Boss (negative-film hit flash + Vefects radial streaks) stay unobstructed in front, anchored by a tight fist-sized pinpoint contact spark (`r = 0.012 → 0.032`), thin hollow shock ring, and translucent 4-way white cross flash (`beamAlong + beamCross`).
+     - **Beat 2A (`~0.135 → ~0.275`):** Vefects-readable warped color-inverted live 3D scene and color-inverted 3D characters (`SiInvertReadableCharacter`, tight recoil/kinetic UVs inside solid silhouettes) framed by Original Anime fracture lines and Vefects polar torn outer silhouette streaks with cyan tip glints.
+     - **Beat 2B (`~0.275 → ~0.445`, ~51 ms):** Brief stark high-contrast **Black & White** manga impact frame (`isBwBeat`, pure ink `#080A12` & pure paper `#FBFBFF`) with crisp 2-tone etched arena edges, 2-tone B&W cel lighting on Niko & Boss so poses stay readable, pure-white cracks/pin/rims, and bold B&W torn Vefects streaks.
+     - **Beat 3 (`~0.445 → 0.685+`):** Jagged pure-white shock-wipe tears open from the fist back to full-color 3D gameplay with lingering Vefects radial edge scratches and clean release.
+   - **Original Anime (`HitImpact_AnimePunch.asset`, `OriginalAnime`):** Pure Stage 6 Kinetic Ink Fracture preserved verbatim (`animeCharStreakWarp = 0`, `animeHybridSceneReadability = 0`).
+   - **Vefects Overview (`HitImpact_VefectsOverview.asset`, `VefectsOverview`):** Dedicated Stage 7 Pass 2 (`ScreenImpactVefectsOverview`) inspired by `Assets/Vefects/Easy Impact Frames/Demo/Scene/Vefects Easy Impact Frames Overview Scene.unity` (`Assets/Vefects/` left untouched).
+   - **Live Comparison & Input Routing (`NikoPunchImpactVfxDriver`):** `M` cycles live between `AnimeVefectsHybrid` → `OriginalAnime` → `VefectsOverview`; `testLmbAnimeImpactPunch` routes grounded `LMB` to `DekuSmashPunch` + active impact preset without triggering the 3-hit kick combo (`J` = plain punch, `U` = Tornado Kick; disabling toggle restores normal `LMB` kick combo).
+2. **Confirmed-Hit-Only Gating, Niko Post-Impact Fall & Coordinated 3D Impact VFX:**
+   - `NikoAttackController.OnAttackConfirmedHit` / `OnAttackMissed` + `CombatImpactTargetResolver` + `CombatImpactContract` (`ICombatImpactReceiver`, `ConfirmedCombatHit`, `CombatImpactDummyResponder` on `TrainingDummy_Hub`) guarantee missed punches never trigger Screen Impact, radial waves, wind, or stagger.
+   - On confirmed hit, Niko holds briefly near impact (`f48..f56`) → transitions into a controlled downward fall → stationary `HardLand` collapse rather than rolling forward.
+   - Coordinated world-space VFX staggered cleanly behind the Screen Impact peak: contact-centered open radial smoke burst (`PunchImpactReleaseVfx` / `Stylized/Impact Smoke Burst`), slow circular radial pressure wave (`Stylized/Impact Ring` Mode 1, `0.68s`), and 12-slot bilateral 3D pressure wind (`CombatRadialWindVfx` / `Stylized/Radial Pressure Ribbon`: forward boss barrier/peel ribbons + rear behind-Niko backblast ribbons).
 
-### B. Interactive Two-Beat Aerial Perfect Counterattack, Cursor Aim & Landing Roll
-1. **Physics-Continuous Directional Drift + Bold Diagonal Swing** ([NikoPerfectCounterController.cs](file:///c:/Users/User/Documents/personal/Pixel_Pass/Assets/Scripts/Combat/NikoPerfectCounterController.cs), [TestCubeMissile.cs](file:///c:/Users/User/Documents/personal/Pixel_Pass/Assets/Scripts/DevGym/TestCubeMissile.cs), [Tools/export-perfect-counter-throw.py](file:///c:/Users/User/Documents/personal/Pixel_Pass/Tools/export-perfect-counter-throw.py)):
-   - Eliminated magnetic projectile snapping: Stage 0 performs true real-flight flank interception (`0 m/s` speed warp) alongside the incoming projectile, smoothly coupling hand contact on the left/right flank (`LeftHand` vs `RightHand` mirrored choreography).
-   - Stage 1 transfers WASD input into full-body `C¹` aerial drift while driving an accelerating `42° → 26°` diagonal orbit swing readable from the angled orthographic camera.
-2. **Beat 1 — Timed `LMB` Release & Cursor Aiming When Unlocked** ([NikoPerfectCounterController.cs](file:///c:/Users/User/Documents/personal/Pixel_Pass/Assets/Scripts/Combat/NikoPerfectCounterController.cs), [GameCameraController.cs](file:///c:/Users/User/Documents/personal/Pixel_Pass/Assets/Scripts/Camera/GameCameraController.cs), [Tools/export-perfect-counter-slip.py](file:///c:/Users/User/Documents/personal/Pixel_Pass/Tools/export-perfect-counter-slip.py)):
-   - Player must click `LMB` during the accelerating spin window (`u in [0.36, 0.84]`; early/late inputs ignored) to whip-throw the projectile.
-   - **Cursor aiming when not locked on:** When manual Target Lock-On is active, throws prioritize the locked target; when unlocked, throws aim toward the mouse cursor via `GameCameraController.TryResolveCursorAimPoint` instead of auto-homing onto the shooter.
-   - Missing the release window builds over-spin grip-strain tremor → `ReleaseCounterSlip` unpredictable scatter + `PerfectCounterSlip`/`Mirror` (`40f / 0.650s`) off-balance reaction.
-3. **Beat 2 — Timed Post-Counterattack Landing Roll on `Shift` / `Space` / `R`** ([MoveLandingController.cs](file:///c:/Users/User/Documents/personal/Pixel_Pass/Assets/Scripts/Locomotion/MoveLandingController.cs), [NikoLocomotionController.cs](file:///c:/Users/User/Documents/personal/Pixel_Pass/Assets/Scripts/Locomotion/NikoLocomotionController.cs), [NikoLocoConfig.cs](file:///c:/Users/User/Documents/personal/Pixel_Pass/Assets/Scripts/Locomotion/NikoLocoConfig.cs), [PerfectDodgeFollowUpHud.cs](file:///c:/Users/User/Documents/personal/Pixel_Pass/Assets/Scripts/Locomotion/PerfectDodgeFollowUpHud.cs)):
-   - After an aerial counterattack, pressing **`Shift`**, **`Space`**, or **`R`** within the widened timing window (`counterLandRollPreWindowSec = 0.28 s` before impact / `counterLandRollPostWindowSec = 0.18 s` post-touchdown grace) smoothly converts into a momentum-carrying directional landing roll (`0.075 s` blend); missing the window commits to `HardLand`.
-   - Ordinary (non-counter) high falls automatically perform a directional falling-and-rolling recovery in the direction of movement/momentum (`MoveLandingController.StartHard`) instead of a stationary `HardLand`, while Normal/Medium falls remain unchanged.
+### B. Colossus Boss Heavy Stagger Override, Giant Knockback, Ground Gouges & Camera-Edge Sketched Smear / Color-Blended Speedlines
+1. **Heavy Stagger Override & Giant Knockback (`ColossusBossController`, `ColossusBossAnimator`, `ColossusBossConfig`, `DefaultColossusBossConfig.asset`):**
+   - Confirmed Nuke Punch (`ForceHeavyStaggerOverride`) decisively interrupts idle, pursuit, or active swings into a frame-0 backward shock stagger (`allowHeavyStaggerInterruptDuringSwing = true`, `impactPushbackDistance = 8.2m`, `impactPushbackDecay = 2.65`, `staggerDuration = 1.75s`) while preserving AI recovery afterward.
+   - `BossGroundSkidVfx` (`Stylized/Boss Ground Gouge`) carves twin terrain trenches along both sliding feet and launches up to 48 ballistic chiseled rocks + low skid dust coupled to live knockback speed.
+2. **Mob-Psycho-Style Camera-Edge Ragged Sketched Smear & Character-Color-Blended Speedlines:**
+   - **`Stylized/Dodge Character Smear` (`_CameraEdgeMode = 1`):** Uses live camera view direction (`_CameraViewDirWS = -activeCamera.transform.forward`, exact for orthographic and perspective cameras) to select **camera-facing grazing silhouette edges only** — zero whole-body deformation (`ZTest LEqual` keeps the solid Boss crisp in front) — streaming two interwoven layers off head/shoulders/arms/flanks/legs/boots: choppy ragged dry-brush charcoal/ink sketches + longer color-fused speedline-smears drawn from `_BaseMap * _BaseColor`.
+   - **`Stylized/Dodge Speed Line` (`_SourceColorBlend = 0.88`, `_SketchStyle = 0.90`) + `PerfectDodgeSpeedLineModule`:** Automatically captures the character/object's primary GPU `_BaseMap` / `_BaseColor` on trigger (zero CPU `isReadable` requirement; excludes `TargetRing`, `LockOn`, `Rift`, `Gouge`, `Laser` via `PerfectDodgeAfterimageModule.ShouldIncludeRenderer`) and renders 14 ragged dry-brush speedlines seamlessly fused into the target's actual colors, anchored cleanly to the sliding silhouette edges.
 
-### C. Directionless Perfect Dodge → Smooth Directional Roll Transition
-- In [MoveDodgeController.cs](file:///c:/Users/User/Documents/personal/Pixel_Pass/Assets/Scripts/Locomotion/MoveDodgeController.cs) & [NikoLocomotionController.cs](file:///c:/Users/User/Documents/personal/Pixel_Pass/Assets/Scripts/Locomotion/NikoLocomotionController.cs): pressing `WASD` while a directionless Perfect Dodge (`PerfectDuck` / `PerfectDuckAlt` / `PerfectLimbo`) is still playing now smoothly blends out into a directional `DodgeRoll` carrying the new directional momentum instead of abruptly snapping to walking.
+### C. Perfect Dodge VFX Refinements & Opt-In Manga Motion Deformation
+1. **Perfect Dodge VFX (`PerfectDodgeVfxDirector`, `StylizedWindRibbons`, `NikoSkidFootTrailVfx`):**
+   - Removed Perfect Dodge shockwave modules (`PerfectDodgeSmokeBurstModule.cs` & `StylizedPerfectDodgeSmoke.shader` deleted).
+   - Restricted progressive world-space silhouette wind lines (`StylizedWindRibbons`) strictly to aerial dodges (fixed mid-air Perfect Dodge recognition; never fires on grounded dodges).
+   - Refined `NikoSkidFootTrailVfx` / `StylizedGroundSkidMark.shader` to subtle, readable human-shoe-scale friction scuffs with per-foot contact width/opacity variation.
+2. **Opt-In Colorized Manga Motion Deformation (`NikoMangaMotionDeformController`, `MangaMotionDeformConfig`, `MangaContourEchoRenderer`, `StylizedMangaMotionDeform.hlsl`, `StylizedMangaContourEcho.shader`):**
+   - Strictly opt-in (`allowAutoLocomotionTriggers = false`); currently enabled exclusively during Niko's projectile counterattack spin-and-swing (`NikoPerfectCounterController.IsSpinning`), tapering smoothly before release.
 
 ---
 
@@ -53,22 +55,24 @@ When starting the next session or switching machines, read:
 
 ### Already Verified (Passed)
 - **`powershell -ExecutionPolicy Bypass -File Tools\compile-check.ps1`:**
-  - `Assembly-CSharp-check OK` (**111 files**, 0 errors, 0 warnings across all touched files)
-  - `Assembly-CSharp-Editor-check OK` (**29 files**, 0 errors)
-- **`NikoJsonClipImporter` bumped to `VerifiedV122`** (**95 native `.anim` clips** including `PerfectCounterThrow`/`Mirror` `60f` + `PerfectCounterSlip`/`Mirror` `40f`; auto-imports on Unity Editor focus).
-- **Unit tests expanded** in [PerfectDodgeVfxTests.cs](file:///c:/Users/User/Documents/personal/Pixel_Pass/Assets/Scripts/VFX/Editor/PerfectDodgeVfxTests.cs) (diagonal shockwave barrier surge, compact puff caps, non-trailing cleanup, detached 3D jet-wake wind ribbons, per-foot ground skid mark surface conformity, speed-scaled thickness, lift-off sealing, hold + fade) and [LocomotionSystemTests.cs](file:///c:/Users/User/Documents/personal/Pixel_Pass/Assets/Scripts/Locomotion/Editor/LocomotionSystemTests.cs) (two-beat counterattack release/slip, cursor aim vs lock-on, Shift/Space/R landing roll timing, directionless dodge → roll transition, directional high-fall roll).
+  - `Assembly-CSharp-check OK` (**121 files**, 0 errors, 0 warnings across touched files)
+  - `Assembly-CSharp-Editor-check OK` (**32 files**, 0 errors)
+- **HLSL (`d3dcompiler_47.dll`, `-O3`, 512 KB stack):**
+  - `ScreenImpactFilter.shader` / `ScreenImpactFrame.hlsl`: `Pass0_Filter [ps_4_0]` (`63.6 KB`), `Pass1_ProceduralAnime [ps_5_0]` (`114.3 KB`), `Pass2_VefectsOverview [ps_5_0]` (`47.8 KB`) — all `hr=0x00000000`, `0` warnings.
+  - `StylizedCharacterDodgeSmear.shader`: `vert [vs_4_0]` (`4.7 KB`), `frag [ps_4_0]` (`12.6 KB`) — `hr=0x00000000`, `0` warnings.
+  - `StylizedDodgeSpeedLine.shader`: `vert [vs_4_0]` (`0.9 KB`), `frag [ps_4_0]` (`9.3 KB`) — `hr=0x00000000`, `0` warnings.
+- **`Assets/Vefects/` hygiene:** Completely untouched (`git status -s Assets/Vefects` empty).
+- **Unit tests expanded:** `PunchImpactVfxTests.cs`, `ColossusBossTests.cs`, `MangaMotionDeformTests.cs`, and `PerfectDodgeVfxTests.cs`.
 
 ### Pending in Unity Editor (First Check for Next Session)
-1. Focus Unity `6000.3.10f1` so `NikoJsonClipImporter` (`VerifiedV122`) generates `Niko_PerfectCounterSlip.anim` and `Niko_PerfectCounterSlipMirror.anim` from `Assets/Characters/Niko/Data/perfect-counter-slip.json`.
-2. Open **Window → General → Test Runner → EditMode** and run `PerfectDodgeVfxTests`, `LocomotionSystemTests`, `CameraSystemTests`, `ColossusBossTests`, and `TestMissileDroneTests`.
-3. Eye-check in `Assets/Scenes/MovementGym.unity` (against `Dodge Drone` `[F8]` & `Gunner Bot` `[F9]`):
-   - Grounded Perfect Skids (cardinal & diagonal, short & long): dark ground-hugging friction skid marks from the sliding boot(s) + short directional smoke-and-wind shockwave barrier + detached jet-wake wind lines.
-   - Aerial Perfect Dashes (`LockAirCorkscrew`, `LockAirEvade`, `CounterAttacking`): directional shockwave barrier + aerial 3D jet-wake wind lines, zero ground skid marks and zero mid-air ground dust bursts.
-   - Aerial Perfect Counterattack: Beat 1 timed `LMB` release (cursor-aimed unlocked / target-aimed locked) vs slip miss, and Beat 2 timed `Shift`/`Space` landing roll vs `HardLand`.
+1. Open **Window → General → Test Runner → EditMode** and run `PunchImpactVfxTests`, `ColossusBossTests`, `MangaMotionDeformTests`, `PerfectDodgeVfxTests`, `LocomotionSystemTests`, `CameraSystemTests`, and `TestMissileDroneTests`.
+2. Play Mode visual pass in `Assets/Scenes/MovementGym.unity` & `Assets/Scenes/Island.unity`:
+   - Land locked-on and unlocked Nuke Punches (**LMB**) on `ColossusBoss` and `TrainingDummy_Hub` (compare `AnimeVefectsHybrid` / `OriginalAnime` / `VefectsOverview` live with **`M`**, and plain punch on **`J`**).
+   - Inspect Phase 1 behind-character burst + pinpoint fist spark, Beat 2A inverted readability, Beat 2B brief stark B&W punch, and the Boss's knockback camera-edge ragged-sketch smear + character-color-blended speedlines.
 
 ---
 
 ## 4. Next Milestones (Where to Pick Up)
-1. **Play Mode Visual Tuning of Perfect Dash VFX:** Dial Inspector parameters on `NikoSkidFootTrailVfx` (`minMarkWidth`/`maxMarkWidth`, `coreColor`, `holdDuration`/`fadeDuration`), `PerfectDodgeVfxConfig.smokeBurst` (`barrierSurgeDistance`, `barrierWidth`, `barrierHeight`, `barrierOpacity`), and `StylizedWindRibbons` (`wakeEmitSpacing`, `wakeLifetime`) after Play Mode visual review.
-2. **Player Combat & Weapons:** Import remaining `punch*` clips, Xiphos + Longsword grips, arm/blade smear, `ScreenImpactDirector` hitstop flashes + `CameraImpulseFeedback.AddShake`, and wire player attack damage into `ColossusBossController`.
+1. **Hit-Impact & Knockback Visual Polish:** Tune Hybrid timing/contrast (`HitImpact_AnimeVefectsHybrid.asset`) and Boss camera-edge sketch / speedline parameters (`DefaultColossusBossConfig.asset`) from Play Mode eye-checks, and optionally extend the camera-edge sketched smear / color-blended speedlines to other high-impact enemy knockbacks or props.
+2. **Player Combat & Weapons:** Import remaining `punch*` clips, Xiphos + Longsword grips, arm/blade smear, `CameraImpulseFeedback.AddShake`, and wire player attack damage/HP reactions into `ColossusBossController`.
 3. **Wardrobe UI & Audio Polish:** Runtime uGUI wardrobe switcher on `NikoWardrobe`, footsteps/skid scrape SFX, shockwave/wind ambience, and combat impact SFX.

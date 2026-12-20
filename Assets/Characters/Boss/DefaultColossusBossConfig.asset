@@ -48,6 +48,42 @@ MonoBehaviour:
   clawRadius: 0.36
   hit1CameraShake: 0.25
   hit2CameraShake: 0.28
+  impactPushbackDistance: 8.2
+  impactPushbackDecay: 2.65
+  idleArmorResistance: 0.12
+  activeSwingArmorResistance: 0.5
+  recoilTorsoRadians: 0.58
+  recoilHeadRadians: 0.8
+  recoilShoulderRadians: 0.56
+  impactHitFreezeSec: 0.055
+  enableHeavyStagger: 1
+  allowHeavyStaggerInterruptDuringSwing: 1
+  staggerDuration: 1.75
+  staggerImpulseThreshold: 0.72
+  staggerPoseIntensity: 1.08
+  staggerRecoveryCooldown: 0.4
+  enableGroundSkidVfx: 1
+  skidMinSpeed: 1.8
+  skidMarkWidth: 0.58
+  skidMarkHoldSec: 3.2
+  skidMarkFadeSec: 2
+  skidRockSpawnRate: 30
+  skidRockSizeScale: 1
+  skidRockLaunchSpeed: 6.2
+  enableKnockbackSmearAndStreaks: 1
+  knockbackMotionMinSpeed: 3.5
+  knockbackSmearDuration: 0.74
+  knockbackSmearMaxLength: 2.85
+  knockbackSmearOpacity: 0.88
+  knockbackCameraEdgeSketch: 1
+  knockbackCharacterColorBlend: 0.88
+  knockbackSketchInkMix: 0.74
+  knockbackRimAccentMix: 0.22
+  knockbackStreakLineCount: 14
+  knockbackStreakDuration: 0.68
+  knockbackStreakOpacity: 0.86
+  knockbackStreakCoreColor: {r: 1, g: 0.78, b: 0.48, a: 1}
+  knockbackStreakEdgeColor: {r: 0.08, g: 0.06, b: 0.07, a: 1}
   smearLagWeight: 6.8
   smearStretch: 1.48
   smearNoiseScale: 8.5

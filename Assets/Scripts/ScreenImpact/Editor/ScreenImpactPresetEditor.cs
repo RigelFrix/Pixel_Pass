@@ -42,6 +42,12 @@ public sealed class ScreenImpactPresetEditor : Editor
                 AppendStep(ScreenImpactTintFlash.DefaultWhite);
             if (GUILayout.Button("Add Vefects Peak"))
                 AppendStep(ScreenImpactTintFlash.DefaultVefectsPeak);
+            if (GUILayout.Button("Add Procedural Collision"))
+                AppendStep(ScreenImpactTintFlash.CreateProceduralCollisionStep());
+            if (GUILayout.Button("Add Hybrid (Anime + Streaks)"))
+                AppendStep(ScreenImpactTintFlash.CreateAnimeVefectsHybridStep());
+            if (GUILayout.Button("Add Vefects Overview"))
+                AppendStep(ScreenImpactTintFlash.CreateVefectsOverviewStep());
         }
 
         serializedObject.ApplyModifiedProperties();
@@ -59,11 +65,16 @@ public sealed class ScreenImpactPresetEditor : Editor
             stepFoldouts[index] = flashes.arraySize == 1 || index == 0;
 
         SerializedProperty lutCoreForLabel = element.FindPropertyRelative("lutCore");
+        SerializedProperty animeStageProp = element.FindPropertyRelative("animeStage");
+        ScreenImpactAnimeStage animeStage = animeStageProp != null
+            ? (ScreenImpactAnimeStage)animeStageProp.enumValueIndex
+            : ScreenImpactAnimeStage.Off;
         string title = BuildStepLabel(
             index,
             strength.floatValue > 0.001f,
             screenDistort.boolValue,
-            lutCoreForLabel != null && lutCoreForLabel.boolValue);
+            lutCoreForLabel != null && lutCoreForLabel.boolValue,
+            animeStage);
 
         using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
         {
@@ -98,6 +109,138 @@ public sealed class ScreenImpactPresetEditor : Editor
 
             EditorGUI.indentLevel++;
             EditorGUILayout.PropertyField(duration);
+
+            if (animeStageProp != null)
+            {
+                EditorGUILayout.PropertyField(
+                    animeStageProp,
+                    new GUIContent(
+                        "Anime Impact Stage",
+                        "Off = legacy Screen Impact. Non-Off activates a directional sakuga beat with editable palette & subject-only silhouette."));
+                animeStage = (ScreenImpactAnimeStage)animeStageProp.enumValueIndex;
+            }
+
+            if (animeStage != ScreenImpactAnimeStage.Off)
+            {
+                bool isProcedural = animeStage == ScreenImpactAnimeStage.ProceduralCollision;
+                bool isVefectsOverview = animeStage == ScreenImpactAnimeStage.VefectsOverview;
+                EditorGUILayout.Space(2f);
+                EditorGUILayout.LabelField(
+                    isVefectsOverview ? "Vefects Overview Palette"
+                        : (isProcedural ? "Procedural Collision Palette" : "Anime Palette & Geometry"),
+                    EditorStyles.miniBoldLabel);
+                EditorGUILayout.PropertyField(
+                    element.FindPropertyRelative("animeInkColor"),
+                    new GUIContent(isVefectsOverview ? "Pitch Black Pole" : (isProcedural ? "Sumi Ink (Dark Pole / Silhouettes)" : "Ink (Black / Silhouette)")));
+                EditorGUILayout.PropertyField(
+                    element.FindPropertyRelative("animePaperColor"),
+                    new GUIContent(isVefectsOverview ? "Stark White Pole" : (isProcedural ? "Paper White (Light Pole / Core)" : "Paper (White Void / Shutter)")));
+
+                if (isVefectsOverview)
+                {
+                    EditorGUILayout.PropertyField(
+                        element.FindPropertyRelative("vefectsZapColor"),
+                        new GUIContent("Zap Lightning Accent (Crimson)"));
+
+                    EditorGUILayout.Space(2f);
+                    EditorGUILayout.LabelField("Vefects Overview Impact (Demo Reference)", EditorStyles.miniBoldLabel);
+                    EditorGUILayout.PropertyField(
+                        element.FindPropertyRelative("vefectsWarpStrength"),
+                        new GUIContent("Polar Radial Warp Strength"));
+                    EditorGUILayout.PropertyField(
+                        element.FindPropertyRelative("vefectsRingAmplitude"),
+                        new GUIContent("Spiky Ring Scale (LUT Amplitude)"));
+                    EditorGUILayout.PropertyField(
+                        element.FindPropertyRelative("vefectsRingSpikes"),
+                        new GUIContent("Spiky Ring Noise Teeth"));
+                    EditorGUILayout.PropertyField(
+                        element.FindPropertyRelative("vefectsZapIntensity"),
+                        new GUIContent("Crimson Zap & Crack Tendrils"));
+                    EditorGUILayout.PropertyField(
+                        element.FindPropertyRelative("vefectsChromaSplit"),
+                        new GUIContent("Radial Streak Chroma Glint"));
+                    EditorGUILayout.PropertyField(
+                        element.FindPropertyRelative("vefectsDomeGlowIntensity"),
+                        new GUIContent("Center Shockwave Dome Glow"));
+                    EditorGUILayout.PropertyField(
+                        element.FindPropertyRelative("vefectsWorldContrast"),
+                        new GUIContent("World Monochrome Contrast"));
+                    EditorGUILayout.PropertyField(
+                        element.FindPropertyRelative("animeTargetEmphasis"),
+                        new GUIContent("Target Recoil Emphasis"));
+                    EditorGUILayout.PropertyField(
+                        element.FindPropertyRelative("animeSubjectSilhouetteOnly"),
+                        new GUIContent("Dual Actor Silhouette (Attacker + Target)"));
+                    EditorGUI.indentLevel--;
+                    return;
+                }
+
+                EditorGUILayout.PropertyField(
+                    element.FindPropertyRelative("animeAccentColor"),
+                    new GUIContent(isProcedural ? "Primary Force Accent (Ember)" : "Rear Accent (Acid Yellow)"));
+                EditorGUILayout.PropertyField(
+                    element.FindPropertyRelative("animeRimColorA"),
+                    new GUIContent(isProcedural ? "Secondary Kinetic Accent (Cyan)" : "Rim Accent A (Pink/Magenta)"));
+                EditorGUILayout.PropertyField(
+                    element.FindPropertyRelative("animeRimColorB"),
+                    new GUIContent(isProcedural ? "Contact Ignition Spark (Gold)" : "Rim Accent B (Crimson-Orange)"));
+
+                EditorGUILayout.Space(2f);
+                EditorGUILayout.LabelField(
+                    isProcedural ? "Procedural Composition & Fluidity" : "Geometry",
+                    EditorStyles.miniBoldLabel);
+                if (isProcedural)
+                {
+                    EditorGUILayout.PropertyField(
+                        element.FindPropertyRelative("animeProceduralStyle"),
+                        new GUIContent("Composition Style", "Auto adapts style per collision; select one to lock for tuning."));
+                }
+                EditorGUILayout.PropertyField(
+                    element.FindPropertyRelative("animeSphereRadius"),
+                    new GUIContent(isProcedural ? "Base Cavity Scale" : "Blast Sphere Radius"));
+                EditorGUILayout.PropertyField(
+                    element.FindPropertyRelative("animeSpikeIntensity"),
+                    new GUIContent(isProcedural ? "Ink Spike & Shard Aggression" : "Ink Spike Intensity"));
+                if (isProcedural || animeStage == ScreenImpactAnimeStage.ReleaseBlur)
+                {
+                    EditorGUILayout.PropertyField(
+                        element.FindPropertyRelative("animeBlurStrength"),
+                        new GUIContent("Snap-Back Velocity Blur"));
+                }
+                if (isProcedural)
+                {
+                    EditorGUILayout.PropertyField(
+                        element.FindPropertyRelative("animeTargetEmphasis"),
+                        new GUIContent("Target Emphasis (Flash / Shudder / Exit)"));
+                    EditorGUILayout.PropertyField(
+                        element.FindPropertyRelative("animeDistortionStrength"),
+                        new GUIContent("Pinch & Shock Distortion"));
+                    EditorGUILayout.PropertyField(
+                        element.FindPropertyRelative("animeVariationAmount"),
+                        new GUIContent("Per-Hit Procedural Variation"));
+
+                    EditorGUILayout.Space(4f);
+                    EditorGUILayout.LabelField("Vefects Character Streaks (Hybrid — 0 = Pure Original)", EditorStyles.miniBoldLabel);
+                    EditorGUILayout.PropertyField(
+                        element.FindPropertyRelative("animeCharStreakWarp"),
+                        new GUIContent("Character Radial Streak Warp"));
+                    EditorGUILayout.PropertyField(
+                        element.FindPropertyRelative("animeCharStreakChroma"),
+                        new GUIContent("Streak Tip Chroma Glint"));
+                    EditorGUILayout.PropertyField(
+                        element.FindPropertyRelative("animeCharStreakAfterglow"),
+                        new GUIContent("Post-Wipe Edge Scratches"));
+                    EditorGUILayout.PropertyField(
+                        element.FindPropertyRelative("animeHybridSceneReadability"),
+                        new GUIContent("Scene & Character Readability (Vefects Invert)"));
+                }
+                EditorGUILayout.PropertyField(
+                    element.FindPropertyRelative("animeSubjectSilhouetteOnly"),
+                    new GUIContent(isProcedural ? "Dual Actor Silhouette (Attacker + Target)" : "Subject-Only Silhouette"));
+                EditorGUI.indentLevel--;
+                return;
+            }
+
             EditorGUILayout.PropertyField(
                 tint,
                 new GUIContent(
@@ -308,8 +451,15 @@ public sealed class ScreenImpactPresetEditor : Editor
         stepFoldouts[b] = fa;
     }
 
-    private static string BuildStepLabel(int index, bool hasScreenColor, bool distort, bool lutCore)
+    private static string BuildStepLabel(int index, bool hasScreenColor, bool distort, bool lutCore, ScreenImpactAnimeStage animeStage)
     {
+        if (animeStage == ScreenImpactAnimeStage.VefectsOverview)
+            return $"Step {index + 1} — Vefects Overview Impact";
+        if (animeStage == ScreenImpactAnimeStage.ProceduralCollision)
+            return $"Step {index + 1} — Procedural Kinetic Impact (Original Anime)";
+        if (animeStage != ScreenImpactAnimeStage.Off)
+            return $"Step {index + 1} — Anime: {animeStage}";
+
         var parts = new List<string>(3);
         if (hasScreenColor)
             parts.Add("Color");
@@ -364,6 +514,32 @@ public sealed class ScreenImpactPresetEditor : Editor
             flash.lutCorePanCurve ?? ScreenImpactTintFlash.DefaultLutCorePanCurve;
         element.FindPropertyRelative("lutCoreSizeCurve").animationCurveValue =
             flash.lutCoreSizeCurve ?? ScreenImpactTintFlash.DefaultLutCoreSizeCurve;
+        element.FindPropertyRelative("animeStage").enumValueIndex = (int)flash.animeStage;
+        element.FindPropertyRelative("animeInkColor").colorValue = flash.animeInkColor;
+        element.FindPropertyRelative("animePaperColor").colorValue = flash.animePaperColor;
+        element.FindPropertyRelative("animeAccentColor").colorValue = flash.animeAccentColor;
+        element.FindPropertyRelative("animeRimColorA").colorValue = flash.animeRimColorA;
+        element.FindPropertyRelative("animeRimColorB").colorValue = flash.animeRimColorB;
+        element.FindPropertyRelative("animeSphereRadius").floatValue = flash.animeSphereRadius;
+        element.FindPropertyRelative("animeSpikeIntensity").floatValue = flash.animeSpikeIntensity;
+        element.FindPropertyRelative("animeBlurStrength").floatValue = flash.animeBlurStrength;
+        element.FindPropertyRelative("animeSubjectSilhouetteOnly").boolValue = flash.animeSubjectSilhouetteOnly;
+        element.FindPropertyRelative("animeProceduralStyle").intValue = (int)flash.animeProceduralStyle;
+        element.FindPropertyRelative("animeTargetEmphasis").floatValue = flash.animeTargetEmphasis;
+        element.FindPropertyRelative("animeDistortionStrength").floatValue = flash.animeDistortionStrength;
+        element.FindPropertyRelative("animeVariationAmount").floatValue = flash.animeVariationAmount;
+        element.FindPropertyRelative("animeCharStreakWarp").floatValue = flash.animeCharStreakWarp;
+        element.FindPropertyRelative("animeCharStreakChroma").floatValue = flash.animeCharStreakChroma;
+        element.FindPropertyRelative("animeCharStreakAfterglow").floatValue = flash.animeCharStreakAfterglow;
+        element.FindPropertyRelative("animeHybridSceneReadability").floatValue = flash.animeHybridSceneReadability;
+        element.FindPropertyRelative("vefectsWarpStrength").floatValue = flash.vefectsWarpStrength;
+        element.FindPropertyRelative("vefectsRingAmplitude").floatValue = flash.vefectsRingAmplitude;
+        element.FindPropertyRelative("vefectsRingSpikes").floatValue = flash.vefectsRingSpikes;
+        element.FindPropertyRelative("vefectsZapIntensity").floatValue = flash.vefectsZapIntensity;
+        element.FindPropertyRelative("vefectsZapColor").colorValue = flash.vefectsZapColor;
+        element.FindPropertyRelative("vefectsChromaSplit").floatValue = flash.vefectsChromaSplit;
+        element.FindPropertyRelative("vefectsDomeGlowIntensity").floatValue = flash.vefectsDomeGlowIntensity;
+        element.FindPropertyRelative("vefectsWorldContrast").floatValue = flash.vefectsWorldContrast;
         stepFoldouts[index] = true;
     }
 }

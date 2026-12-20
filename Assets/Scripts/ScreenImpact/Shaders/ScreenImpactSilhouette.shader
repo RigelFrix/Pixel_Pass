@@ -140,6 +140,112 @@ Shader "Hidden/ScreenImpact/Silhouette"
             }
             ENDHLSL
         }
+
+        // Pass 1: Attacker silhouette mask (e.g. Niko) with view-space grazing factor for rim emphasis.
+        // Drawn with Cull Off so double-sided cloak/hair stay solid without flooding the orthographic ground.
+        // R = attacker coverage (1), G = target coverage (0), B = NdotV facing, A = actor coverage (1).
+        Pass
+        {
+            Name "ScreenImpactSubjectSilhouette"
+            Tags { "LightMode" = "UniversalForward" }
+
+            Cull Off
+            ZWrite On
+            ZTest LEqual
+
+            HLSLPROGRAM
+            #pragma target 3.0
+            #pragma editor_sync_compilation
+            #pragma multi_compile_instancing
+            #pragma vertex VertActor
+            #pragma fragment FragAttacker
+
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+
+            struct ActorAttributes
+            {
+                float4 positionOS : POSITION;
+                float3 normalOS : NORMAL;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+
+            struct ActorVaryings
+            {
+                float4 positionCS : SV_POSITION;
+                float ndotv : TEXCOORD0;
+            };
+
+            ActorVaryings VertActor(ActorAttributes input)
+            {
+                ActorVaryings output = (ActorVaryings)0;
+                UNITY_SETUP_INSTANCE_ID(input);
+                output.positionCS = TransformObjectToHClip(input.positionOS.xyz);
+                float3 normalWS = TransformObjectToWorldNormal(input.normalOS);
+                float3 normalVS = mul((float3x3)UNITY_MATRIX_V, normalWS);
+                float lenVS = length(normalVS);
+                output.ndotv = lenVS > 1e-4 ? saturate(abs(normalVS.z / lenVS)) : 0.5;
+                return output;
+            }
+
+            float4 FragAttacker(ActorVaryings input) : SV_Target
+            {
+                return float4(1.0, 0.0, saturate(input.ndotv), 1.0);
+            }
+            ENDHLSL
+        }
+
+        // Pass 2: Impacted Target silhouette mask drawn into the same color + depth buffer as Pass 1
+        // so real 3D occlusion between Niko's punching limb and the struck target stays exact.
+        // R = attacker coverage (0), G = target coverage (1), B = NdotV facing, A = actor coverage (1).
+        Pass
+        {
+            Name "ScreenImpactTargetSilhouette"
+            Tags { "LightMode" = "UniversalForward" }
+
+            Cull Off
+            ZWrite On
+            ZTest LEqual
+
+            HLSLPROGRAM
+            #pragma target 3.0
+            #pragma editor_sync_compilation
+            #pragma multi_compile_instancing
+            #pragma vertex VertTarget
+            #pragma fragment FragTarget
+
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+
+            struct TargetAttributes
+            {
+                float4 positionOS : POSITION;
+                float3 normalOS : NORMAL;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+
+            struct TargetVaryings
+            {
+                float4 positionCS : SV_POSITION;
+                float ndotv : TEXCOORD0;
+            };
+
+            TargetVaryings VertTarget(TargetAttributes input)
+            {
+                TargetVaryings output = (TargetVaryings)0;
+                UNITY_SETUP_INSTANCE_ID(input);
+                output.positionCS = TransformObjectToHClip(input.positionOS.xyz);
+                float3 normalWS = TransformObjectToWorldNormal(input.normalOS);
+                float3 normalVS = mul((float3x3)UNITY_MATRIX_V, normalWS);
+                float lenVS = length(normalVS);
+                output.ndotv = lenVS > 1e-4 ? saturate(abs(normalVS.z / lenVS)) : 0.5;
+                return output;
+            }
+
+            float4 FragTarget(TargetVaryings input) : SV_Target
+            {
+                return float4(0.0, 1.0, saturate(input.ndotv), 1.0);
+            }
+            ENDHLSL
+        }
     }
 
     Fallback Off

@@ -147,6 +147,7 @@ namespace Niko.Combat
         private Quaternion liveProjRot = Quaternion.identity;
         private Vector3 liveGripContactPos;
         private Vector3 liveRadialDir;
+        private Vector3 liveSwingTangentDir = Vector3.forward;
         private Vector3 livePlaneNormal = Vector3.up;
         private float liveSpinAngleDeg;
         private float liveExtraSpinRad;
@@ -194,6 +195,9 @@ namespace Niko.Combat
         public Vector3 LastGripContactPoint => liveGripContactPos;
         public Vector3 LastProjectilePosition => liveProjCenter;
         public Vector3 LastProjectileVelocity => liveProjVel;
+        public Vector3 LastSwingTangentDirection => liveSwingTangentDir;
+        public Vector3 LastSpinPlaneNormal => livePlaneNormal;
+        public float LastSpinSign => evadeSign;
         public float LastSpinAngleDeg => liveSpinAngleDeg;
         public float LastDiagonalTiltDeg => liveDiagonalTiltDeg;
         public float LastHandToGripError => lastHandToGripError;
@@ -635,7 +639,8 @@ namespace Niko.Combat
                 isDirectional: true,
                 expectedDuration: clipDur,
                 attackId: info.AttackId,
-                activatedDodgeDrive: !wasDriveOpen));
+                activatedDodgeDrive: !wasDriveOpen,
+                isAerial: true));
 
             poseInertia.CaptureLive(rig);
             poseInertia.Play("counter-in", cfg.counterBlendIn);
@@ -979,6 +984,7 @@ namespace Niko.Combat
                 Vector3 tangentDir = (-sinT * e1 + cosT * e2).normalized;
 
                 liveRadialDir = radialDir;
+                liveSwingTangentDir = tangentDir;
                 liveProjCenter = actualPivot + radialDir * activeOrbitRadius;
                 float minProjY = floorY + projSurfaceRadius + 0.08f;
                 if (liveProjCenter.y < minProjY)
@@ -1203,6 +1209,7 @@ namespace Niko.Combat
                 ? Quaternion.LookRotation(liveBulletVel.normalized, Vector3.up)
                 : Quaternion.LookRotation(incomingDirFlat, Vector3.up);
             liveRadialDir = -evadeSideDir;
+            liveSwingTangentDir = incomingDirFlat.sqrMagnitude > 1e-4f ? incomingDirFlat : state.CounterDir;
             liveGripContactPos = liveProjCenter - liveRadialDir * (projSurfaceRadius + PalmSurfaceMargin) + Vector3.up * gripYOffset;
             liveSpinAngleDeg = 0f;
             liveDiagonalTiltDeg = 0f;

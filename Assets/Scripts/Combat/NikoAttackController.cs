@@ -35,6 +35,21 @@ namespace Niko.Combat
         private const float HighKickHitstopSec = 0.048f;
         private const float ComboTornadoHitstopSec = 0.068f;
         private const float DekuImpactHitstopSec = 0.072f;
+        private const float DekuContactStrikeRadius = 0.60f;
+        private const float DekuContactForwardReach = 0.50f;
+        private const float DekuContactDownwardSweep = 0.68f;
+        private const float DekuPostImpactFallBlendSec = 0.24f;
+        private const float DekuPostImpactMaxFallSec = 1.35f;
+        private const float DekuPostImpactLandDurSec = 1.05f;
+        private const float DekuPostImpactLandCancelNorm = 0.56f;
+
+        public enum PunchPostImpactPhase
+        {
+            None = 0,
+            Hold = 1,
+            Falling = 2,
+            LandedRecovery = 3,
+        }
         private const float LaunchUpPopMinVy = 4.6f;
         private const float LaunchUpPopCarry = 0.32f;
         private const float GroundedLaunchUpVy = 8.4f;
@@ -81,6 +96,7 @@ namespace Niko.Combat
         private readonly PoseInertiaBridge poseInertia;
         private readonly NikoStrideClock strideClock;
         private readonly Dictionary<string, Quaternion> tempMatchQuats = new(16);
+        private readonly List<Renderer> confirmedHitRendererScratch = new(24);
 
         private float launchHorizSpeed;
         private bool smearWasDriven;
@@ -94,12 +110,40 @@ namespace Niko.Combat
         private bool recHandPushFired;
         private bool recoveryWallBlocked;
         private int comboClicks;
+        private Transform punchLockTarget;
+        private float punchLaunchUpVy = DekuLaunchUpVy;
+        private float punchTargetSurfaceRadius;
+        private bool punchContactBraked;
+        private int nextConfirmedHitId;
+        private PunchPostImpactPhase punchPostImpactPhase;
+        private float punchPostImpactHoldNorm;
+        private float punchPostImpactFallElapsed;
+        private float punchPostImpactHorizSpeed;
+        private float punchPostImpactLandTimer;
+        private float punchPostImpactLandDur = DekuPostImpactLandDurSec;
+        private NikoClipId punchPostImpactLandClip = NikoClipId.HardLand;
+        private Vector3 punchImpactRootPos;
+
+        public PunchPostImpactPhase ActivePunchPostImpactPhase => punchPostImpactPhase;
+        public Vector3 LastPunchImpactRootPos => punchImpactRootPos;
 
         /// <summary>
         /// Fired once per attack at the clip's authored contact frame (worldImpactPos, worldAttackDir).
-        /// Gameplay systems (hit detection, hitstop, damage, VFX) subscribe here independently.
+        /// For <c>DekuSmashPunch</c>, fires strictly on confirmed physical target contact.
         /// </summary>
         public event Action<Vector3, Vector3> OnAttackImpact;
+
+        /// <summary>
+        /// Fired strictly once per attack when the strike physically connects with a valid combat
+        /// target (never fired on missed swings). Carries the confirmed target, contact position,
+        /// surface normal, attack direction, renderers, and target reaction report.
+        /// </summary>
+        public event Action<ConfirmedCombatHit> OnAttackConfirmedHit;
+
+        /// <summary>
+        /// Fired once when a strike reaches its contact frame without connecting with any valid target.
+        /// </summary>
+        public event Action<NikoClipId> OnAttackMissed;
 
         /// <summary>
         /// Fired when an attack starts (worldStartPos, worldDir, timeToImpactSec, predictedImpactWorldPos).
@@ -295,6 +339,7 @@ namespace Niko.Combat
             state.AttackWeight = 1f;
             state.AttackDir = dir;
             state.AttackImpactFired = false;
+            state.AttackConfirmedHit = false;
             state.AttackTakeoffFired = false;
             state.AttackLandFired = false;
             state.AttackHitstopT = 0f;
@@ -419,6 +464,7 @@ namespace Niko.Combat
             state.AttackWeight = 1f;
             state.AttackDir = dir;
             state.AttackImpactFired = false;
+            state.AttackConfirmedHit = false;
             state.AttackTakeoffFired = false;
             state.AttackLandFired = false;
             state.AttackHitstopT = 0f;
@@ -487,6 +533,7 @@ namespace Niko.Combat
             state.AttackWeight = 1f;
             state.AttackDir = dir;
             state.AttackImpactFired = false;
+            state.AttackConfirmedHit = false;
             state.AttackTakeoffFired = false;
             state.AttackLandFired = false;
             state.AttackHitstopT = 0f;
@@ -655,7 +702,6 @@ namespace Niko.Combat
             if (state.Attacking) return "busy-attack";
             if (state.IsInTraversal) return "busy-traversal";
             if (state.Rolling || state.Turning180 || state.HardLanding || state.MediumLanding) return "busy-special";
-            if (hasLockTarget) return "lock";
             if (state.Airborne || state.Jumping || state.Falling) return "requires-grounded";
             return null;
         }
@@ -664,7 +710,9 @@ namespace Niko.Combat
             NikoRigController rig,
             Transform root,
             Vector3 liveInput,
-            bool hasLockTarget)
+            bool hasLockTarget,
+            Transform lockTarget = null,
+            Vector3 lockTargetFocus = default)
         {
             string reason = RejectPunchReason(hasLockTarget);
             if (reason != null)
@@ -674,24 +722,85 @@ namespace Niko.Combat
             }
 
             Vector3 dir;
-            if (liveInput.sqrMagnitude > 0.04f)
+            float curHorizSpeed = Mathf.Max(state.SpeedMeter, new Vector2(state.AirVel.x, state.AirVel.z).magnitude);
+            GetActiveKickMetrics(out int lastF, out int takeoffF, out int contactF, out Vector3 contactLocalOffset);
+
+            Vector3 startPos = root != null ? root.position : Vector3.zero;
+            punchLockTarget = null;
+            punchLaunchUpVy = DekuLaunchUpVy;
+            punchTargetSurfaceRadius = 0.6f;
+            punchContactBraked = false;
+            ResetPunchPostImpactState();
+
+            // Locked-on DekuSmashPunch aims straight at the locked entity and calibrates leap distance/height
+            // so the fist connects cleanly at the target's physical surface instead of missing or passing through.
+            if (hasLockTarget && lockTarget != null && root != null)
             {
-                dir = new Vector3(liveInput.x, 0f, liveInput.z).normalized;
-            }
-            else if (root != null)
-            {
-                dir = new Vector3(root.forward.x, 0f, root.forward.z);
-                dir = dir.sqrMagnitude > 1e-4f ? dir.normalized : Vector3.forward;
+                Vector3 aimPoint = lockTargetFocus.sqrMagnitude > 1e-4f ? lockTargetFocus : lockTarget.position;
+                Vector3 toTarget = aimPoint - startPos;
+                toTarget.y = 0f;
+                if (toTarget.sqrMagnitude > 1e-4f)
+                {
+                    dir = toTarget.normalized;
+                }
+                else
+                {
+                    dir = new Vector3(root.forward.x, 0f, root.forward.z);
+                    dir = dir.sqrMagnitude > 1e-4f ? dir.normalized : Vector3.forward;
+                }
+
+                float centerDist = new Vector2(aimPoint.x - startPos.x, aimPoint.z - startPos.z).magnitude;
+                Collider targetCol = lockTarget.GetComponent<Collider>();
+                if (targetCol == null) targetCol = lockTarget.GetComponentInChildren<Collider>();
+
+                float surfaceDist = centerDist;
+                float targetTopY = aimPoint.y + 0.8f;
+                if (targetCol != null)
+                {
+                    Vector3 probeOrigin = new Vector3(startPos.x, Mathf.Clamp(startPos.y + 1.15f, targetCol.bounds.min.y, targetCol.bounds.max.y), startPos.z);
+                    Vector3 surfacePoint = (targetCol is BoxCollider || targetCol is SphereCollider || targetCol is CapsuleCollider ||
+                                            (targetCol is MeshCollider mc && mc.convex))
+                        ? targetCol.ClosestPoint(probeOrigin)
+                        : targetCol.bounds.ClosestPoint(probeOrigin);
+                    surfaceDist = new Vector2(surfacePoint.x - startPos.x, surfacePoint.z - startPos.z).magnitude;
+                    targetTopY = targetCol.bounds.max.y;
+                }
+
+                punchTargetSurfaceRadius = Mathf.Clamp(centerDist - surfaceDist, 0.35f, 3.2f);
+                // Calibrate air speed against the authored contact distance (~0.405 * launchHorizSpeed meters across takeoff->contact)
+                float desiredAirTravel = Mathf.Max(0f, surfaceDist - contactLocalOffset.z * 0.72f - 0.16f);
+                launchHorizSpeed = Mathf.Clamp(desiredAirTravel / 0.405f, 1.8f, 11.8f);
+
+                // Lower launch apex slightly for shorter targets at close/mid range so Niko does not soar over them
+                if (targetTopY - startPos.y < 2.5f)
+                {
+                    punchLaunchUpVy = Mathf.Lerp(5.2f, DekuLaunchUpVy, Mathf.InverseLerp(0.8f, 3.4f, surfaceDist));
+                }
+
+                punchLockTarget = lockTarget;
+                DevLog.Event("Attack", "SmashPunchLockCalib",
+                    $"target={lockTarget.name} centerDist={centerDist:F2} surfDist={surfaceDist:F2} surfR={punchTargetSurfaceRadius:F2} hSpd={launchHorizSpeed:F2} upVy={punchLaunchUpVy:F2}");
             }
             else
             {
-                dir = state.MoveDir.sqrMagnitude > 1e-4f
-                    ? new Vector3(state.MoveDir.x, 0f, state.MoveDir.z).normalized
-                    : Vector3.forward;
-            }
+                if (liveInput.sqrMagnitude > 0.04f)
+                {
+                    dir = new Vector3(liveInput.x, 0f, liveInput.z).normalized;
+                }
+                else if (root != null)
+                {
+                    dir = new Vector3(root.forward.x, 0f, root.forward.z);
+                    dir = dir.sqrMagnitude > 1e-4f ? dir.normalized : Vector3.forward;
+                }
+                else
+                {
+                    dir = state.MoveDir.sqrMagnitude > 1e-4f
+                        ? new Vector3(state.MoveDir.x, 0f, state.MoveDir.z).normalized
+                        : Vector3.forward;
+                }
 
-            float curHorizSpeed = Mathf.Max(state.SpeedMeter, new Vector2(state.AirVel.x, state.AirVel.z).magnitude);
-            launchHorizSpeed = Mathf.Clamp(Mathf.Max(curHorizSpeed, 7.6f), 7.6f, 10.6f);
+                launchHorizSpeed = Mathf.Clamp(Mathf.Max(curHorizSpeed, 7.6f), 7.6f, 10.6f);
+            }
 
             float startY = root != null ? root.position.y : 0f;
             float clipDur = library.GetDuration(NikoClipId.DekuSmashPunch, 1.3833f);
@@ -722,6 +831,7 @@ namespace Niko.Combat
             state.AttackWeight = 1f;
             state.AttackDir = dir;
             state.AttackImpactFired = false;
+            state.AttackConfirmedHit = false;
             state.AttackTakeoffFired = false;
             state.AttackLandFired = false;
             state.AttackHitstopT = 0f;
@@ -749,17 +859,16 @@ namespace Niko.Combat
             poseInertia?.CaptureLive(rig);
             poseInertia?.Play("roll-out", EntryBlendSec);
 
-            GetActiveKickMetrics(out int lastF, out int takeoffF, out int contactF, out Vector3 contactLocalOffset);
+            GetActiveKickMetrics(out lastF, out takeoffF, out contactF, out contactLocalOffset);
             float takeoffNorm = takeoffF / (float)lastF;
             float contactNorm = contactF / (float)lastF;
             float timeToImpact = contactNorm * state.AttackDur;
-            Vector3 startPos = root != null ? root.position : Vector3.zero;
             Quaternion launchRot = Quaternion.Euler(0f, yaw * Mathf.Rad2Deg, 0f);
-            Vector3 predictedRootAtContact = SimulateDekuSmashTrajectory(startPos, dir, launchHorizSpeed, state.AttackDur, takeoffNorm, contactNorm);
+            Vector3 predictedRootAtContact = SimulateDekuSmashTrajectory(startPos, dir, launchHorizSpeed, state.AttackDur, takeoffNorm, contactNorm, punchLaunchUpVy);
             Vector3 predictedImpactPos = predictedRootAtContact + launchRot * contactLocalOffset;
 
             OnAttackStarted?.Invoke(startPos, dir, timeToImpact, predictedImpactPos);
-            DevLog.Action("Attack", "Start", $"clip=DekuSmashPunch grounded=True dur={state.AttackDur:F2}s spd={launchHorizSpeed:F2}");
+            DevLog.Action("Attack", "Start", $"clip=DekuSmashPunch grounded=True lock={(punchLockTarget != null)} dur={state.AttackDur:F2}s spd={launchHorizSpeed:F2} upVy={punchLaunchUpVy:F2}");
             return true;
         }
 
@@ -1087,6 +1196,11 @@ namespace Niko.Combat
             state.AttackWeight = 1f;
             state.AttackHitstopT = 0f;
             state.AttackAirUsed = false;
+            state.AttackConfirmedHit = false;
+            punchLockTarget = null;
+            punchContactBraked = false;
+            punchLaunchUpVy = DekuLaunchUpVy;
+            ResetPunchPostImpactState();
             state.Airborne = false;
             state.Falling = false;
             state.VelY = 0f;
@@ -1245,6 +1359,53 @@ namespace Niko.Combat
         public void ApplyAnimation(NikoAnimationDriver animDriver, float weight)
         {
             if (animDriver == null || weight <= 0.001f) return;
+
+            if (IsSmashPunchClip(state.AttackClip) && punchPostImpactPhase != PunchPostImpactPhase.None)
+            {
+                if (punchPostImpactPhase == PunchPostImpactPhase.LandedRecovery)
+                {
+                    NikoClipId landId = animDriver.HasClip(punchPostImpactLandClip)
+                        ? punchPostImpactLandClip
+                        : (animDriver.HasClip(NikoClipId.HardLand)
+                            ? NikoClipId.HardLand
+                            : (animDriver.HasClip(NikoClipId.MediumLand) ? NikoClipId.MediumLand : NikoClipId.Idle));
+                    float landDur = animDriver.GetClipDuration(landId, DekuPostImpactLandDurSec);
+                    float landNorm = punchPostImpactLandDur > 1e-4f
+                        ? Mathf.Clamp01(punchPostImpactLandTimer / punchPostImpactLandDur)
+                        : 1f;
+                    animDriver.SetClip(landId, weight, landNorm * landDur, loop: false);
+                    return;
+                }
+
+                if (punchPostImpactPhase == PunchPostImpactPhase.Falling)
+                {
+                    float punchDur = animDriver.GetClipDuration(NikoClipId.DekuSmashPunch, 1.3833f);
+                    float holdTime = Mathf.Clamp01(punchPostImpactHoldNorm) * punchDur;
+                    NikoClipId fallId = animDriver.HasClip(NikoClipId.FallIdle)
+                        ? NikoClipId.FallIdle
+                        : (animDriver.HasClip(NikoClipId.FallRun) ? NikoClipId.FallRun : NikoClipId.DekuSmashPunch);
+
+                    if (fallId == NikoClipId.DekuSmashPunch)
+                    {
+                        animDriver.SetClip(NikoClipId.DekuSmashPunch, weight, holdTime, loop: false);
+                        return;
+                    }
+
+                    float blend = Smooth01(punchPostImpactFallElapsed / DekuPostImpactFallBlendSec);
+                    float punchW = weight * (1f - blend);
+                    float fallW = weight * blend;
+                    if (punchW > 0.001f)
+                    {
+                        animDriver.SetClip(NikoClipId.DekuSmashPunch, punchW, holdTime, loop: false);
+                    }
+                    if (fallW > 0.001f)
+                    {
+                        animDriver.SetClip(fallId, fallW, punchPostImpactFallElapsed * 0.90f, loop: true);
+                    }
+                    return;
+                }
+            }
+
             NikoClipId clipId = state.AttackClip;
             if (!animDriver.HasClip(clipId)) return;
 
@@ -1255,13 +1416,14 @@ namespace Niko.Combat
 
         /// <summary>
         /// Applies post-pose anime Squash &amp; Stretch (volume-preserving pelvis + Sakuga kicking-leg
-        /// whip elongation) and per-bone Quadratic-Bezier RightLeg mesh smear.
-        /// Guaranteed to restore bone scales and smear cleanly when not attacking.
+        /// whip elongation), coordinated post-impact descent aftermath pose, and per-bone Quadratic-Bezier
+        /// limb mesh smear. Guaranteed to restore bone scales and smear cleanly when not attacking.
         /// </summary>
         public void ApplyPostPoseVfx(
             NikoRigController rig,
             StylizedSkinnedSmear smear,
-            float dt)
+            float dt,
+            Transform root = null)
         {
             if (!state.Attacking)
             {
@@ -1339,6 +1501,25 @@ namespace Niko.Combat
                 return;
             }
 
+            if (IsSmashPunchClip(state.AttackClip) && punchPostImpactPhase >= PunchPostImpactPhase.Falling)
+            {
+                if (smearWasDriven && smear != null)
+                {
+                    smear.ResetSmear(SmearArmSide.Both);
+                    smearWasDriven = false;
+                }
+                if (boneScaleWasDriven)
+                {
+                    ResetAnimeBoneScales(rig);
+                    boneScaleWasDriven = false;
+                }
+                if (punchPostImpactPhase == PunchPostImpactPhase.Falling && rig != null)
+                {
+                    ApplyPunchPostImpactFallOverlay(rig, root);
+                }
+                return;
+            }
+
             bool inHitstop = state.AttackHitstopT > 0f;
             bool isGroundedClip = IsGroundedAttackClip(state.AttackClip);
             bool isComboTornado = IsComboTornadoClip(state.AttackClip);
@@ -1400,11 +1581,16 @@ namespace Niko.Combat
             state.AttackTimer = 0f;
             state.AttackWeight = 0f;
             state.AttackImpactFired = false;
+            state.AttackConfirmedHit = false;
             state.AttackTakeoffFired = false;
             state.AttackLandFired = false;
             state.AttackHitstopT = 0f;
             state.AttackInRecovery = false;
             attackGroundedWindup = false;
+            punchLockTarget = null;
+            punchContactBraked = false;
+            punchLaunchUpVy = DekuLaunchUpVy;
+            ResetPunchPostImpactState();
 
             if (boneScaleWasDriven)
             {
@@ -1905,6 +2091,18 @@ namespace Niko.Combat
                 return true;
             }
 
+            if (punchPostImpactPhase == PunchPostImpactPhase.LandedRecovery)
+            {
+                return StepPunchPostImpactLandedRecovery(
+                    rig, root, cameraImpulse, dustVfx, dt, liveInput, probeFloor, snapRootY, out sampledFloorY);
+            }
+
+            if (punchPostImpactPhase == PunchPostImpactPhase.Falling)
+            {
+                return StepPunchPostImpactFall(
+                    rig, root, cameraImpulse, dustVfx, dt, liveInput, probeFloor, moveRoot, snapRootY, out sampledFloorY);
+            }
+
             float dur = Mathf.Max(1e-4f, state.AttackDur);
             state.AttackTimer += dt;
             float rawRatio = state.AttackTimer / dur;
@@ -1914,9 +2112,48 @@ namespace Niko.Combat
             float crouchNorm = Mathf.Clamp01(library.dekuSmashPunchCrouchFrame / (float)lastF);
             float takeoffNorm = Mathf.Clamp01(takeoffF / (float)lastF);
             float contactNorm = Mathf.Clamp01(contactF / (float)lastF);
+            float followThroughNorm = Mathf.Clamp(
+                (library != null && library.dekuSmashPunchFollowThroughFrame > contactF
+                    ? library.dekuSmashPunchFollowThroughFrame
+                    : contactF + 8) / (float)lastF,
+                contactNorm + 0.06f,
+                0.82f);
             float landNorm = Mathf.Clamp01(library.dekuSmashPunchLandFrame / (float)lastF);
 
             Vector3 before = root != null ? root.position : Vector3.zero;
+
+            // Smoothly track locked-on target before impact so a stepping/rotating boss stays aligned with Niko's fist
+            if (!state.AttackImpactFired && punchLockTarget != null && punchLockTarget.gameObject.activeInHierarchy && root != null)
+            {
+                Vector3 toTarget = punchLockTarget.position - before;
+                toTarget.y = 0f;
+                float distToCenter = toTarget.magnitude;
+                if (distToCenter > 0.15f)
+                {
+                    Vector3 desiredDir = toTarget / distToCenter;
+                    float maxRad = 160f * Mathf.Deg2Rad * dt;
+                    Vector3 tracked = Vector3.RotateTowards(state.AttackDir, desiredDir, maxRad, 0f);
+                    tracked.y = 0f;
+                    if (tracked.sqrMagnitude > 1e-4f)
+                    {
+                        state.AttackDir = tracked.normalized;
+                        state.YawRad = Mathf.Atan2(state.AttackDir.x, state.AttackDir.z);
+                        state.MoveDir = state.AttackDir;
+                        root.rotation = Quaternion.Euler(0f, state.YawRad * Mathf.Rad2Deg, 0f);
+                    }
+                }
+
+                // Arrest excess horizontal pass-through speed once Niko reaches the target's physical surface
+                if (!attackGroundedWindup && !punchContactBraked)
+                {
+                    float distToSurface = distToCenter - punchTargetSurfaceRadius;
+                    if (distToSurface <= contactLocalOffset.z * 0.88f)
+                    {
+                        launchHorizSpeed = Mathf.Min(launchHorizSpeed, 1.35f);
+                        punchContactBraked = true;
+                    }
+                }
+            }
 
             // --- PHASE A: Deep grounded power crouch -> explosive super-leap push-off ---
             if (attackGroundedWindup)
@@ -1951,7 +2188,7 @@ namespace Niko.Combat
                     state.AttackTakeoffFired = true;
                     state.Airborne = true;
                     state.AttackAirUsed = true;
-                    state.VelY = DekuLaunchUpVy;
+                    state.VelY = punchLaunchUpVy;
                     state.AirVel = state.AttackDir * launchHorizSpeed;
                     state.FallPeakY = gPos.y;
                     cameraImpulse?.AddVerticalImpact(0.065f);
@@ -1975,15 +2212,34 @@ namespace Niko.Combat
                 return true;
             }
 
-            // --- PHASE B & C: Flying Knee launch -> 10f high coil -> diagonal downward meteor surge -> continuous roll dive ---
-            float horizSpd = EvaluateDekuHorizSpeed(norm, launchHorizSpeed, takeoffNorm, contactNorm, landNorm);
+            // --- PHASE B & C: Flying Knee launch -> 10f high coil -> diagonal downward meteor surge ---
+            // On confirmed contact, arrest forward horizontal velocity immediately so Niko stays around the impact area
+            // instead of flying forward past the struck enemy. Missed punches retain their normal forward carry & roll.
+            bool inConfirmedHold = punchPostImpactPhase == PunchPostImpactPhase.Hold;
+            float horizSpd;
+            if (inConfirmedHold)
+            {
+                punchPostImpactHorizSpeed *= Mathf.Exp(-14f * dt);
+                horizSpd = punchPostImpactHorizSpeed;
+            }
+            else
+            {
+                horizSpd = EvaluateDekuHorizSpeed(norm, launchHorizSpeed, takeoffNorm, contactNorm, landNorm);
+            }
+
             float baseFallG = cfg != null ? cfg.fallGravity : 28f;
             float termVel = cfg != null ? cfg.terminalVel : -18f;
             float hangStart = Mathf.Max(takeoffNorm + 0.12f, contactNorm - 0.24f);
             float hangEnd = Mathf.Min(0.72f, contactNorm + 0.09f);
             float effGravity;
 
-            if (norm < hangStart)
+            if (inConfirmedHold)
+            {
+                // Preserve the impact follow-through silhouette cleanly in place before releasing into downward fall
+                effGravity = baseFallG * 0.18f;
+                state.VelY = Mathf.Lerp(state.VelY, -0.55f, 1f - Mathf.Exp(-12f * dt));
+            }
+            else if (norm < hangStart)
             {
                 effGravity = baseFallG * 0.72f;
             }
@@ -1995,7 +2251,7 @@ namespace Niko.Combat
             }
             else
             {
-                // Weighted diagonal post-smash dive carrying seamlessly into FlipKickRecovery roll!
+                // Weighted diagonal post-smash dive carrying seamlessly into FlipKickRecovery roll (missed punches)
                 effGravity = baseFallG * 1.38f;
             }
 
@@ -2012,26 +2268,128 @@ namespace Niko.Combat
             if ((moveFlags & CollisionFlags.Sides) != 0)
             {
                 launchHorizSpeed = Mathf.Min(launchHorizSpeed, 1.2f);
-                state.AirVel = state.AttackDir * launchHorizSpeed;
+                punchPostImpactHorizSpeed = 0f;
+                state.AirVel = state.AttackDir * (inConfirmedHold ? 0f : launchHorizSpeed);
             }
 
             Vector3 rootPos = root != null ? root.position : (before + motion);
             Quaternion rootRot = root != null ? root.rotation : Quaternion.Euler(0f, state.YawRad * Mathf.Rad2Deg, 0f);
             state.FallPeakY = Mathf.Max(state.FallPeakY, rootPos.y);
 
-            // Detroit Smash impact beat (fires once on contactFrame = 40 with heavy 72ms hitstop & punchy shockwave shake!)
+            // Confirmed physical contact check (runs strictly ONCE at contactFrame = 48).
+            // Screen Impact, boss heavy stagger, radial pressure wave, bilateral wind, and in-place post-impact
+            // downward fall activate ONLY when the fist physically connects with a valid combat target.
             if (!state.AttackImpactFired && norm >= contactNorm)
             {
                 state.AttackImpactFired = true;
-                state.AttackHitstopT = DekuImpactHitstopSec;
 
                 Vector3 impactWorld = rootPos + rootRot * contactLocalOffset;
-                cameraImpulse?.AddShake(0.46f);
-                cameraImpulse?.AddVerticalImpact(0.145f);
-                rig?.CloakPhysics?.AddCloakGust(1.65f);
+                Vector3? liveHandPos = null;
+                if (rig != null && rig.TryGetBone("RightHand", out Transform rightHand) && rightHand != null)
+                {
+                    liveHandPos = rightHand.position;
+                }
 
-                OnAttackImpact?.Invoke(impactWorld, state.AttackDir);
-                DevLog.Event("Attack", "Impact", $"clip=DekuSmashPunch frame={contactF} pos=({impactWorld.x:F2},{impactWorld.y:F2},{impactWorld.z:F2})");
+                float attackerSpeed = Mathf.Max(state.SpeedMeter, launchHorizSpeed);
+                bool hitTarget = CombatImpactTargetResolver.TryResolveStrikeTarget(
+                    root,
+                    impactWorld,
+                    state.AttackDir,
+                    liveHandPos,
+                    attackerSpeed,
+                    DekuContactStrikeRadius,
+                    DekuContactForwardReach,
+                    DekuContactDownwardSweep,
+                    ~0,
+                    confirmedHitRendererScratch,
+                    out ResolvedCombatImpactTarget target);
+
+                if (hitTarget)
+                {
+                    state.AttackConfirmedHit = true;
+                    state.AttackHitstopT = DekuImpactHitstopSec;
+
+                    Vector3 attackerCenter = rootPos + Vector3.up * 1.05f;
+                    if (rig != null && rig.TryGetBone("Spine1", out Transform spine) && spine != null)
+                    {
+                        attackerCenter = spine.position;
+                    }
+
+                    // 1. Dispatch physical knockback + decisive heavy stagger override ONCE to the struck target
+                    CombatImpactReactionReport reactionReport = default;
+                    float intensity = target.Intensity;
+                    if (target.ImpactReceiver != null)
+                    {
+                        var impactHit = new CombatImpactHit
+                        {
+                            ContactWorldPos = target.ContactWorldPos,
+                            SurfaceNormal = target.SurfaceNormal,
+                            ImpactDirection = state.AttackDir,
+                            AttackerWorldPos = attackerCenter,
+                            ImpulseStrength = intensity,
+                            HitstopSec = DekuImpactHitstopSec,
+                            AttackerRoot = root,
+                            ForceHeavyStaggerOverride = true,
+                        };
+                        reactionReport = target.ImpactReceiver.ReceiveCombatImpact(in impactHit);
+                        if (reactionReport.Accepted)
+                        {
+                            intensity = Mathf.Clamp(intensity * Mathf.Lerp(0.95f, 1.08f, reactionReport.RecoilWeight01), 0.65f, 1.52f);
+                        }
+                    }
+
+                    // 2. Engage in-place post-impact follow-through hold -> controlled downward fall
+                    punchPostImpactPhase = PunchPostImpactPhase.Hold;
+                    punchImpactRootPos = rootPos;
+                    punchPostImpactHorizSpeed = Mathf.Min(launchHorizSpeed * 0.10f, 0.72f);
+                    launchHorizSpeed = punchPostImpactHorizSpeed;
+                    state.AirVel = state.AttackDir * punchPostImpactHorizSpeed;
+                    state.VelY = Mathf.Clamp(state.VelY * 0.25f, -0.8f, 0.4f);
+
+                    cameraImpulse?.AddShake(0.46f);
+                    cameraImpulse?.AddVerticalImpact(0.145f);
+                    rig?.CloakPhysics?.AddCloakGust(1.65f);
+
+                    var confirmedHit = new ConfirmedCombatHit
+                    {
+                        HitId = ++nextConfirmedHitId,
+                        AttackClipId = (int)state.AttackClip,
+                        IsSmashPunch = true,
+                        AttackerRoot = root,
+                        TargetRoot = target.TargetRoot,
+                        HitCollider = target.HitCollider,
+                        ImpactReceiver = target.ImpactReceiver,
+                        AttackerWorldPos = attackerCenter,
+                        ContactWorldPos = target.ContactWorldPos,
+                        SurfaceNormal = target.SurfaceNormal,
+                        ImpactDirection = state.AttackDir,
+                        TargetCenterWorld = target.TargetCenterWorld,
+                        TargetForward = target.TargetForward,
+                        TargetWorldRadius = target.TargetWorldRadius,
+                        Intensity = intensity,
+                        HitstopSec = DekuImpactHitstopSec,
+                        IsBoss = target.IsBoss,
+                        TargetWasAttacking = target.TargetWasAttacking,
+                        ForceHeavyStaggerOverride = true,
+                        TargetRenderers = target.TargetRenderers,
+                        ReactionReport = reactionReport,
+                    };
+
+                    OnAttackConfirmedHit?.Invoke(confirmedHit);
+                    OnAttackImpact?.Invoke(confirmedHit.ContactWorldPos, state.AttackDir);
+                    DevLog.Event("Attack", "ConfirmedHit",
+                        $"id={confirmedHit.HitId} clip=DekuSmashPunch target={(target.TargetRoot != null ? target.TargetRoot.name : "none")} " +
+                        $"boss={target.IsBoss} pos=({target.ContactWorldPos.x:F2},{target.ContactWorldPos.y:F2},{target.ContactWorldPos.z:F2})");
+                }
+                else
+                {
+                    // Clean miss: zero hitstop freeze, zero impact VFX, zero boss stagger — retain normal animation & recovery
+                    state.AttackConfirmedHit = false;
+                    rig?.CloakPhysics?.AddCloakGust(0.55f);
+                    OnAttackMissed?.Invoke(state.AttackClip);
+                    DevLog.Event("Attack", "Miss",
+                        $"clip=DekuSmashPunch frame={contactF} pos=({impactWorld.x:F2},{impactWorld.y:F2},{impactWorld.z:F2})");
+                }
             }
 
             state.YawRad = Mathf.Atan2(state.AttackDir.x, state.AttackDir.z);
@@ -2040,7 +2398,7 @@ namespace Niko.Combat
             state.Airborne = true;
             state.AttackWeight = 1f;
 
-            // Real swept floor check on descent: touchdown chains straight into FlipKickRecovery (0.056-deg bone-matched parkour roll!)
+            // Real swept floor check on descent
             float tdNorm = Mathf.Min(0.89f, landNorm);
             Vector3 probeOrigin = dy <= 0f
                 ? new Vector3(rootPos.x, Mathf.Max(before.y, rootPos.y), rootPos.z)
@@ -2059,7 +2417,41 @@ namespace Niko.Combat
                     if (norm < tdNorm && state.VelY < 0f) state.VelY = 0f;
                     state.JumpLift = 0f;
                 }
+            }
+            else
+            {
+                state.JumpLift = 0f;
+            }
 
+            // Confirmed-hit post-impact transition: once the impact follow-through pose (f48..f56) has registered,
+            // transition smoothly into a controlled in-place downward fall (never continuing forward into a roll!).
+            if (punchPostImpactPhase == PunchPostImpactPhase.Hold)
+            {
+                bool nearGroundInHold = hasFloor && rootPos.y <= floorY + 0.10f && norm >= contactNorm + 0.05f;
+                if (nearGroundInHold)
+                {
+                    snapRootY?.Invoke(floorY);
+                    BeginPunchPostImpactLandedRecovery(rig, root, cameraImpulse, dustVfx, floorY);
+                    return true;
+                }
+
+                if (norm >= followThroughNorm)
+                {
+                    punchPostImpactPhase = PunchPostImpactPhase.Falling;
+                    punchPostImpactHoldNorm = norm;
+                    punchPostImpactFallElapsed = 0f;
+                    punchPostImpactHorizSpeed = 0f;
+                    state.AirVel = Vector3.zero;
+                    state.SpeedMeter = 0f;
+                    state.VelY = Mathf.Min(state.VelY, -1.25f);
+                    DevLog.Action("Attack", "SmashPunchFallStart",
+                        $"root=({rootPos.x:F2},{rootPos.y:F2},{rootPos.z:F2}) holdNorm={norm:F2}");
+                }
+                return true;
+            }
+
+            if (hasFloor)
+            {
                 bool touchedGround = norm >= tdNorm &&
                     (NikoGravityPhysics.HasTouchedFloor(before.y, rootPos.y, state.VelY, true, floorY) ||
                      ((moveFlags & CollisionFlags.Below) != 0 && state.VelY <= 0f && rootPos.y <= floorY + 0.08f) ||
@@ -2074,10 +2466,6 @@ namespace Niko.Combat
                     FinishAttackToGround(rig, root, cameraImpulse, dustVfx, liveInput, floorY, alreadyLandedVfx: false);
                     return false;
                 }
-            }
-            else
-            {
-                state.JumpLift = 0f;
             }
 
             // Hold clean f79 dive-brace pose briefly (up to 0.28s) if nearing ground so higher leaps still shoulder-roll seamlessly!
@@ -2100,6 +2488,231 @@ namespace Niko.Combat
 
             FinishAttackToAirborne(rig, rootPos);
             return false;
+        }
+
+        private bool StepPunchPostImpactFall(
+            NikoRigController rig,
+            Transform root,
+            CameraImpulseFeedback cameraImpulse,
+            NikoFootDustVfx dustVfx,
+            float dt,
+            Vector3 liveInput,
+            FloorProbeFn probeFloor,
+            Func<Vector3, CollisionFlags> moveRoot,
+            Action<float> snapRootY,
+            out float sampledFloorY)
+        {
+            sampledFloorY = root != null ? root.position.y : 0f;
+            punchPostImpactFallElapsed += dt;
+
+            // Keep Niko anchored horizontally right around the impact area while falling cleanly downward
+            punchPostImpactHorizSpeed *= Mathf.Exp(-16f * dt);
+            float baseFallG = cfg != null ? cfg.fallGravity : 28f;
+            float termVel = cfg != null ? cfg.terminalVel : -18f;
+            float dy = NikoGravityPhysics.IntegrateVertical(state.VelY, baseFallG * 0.92f, termVel, dt, out float nextVy);
+            state.VelY = nextVy;
+            state.AirVel = state.AttackDir * punchPostImpactHorizSpeed;
+
+            Vector3 before = root != null ? root.position : Vector3.zero;
+            Vector3 motion = new(state.AirVel.x * dt, dy, state.AirVel.z * dt);
+            CollisionFlags moveFlags = moveRoot != null ? moveRoot(motion) : CollisionFlags.None;
+            Vector3 rootPos = root != null ? root.position : (before + motion);
+
+            state.YawRad = Mathf.Atan2(state.AttackDir.x, state.AttackDir.z);
+            state.MoveDir = state.AttackDir;
+            state.SpeedMeter = punchPostImpactHorizSpeed;
+            state.Airborne = true;
+            state.AttackWeight = 1f;
+
+            Vector3 probeOrigin = new(rootPos.x, Mathf.Max(before.y, rootPos.y), rootPos.z);
+            float floorY = rootPos.y - 25f;
+            bool hasFloor = probeFloor != null && probeFloor(probeOrigin, out floorY);
+            if (hasFloor)
+            {
+                sampledFloorY = floorY;
+                state.JumpLift = Mathf.Max(0f, rootPos.y - floorY);
+
+                bool touchedGround =
+                    NikoGravityPhysics.HasTouchedFloor(before.y, rootPos.y, state.VelY, true, floorY) ||
+                    ((moveFlags & CollisionFlags.Below) != 0 && state.VelY <= 0f && rootPos.y <= floorY + 0.08f) ||
+                    rootPos.y <= floorY + 0.06f;
+
+                if (touchedGround)
+                {
+                    snapRootY?.Invoke(floorY);
+                    BeginPunchPostImpactLandedRecovery(rig, root, cameraImpulse, dustVfx, floorY);
+                    return true;
+                }
+            }
+            else
+            {
+                state.JumpLift = 0f;
+            }
+
+            if (punchPostImpactFallElapsed >= DekuPostImpactMaxFallSec)
+            {
+                FinishAttackToAirborne(rig, rootPos);
+                return false;
+            }
+
+            return true;
+        }
+
+        private void BeginPunchPostImpactLandedRecovery(
+            NikoRigController rig,
+            Transform root,
+            CameraImpulseFeedback cameraImpulse,
+            NikoFootDustVfx dustVfx,
+            float floorY)
+        {
+            float impactVy = Mathf.Abs(state.VelY);
+            float cushionAmp = Mathf.Clamp(impactVy / 10.5f, 0.72f, 1.28f);
+
+            punchPostImpactPhase = PunchPostImpactPhase.LandedRecovery;
+            punchPostImpactHorizSpeed = 0f;
+            punchPostImpactLandTimer = 0f;
+            punchPostImpactLandClip = library != null && library.GetClip(NikoClipId.HardLand) != null
+                ? NikoClipId.HardLand
+                : (library != null && library.GetClip(NikoClipId.MediumLand) != null
+                    ? NikoClipId.MediumLand
+                    : NikoClipId.Idle);
+            float rawClipDur = library != null
+                ? library.GetDuration(punchPostImpactLandClip, DekuPostImpactLandDurSec)
+                : DekuPostImpactLandDurSec;
+            float animScale = cfg != null ? Mathf.Clamp(cfg.hardLandAnimScale, 0.85f, 1.35f) : 1.05f;
+            punchPostImpactLandDur = Mathf.Clamp(rawClipDur / animScale, 0.55f, 1.25f);
+
+            state.Airborne = false;
+            state.Falling = false;
+            state.VelY = 0f;
+            state.AirVel = Vector3.zero;
+            state.SpeedMeter = 0f;
+            state.JumpLift = 0f;
+            state.AttackWeight = 1f;
+
+            cameraImpulse?.AddVerticalImpact(0.068f * cushionAmp);
+            rig?.CloakPhysics?.AddCloakGust(0.62f * cushionAmp);
+            if (dustVfx != null && root != null)
+            {
+                Vector3 landPos = new(root.position.x, floorY, root.position.z);
+                dustVfx.SpawnBurst(landPos, NikoDustBurstKind.Land, state.AttackDir, Mathf.Clamp(1.05f * cushionAmp, 0.85f, 1.40f));
+            }
+
+            if (poseInertia != null && rig != null)
+            {
+                poseInertia.CaptureLive(rig);
+                poseInertia.Play("medland-in", 0.095f);
+            }
+
+            DevLog.Action("Attack", "SmashPunchCollapseLand",
+                $"clip={punchPostImpactLandClip} dur={punchPostImpactLandDur:F2}s pos={(root != null ? root.position : Vector3.zero)}");
+        }
+
+        private bool StepPunchPostImpactLandedRecovery(
+            NikoRigController rig,
+            Transform root,
+            CameraImpulseFeedback cameraImpulse,
+            NikoFootDustVfx dustVfx,
+            float dt,
+            Vector3 liveInput,
+            FloorProbeFn probeFloor,
+            Action<float> snapRootY,
+            out float sampledFloorY)
+        {
+            sampledFloorY = root != null ? root.position.y : 0f;
+            punchPostImpactLandTimer += dt;
+            float norm = punchPostImpactLandDur > 1e-4f
+                ? Mathf.Clamp01(punchPostImpactLandTimer / punchPostImpactLandDur)
+                : 1f;
+
+            Vector3 pos = root != null ? root.position : Vector3.zero;
+            float floorY = pos.y;
+            if (probeFloor != null && probeFloor(pos, out float probedY))
+            {
+                floorY = probedY;
+                sampledFloorY = probedY;
+                snapRootY?.Invoke(probedY);
+            }
+
+            state.YawRad = Mathf.Atan2(state.AttackDir.x, state.AttackDir.z);
+            state.MoveDir = state.AttackDir;
+            state.SpeedMeter = 0f;
+            state.Walk = 0f;
+            state.Pace = 0f;
+            state.Airborne = false;
+            state.JumpLift = 0f;
+            state.AttackWeight = 1f;
+
+            bool allowMoveExit = norm >= DekuPostImpactLandCancelNorm && liveInput.sqrMagnitude > 0.04f;
+            if (norm < 1f && !allowMoveExit)
+            {
+                return true;
+            }
+
+            FinishAttackToGround(rig, root, cameraImpulse, dustVfx, liveInput, floorY, alreadyLandedVfx: true);
+            return false;
+        }
+
+        private void ApplyPunchPostImpactFallOverlay(NikoRigController rig, Transform root)
+        {
+            Transform refRoot = root;
+            if (refRoot == null && rig.TryGetBone("Hips", out Transform hipsT) && hipsT != null)
+            {
+                refRoot = hipsT.root;
+            }
+            Vector3 faceRight = refRoot != null ? refRoot.right : Vector3.Cross(Vector3.up, state.AttackDir).normalized;
+            if (faceRight.sqrMagnitude < 1e-4f) faceRight = Vector3.right;
+            Vector3 faceForward = refRoot != null ? refRoot.forward : state.AttackDir;
+            if (faceForward.sqrMagnitude < 1e-4f) faceForward = Vector3.forward;
+            Vector3 worldUp = Vector3.up;
+
+            // Smooth aftermath progression: spent punch recoil easing into balanced downward brace
+            float blendIn = Smooth01(punchPostImpactFallElapsed / 0.16f);
+            float settleT = Smooth01((punchPostImpactFallElapsed - 0.14f) / 0.30f);
+            float spentFade = 1f - settleT * 0.45f;
+
+            // Torso eases back out of the forward lunge with residual right-shoulder follow-through twist
+            float torsoPitchRad = Mathf.Lerp(-0.18f, 0.10f, settleT) * blendIn;
+            float torsoTwistRad = 0.24f * blendIn * spentFade;
+            RotateBoneWorld(rig, "Hips", faceRight, torsoPitchRad * 0.25f);
+            RotateBoneWorld(rig, "Spine", faceRight, torsoPitchRad * 0.35f);
+            RotateBoneWorld(rig, "Spine1", faceRight, torsoPitchRad * 0.40f);
+            RotateBoneWorld(rig, "Spine2", worldUp, torsoTwistRad);
+            RotateBoneWorld(rig, "Neck", faceRight, 0.10f * blendIn);
+            RotateBoneWorld(rig, "Head", faceRight, 0.14f * blendIn);
+
+            // Spent punching right arm relaxes heavy & downward while left arm opens slightly for balance
+            RotateBoneWorld(rig, "RightShoulder", faceForward, -0.10f * blendIn);
+            RotateBoneWorld(rig, "RightArm", faceRight, 0.32f * blendIn * spentFade);
+            RotateBoneWorld(rig, "RightArm", faceForward, -0.22f * blendIn * spentFade);
+            RotateBoneWorld(rig, "RightForeArm", faceRight, 0.18f * blendIn * spentFade);
+            RotateBoneWorld(rig, "LeftArm", faceForward, 0.20f * blendIn);
+            RotateBoneWorld(rig, "LeftArm", faceRight, 0.14f * blendIn);
+
+            // Legs drop intentionally beneath hips with athletic landing readiness
+            float legBrace = 0.16f * blendIn;
+            RotateBoneWorld(rig, "LeftUpLeg", faceRight, -legBrace);
+            RotateBoneWorld(rig, "RightUpLeg", faceRight, -legBrace * 0.85f);
+            RotateBoneWorld(rig, "LeftLeg", faceRight, legBrace * 1.15f);
+            RotateBoneWorld(rig, "RightLeg", faceRight, legBrace * 1.15f);
+        }
+
+        private static void RotateBoneWorld(NikoRigController rig, string boneName, Vector3 worldAxis, float rad)
+        {
+            if (Mathf.Abs(rad) < 1e-5f) return;
+            if (!rig.TryGetBone(boneName, out Transform bone) || bone == null) return;
+            bone.rotation = Quaternion.AngleAxis(rad * Mathf.Rad2Deg, worldAxis) * bone.rotation;
+        }
+
+        private void ResetPunchPostImpactState()
+        {
+            punchPostImpactPhase = PunchPostImpactPhase.None;
+            punchPostImpactHoldNorm = 0f;
+            punchPostImpactFallElapsed = 0f;
+            punchPostImpactHorizSpeed = 0f;
+            punchPostImpactLandTimer = 0f;
+            punchPostImpactLandDur = DekuPostImpactLandDurSec;
+            punchPostImpactLandClip = NikoClipId.HardLand;
         }
 
         private static float EvaluateDekuHorizSpeed(float norm, float launchSpd, float takeoffNorm, float contactNorm, float landNorm)
@@ -2426,7 +3039,7 @@ namespace Niko.Combat
             return SimulateAirTrajectoryToNorm(takeoffPos, dir, ComboTornadoLaunchUpVy, launchSpd, dur, takeoffNorm, contactNorm, contactNorm);
         }
 
-        private Vector3 SimulateDekuSmashTrajectory(Vector3 startPos, Vector3 dir, float launchSpd, float dur, float takeoffNorm, float contactNorm)
+        private Vector3 SimulateDekuSmashTrajectory(Vector3 startPos, Vector3 dir, float launchSpd, float dur, float takeoffNorm, float contactNorm, float launchUpVy = DekuLaunchUpVy)
         {
             float groundFwd = HasActiveDekuSmashRoot()
                 ? Mathf.Max(0f, SampleDekuSmashRootForwardMeters(takeoffNorm) - SampleDekuSmashRootForwardMeters(0f))
@@ -2443,7 +3056,7 @@ namespace Niko.Combat
                 ? Mathf.Clamp01(library.dekuSmashPunchLandFrame / (float)library.dekuSmashPunchLastFrame)
                 : 74f / 83f;
 
-            float vy = DekuLaunchUpVy;
+            float vy = launchUpVy;
             for (int i = 0; i < steps; i++)
             {
                 float norm = takeoffNorm + ((i + 0.5f) / steps) * spanNorm;
@@ -2589,6 +3202,11 @@ namespace Niko.Combat
             state.AttackWeight = 0f;
             state.AttackHitstopT = 0f;
             state.AttackAirUsed = false;
+            state.AttackConfirmedHit = false;
+            punchLockTarget = null;
+            punchContactBraked = false;
+            punchLaunchUpVy = DekuLaunchUpVy;
+            ResetPunchPostImpactState();
             state.Airborne = false;
             state.Falling = false;
             state.VelY = 0f;
@@ -2689,6 +3307,11 @@ namespace Niko.Combat
             state.AttackTimer = state.AttackDur;
             state.AttackWeight = 0f;
             state.AttackHitstopT = 0f;
+            state.AttackConfirmedHit = false;
+            punchLockTarget = null;
+            punchContactBraked = false;
+            punchLaunchUpVy = DekuLaunchUpVy;
+            ResetPunchPostImpactState();
 
             // Seamless airborne handoff into FallRun (AttackAirUsed stays true until touching ground!)
             state.Falling = true;

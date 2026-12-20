@@ -19,6 +19,7 @@ namespace Stylized.Vfx
         private static readonly int LegacyColorId = Shader.PropertyToID("_Color");
         private static readonly int SmearVecWSId = Shader.PropertyToID("_SmearVecWS");
         private static readonly int SmearPerpWSId = Shader.PropertyToID("_SmearPerpWS");
+        private static readonly int CameraViewDirWSId = Shader.PropertyToID("_CameraViewDirWS");
         private static readonly int StreakDensityId = Shader.PropertyToID("_StreakDensity");
         private static readonly int ThinnessId = Shader.PropertyToID("_Thinness");
         private static readonly int LengthVariationId = Shader.PropertyToID("_LengthVariation");
@@ -27,6 +28,12 @@ namespace Stylized.Vfx
         private static readonly int TipBrightenId = Shader.PropertyToID("_TipBrighten");
         private static readonly int AlphaId = Shader.PropertyToID("_Alpha");
         private static readonly int SeedId = Shader.PropertyToID("_Seed");
+        private static readonly int CameraEdgeModeId = Shader.PropertyToID("_CameraEdgeMode");
+        private static readonly int EdgeRimPowerId = Shader.PropertyToID("_EdgeRimPower");
+        private static readonly int SketchInkMixId = Shader.PropertyToID("_SketchInkMix");
+        private static readonly int SketchInkColorId = Shader.PropertyToID("_SketchInkColor");
+        private static readonly int AccentRimColorId = Shader.PropertyToID("_AccentRimColor");
+        private static readonly int AccentRimMixId = Shader.PropertyToID("_AccentRimMix");
 
         private const int MaxBakedMeshes = 40;
 
@@ -180,8 +187,13 @@ namespace Stylized.Vfx
             }
             screenPerp.Normalize();
 
+            Vector3 viewDirWS = -activeCamera.transform.forward;
+            if (viewDirWS.sqrMagnitude <= 1e-5f) viewDirWS = Vector3.back;
+            viewDirWS.Normalize();
+
             mpb.SetVector(SmearVecWSId, new Vector4(smearVecWS.x, smearVecWS.y, smearVecWS.z, 0f));
             mpb.SetVector(SmearPerpWSId, new Vector4(screenPerp.x, screenPerp.y, screenPerp.z, 0f));
+            mpb.SetVector(CameraViewDirWSId, new Vector4(viewDirWS.x, viewDirWS.y, viewDirWS.z, 0f));
             mpb.SetFloat(StreakDensityId, settings.streakDensity);
             mpb.SetFloat(ThinnessId, settings.thinness);
             mpb.SetFloat(LengthVariationId, settings.lengthVariation);
@@ -190,6 +202,12 @@ namespace Stylized.Vfx
             mpb.SetFloat(TipBrightenId, settings.tipBrighten);
             mpb.SetFloat(AlphaId, Mathf.Clamp01(settings.peakOpacity * alphaEnv));
             mpb.SetFloat(SeedId, seed);
+            mpb.SetFloat(CameraEdgeModeId, Mathf.Clamp01(settings.cameraEdgeSketchMode));
+            mpb.SetFloat(EdgeRimPowerId, Mathf.Clamp(settings.edgeRimPower, 0.5f, 4.0f));
+            mpb.SetFloat(SketchInkMixId, Mathf.Clamp01(settings.sketchInkMix));
+            mpb.SetColor(SketchInkColorId, settings.sketchInkColor);
+            mpb.SetColor(AccentRimColorId, settings.accentRimColor);
+            mpb.SetFloat(AccentRimMixId, Mathf.Clamp01(settings.accentRimMix));
 
             float boundsExpand = smearVecWS.magnitude * 2.2f + 0.5f;
 

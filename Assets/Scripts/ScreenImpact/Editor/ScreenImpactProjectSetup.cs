@@ -1,6 +1,11 @@
 using System.IO;
+using Niko.Character;
+using Niko.Locomotion;
+using Stylized.Vfx;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.Rendering.Universal;
 
 [InitializeOnLoad]
@@ -15,6 +20,7 @@ public static class ScreenImpactProjectSetup
         "Assets/Scripts/ScreenImpact/Resources/ScreenImpact/ScreenImpactSilhouette.mat";
     private const string HitPresetPath = "Assets/Scripts/ScreenImpact/Presets/HitImpact_BWFlash.asset";
     private const string VefectsPresetPath = "Assets/Scripts/ScreenImpact/Presets/HitImpact_VefectsFrame.asset";
+    private const string AnimePunchPresetPath = "Assets/Scripts/ScreenImpact/Presets/HitImpact_AnimePunch.asset";
     private const string PcRendererPath = "Assets/Settings/PC_Renderer.asset";
     private const string MobileRendererPath = "Assets/Settings/Mobile_Renderer.asset";
 
@@ -39,6 +45,8 @@ public static class ScreenImpactProjectSetup
 
         if (AssetDatabase.LoadAssetAtPath<ScreenImpactPreset>(HitPresetPath) == null)
             EnsureHitPreset(forceDefaults: true);
+        if (AssetDatabase.LoadAssetAtPath<ScreenImpactPreset>(AnimePunchPresetPath) == null)
+            EnsureAnimePunchPreset(forceDefaults: true);
     }
 
     [MenuItem("Tools/Screen Impact/Apply Setup")]
@@ -55,10 +63,94 @@ public static class ScreenImpactProjectSetup
         EnsureRendererFeature(PcRendererPath, material, silhouette);
         EnsureRendererFeature(MobileRendererPath, material, silhouette);
         EnsureHitPreset(forceDefaults: true);
+        EnsureAnimePunchPreset(forceDefaults: false);
 
         AssetDatabase.SaveAssets();
         AssetDatabase.Refresh();
-        Debug.Log("Screen Impact: setup applied (renderer features + HitImpact_BWFlash preset).");
+        Debug.Log("Screen Impact: setup applied (renderer features + HitImpact_BWFlash + HitImpact_AnimePunch presets).");
+    }
+
+    [MenuItem("Tools/Screen Impact/Create Anime Punch Impact Preset")]
+    public static ScreenImpactPreset CreateAnimePunchPresetMenu()
+    {
+        EnsureFolders();
+        ScreenImpactPreset preset = EnsureAnimePunchPreset(forceDefaults: true);
+        AssetDatabase.SaveAssets();
+        Selection.activeObject = preset;
+        EditorGUIUtility.PingObject(preset);
+        Debug.Log("Screen Impact: HitImpact_AnimePunch preset created/reset with 5-beat reference palette.");
+        return preset;
+    }
+
+    [MenuItem("Tools/Screen Impact/Wire Anime Punch Impact In Active Scene")]
+    public static void WireAnimePunchInActiveScene()
+    {
+        EnsureFolders();
+        Shader shader = AssetDatabase.LoadAssetAtPath<Shader>(ShaderPath);
+        if (shader != null)
+        {
+            Material mat = EnsureMaterial(shader);
+            Material sil = EnsureSilhouetteMaterial();
+            EnsureRendererFeature(PcRendererPath, mat, sil);
+            EnsureRendererFeature(MobileRendererPath, mat, sil);
+        }
+
+        ScreenImpactPreset preset = EnsureAnimePunchPreset(forceDefaults: false);
+        NikoLocomotionController loco = Object.FindAnyObjectByType<NikoLocomotionController>();
+        if (loco == null)
+        {
+            Debug.LogWarning("Screen Impact: no NikoLocomotionController found in the active scene.");
+            return;
+        }
+
+        ScreenImpactDirector director = Object.FindAnyObjectByType<ScreenImpactDirector>();
+        if (director == null)
+        {
+            director = Undo.AddComponent<ScreenImpactDirector>(loco.gameObject);
+        }
+
+        Camera mainCam = GameCameraController.Active != null && GameCameraController.Active.DrivenCamera != null
+            ? GameCameraController.Active.DrivenCamera
+            : Camera.main;
+        if (mainCam != null)
+        {
+            SerializedObject dirSo = new SerializedObject(director);
+            dirSo.FindProperty("impactCamera").objectReferenceValue = mainCam;
+            dirSo.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(director);
+        }
+
+        NikoPunchImpactVfxDriver driver = loco.GetComponent<NikoPunchImpactVfxDriver>()
+            ?? loco.GetComponentInChildren<NikoPunchImpactVfxDriver>(true);
+        if (driver == null)
+        {
+            driver = Undo.AddComponent<NikoPunchImpactVfxDriver>(loco.gameObject);
+        }
+
+        NikoRigController rig = loco.GetComponent<NikoRigController>()
+            ?? loco.GetComponentInChildren<NikoRigController>(true);
+        SerializedObject drvSo = new SerializedObject(driver);
+        drvSo.FindProperty("animePunchPreset").objectReferenceValue = preset;
+        drvSo.FindProperty("screenImpactDirector").objectReferenceValue = director;
+        drvSo.FindProperty("locomotion").objectReferenceValue = loco;
+        drvSo.FindProperty("rigController").objectReferenceValue = rig;
+        drvSo.FindProperty("enablePunchImpactVfx").boolValue = true;
+        drvSo.FindProperty("enableReleasePressureVfx").boolValue = true;
+        drvSo.ApplyModifiedPropertiesWithoutUndo();
+        EditorUtility.SetDirty(driver);
+
+        SerializedObject locoSo = new SerializedObject(loco);
+        locoSo.FindProperty("punchImpactVfx").objectReferenceValue = driver;
+        locoSo.FindProperty("testAttackKey").intValue = (int)Key.U;
+        locoSo.FindProperty("testPunchKey").intValue = (int)Key.J;
+        locoSo.FindProperty("testLmbAnimeImpactPunch").boolValue = true;
+        locoSo.ApplyModifiedPropertiesWithoutUndo();
+        EditorUtility.SetDirty(loco);
+
+        EditorSceneManager.MarkSceneDirty(loco.gameObject.scene);
+        AssetDatabase.SaveAssets();
+        Selection.activeObject = driver;
+        Debug.Log($"Screen Impact: wired explicit ScreenImpactDirector + NikoPunchImpactVfxDriver on '{loco.name}' (LMB=Anime Impact Punch, J=Plain Punch, U=Tornado Kick).");
     }
 
     [MenuItem("Tools/Screen Impact/Create HitImpact_BWFlash Preset")]
@@ -246,6 +338,51 @@ public static class ScreenImpactProjectSetup
         return preset;
     }
 
+    private static ScreenImpactPreset EnsureAnimePunchPreset(bool forceDefaults)
+    {
+        ScreenImpactPreset preset = AssetDatabase.LoadAssetAtPath<ScreenImpactPreset>(AnimePunchPresetPath);
+        bool created = false;
+        if (preset == null)
+        {
+            preset = ScriptableObject.CreateInstance<ScreenImpactPreset>();
+            preset.name = "HitImpact_AnimePunch";
+            AssetDatabase.CreateAsset(preset, AnimePunchPresetPath);
+            created = true;
+        }
+
+        if (created || forceDefaults)
+        {
+            ScreenImpactTintFlash[] steps = ScreenImpactTintFlash.CreateDefaultProceduralImpactSequence();
+            SerializedObject so = new SerializedObject(preset);
+            so.FindProperty("priority").intValue = 20;
+            SerializedProperty flashes = so.FindProperty("flashes");
+            flashes.arraySize = steps.Length;
+            for (int i = 0; i < steps.Length; i++)
+            {
+                SerializedProperty el = flashes.GetArrayElementAtIndex(i);
+                SetFlash(el, steps[i].tint, steps[i].duration, steps[i].strength, screenDistort: false);
+                el.FindPropertyRelative("animeStage").intValue = (int)steps[i].animeStage;
+                el.FindPropertyRelative("animeInkColor").colorValue = steps[i].animeInkColor;
+                el.FindPropertyRelative("animePaperColor").colorValue = steps[i].animePaperColor;
+                el.FindPropertyRelative("animeAccentColor").colorValue = steps[i].animeAccentColor;
+                el.FindPropertyRelative("animeRimColorA").colorValue = steps[i].animeRimColorA;
+                el.FindPropertyRelative("animeRimColorB").colorValue = steps[i].animeRimColorB;
+                el.FindPropertyRelative("animeSphereRadius").floatValue = steps[i].animeSphereRadius;
+                el.FindPropertyRelative("animeSpikeIntensity").floatValue = steps[i].animeSpikeIntensity;
+                el.FindPropertyRelative("animeBlurStrength").floatValue = steps[i].animeBlurStrength;
+                el.FindPropertyRelative("animeSubjectSilhouetteOnly").boolValue = steps[i].animeSubjectSilhouetteOnly;
+                el.FindPropertyRelative("animeProceduralStyle").intValue = (int)steps[i].animeProceduralStyle;
+                el.FindPropertyRelative("animeTargetEmphasis").floatValue = steps[i].animeTargetEmphasis;
+                el.FindPropertyRelative("animeDistortionStrength").floatValue = steps[i].animeDistortionStrength;
+                el.FindPropertyRelative("animeVariationAmount").floatValue = steps[i].animeVariationAmount;
+            }
+            so.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(preset);
+        }
+
+        return preset;
+    }
+
     private static void SetFlash(
         SerializedProperty element,
         Color tint,
@@ -293,6 +430,16 @@ public static class ScreenImpactProjectSetup
             ScreenImpactTintFlash.DefaultLutCorePanCurve;
         element.FindPropertyRelative("lutCoreSizeCurve").animationCurveValue =
             ScreenImpactTintFlash.DefaultLutCoreSizeCurve;
+        element.FindPropertyRelative("animeStage").enumValueIndex = (int)ScreenImpactAnimeStage.Off;
+        element.FindPropertyRelative("animeInkColor").colorValue = ScreenImpactTintFlash.DefaultAnimeInk;
+        element.FindPropertyRelative("animePaperColor").colorValue = ScreenImpactTintFlash.DefaultAnimePaper;
+        element.FindPropertyRelative("animeAccentColor").colorValue = ScreenImpactTintFlash.DefaultAnimeAcidYellow;
+        element.FindPropertyRelative("animeRimColorA").colorValue = ScreenImpactTintFlash.DefaultAnimePinkMagenta;
+        element.FindPropertyRelative("animeRimColorB").colorValue = ScreenImpactTintFlash.DefaultAnimeCrimson;
+        element.FindPropertyRelative("animeSphereRadius").floatValue = 0.25f;
+        element.FindPropertyRelative("animeSpikeIntensity").floatValue = 0.65f;
+        element.FindPropertyRelative("animeBlurStrength").floatValue = 0.02f;
+        element.FindPropertyRelative("animeSubjectSilhouetteOnly").boolValue = true;
     }
 
     private static void EnsureRendererFeature(string rendererPath, Material material, Material silhouetteMaterial)

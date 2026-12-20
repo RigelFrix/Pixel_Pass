@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Niko.Character;
+using Niko.Combat;
 using Niko.Locomotion;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -24,7 +25,7 @@ namespace Niko.DevGym
     /// </summary>
     [DisallowMultipleComponent]
     [AddComponentMenu("Niko/Dev Gym/Test Missile Drone")]
-    public sealed class TestMissileDrone : MonoBehaviour, ICameraCombatActor, IDodgeableThreat, ICounterableProjectileThreat
+    public sealed class TestMissileDrone : MonoBehaviour, ICameraCombatActor, IDodgeableThreat, ICounterableProjectileThreat, ICombatImpactReceiver
     {
         private sealed class TrackedMissile
         {
@@ -132,6 +133,11 @@ namespace Niko.DevGym
         private float recoilOffset;
         private float currentAnticipationOffset;
         private Vector3 lockedAimPoint;
+        private SecondOrderSpring3 knockbackOffsetSpring;
+        private SecondOrderSpring3 knockbackTiltSpring;
+        private bool knockbackSpringsInit;
+        private float impactRecoilIntensity01;
+        private Quaternion lastAppliedKnockTilt = Quaternion.identity;
 
         /// <summary>Optional predicate forwarded to every hurled cube cluster for dodge i-frame integration.</summary>
         public Func<TestCubeMissile, bool> CanMissileHitPlayerPredicate { get; set; }
@@ -158,6 +164,8 @@ namespace Niko.DevGym
         public int PlayerHits => playerHits;
         public int PlayerNearMisses => playerNearMisses;
         public float EngageRange => engageRange;
+        public Vector3 CurrentImpactVelocity => knockbackSpringsInit ? knockbackOffsetSpring.Velocity : Vector3.zero;
+        public float CurrentRecoilIntensity01 => impactRecoilIntensity01;
 
         public bool TryGetCameraCombatSnapshot(Vector3 playerPos, out CameraCombatActorSnapshot snapshot)
         {
@@ -219,6 +227,7 @@ namespace Niko.DevGym
             anchorPosition = transform.position;
             eyeMpb = new MaterialPropertyBlock();
             cooldownTimer = Mathf.Min(0.65f, fireInterval * 0.45f);
+            EnsureKnockbackSprings();
             EnsureTelegraphVisualsHidden();
         }
 
@@ -735,21 +744,88 @@ namespace Niko.DevGym
             pivot.rotation = Quaternion.RotateTowards(pivot.rotation, targetRot, turnSpeedDeg * dt);
         }
 
-        private void UpdateHoverVisuals(float dt)
+        public CombatImpactReactionReport ReceiveCombatImpact(in CombatImpactHit hit)
         {
+            EnsureKnockbackSprings();
             if (anchorPosition.sqrMagnitude <= 1e-6f && transform.position.sqrMagnitude > 1e-6f)
             {
                 anchorPosition = transform.position;
             }
 
+            const float resistance = 0.22f;
+            Vector3 pushDir = hit.ImpactDirection.sqrMagnitude > 1e-4f ? hit.ImpactDirection.normalized : -transform.forward;
+            float impulse = Mathf.Clamp(hit.ImpulseStrength > 0.01f ? hit.ImpulseStrength : 1f, 0.45f, 1.65f);
+            float scaleFactor = (1f - resistance) * impulse;
+
+            Vector3 knockVel = pushDir * (9.2f * scaleFactor);
+            knockbackOffsetSpring.AddVelocityImpulse(knockVel);
+
+            Transform pivot = chassisPivot != null ? chassisPivot : transform;
+            Vector3 localForce = pivot.InverseTransformDirection(pushDir);
+            knockbackTiltSpring.AddVelocityImpulse(new Vector3(localForce.z, 0f, -localForce.x) * (24f * 13f * scaleFactor));
+
+            recoilOffset = Mathf.Max(recoilOffset, recoilDistance * 1.35f);
+            cooldownTimer = Mathf.Max(cooldownTimer, 0.55f);
+            float recoilW = Mathf.Clamp01(0.84f * scaleFactor + 0.16f);
+            impactRecoilIntensity01 = Mathf.Max(impactRecoilIntensity01, recoilW);
+
+            DevLog.Action("TestDrone", "ImpactRecoil", $"pushSpd={knockVel.magnitude:F2} recoilW={recoilW:F2}");
+
+            return new CombatImpactReactionReport
+            {
+                Accepted = true,
+                AppliedPushbackSpeed = knockVel.magnitude,
+                RecoilWeight01 = recoilW,
+                Resistance01 = resistance,
+                TargetVelocityAfterHit = knockbackOffsetSpring.Velocity
+            };
+        }
+
+        private void EnsureKnockbackSprings()
+        {
+            if (knockbackSpringsInit) return;
+            knockbackOffsetSpring.Configure(1.45f, 0.62f, 0.4f);
+            knockbackTiltSpring.Configure(2.9f, 0.42f, 0.9f);
+            knockbackOffsetSpring.Reset(Vector3.zero);
+            knockbackTiltSpring.Reset(Vector3.zero);
+            knockbackSpringsInit = true;
+        }
+
+        private void UpdateHoverVisuals(float dt)
+        {
+            EnsureKnockbackSprings();
+            if (anchorPosition.sqrMagnitude <= 1e-6f && transform.position.sqrMagnitude > 1e-6f)
+            {
+                anchorPosition = transform.position;
+            }
+
+            Vector3 knockOffset = Vector3.zero;
+            Vector3 knockTilt = Vector3.zero;
+            if (!knockbackOffsetSpring.IsSettled)
+            {
+                knockOffset = Vector3.ClampMagnitude(knockbackOffsetSpring.Step(dt, Vector3.zero), 2.8f);
+            }
+            if (!knockbackTiltSpring.IsSettled)
+            {
+                knockTilt = Vector3.ClampMagnitude(knockbackTiltSpring.Step(dt, Vector3.zero), 28f);
+            }
+            impactRecoilIntensity01 = Mathf.Clamp01(Mathf.Max(knockTilt.magnitude / 22f, knockOffset.magnitude / 1.6f));
+
             float bobY = Mathf.Sin(hoverTime * hoverFrequency) * hoverAmplitude;
             Transform pivot = chassisPivot != null ? chassisPivot : transform;
             float backShift = recoilOffset + currentAnticipationOffset;
-            Vector3 shiftWorld = -pivot.forward * backShift;
+            Vector3 shiftWorld = -pivot.forward * backShift + knockOffset;
 
             if (chassisPivot != null && chassisPivot != transform)
             {
                 chassisPivot.localPosition = new Vector3(0f, bobY, 0f) + transform.InverseTransformVector(shiftWorld);
+                // Strip previous frame's additive tilt before applying fresh spring tilt so Standby never accumulates drift
+                chassisPivot.localRotation = chassisPivot.localRotation * Quaternion.Inverse(lastAppliedKnockTilt);
+                Quaternion nextTilt = knockTilt.sqrMagnitude > 1e-4f
+                    ? Quaternion.Euler(knockTilt.x, 0f, knockTilt.z)
+                    : Quaternion.identity;
+                chassisPivot.localRotation = chassisPivot.localRotation * nextTilt;
+                lastAppliedKnockTilt = nextTilt;
             }
             else
             {

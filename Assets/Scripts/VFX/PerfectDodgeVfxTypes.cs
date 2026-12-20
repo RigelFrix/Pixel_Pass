@@ -18,6 +18,7 @@ namespace Stylized.Vfx
         public readonly float ExpectedDuration;
         public readonly int AttackId;
         public readonly bool ActivatedDodgeDrive;
+        public readonly bool IsAerial;
 
         public PerfectDodgeEvent(
             Transform characterRoot,
@@ -27,7 +28,8 @@ namespace Stylized.Vfx
             bool isDirectional,
             float expectedDuration,
             int attackId,
-            bool activatedDodgeDrive)
+            bool activatedDodgeDrive,
+            bool isAerial = false)
         {
             CharacterRoot = characterRoot;
             OriginPosition = originPosition;
@@ -37,12 +39,13 @@ namespace Stylized.Vfx
             ExpectedDuration = Mathf.Max(0.05f, expectedDuration);
             AttackId = attackId;
             ActivatedDodgeDrive = activatedDodgeDrive;
+            IsAerial = isAerial;
         }
     }
 
     /// <summary>
     /// Lightweight contract for modular Perfect Dodge VFX layers coordinated by
-    /// <see cref="PerfectDodgeVfxDirector"/>. New effects (afterimage variants, shockwaves,
+    /// <see cref="PerfectDodgeVfxDirector"/>. New effects (afterimage variants,
     /// sparks, camera/post accents) implement this interface without touching dodge controllers.
     /// </summary>
     public interface IPerfectDodgeVfxModule

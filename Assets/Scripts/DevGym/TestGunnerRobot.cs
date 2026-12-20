@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Niko.Character;
+using Niko.Combat;
 using Niko.Locomotion;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -24,7 +25,7 @@ namespace Niko.DevGym
     /// </summary>
     [DisallowMultipleComponent]
     [AddComponentMenu("Niko/Dev Gym/Test Gunner Robot")]
-    public sealed class TestGunnerRobot : MonoBehaviour, IDodgeableThreat, ICounterableProjectileThreat, ICameraCombatActor
+    public sealed class TestGunnerRobot : MonoBehaviour, IDodgeableThreat, ICounterableProjectileThreat, ICameraCombatActor, ICombatImpactReceiver
     {
         private sealed class TrackedBullet
         {
@@ -131,6 +132,10 @@ namespace Niko.DevGym
         private float recoilOffset;
         private float muzzleFlashTimer;
         private int nextAttackId = 1000;
+        private Vector3 impactPushVelocity;
+        private float impactRecoilIntensity01;
+        private SecondOrderSpring3 impactTiltSpring;
+        private bool impactSpringInit;
 
         public TestGunnerState CurrentState => currentState;
         public bool FiringEnabled
@@ -149,12 +154,17 @@ namespace Niko.DevGym
         public int CounterHitsTaken => counterHitsTaken;
         public float BulletSpeed => bulletSpeed;
         public float BulletCubeSize => bulletCubeSize;
+        public Vector3 CurrentImpactVelocity => impactPushVelocity;
+        public float CurrentRecoilIntensity01 => impactRecoilIntensity01;
 
         private void Awake()
         {
             glowMpb = new MaterialPropertyBlock();
             if (gunBarrelSlide != null) barrelRestLocalPos = gunBarrelSlide.localPosition;
             cooldownTimer = Mathf.Min(0.75f, fireInterval * 0.5f);
+            impactTiltSpring.Configure(3.5f, 0.48f, 0.9f);
+            impactTiltSpring.Reset(Vector3.zero);
+            impactSpringInit = true;
             HideTelegraphs();
         }
 
@@ -637,8 +647,61 @@ namespace Niko.DevGym
             }
         }
 
+        public CombatImpactReactionReport ReceiveCombatImpact(in CombatImpactHit hit)
+        {
+            if (!impactSpringInit)
+            {
+                impactTiltSpring.Configure(3.5f, 0.48f, 0.9f);
+                impactTiltSpring.Reset(Vector3.zero);
+                impactSpringInit = true;
+            }
+
+            const float resistance = 0.35f;
+            const float pushDecay = 8.0f;
+            Vector3 flatDir = hit.ImpactDirection;
+            flatDir.y = 0f;
+            flatDir = flatDir.sqrMagnitude > 1e-4f ? flatDir.normalized : -transform.forward;
+
+            float impulse = Mathf.Clamp(hit.ImpulseStrength > 0.01f ? hit.ImpulseStrength : 1f, 0.45f, 1.65f);
+            float pushDist = 1.0f * (1f - resistance) * impulse;
+            float pushSpeed = Mathf.Clamp(pushDist * pushDecay, 0f, 10f);
+            impactPushVelocity = flatDir * pushSpeed;
+
+            Vector3 localForce = transform.InverseTransformDirection(flatDir);
+            impactTiltSpring.AddVelocityImpulse(new Vector3(localForce.z, 0f, -localForce.x) * (18f * 14f * impulse));
+            recoilOffset = Mathf.Max(recoilOffset, barrelRecoilDistance * 1.45f);
+            muzzleFlashTimer = Mathf.Max(muzzleFlashTimer, 0.09f);
+            SetGlowColors(Color.white);
+            if (currentState == TestGunnerState.Firing)
+            {
+                burstTimer = Mathf.Max(burstTimer, 0.45f);
+            }
+
+            float recoilW = Mathf.Clamp01(0.78f * impulse);
+            impactRecoilIntensity01 = Mathf.Max(impactRecoilIntensity01, recoilW);
+            DevLog.Action("GunnerRobot", "ImpactRecoil", $"pushSpd={pushSpeed:F2} recoilW={recoilW:F2}");
+
+            return new CombatImpactReactionReport
+            {
+                Accepted = true,
+                AppliedPushbackSpeed = pushSpeed,
+                RecoilWeight01 = recoilW,
+                Resistance01 = resistance,
+                TargetVelocityAfterHit = impactPushVelocity
+            };
+        }
+
         private void UpdateRecoilAndMuzzleFlash(float dt)
         {
+            if (impactPushVelocity.sqrMagnitude > 0.0004f)
+            {
+                Vector3 nextPos = transform.position + impactPushVelocity * dt;
+                nextPos.y = transform.position.y;
+                transform.position = nextPos;
+                impactPushVelocity *= Mathf.Exp(-8.0f * dt);
+                if (impactPushVelocity.sqrMagnitude < 0.0004f) impactPushVelocity = Vector3.zero;
+            }
+
             if (recoilOffset > 0f)
             {
                 recoilOffset = Mathf.MoveTowards(recoilOffset, 0f, dt * barrelRecoilDistance * 4.5f);
@@ -649,10 +712,17 @@ namespace Niko.DevGym
                 gunBarrelSlide.localPosition = barrelRestLocalPos - Vector3.forward * recoilOffset;
             }
 
+            Vector3 tiltDeg = Vector3.zero;
+            if (impactSpringInit && !impactTiltSpring.IsSettled)
+            {
+                tiltDeg = Vector3.ClampMagnitude(impactTiltSpring.Step(dt, Vector3.zero), 24f);
+            }
+            impactRecoilIntensity01 = Mathf.Clamp01(Mathf.Max(tiltDeg.magnitude / 18f, impactPushVelocity.magnitude / 6.5f));
+
             if (upperBodyPivot != null)
             {
                 float kickNorm = recoilOffset / Mathf.Max(0.05f, barrelRecoilDistance);
-                upperBodyPivot.localRotation = Quaternion.Euler(-kickNorm * (bodyRecoilPitchDeg * 0.55f), 0f, 0f);
+                upperBodyPivot.localRotation = Quaternion.Euler(-kickNorm * (bodyRecoilPitchDeg * 0.55f) + tiltDeg.x, 0f, tiltDeg.z);
             }
 
             if (muzzleFlashTimer > 0f)

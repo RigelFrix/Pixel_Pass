@@ -33,6 +33,8 @@ namespace Niko.Locomotion
         [SerializeField] private NikoWindTearVfx windTearVfx;
         [SerializeField] private PerfectDodgeVfxDirector perfectDodgeVfx;
         [SerializeField] private NikoSkidFootTrailVfx skidFootTrailVfx;
+        [SerializeField] private NikoPunchImpactVfxDriver punchImpactVfx;
+        [SerializeField] private NikoMangaMotionDeformController mangaMotionDeform;
         [SerializeField] private Transform movementCamera;
 
         [Header("Input & Grounding")]
@@ -52,10 +54,12 @@ namespace Niko.Locomotion
         [SerializeField] private float maxStepUpHeight = 0.50f;
 
         [Header("Attack Mechanic Test (Decoupled Combat Module)")]
-        [Tooltip("Key to trigger the Running Flip-Kick / Grounded Tornado Kick attack mechanic test (separate from core locomotion).")]
-        [SerializeField] private Key testAttackKey = Key.K;
-        [Tooltip("Key to trigger the Deku Smash Leap Punch attack mechanic test (separate from core locomotion).")]
+        [Tooltip("Key to trigger the Running Flip-Kick / Grounded Tornado Kick attack mechanic test (moved temporarily to U).")]
+        [SerializeField] private Key testAttackKey = Key.U;
+        [Tooltip("Key to trigger the plain Deku Smash Leap Punch without the anime impact-frame effect (for side-by-side comparison with LMB).")]
         [SerializeField] private Key testPunchKey = Key.J;
+        [Tooltip("Temporary dev test mode: routes grounded Left Mouse Button (LMB) to DekuSmashPunch armed with the Anime Punch Impact VFX instead of the 3-hit kick combo. Disable to restore the original LMB 3-hit kick combo.")]
+        [SerializeField] private bool testLmbAnimeImpactPunch = true;
         [Tooltip("Key to trigger the 360 Backflip stunt animation test (backflip-360.json).")]
         [SerializeField] private Key testBackflipKey = Key.B;
 
@@ -128,6 +132,14 @@ namespace Niko.Locomotion
         public StylizedSkinnedSmear ArmSmear => armSmear;
         public PerfectDodgeVfxDirector PerfectDodgeVfx => perfectDodgeVfx;
         public NikoSkidFootTrailVfx SkidFootTrailVfx => skidFootTrailVfx;
+        public NikoPunchImpactVfxDriver PunchImpactVfx => punchImpactVfx;
+        public NikoMangaMotionDeformController MangaMotionDeform => mangaMotionDeform;
+        public NikoPerfectCounterController CounterController => counterLoco;
+        public bool TestLmbAnimeImpactPunch
+        {
+            get => testLmbAnimeImpactPunch;
+            set => testLmbAnimeImpactPunch = value;
+        }
         public bool IsReady => initialized && animDriver != null && animDriver.IsReady;
         public bool IsBusyForAim => state != null && state.IsBusyForAim;
         public bool IsGrounded => state != null && !state.Airborne && !state.Falling && !state.JumpAirborne;
@@ -144,6 +156,8 @@ namespace Niko.Locomotion
         /// contact frame of an attack (worldImpactPos, worldKickDir).
         /// </summary>
         public event Action<Vector3, Vector3> OnAttackImpact;
+        public event Action<ConfirmedCombatHit> OnAttackConfirmedHit;
+        public event Action<NikoClipId> OnAttackMissed;
 
         /// <summary>
         /// Fired once per confirmed Perfect Dodge (never ordinary dodges) for decoupled VFX and feedback subscribers.
@@ -234,7 +248,12 @@ namespace Niko.Locomotion
             if (rollLoco != null) rollLoco.PerfectDodgeConfirmed -= HandlePerfectDodgeConfirmed;
             if (dodgeLoco != null) dodgeLoco.PerfectDodgeConfirmed -= HandlePerfectDodgeConfirmed;
             if (counterLoco != null) counterLoco.PerfectCounterConfirmed -= HandlePerfectDodgeConfirmed;
-            if (attackLoco != null) attackLoco.OnAttackImpact -= HandleAttackImpact;
+            if (attackLoco != null)
+            {
+                attackLoco.OnAttackImpact -= HandleAttackImpact;
+                attackLoco.OnAttackConfirmedHit -= HandleAttackConfirmedHit;
+                attackLoco.OnAttackMissed -= HandleAttackMissed;
+            }
             animDriver?.Dispose();
             animDriver = null;
             initialized = false;
@@ -310,6 +329,24 @@ namespace Niko.Locomotion
                 }
             }
 
+            if (punchImpactVfx == null)
+            {
+                punchImpactVfx = GetComponent<NikoPunchImpactVfxDriver>() ?? GetComponentInChildren<NikoPunchImpactVfxDriver>(true);
+            }
+
+            if (mangaMotionDeform == null)
+            {
+                mangaMotionDeform = GetComponent<NikoMangaMotionDeformController>();
+                if (mangaMotionDeform == null)
+                {
+                    mangaMotionDeform = GetComponentInChildren<NikoMangaMotionDeformController>(true);
+                }
+                if (mangaMotionDeform == null)
+                {
+                    mangaMotionDeform = gameObject.AddComponent<NikoMangaMotionDeformController>();
+                }
+            }
+
             if (movementCamera == null && Camera.main != null)
             {
                 movementCamera = Camera.main.transform;
@@ -346,6 +383,8 @@ namespace Niko.Locomotion
             dodgeLoco.PerfectDodgeConfirmed += HandlePerfectDodgeConfirmed;
             attackLoco = new NikoAttackController(state, config, animationLibrary, poseInertia, strideClock);
             attackLoco.OnAttackImpact += HandleAttackImpact;
+            attackLoco.OnAttackConfirmedHit += HandleAttackConfirmedHit;
+            attackLoco.OnAttackMissed += HandleAttackMissed;
             counterLoco = new NikoPerfectCounterController(state, config, animationLibrary, poseInertia, stopLoco, turnLoco, landingLoco);
             counterLoco.PerfectCounterConfirmed += HandlePerfectDodgeConfirmed;
             float landingInset = animationLibrary.climbTopLandingInset > 0.05f ? animationLibrary.climbTopLandingInset : 0.4527f;
@@ -470,6 +509,8 @@ namespace Niko.Locomotion
             dodgeLoco?.Cancel();
             perfectDodgeVfx?.ClearAll();
             skidFootTrailVfx?.ClearAll();
+            punchImpactVfx?.ClearAll();
+            mangaMotionDeform?.ClearAll();
             state.DodgeStepCooldownT = 0f;
             state.DodgeFlashTimer = 0f;
             state.PerfectDodgeFollowUpT = 0f;
@@ -820,7 +861,12 @@ namespace Niko.Locomotion
             }
             else if (state.Attacking)
             {
-                if (comboPressed) attackLoco?.RequestKickCombo(rigController, transform, comboAim);
+                // Preserve original LMB 3-hit kick combo chaining outside the dedicated anime impact-punch test mode.
+                // In test mode, ignore LMB while attacking so it cannot trigger a kick combo or duplicate punch.
+                if (comboPressed && !testLmbAnimeImpactPunch)
+                {
+                    attackLoco?.RequestKickCombo(rigController, transform, comboAim);
+                }
             }
             else if (state.StuntPlaying)
             {
@@ -1072,13 +1118,28 @@ namespace Niko.Locomotion
                 state.PerfectDodgeFollowUpT = 0f;
                 if (state.Rolling) rollLoco.CancelForAction(rigController);
                 if (state.Dodging) dodgeLoco.CancelForAction(rigController);
-                attackLoco?.RequestKickCombo(rigController, transform, comboAim);
+                if (testLmbAnimeImpactPunch)
+                {
+                    // Temporary dev test trigger: LMB launches DekuSmashPunch once and arms the
+                    // impact-frame effect exclusively for this punch without activating the kick combo.
+                    Transform lockTargetTransform = hasLockTarget && targeting != null ? targeting.CurrentTarget : null;
+                    if (attackLoco != null && attackLoco.RequestSmashPunch(rigController, transform, liveInput, hasLockTarget, lockTargetTransform, targetFocus))
+                    {
+                        punchImpactVfx?.ArmForNextPunchImpact();
+                    }
+                }
+                else
+                {
+                    punchImpactVfx?.DisarmPendingImpact();
+                    attackLoco?.RequestKickCombo(rigController, transform, comboAim);
+                }
             }
             else if (attackPressed)
             {
                 state.PerfectDodgeFollowUpT = 0f;
                 if (state.Rolling) rollLoco.CancelForAction(rigController);
                 if (state.Dodging) dodgeLoco.CancelForAction(rigController);
+                punchImpactVfx?.DisarmPendingImpact();
                 attackLoco?.RequestFlipKick(rigController, transform, liveInput, hasLockTarget);
             }
             else if (punchPressed)
@@ -1086,7 +1147,9 @@ namespace Niko.Locomotion
                 state.PerfectDodgeFollowUpT = 0f;
                 if (state.Rolling) rollLoco.CancelForAction(rigController);
                 if (state.Dodging) dodgeLoco.CancelForAction(rigController);
-                attackLoco?.RequestSmashPunch(rigController, transform, liveInput, hasLockTarget);
+                punchImpactVfx?.DisarmPendingImpact();
+                Transform lockTargetTransform = hasLockTarget && targeting != null ? targeting.CurrentTarget : null;
+                attackLoco?.RequestSmashPunch(rigController, transform, liveInput, hasLockTarget, lockTargetTransform, targetFocus);
             }
 
             float stopNorm = state.Stopping
@@ -1619,7 +1682,7 @@ namespace Niko.Locomotion
             animDriver.EvaluatePose();
             jumpLoco.StripBakedLift(rigController, transform);
             poseInertia.Apply(rigController, lastFrameDt);
-            attackLoco?.ApplyPostPoseVfx(rigController, armSmear, lastFrameDt);
+            attackLoco?.ApplyPostPoseVfx(rigController, armSmear, lastFrameDt, transform);
             counterLoco?.ApplyPostPose(rigController, transform, armSmear, lastFrameDt);
 
             if (lastFrameHasLock && !state.IsInSpecialMove && Mathf.Abs(lockBackYaw) > 0.02f)
@@ -2675,14 +2738,27 @@ namespace Niko.Locomotion
             OnAttackImpact?.Invoke(worldImpactPos, kickDir);
         }
 
+        private void HandleAttackConfirmedHit(ConfirmedCombatHit hit)
+        {
+            OnAttackConfirmedHit?.Invoke(hit);
+        }
+
+        private void HandleAttackMissed(NikoClipId clipId)
+        {
+            OnAttackMissed?.Invoke(clipId);
+        }
+
         private void HandlePerfectDodgeConfirmed(PerfectDodgeEvent evt)
         {
-            // Notify environmental wind FIRST so its live dodge gust is active on frame 0 when Perfect Dodge smoke disperses
-            StylizedWindRibbons.Active?.NotifyPerfectDodge(
-                evt.OriginPosition,
-                evt.DodgeDirection,
-                evt.IsDirectional,
-                evt.ActivatedDodgeDrive ? 1.15f : 1.0f);
+            if (evt.IsAerial)
+            {
+                StylizedWindRibbons.Active?.NotifyPerfectDodge(
+                    evt.OriginPosition,
+                    evt.DodgeDirection,
+                    evt.IsDirectional,
+                    evt.ActivatedDodgeDrive ? 1.15f : 1.0f,
+                    isAerial: true);
+            }
             perfectDodgeVfx?.HandlePerfectDodge(evt);
             OnPerfectDodgeConfirmed?.Invoke(evt);
         }
