@@ -68,6 +68,11 @@ Material:
     - _CharKeyColor: {r: 0.526, g: 0.505, b: 0.472, a: 1}
     - _CharKeyDir: {r: -0.42, g: 0.55, b: 0.72, a: 0}
     - _EyeGaze: {r: 0, g: 0, b: 0, a: 0}
+    - _MangaAccentColor: {r: 0.23999995, g: 0.78, b: 1, a: 0.45}
+    - _MangaDeformDirWS: {r: 0, g: 0, b: 1, a: 0}
+    - _MangaDeformParams: {r: 0, g: 0, b: 0, a: 0}
+    - _MangaDeformPivotWS: {r: 0, g: 1, b: 0, a: 2.1}
+    - _MangaSmearParams: {r: 0, g: 0, b: 0, a: 0}
     - _ShadowBiasColor: {r: 0.248, g: 0.294, b: 0.424, a: 1}
     - _SmearCurrentPositionWS: {r: 0, g: 0, b: 0, a: 0}
     - _SmearPreviousPositionWS: {r: 0, g: 0, b: 0, a: 0}

@@ -43,6 +43,7 @@ namespace EtherealStar.DevGym
         private static readonly GymStation[] Stations =
         {
             new("Hub",           new Vector3(5.0f,   0.0f,   0.0f), -135f),
+            new("Sparring Bot",  new Vector3(7.0f,   0.0f,   1.5f),   66f),
             new("Boss Ring",     new Vector3(-21.5f, 0.0f,   0.0f),  -90f),
             new("Gunner Bot",    new Vector3(62.0f,  0.0f, -20.0f), -135f),
             new("Dodge Drone",   new Vector3(53.5f,  0.0f,  45.5f), -135f),

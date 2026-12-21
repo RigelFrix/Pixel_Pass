@@ -516,6 +516,31 @@ float3 SiInvertReadableCharacter(float3 liveRgb, float ndotv, float flipped, flo
     return lerp(negBeat, flipBeat, flipped);
 }
 
+// Polarity-aware graphic character silhouette: guarantees crisp figure-ground readability on EVERY impact frame.
+//   - Over bright shock beams / light arena floor (bgBright -> 1): bold deep-ink anime silhouette with tight internal cel relief & hot rim
+//     (never lets dark armor invert to white-on-white static!).
+//   - Over dark voids / ink poles (bgBright -> 0): luminous high-contrast inverted/paper silhouette so limbs pop off the dark field.
+float3 SiContrastReadableSilhouette(float3 liveRgb, float ndotv, float bgBright, float3 inkCol, float3 paperCol, float3 rimTint)
+{
+    float liveLuma = dot(liveRgb, float3(0.299, 0.587, 0.114));
+    float celRelief = smoothstep(0.34, 0.66, liveLuma * 0.52 + ndotv * 0.56);
+    float grazing = pow(saturate(1.0 - ndotv), 2.3);
+
+    // Dark-ink graphic figure for bright backgrounds (strong solid silhouette mass + readable cel anatomy)
+    float3 darkMid = lerp(inkCol, saturate(liveRgb * 0.62 + rimTint * 0.24), 0.54);
+    float3 darkFigure = lerp(inkCol, darkMid, celRelief * 0.64);
+    darkFigure = lerp(darkFigure, lerp(rimTint, paperCol, 0.25), grazing * 0.44);
+
+    // Luminous figure for dark backgrounds (negative-film contrast floor kept bright enough to read cleanly)
+    float3 boosted = saturate(SiContrast(liveRgb * 1.10, 1.42));
+    float3 invCol = saturate(1.0 - boosted);
+    float3 brightCore = lerp(paperCol * 0.76, invCol, 0.48);
+    float3 lightFigure = lerp(lerp(inkCol, brightCore, 0.58), lerp(brightCore, paperCol, 0.38), smoothstep(0.16, 0.68, ndotv));
+    lightFigure = lerp(lightFigure, lerp(paperCol, rimTint, 0.42), grazing * 0.54);
+
+    return lerp(lightFigure, darkFigure, saturate(bgBright));
+}
+
 float3 ScreenImpactEvaluateProceduralAnime(float2 uv, float3 identityRgb)
 {
     float stepNorm = saturate(_ImpactAnimeParams.y);
@@ -695,26 +720,39 @@ float3 ScreenImpactEvaluateProceduralAnime(float2 uv, float3 identityRgb)
 
         if (useCharStreaks)
         {
-            attackerSampleUV = ScreenImpactMirrorUV(uv + charWarpUVOffset * 0.84);
-            targetSampleUV = ScreenImpactMirrorUV(targetBaseUV + targetCharWarpUVOffset * 1.15);
+            // Keep outer torn edge streaks tight & directional so characters never dissolve into noisy static clouds
+            attackerSampleUV = ScreenImpactMirrorUV(uv + charWarpUVOffset * 0.52);
+            targetSampleUV = ScreenImpactMirrorUV(targetBaseUV + targetCharWarpUVOffset * 0.70);
         }
     }
 
     float4 unwarpedRaw = hasActors > 0.5 ? SiSampleSilhouette(uv) : float4(0.0, 0.0, 0.5, 0.0);
+    float4 targetCoreRaw = hasActors > 0.5 ? SiSampleSilhouette(targetBaseUV) : float4(0.0, 0.0, 0.5, 0.0);
     float4 actorRaw = hasActors > 0.5 ? SiSampleSilhouette(attackerSampleUV) : float4(0.0, 0.0, 0.5, 0.0);
     float4 targetRaw = hasActors > 0.5 ? SiSampleSilhouette(targetSampleUV) : float4(0.0, 0.0, 0.5, 0.0);
-    float rawAttacker = step(0.5, actorRaw.r);
-    float rawTarget = step(0.5, targetRaw.g);
+
+    float unwarpedAttacker = step(0.5, unwarpedRaw.r);
+    float unwarpedTarget = step(0.5, targetCoreRaw.g);
+    float warpedAttacker = step(0.5, actorRaw.r);
+    float warpedTarget = step(0.5, targetRaw.g);
+
+    // Union solid unwarped core silhouette with outer warped streaks so streaks NEVER chew holes out of either character!
+    float rawAttacker = max(unwarpedAttacker, warpedAttacker);
+    float rawTarget = max(unwarpedTarget, warpedTarget);
     float targetInFront = step(0.15, -depthOrder);
     float isAttacker = rawAttacker * (1.0 - rawTarget * targetInFront);
     float isTarget = rawTarget * (1.0 - isAttacker);
-    float attackerFresnel = saturate(1.0 - saturate(actorRaw.b));
-    float targetFresnel = saturate(1.0 - saturate(targetRaw.b));
+    float coreAttacker = unwarpedAttacker * (1.0 - unwarpedTarget * targetInFront);
+    float coreTarget = unwarpedTarget * (1.0 - coreAttacker);
+    float anyCoreActor = max(coreAttacker, coreTarget);
 
-    float unwarpedAttacker = step(0.5, unwarpedRaw.r);
-    float unwarpedTarget = step(0.5, unwarpedRaw.g);
-    float atkStreakOnly = useCharStreaks ? saturate(isAttacker - unwarpedAttacker) : 0.0;
-    float tgtStreakOnly = useCharStreaks ? saturate(isTarget - unwarpedTarget) : 0.0;
+    float attackerNdotV = coreAttacker > 0.5 ? saturate(unwarpedRaw.b) : saturate(actorRaw.b);
+    float targetNdotV = coreTarget > 0.5 ? saturate(targetCoreRaw.b) : saturate(targetRaw.b);
+    float attackerFresnel = saturate(1.0 - attackerNdotV);
+    float targetFresnel = saturate(1.0 - targetNdotV);
+
+    float atkStreakOnly = useCharStreaks ? saturate(isAttacker - coreAttacker) : 0.0;
+    float tgtStreakOnly = useCharStreaks ? saturate(isTarget - coreTarget) : 0.0;
 
     // Sample base live 3D color with COHESIVE PUNCH-VECTOR DIRECTIONAL MOTION BLUR:
     //   - Phase 1 (Contact Snap): tight forward punch-axis blur pulling into collision while protecting Niko.
@@ -773,26 +811,26 @@ float3 ScreenImpactEvaluateProceduralAnime(float2 uv, float3 identityRgb)
         actorChromaTip = saturate(abs(covR - covB)) * charStreakChroma;
     }
 
-    // Edge detection helper for crisp actor outlines + Niko/Boss overlap separation
-    float2 px = _ImpactSilhouetteTexel.xy * 1.9;
+    // Crisp bold unwarped silhouette outline detection + Niko/Boss overlap separation keyline
+    float2 px = _ImpactSilhouetteTexel.xy * 2.4;
     float attackerEdge = 0.0;
     float targetEdge = 0.0;
     float overlapSepEdge = 0.0;
-    if (hasActors > 0.5 && isAttacker > 0.5)
+    if (hasActors > 0.5 && coreAttacker > 0.5)
     {
-        float4 n0 = SiSampleSilhouette(attackerSampleUV + float2(px.x, 0.0));
-        float4 n1 = SiSampleSilhouette(attackerSampleUV - float2(px.x, 0.0));
-        float4 n2 = SiSampleSilhouette(attackerSampleUV + float2(0.0, px.y));
-        float4 n3 = SiSampleSilhouette(attackerSampleUV - float2(0.0, px.y));
+        float4 n0 = SiSampleSilhouette(uv + float2(px.x, 0.0));
+        float4 n1 = SiSampleSilhouette(uv - float2(px.x, 0.0));
+        float4 n2 = SiSampleSilhouette(uv + float2(0.0, px.y));
+        float4 n3 = SiSampleSilhouette(uv - float2(0.0, px.y));
         attackerEdge = step(min(min(step(0.5, n0.r), step(0.5, n1.r)), min(step(0.5, n2.r), step(0.5, n3.r))), 0.5);
         overlapSepEdge = step(0.5, max(max(n0.g, n1.g), max(n2.g, n3.g)));
     }
-    if (hasActors > 0.5 && isTarget > 0.5)
+    if (hasActors > 0.5 && coreTarget > 0.5)
     {
-        float4 m0 = SiSampleSilhouette(targetSampleUV + float2(px.x, 0.0));
-        float4 m1 = SiSampleSilhouette(targetSampleUV - float2(px.x, 0.0));
-        float4 m2 = SiSampleSilhouette(targetSampleUV + float2(0.0, px.y));
-        float4 m3 = SiSampleSilhouette(targetSampleUV - float2(0.0, px.y));
+        float4 m0 = SiSampleSilhouette(targetBaseUV + float2(px.x, 0.0));
+        float4 m1 = SiSampleSilhouette(targetBaseUV - float2(px.x, 0.0));
+        float4 m2 = SiSampleSilhouette(targetBaseUV + float2(0.0, px.y));
+        float4 m3 = SiSampleSilhouette(targetBaseUV - float2(0.0, px.y));
         targetEdge = step(min(min(step(0.5, m0.g), step(0.5, m1.g)), min(step(0.5, m2.g), step(0.5, m3.g))), 0.5);
         overlapSepEdge = max(overlapSepEdge, step(0.5, max(max(m0.r, m1.r), max(m2.r, m3.r))));
     }
@@ -833,22 +871,22 @@ float3 ScreenImpactEvaluateProceduralAnime(float2 uv, float3 identityRgb)
             float3 coronaCol = lerp(lerp(rimColB, accentCol, 0.45), paperCol, (1.0 - smoothstep(coronaInnerR, coronaOuterR * 0.72, rad)) * 0.45);
             col = lerp(col, coronaCol, coronaMask * 0.82);
 
-            // Struck Boss IN FRONT of the burst: unobstructed negative-film flash + Vefects radial streaks
+            // Struck Boss IN FRONT of the burst: crisp dark-ink silhouette flash + hot contact rim (never bleaches white!)
             if (isTarget > 0.5 && targetEmphasis > 0.01)
             {
                 float tFlashEnv = smoothstep(0.028, 0.095, u) * targetEmphasis;
                 float hitSide = smoothstep(-targetR * 0.65, targetR * 0.45, -tFwd);
                 if (tgtStreakOnly < 0.5)
                 {
-                    float3 tPreInv = SiInvertReadableCharacter(liveCol, saturate(targetRaw.b), 0.0, inkCol, accentCol);
-                    col = lerp(col, tPreInv, saturate(tFlashEnv * 0.86 * sceneReadability));
-                    col = lerp(col, lerp(accentCol, paperCol, 0.58), saturate(targetEdge * 0.82 + targetFresnel * 0.62 * hitSide) * tFlashEnv);
+                    float3 tPreSil = SiContrastReadableSilhouette(liveCol, targetNdotV, 0.85, inkCol, paperCol, lerp(accentCol, rimColB, hitSide));
+                    col = lerp(col, tPreSil, saturate(tFlashEnv * 0.72 * sceneReadability));
+                    col = lerp(col, lerp(accentCol, paperCol, 0.45), saturate(targetEdge * 0.85 + targetFresnel * 0.62 * hitSide) * tFlashEnv);
                 }
                 else
                 {
-                    col = lerp(col, lerp(paperCol, accentCol, 0.32), pEase * 0.90);
+                    col = lerp(col, lerp(inkCol, accentCol, 0.45), pEase * 0.85);
                 }
-                col = lerp(col, inkCol, overlapSepEdge * 0.88);
+                col = lerp(col, paperCol, overlapSepEdge * 0.88);
             }
 
             // Niko IN FRONT of the burst: crisp dark-contrasted punching pose + hot contact-facing fist rim
@@ -1200,9 +1238,14 @@ float3 ScreenImpactEvaluateProceduralAnime(float2 uv, float3 identityRgb)
         float bridgeDist = length((delta - bridgeA) - ba * hBridge);
         float bridgeThin = lerp(0.014, 0.005, expandEase) * (1.0 + sin(hBridge * 3.14159265) * 0.8);
         float bridgeMask = (1.0 - smoothstep(bridgeThin * 0.4, bridgeThin + 0.005, bridgeDist)) * (1.0 - expandEase * 0.55);
-        gCol = lerp(gCol, isBwBeat ? paperCol : lerp(rimColB, paperCol, 0.65), bridgeMask * 0.75);
+        gCol = lerp(gCol, isBwBeat ? paperCol : lerp(rimColB, paperCol, 0.65), bridgeMask * lerp(0.72, 0.20, anyCoreActor));
 
-        float charReadMix = useHybridReadability ? saturate(sceneReadability * 1.12) : 0.0;
+        // Measure actual composited background luminance BEFORE drawing characters so BOTH characters
+        // automatically take high-contrast figure-ground polarity (dark graphic silhouette on bright beams/floor,
+        // crisp luminous silhouette on dark ink voids — never white-on-white static!).
+        float bgLuma = dot(gCol, float3(0.299, 0.587, 0.114));
+        float bgIsBright = saturate(lerp(1.0 - pixelIsDark, smoothstep(0.32, 0.54, bgLuma), 0.72));
+        float charReadMix = useHybridReadability ? saturate(sceneReadability * 1.15) : 0.0;
 
         if (isTarget > 0.5 && targetEmphasis > 0.01)
         {
@@ -1217,8 +1260,8 @@ float3 ScreenImpactEvaluateProceduralAnime(float2 uv, float3 identityRgb)
             float3 tgtLiveRgb = float3(0.5, 0.5, 0.5);
             if (useHybridReadability)
             {
-                // Tight kinetic UV inside solid body keeps 3D armor/limb detail razor-sharp while outer silhouette tears!
-                float2 tgtBodyUV = ScreenImpactMirrorUV(lerp(targetBaseUV, targetSampleUV, tgtStreakOnly > 0.5 ? 0.72 : 0.22));
+                // Unwarped body UV inside core keeps 3D armor/limb planes crisp; warped UV reserved for outer streaks
+                float2 tgtBodyUV = ScreenImpactMirrorUV(tgtStreakOnly > 0.5 ? lerp(targetBaseUV, targetSampleUV, 0.65) : targetBaseUV);
                 tgtLiveRgb = SAMPLE_TEXTURE2D_X_LOD(_SourceTexture, sampler_LinearClamp, tgtBodyUV, 0).rgb;
             }
 
@@ -1227,29 +1270,34 @@ float3 ScreenImpactEvaluateProceduralAnime(float2 uv, float3 identityRgb)
                 float3 tgtSolid = lerp(paperCol, rimColB, entrySide * 0.22);
                 if (useHybridReadability && tgtStreakOnly < 0.5)
                 {
-                    float3 tgtInv = SiInvertReadableCharacter(tgtLiveRgb, saturate(targetRaw.b), 0.0, inkCol, lerp(rimColB, accentCol, 0.45));
-                    tgtInv = lerp(tgtInv, lerp(paperCol, rimColB, 0.30), entrySide * 0.18);
-                    tgtSolid = lerp(tgtSolid, tgtInv, charReadMix);
+                    float3 tgtRimTint = lerp(accentCol, rimColB, entrySide * 0.55);
+                    float3 tgtGraphic = SiContrastReadableSilhouette(tgtLiveRgb, targetNdotV, bgIsBright, inkCol, paperCol, tgtRimTint);
+                    tgtSolid = lerp(tgtSolid, tgtGraphic, charReadMix);
                 }
                 float3 tgtCol = tgtSolid;
-                tgtCol = lerp(tgtCol, inkCol, crackMask * (useHybridReadability ? 0.80 : 0.95));
-                tgtCol = lerp(tgtCol, accentCol, saturate(targetFresnel * 0.75 * entrySide + targetEdge * 0.65 * entrySide));
-                float3 tgtBorderCol = lerp(inkCol, paperCol, pixelIsDark * (useHybridReadability ? 0.65 : 0.0));
-                tgtCol = lerp(tgtCol, tgtBorderCol, targetEdge * (1.0 - entrySide * 0.45));
+                float3 crackInk = useHybridReadability ? lerp(inkCol, paperCol, bgIsBright * 0.85) : inkCol;
+                tgtCol = lerp(tgtCol, crackInk, crackMask * (useHybridReadability ? 0.68 : 0.95));
+                // Contact-facing hot crimson/gold impact edge + bold outer silhouette keyline
+                tgtCol = lerp(tgtCol, lerp(accentCol, paperCol, 0.25), saturate(targetFresnel * 0.72 * entrySide + targetEdge * 0.82 * entrySide));
+                float3 tgtBorderCol = useHybridReadability
+                    ? lerp(paperCol, inkCol, bgIsBright)
+                    : lerp(inkCol, paperCol, pixelIsDark * 0.0);
+                tgtCol = lerp(tgtCol, tgtBorderCol, targetEdge * (1.0 - entrySide * 0.35));
                 if (useCharStreaks && tgtStreakOnly > 0.5)
                 {
-                    // Torn Vefects radial filaments whipping off the struck Boss silhouette
+                    // Outer torn kinetic spikes match figure-ground contrast: dark ink needles over bright beams, bright needles over dark voids!
                     if (useHybridReadability)
                     {
-                        float3 tgtStreakInv = SiInvertReadableCharacter(tgtLiveRgb, saturate(targetRaw.b), 0.0, inkCol, accentCol);
-                        tgtCol = lerp(lerp(paperCol, tgtStreakInv, 0.48), inkCol, streakDetailLine * 0.56);
+                        float3 streakBase = lerp(paperCol, inkCol, bgIsBright);
+                        float3 streakAccent = lerp(inkCol, lerp(accentCol, rimColB, 0.40), bgIsBright);
+                        tgtCol = lerp(streakBase, streakAccent, streakDetailLine * 0.52);
                     }
                     else
                     {
                         tgtCol = lerp(tgtCol, inkCol, streakDetailLine * 0.42);
                     }
                 }
-                tgtCol = lerp(tgtCol, inkCol, overlapSepEdge * (useCharStreaks ? 0.92 : 0.0));
+                tgtCol = lerp(tgtCol, lerp(inkCol, paperCol, bgIsBright), overlapSepEdge * (useCharStreaks ? 0.94 : 0.0));
                 gCol = tgtCol;
             }
             else
@@ -1257,23 +1305,26 @@ float3 ScreenImpactEvaluateProceduralAnime(float2 uv, float3 identityRgb)
                 float3 tgtSolid = inkCol;
                 if (isBwBeat && tgtStreakOnly < 0.5)
                 {
-                    // Brief stark B&W beat: 2-tone manga ink & crisp pure-white cel relief so Boss pose pops cleanly in B&W!
+                    // Brief stark B&W beat: polarity-aware solid manga silhouette (jet-black on paper, crisp paper-white on ink!)
                     float tLuma = dot(tgtLiveRgb, float3(0.299, 0.587, 0.114));
-                    float tBwTone = smoothstep(0.30, 0.58, tLuma * 0.68 + saturate(targetRaw.b) * 0.44);
-                    float3 tgtBw = lerp(inkCol, paperCol, tBwTone * 0.85);
+                    float tCelHi = smoothstep(0.46, 0.74, tLuma * 0.58 + targetNdotV * 0.50);
+                    float3 bwOnLight = lerp(inkCol, paperCol, tCelHi * 0.34);
+                    float3 bwOnDark = lerp(paperCol, inkCol, (1.0 - tCelHi) * 0.32);
+                    float3 tgtBw = lerp(bwOnDark, bwOnLight, bgIsBright);
                     tgtSolid = lerp(tgtSolid, tgtBw, charReadMix);
                 }
                 float3 tgtCol = tgtSolid;
-                float3 crackCol = isBwBeat ? paperCol : lerp(paperCol, rimColA, 0.45);
-                float3 rimPopCol = isBwBeat ? paperCol : lerp(accentCol, paperCol, 0.55);
-                tgtCol = lerp(tgtCol, crackCol, crackMask * 0.96);
-                tgtCol = lerp(tgtCol, rimPopCol, saturate(targetEdge * 0.92 + pow(targetFresnel, 1.8) * 0.75 * exitSide));
+                float3 crackCol = isBwBeat ? lerp(inkCol, paperCol, bgIsBright) : lerp(paperCol, rimColA, 0.45);
+                float3 rimPopCol = isBwBeat ? lerp(inkCol, paperCol, bgIsBright) : lerp(accentCol, paperCol, 0.55);
+                tgtCol = lerp(tgtCol, crackCol, crackMask * 0.88);
+                tgtCol = lerp(tgtCol, rimPopCol, saturate(targetEdge * 0.88 + pow(targetFresnel, 1.8) * 0.68 * exitSide));
                 if (useCharStreaks && tgtStreakOnly > 0.5)
                 {
-                    // Stark pure-white highlight veins ripping along the torn ink streaks
-                    tgtCol = lerp(inkCol, isBwBeat ? paperCol : lerp(paperCol, rimColA, 0.50), streakDetailLine * 0.58);
+                    float3 bwStreakMain = isBwBeat ? lerp(paperCol, inkCol, bgIsBright) : inkCol;
+                    float3 bwStreakVein = isBwBeat ? lerp(inkCol, paperCol, bgIsBright) : lerp(paperCol, rimColA, 0.50);
+                    tgtCol = lerp(bwStreakMain, bwStreakVein, streakDetailLine * 0.48);
                 }
-                tgtCol = lerp(tgtCol, paperCol, overlapSepEdge * (useCharStreaks ? 0.92 : 0.0));
+                tgtCol = lerp(tgtCol, lerp(inkCol, paperCol, bgIsBright), overlapSepEdge * (useCharStreaks ? 0.94 : 0.0));
                 gCol = tgtCol;
             }
         }
@@ -1283,50 +1334,56 @@ float3 ScreenImpactEvaluateProceduralAnime(float2 uv, float3 identityRgb)
             float3 atkCol = inkCol;
             if (useHybridReadability && atkStreakOnly < 0.5)
             {
-                float2 atkBodyUV = ScreenImpactMirrorUV(lerp(uv, attackerSampleUV, 0.18));
-                float3 atkLiveRgb = SAMPLE_TEXTURE2D_X_LOD(_SourceTexture, sampler_LinearClamp, atkBodyUV, 0).rgb;
+                float3 atkLiveRgb = SAMPLE_TEXTURE2D_X_LOD(_SourceTexture, sampler_LinearClamp, uv, 0).rgb;
                 if (isBwBeat)
                 {
-                    // Brief stark B&W beat: crisp 2-tone inverted manga B&W so Niko's pose & limbs stay clear in B&W!
+                    // Brief stark B&W beat: solid high-contrast manga Niko silhouette opposite the background tone
                     float aLuma = dot(atkLiveRgb, float3(0.299, 0.587, 0.114));
-                    float aBwTone = smoothstep(0.34, 0.60, (1.0 - aLuma) * 0.54 + saturate(actorRaw.b) * 0.46);
-                    atkCol = lerp(atkCol, lerp(inkCol, paperCol, aBwTone * 0.88), charReadMix);
+                    float aCelHi = smoothstep(0.46, 0.74, aLuma * 0.54 + attackerNdotV * 0.54);
+                    float3 bwOnLight = lerp(inkCol, paperCol, aCelHi * 0.32);
+                    float3 bwOnDark = lerp(paperCol, inkCol, (1.0 - aCelHi) * 0.30);
+                    atkCol = lerp(atkCol, lerp(bwOnDark, bwOnLight, bgIsBright), charReadMix);
                 }
                 else
                 {
-                    // Beat 2A: sharp Vefects-style color-inverted 3D Niko so face, hair, limbs & punching pose stay clearly visible!
-                    float3 atkInv = SiInvertReadableCharacter(atkLiveRgb, saturate(actorRaw.b), 0.0, inkCol, lerp(rimColA, rimColB, punchFace));
-                    atkCol = lerp(atkCol, atkInv, charReadMix);
+                    // Beat 2A: bold graphic Niko silhouette popping sharply off bright beams/floor AND dark voids
+                    float3 atkRimTint = lerp(rimColA, rimColB, punchFace);
+                    float3 atkGraphic = SiContrastReadableSilhouette(atkLiveRgb, attackerNdotV, bgIsBright, inkCol, paperCol, atkRimTint);
+                    atkCol = lerp(atkCol, atkGraphic, charReadMix);
                 }
             }
             float depthRimBoost = saturate(-depthOrder * 0.85) * 0.55 + (1.0 - actorSepNorm) * 0.25;
-            float sepEdge = attackerEdge * saturate(lerp(0.58, 1.0, max(isDarkField, flipped)) + depthRimBoost);
+            float sepEdge = attackerEdge * saturate(lerp(0.76, 1.0, max(isDarkField, flipped)) + depthRimBoost);
             float3 atkBorderCol = isBwBeat
-                ? lerp(inkCol, paperCol, pixelIsDark)
+                ? lerp(paperCol, inkCol, bgIsBright)
                 : (useHybridReadability
-                    ? lerp(inkCol, lerp(paperCol, rimColA, 0.32), pixelIsDark)
+                    ? lerp(lerp(paperCol, rimColA, 0.35), lerp(inkCol, rimColA, 0.22), bgIsBright)
                     : lerp(paperCol, rimColA, 0.35));
             atkCol = lerp(atkCol, atkBorderCol, sepEdge);
-            atkCol = lerp(atkCol, isBwBeat ? paperCol : lerp(rimColB, accentCol, 0.45), saturate(pow(attackerFresnel, 2.0) * punchFace * 0.80));
+            atkCol = lerp(atkCol, isBwBeat ? lerp(inkCol, paperCol, bgIsBright) : lerp(rimColB, accentCol, 0.35), saturate(pow(attackerFresnel, 2.0) * punchFace * 0.72));
             if (useCharStreaks && atkStreakOnly > 0.5)
             {
-                atkCol = lerp(inkCol, isBwBeat ? paperCol : lerp(paperCol, rimColA, 0.48), streakDetailLine * 0.54);
+                float3 atkStreakMain = useHybridReadability ? lerp(paperCol, inkCol, bgIsBright) : inkCol;
+                float3 atkStreakVein = isBwBeat ? lerp(inkCol, paperCol, bgIsBright) : lerp(paperCol, rimColA, 0.48);
+                atkCol = lerp(atkStreakMain, atkStreakVein, streakDetailLine * 0.48);
             }
-            atkCol = lerp(atkCol, paperCol, overlapSepEdge * (useCharStreaks ? 0.92 : 0.0));
+            atkCol = lerp(atkCol, lerp(inkCol, paperCol, bgIsBright), overlapSepEdge * (useCharStreaks ? 0.94 : 0.0));
             gCol = atkCol;
         }
         else if (useCharStreaks && actorChromaTip > 0.01)
         {
             // Signature Vefects cyan/electric chromatic micro-glint (snaps crisp B&W during the brief B&W beat)
-            float3 tipCol = isBwBeat ? lerp(inkCol, paperCol, pixelIsDark) : lerp(rimColA, paperCol, 0.22);
+            float3 tipCol = isBwBeat ? lerp(paperCol, inkCol, bgIsBright) : lerp(rimColA, paperCol, 0.22);
             gCol = lerp(gCol, tipCol, saturate(actorChromaTip * 0.72));
         }
 
-        float pinR = lerp(0.068, 0.022, expandEase) * intensity;
+        // Tight surgical fist-contact spark & hollow framing ring — attenuated over solid character interiors
+        // so Niko's outstretched fist & the Boss's struck torso stay clearly viewable right around the contact!
+        float pinR = lerp(0.036, 0.015, expandEase) * intensity;
         float pinDiamond = abs(fwd) * 0.82 + abs(side) * 1.18;
-        float pinCore = 1.0 - smoothstep(pinR * 0.45, pinR, pinDiamond);
-        float pinRing = (1.0 - smoothstep(0.004, 0.015, abs(rad - lerp(0.06, 0.22, expandEase)))) * (1.0 - expandEase * 0.75);
-        gCol = lerp(gCol, isBwBeat ? paperCol : lerp(paperCol, rimColB, 0.25), saturate(pinCore + pinRing * 0.85));
+        float pinCore = (1.0 - smoothstep(pinR * 0.42, pinR, pinDiamond)) * lerp(1.0, 0.78, anyCoreActor);
+        float pinRing = (1.0 - smoothstep(0.003, 0.011, abs(rad - lerp(0.055, 0.21, expandEase)))) * (1.0 - expandEase * 0.72) * lerp(0.84, 0.26, anyCoreActor);
+        gCol = lerp(gCol, isBwBeat ? paperCol : lerp(paperCol, rimColB, 0.25), saturate(pinCore + pinRing));
 
         float crestWidth = 0.020 * lerp(0.85, 1.15, saturate(intensity - 0.5));
         float crestEnv = (1.0 - smoothstep(0.0, crestWidth, abs(u - sweepStart))) * smoothstep(0.32, 0.44, u);

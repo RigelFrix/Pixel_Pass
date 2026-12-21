@@ -2632,8 +2632,8 @@ Animator:
   m_GameObject: {fileID: 3595985759958197924}
   m_Enabled: 1
   m_Avatar: {fileID: 9000000, guid: 0a3225d1ae8f4fe4d97b4734ae6805bd, type: 3}
-  m_Controller: {fileID: 0}
-  m_CullingMode: 0
+  m_Controller: {fileID: 9100000, guid: 54df8e70930a2074097d77132af51280, type: 2}
+  m_CullingMode: 1
   m_UpdateMode: 0
   m_ApplyRootMotion: 0
   m_LinearVelocityBlending: 0
@@ -2717,7 +2717,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: c0f71c916fc73914ab34346742237fd2, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Character.CharacterWardrobe
-  catalog: {fileID: 11400000, guid: f113fbfe6977d2246945b4bd4abc9642, type: 2}
+  catalog: {fileID: 11400000, guid: 25a1538670637c14d8f3df1147ac47fd, type: 2}
   skeletonRoot: {fileID: 5156788353893927385}
   wardrobeMountRoot: {fileID: 4447335143328704654}
   cloakPhysics: {fileID: 5485927482159645588}

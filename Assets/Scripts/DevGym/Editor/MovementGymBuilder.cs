@@ -489,9 +489,10 @@ namespace EtherealStar.DevGym.Editor
             Vector3 dummyPos = ThreeToUnity(-dOff, 0f, 5f - dOff);
             CreateRigelFrixTrainingDummy(actorsRoot, "TrainingDummy_Hub", dummyPos, spawnPos, palette);
 
-            // 4a. Sample Miorine & BaseFemale Humanoid models idling beside the spawn hub when imported
+            // 4a. Sample Miorine, BaseFemale & weapon-ready X Bot Combat Sparring Dummy around the spawn hub
             EtherealStar.Character.Editor.MiorineSampleSetupTool.WireIntoActiveScene(actorsRoot);
             EtherealStar.Character.Editor.BaseFemaleSampleSetupTool.WireIntoActiveScene(actorsRoot);
+            CombatDummySetupTool.WireIntoActiveScene(actorsRoot);
 
             // 4b. Colossus Boss in Painted Boss Spar Ring: Three (0, 0, -28) -> Unity (-28, 0, 0)
             Vector3 bossPos = ThreeToUnity(0f, 0f, -28f);
