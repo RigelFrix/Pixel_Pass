@@ -1,0 +1,24 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: dd03356050f38fe4791fe3784d688233, type: 3}
+  m_Name: WeaponDef_RunedCleaver
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Combat.WeaponDefinition
+  weaponId: RunedCleaverSword
+  displayName: Runed Cleaver
+  equippedPrefab: {fileID: 6555044671719511095, guid: 61388048fa71ead4497f2a4a1a4b9231, type: 3}
+  preferredSlot: 0
+  bladeHitRadius: 0.44
+  lightAttackImpulse: 0.92
+  heavyAttackImpulse: 1.4
+  parryPostureDamageMultiplier: 1
+  pickupGroundHeight: 0.62
+  pickupRestEuler: {x: 162, y: 25, z: 14}

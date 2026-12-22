@@ -24,8 +24,8 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1536564395124585716}
   serializedVersion: 2
-  m_LocalRotation: {x: 0.0009942441, y: 0.002367564, z: 0.38549265, w: 0.9227074}
-  m_LocalPosition: {x: 0.00012304407, y: 0.068633966, z: 0.023931965}
+  m_LocalRotation: {x: 0.0009942374, y: 0.0023675507, z: 0.38549224, w: 0.9227075}
+  m_LocalPosition: {x: 0.00013328539, y: 0.068633944, z: 0.02592624}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -58,12 +58,13 @@ Transform:
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: 0, y: 0, z: 0}
-  m_LocalScale: {x: 0.85470086, y: 0.85470086, z: 0.85470086}
+  m_LocalScale: {x: 0.92592597, y: 0.92592597, z: 0.92592597}
   m_ConstrainProportionsScale: 0
   m_Children:
   - {fileID: 943350865166532983}
   - {fileID: 2400174458801790621}
   - {fileID: 2618214677123074561}
+  - {fileID: 3054212154468817326}
   m_Father: {fileID: 8468210435445255036}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &3443796338176869835
@@ -91,7 +92,7 @@ Transform:
   m_GameObject: {fileID: 3443796338176869835}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 1.35, z: 0}
+  m_LocalPosition: {x: 0, y: 1.24, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -242,12 +243,43 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 6117615713573022576}
   serializedVersion: 2
-  m_LocalRotation: {x: 0.0009886238, y: -0.0023703722, z: -0.38549766, w: 0.9227053}
-  m_LocalPosition: {x: -0.00012269306, y: 0.06864064, z: 0.023931108}
+  m_LocalRotation: {x: 0.0009891243, y: -0.0023700194, z: -0.38549855, w: 0.9227049}
+  m_LocalPosition: {x: -0.00013291927, y: 0.06864053, z: 0.025925465}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 4610490554303139982}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1 &6920411769554512653
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 3054212154468817326}
+  m_Layer: 0
+  m_Name: SecondaryGrip
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &3054212154468817326
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6920411769554512653}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: -0.13, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 2496230554031378060}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &7900420171339845919
 GameObject:
@@ -259,8 +291,12 @@ GameObject:
   m_Component:
   - component: {fileID: 7067337523652768992}
   - component: {fileID: 9205307799692273261}
-  - component: {fileID: 5426231746441961275}
   - component: {fileID: 2500979206752022627}
+  - component: {fileID: 1612758199210321766}
+  - component: {fileID: 8979554673489773653}
+  - component: {fileID: 4696222993879754298}
+  - component: {fileID: 8826286310864968596}
+  - component: {fileID: 5426231746441961275}
   - component: {fileID: 6681041318804043780}
   - component: {fileID: 81897680958310766}
   m_Layer: 0
@@ -312,36 +348,6 @@ MonoBehaviour:
   leftLocalEulerOffset: {x: 0, y: 0, z: 0}
   enableGripFingerCurl: 1
   gripCurlWeight: 0.85
---- !u!114 &5426231746441961275
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 7900420171339845919}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: b3ce45ca9e670f44b8994ed4288317f4, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.DevGym.CombatSparringDummyController
-  weaponMount: {fileID: 9205307799692273261}
-  dummyAnimator: {fileID: 3739709085828860070}
-  visualRoot: {fileID: 7279560054697399004}
-  runedCleaverPrefab: {fileID: 6555044671719511095, guid: 61388048fa71ead4497f2a4a1a4b9231, type: 3}
-  longswordPrefab: {fileID: 819291904283991152, guid: d76f4abc925823648aca98206f16c4d8, type: 3}
-  xiphosPrefab: {fileID: 6436330454990515572, guid: 4e4e14153b53b73419c2b290cb8f9a3e, type: 3}
-  activeLoadout: 0
-  cycleWeaponKey: 28
-  facePlayerWhenNearby: 1
-  facePlayerRange: 13.5
-  faceTurnSpeedDeg: 210
-  resistance: 0.14
-  maxUpperRecoilDeg: 28
-  knockbackDistanceBase: 2.6
-  knockbackDecay: 5.4
-  maxTetherFromSpawn: 11
-  returnToSpawnWhenIdle: 0
-  returnHomeDelaySec: 4
 --- !u!114 &2500979206752022627
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -356,6 +362,97 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.CameraRig.CameraTargetable
   focusPoint: {fileID: 9185893347387713313}
   focusOffset: {x: 0, y: 0, z: 0}
+--- !u!114 &1612758199210321766
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7900420171339845919}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 30ed1617fab93784a9f1f2605869e053, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Npc.HumanoidNpcMotor
+  config: {fileID: 11400000, guid: 45aa99ac9a892de49a1867acb4e43e29, type: 2}
+--- !u!114 &8979554673489773653
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7900420171339845919}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 805aab6bb87735f44b012539d3357f53, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Npc.HumanoidNpcAnimationDriver
+  targetAnimator: {fileID: 3739709085828860070}
+  motor: {fileID: 1612758199210321766}
+  weaponMount: {fileID: 9205307799692273261}
+  config: {fileID: 11400000, guid: 45aa99ac9a892de49a1867acb4e43e29, type: 2}
+  blendDampSec: 0.09
+  minLocomotionSpeedMul: 0.78
+  maxLocomotionSpeedMul: 1.26
+  combatGuardBlendSpeed: 8
+--- !u!114 &4696222993879754298
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7900420171339845919}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 8cdcb8ff7ed916d4795e49923cd6dfb5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Npc.HumanoidNpcCombatExecutor
+  config: {fileID: 11400000, guid: 45aa99ac9a892de49a1867acb4e43e29, type: 2}
+  motor: {fileID: 1612758199210321766}
+  animationDriver: {fileID: 8979554673489773653}
+  weaponMount: {fileID: 9205307799692273261}
+--- !u!114 &8826286310864968596
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7900420171339845919}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 1ef9a64c53aed844eac84f28f6210c6c, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Npc.HumanoidNpcBrain
+  config: {fileID: 11400000, guid: 45aa99ac9a892de49a1867acb4e43e29, type: 2}
+  motor: {fileID: 1612758199210321766}
+  combatExecutor: {fileID: 4696222993879754298}
+  animationDriver: {fileID: 8979554673489773653}
+  lockOnFocusPoint: {fileID: 9185893347387713313}
+  primaryHandlingStyle: 1
+  allowMixedOneAndTwoHanded: 1
+  combatAiEnabled: 1
+  explicitTarget: {fileID: 0}
+--- !u!114 &5426231746441961275
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7900420171339845919}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b3ce45ca9e670f44b8994ed4288317f4, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.DevGym.CombatSparringDummyController
+  weaponMount: {fileID: 9205307799692273261}
+  npcBrain: {fileID: 8826286310864968596}
+  runedCleaverPrefab: {fileID: 6555044671719511095, guid: 61388048fa71ead4497f2a4a1a4b9231, type: 3}
+  longswordPrefab: {fileID: 819291904283991152, guid: d76f4abc925823648aca98206f16c4d8, type: 3}
+  xiphosPrefab: {fileID: 6436330454990515572, guid: 4e4e14153b53b73419c2b290cb8f9a3e, type: 3}
+  activeLoadout: 0
+  cycleWeaponKey: 28
+  toggleAiKey: 103
+  shortcutRange: 16
 --- !u!114 &6681041318804043780
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -392,10 +489,10 @@ CapsuleCollider:
   m_ProvidesContacts: 0
   m_Enabled: 1
   serializedVersion: 2
-  m_Radius: 0.36
-  m_Height: 2.08
+  m_Radius: 0.32
+  m_Height: 1.95
   m_Direction: 1
-  m_Center: {x: 0, y: 1.04, z: 0}
+  m_Center: {x: 0, y: 0.975, z: 0}
 --- !u!1 &9166623033342630556
 GameObject:
   m_ObjectHideFlags: 0
@@ -437,15 +534,15 @@ PrefabInstance:
     m_Modifications:
     - target: {fileID: -8679921383154817045, guid: cb45189eb779b7c48921ae9c2a29ceb3, type: 3}
       propertyPath: m_LocalScale.x
-      value: 1.17
+      value: 1.08
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: cb45189eb779b7c48921ae9c2a29ceb3, type: 3}
       propertyPath: m_LocalScale.y
-      value: 1.17
+      value: 1.08
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: cb45189eb779b7c48921ae9c2a29ceb3, type: 3}
       propertyPath: m_LocalScale.z
-      value: 1.17
+      value: 1.08
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: cb45189eb779b7c48921ae9c2a29ceb3, type: 3}
       propertyPath: m_LocalPosition.x
@@ -544,7 +641,10 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 2412161367050800168, guid: cb45189eb779b7c48921ae9c2a29ceb3, type: 3}
       insertIndex: -1
       addedObject: {fileID: 8468210435445255036}
-    m_AddedComponents: []
+    m_AddedComponents:
+    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: cb45189eb779b7c48921ae9c2a29ceb3, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 9158866178570216118}
   m_SourcePrefab: {fileID: 100100000, guid: cb45189eb779b7c48921ae9c2a29ceb3, type: 3}
 --- !u!95 &3739709085828860070 stripped
 Animator:
@@ -566,3 +666,20 @@ Transform:
   m_CorrespondingSourceObject: {fileID: -8679921383154817045, guid: cb45189eb779b7c48921ae9c2a29ceb3, type: 3}
   m_PrefabInstance: {fileID: 7101200454140425527}
   m_PrefabAsset: {fileID: 0}
+--- !u!1 &7948257276411562086 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: 919132149155446097, guid: cb45189eb779b7c48921ae9c2a29ceb3, type: 3}
+  m_PrefabInstance: {fileID: 7101200454140425527}
+  m_PrefabAsset: {fileID: 0}
+--- !u!114 &9158866178570216118
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7948257276411562086}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 0}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Npc.HumanoidNpcRootMotionRelay

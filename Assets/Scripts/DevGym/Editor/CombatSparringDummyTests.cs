@@ -1,7 +1,10 @@
+using System.IO;
 using EtherealStar.CameraRig;
 using EtherealStar.Combat;
+using EtherealStar.Npc;
 using NUnit.Framework;
 using UnityEditor;
+using UnityEditor.Animations;
 using UnityEngine;
 
 namespace EtherealStar.DevGym.Tests
@@ -9,101 +12,122 @@ namespace EtherealStar.DevGym.Tests
     public sealed class CombatSparringDummyTests
     {
         [Test]
-        public void CombatDummyXBot_FbxAndPrefab_HaveValidHumanoidAvatar_AndWeaponMountSockets()
+        public void CombatDummyXBot_PrefabMatchesMiorineScale_Has2LayerStanceAnimator_AndFullBodyCombatClips()
         {
             GameObject fbx = AssetDatabase.LoadAssetAtPath<GameObject>(Editor.CombatDummySetupTool.DummyModelPath);
             Assert.IsNotNull(fbx, $"Expected Mixamo X Bot FBX at {Editor.CombatDummySetupTool.DummyModelPath}");
 
-            Avatar avatar = null;
-            Object[] subAssets = AssetDatabase.LoadAllAssetsAtPath(Editor.CombatDummySetupTool.DummyModelPath);
-            for (int i = 0; i < subAssets.Length; i++)
-            {
-                if (subAssets[i] is Avatar av) { avatar = av; break; }
-            }
+            Avatar avatar = Editor.CombatDummySetupTool.LoadXBotAvatar();
             Assert.IsNotNull(avatar, "CombatDummy_XBot.fbx must generate a Unity Humanoid Avatar.");
             Assert.IsTrue(avatar.isValid && avatar.isHuman, "CombatDummy_XBot Avatar must be valid and Humanoid.");
 
-            Editor.CombatDummySetupTool.BuildAndPlaceInMovementGym(interactive: false);
-            GameObject dummyPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(Editor.CombatDummySetupTool.DummyPrefabPath);
-            GameObject runedCleaverPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(Editor.CombatDummySetupTool.RunedCleaverPrefabPath);
-            GameObject longswordPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(Editor.CombatDummySetupTool.LongswordPrefabPath);
-            GameObject xiphosPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(Editor.CombatDummySetupTool.XiphosPrefabPath);
+            // Verify all 9 authored full-body 60fps Humanoid combat clips exist on disk
+            string[] expectedClips =
+            {
+                Editor.CombatDummySetupTool.ClipStance1HPath,
+                Editor.CombatDummySetupTool.ClipStance2HPath,
+                Editor.CombatDummySetupTool.ClipStanceDWPath,
+                Editor.CombatDummySetupTool.Clip1HHeavyWideSlashPath,
+                Editor.CombatDummySetupTool.Clip1HChainedCrossComboPath,
+                Editor.CombatDummySetupTool.Clip1HLungingPiercerPath,
+                Editor.CombatDummySetupTool.Clip2HOverheadBreakerPath,
+                Editor.CombatDummySetupTool.Clip2HWhirlwindCleavePath,
+                Editor.CombatDummySetupTool.ClipDWTwinCrossFlurryPath,
+            };
+            for (int i = 0; i < expectedClips.Length; i++)
+            {
+                Assert.IsTrue(File.Exists(expectedClips[i]), $"Expected full-body combat clip FBX at {expectedClips[i]}");
+            }
 
-            Assert.IsNotNull(dummyPrefab, "CombatDummy_XBot.prefab must be built cleanly.");
-            Assert.IsNotNull(runedCleaverPrefab, "Weapon_RunedCleaverSword.prefab must be built cleanly.");
-            Assert.IsNotNull(longswordPrefab, "Weapon_Longsword.prefab must be built cleanly.");
-            Assert.IsNotNull(xiphosPrefab, "Weapon_XiphosSword.prefab must be built cleanly.");
+            Editor.CombatDummySetupTool.BuildAndPlaceInMovementGym(interactive: false);
+
+            GameObject dummyPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(Editor.CombatDummySetupTool.DummyPrefabPath);
+            GameObject miorinePrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Characters/Miorine/Prefabs/Miorine_Sample.prefab");
+            AnimatorController controller = AssetDatabase.LoadAssetAtPath<AnimatorController>(Editor.CombatDummySetupTool.ControllerPath);
+            HumanoidNpcCombatConfig npcConfig = AssetDatabase.LoadAssetAtPath<HumanoidNpcCombatConfig>(Editor.CombatDummySetupTool.DefaultNpcConfigPath);
+
+            Assert.IsNotNull(dummyPrefab);
+            Assert.IsNotNull(controller);
+            Assert.IsNotNull(npcConfig);
+            Assert.GreaterOrEqual(npcConfig.attacks.Count, 6, "Default config must include 1H, 2H, Special 360, and Dual-Wield moves.");
+
+            for (int i = 0; i < npcConfig.attacks.Count; i++)
+            {
+                Assert.IsNotNull(npcConfig.attacks[i].overrideClip, $"Attack '{npcConfig.attacks[i].attackId}' must have its authored full-body Humanoid clip wired.");
+            }
+
+            // Layer 0: 2D Freeform Directional Locomotion BlendTree + Turns + ActionOverride
+            Assert.GreaterOrEqual(controller.layers.Length, 2, "Controller must have Base Layer + Upper-Body CombatStanceLayer.");
+            AnimatorStateMachine sm0 = controller.layers[0].stateMachine;
+            Assert.AreEqual("Locomotion", sm0.defaultState.name);
+            Assert.IsInstanceOf<BlendTree>(sm0.defaultState.motion);
+            Assert.GreaterOrEqual(((BlendTree)sm0.defaultState.motion).children.Length, 17);
+
+            // Layer 1: Upper-Body Weapon Stance Guard (1H / 2H / DW)
+            Assert.AreEqual("CombatStanceLayer", controller.layers[1].name);
+            Assert.IsNotNull(controller.layers[1].avatarMask, "CombatStanceLayer must mask upper body so leg footwork stays untouched.");
+            Assert.GreaterOrEqual(controller.layers[1].stateMachine.states.Length, 3);
 
             GameObject inst = Object.Instantiate(dummyPrefab);
             try
             {
+                Transform model = inst.transform.Find("XBot_Model");
+                Assert.IsNotNull(model);
+                Assert.AreEqual(Editor.CombatDummySetupTool.DummyModelScale, model.localScale.y, 0.001f);
+                Assert.AreEqual(0f, model.localPosition.y, 0.0005f);
+
+                CapsuleCollider dummyCapsule = inst.GetComponent<CapsuleCollider>();
+                Assert.AreEqual(1.95f, dummyCapsule.height, 0.02f);
+                Assert.AreEqual(0.32f, dummyCapsule.radius, 0.02f);
+                Assert.AreEqual(0.975f, dummyCapsule.center.y, 0.02f);
+
+                if (miorinePrefab != null)
+                {
+                    CapsuleCollider miorineCapsule = miorinePrefab.GetComponent<CapsuleCollider>();
+                    if (miorineCapsule != null)
+                    {
+                        Assert.AreEqual(miorineCapsule.height, dummyCapsule.height, 0.05f);
+                        Assert.AreEqual(miorineCapsule.radius, dummyCapsule.radius, 0.03f);
+                    }
+                }
+
                 HumanoidWeaponMount mount = inst.GetComponent<HumanoidWeaponMount>();
-                CombatSparringDummyController ctrl = inst.GetComponent<CombatSparringDummyController>();
-                CameraTargetable targetable = inst.GetComponent<CameraTargetable>();
-                Assert.IsNotNull(mount, "Sparring dummy must have HumanoidWeaponMount.");
-                Assert.IsNotNull(ctrl, "Sparring dummy must have CombatSparringDummyController.");
-                Assert.IsNotNull(targetable, "Sparring dummy must be Lock-On targetable via CameraTargetable.");
+                CombatSparringDummyController harness = inst.GetComponent<CombatSparringDummyController>();
+                HumanoidNpcBrain brain = inst.GetComponent<HumanoidNpcBrain>();
+                Assert.IsNotNull(mount);
+                Assert.IsNotNull(harness);
+                Assert.IsNotNull(brain);
+                Assert.IsNotNull(inst.GetComponent<CameraTargetable>());
+                Assert.AreEqual(1, inst.GetComponents<ICombatImpactReceiver>().Length);
 
                 Assert.IsTrue(mount.ResolveBonesAndSockets(forceRefresh: true));
-                Assert.IsNotNull(mount.RightHandSocket, "RightHand anatomical weapon socket must resolve.");
-                Assert.IsNotNull(mount.LeftHandSocket, "LeftHand anatomical weapon socket must resolve.");
 
-                // Equip RunedCleaver -> Longsword -> DualWield -> Unarmed cleanly
-                ctrl.ApplyLoadout(SparringWeaponLoadout.RunedCleaver);
-                Assert.IsNotNull(mount.EquippedRightWeapon);
-                Assert.IsNull(mount.EquippedLeftWeapon);
+                // RunedCleaver -> TwoHanded + SecondaryGrip pommel pose valid
+                harness.ApplyLoadout(SparringWeaponLoadout.RunedCleaver);
+                Assert.AreEqual(NpcWeaponHandlingStyle.TwoHanded, brain.PrimaryHandlingStyle);
                 Assert.IsTrue(mount.TryGetWeaponBladeSegment(WeaponHandSlot.RightHand, out Vector3 baseWS, out Vector3 tipWS));
-                Assert.Greater(Vector3.Distance(baseWS, tipWS), 0.70f, "Equipped RunedCleaverSword blade segment must have realistic world length.");
+                Assert.Greater(Vector3.Distance(baseWS, tipWS), 0.70f);
+                Assert.IsTrue(mount.TryGetSecondaryGripWorldPose(WeaponHandSlot.RightHand, out Vector3 secGrip, out _, out _));
+                Assert.Greater(Vector3.Distance(secGrip, baseWS), 0.15f, "SecondaryGrip pommel socket must sit cleanly below crossguard.");
 
-                ctrl.ApplyLoadout(SparringWeaponLoadout.DualWield);
-                Assert.IsNotNull(mount.EquippedRightWeapon, "DualWield must equip right-hand sword.");
-                Assert.IsNotNull(mount.EquippedLeftWeapon, "DualWield must equip left-hand sword.");
+                // DualWield -> DualWield stance with both hands equipped
+                harness.ApplyLoadout(SparringWeaponLoadout.DualWield);
+                Assert.AreEqual(NpcWeaponHandlingStyle.DualWield, brain.PrimaryHandlingStyle);
+                Assert.IsNotNull(mount.EquippedRightWeapon);
+                Assert.IsNotNull(mount.EquippedLeftWeapon);
 
-                ctrl.ApplyLoadout(SparringWeaponLoadout.Unarmed);
-                Assert.IsFalse(mount.HasAnyEquippedWeapon, "Unarmed loadout must cleanly remove equipped weapons.");
+                // Unarmed -> clean unequip
+                harness.ApplyLoadout(SparringWeaponLoadout.Unarmed);
+                Assert.AreEqual(NpcWeaponHandlingStyle.Unarmed, brain.PrimaryHandlingStyle);
+                Assert.IsFalse(mount.HasAnyEquippedWeapon);
+
+                bool initialAi = brain.CombatAiEnabled;
+                harness.ToggleSparringAi();
+                Assert.AreNotEqual(initialAi, brain.CombatAiEnabled);
             }
             finally
             {
                 Object.DestroyImmediate(inst);
-            }
-        }
-
-        [Test]
-        public void CombatSparringDummy_ReceivesConfirmedImpact_SlidesAndRecoversCleanly()
-        {
-            GameObject go = new("SparringDummyImpactTest");
-            GameObject visual = new("Visual");
-            visual.transform.SetParent(go.transform, false);
-            try
-            {
-                var ctrl = go.AddComponent<CombatSparringDummyController>();
-                ctrl.ConfigureSetup(null, null, visual.transform, null, null, null, SparringWeaponLoadout.Unarmed);
-
-                var hit = new CombatImpactHit
-                {
-                    ContactWorldPos = new Vector3(0f, 1.2f, 0.35f),
-                    SurfaceNormal = Vector3.forward,
-                    ImpactDirection = Vector3.back,
-                    AttackerWorldPos = new Vector3(0f, 1.2f, 1.8f),
-                    ImpulseStrength = 1.2f,
-                    HitstopSec = 0.072f
-                };
-
-                var report = ctrl.ReceiveCombatImpact(in hit);
-                Assert.IsTrue(report.Accepted);
-                Assert.Greater(report.AppliedPushbackSpeed, 4.0f);
-                Assert.Greater(ctrl.CurrentRecoilIntensity01, 0.5f);
-
-                for (int i = 0; i < 45; i++) ctrl.StepSparringDummy(1f / 60f);
-                Assert.Less(go.transform.position.z, -1.2f, "Dummy must slide visibly backward on heavy hit.");
-
-                for (int i = 0; i < 180; i++) ctrl.StepSparringDummy(1f / 60f);
-                Assert.Less(ctrl.CurrentRecoilIntensity01, 0.06f, "Dummy recoil must settle cleanly back to idle stance.");
-                Assert.Less(Quaternion.Angle(visual.transform.localRotation, Quaternion.identity), 1.5f);
-            }
-            finally
-            {
-                Object.DestroyImmediate(go);
             }
         }
     }

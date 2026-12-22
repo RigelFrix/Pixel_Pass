@@ -74,6 +74,8 @@ namespace EtherealStar.Locomotion
         private CharacterMoveCollider moveCollider;
         private CharacterHitboxes hitboxes;
         private StylizedSkinnedSmear armSmear;
+        private CharacterWeaponCombatController weaponCombat;
+        private CharacterParryController parryController;
 
         private CharacterLocomotionState state;
         private CharacterAnimationDriver animDriver;
@@ -262,6 +264,10 @@ namespace EtherealStar.Locomotion
                 attackLoco.OnAttackConfirmedHit -= HandleAttackConfirmedHit;
                 attackLoco.OnAttackMissed -= HandleAttackMissed;
             }
+            if (parryController != null)
+            {
+                parryController.OnParryResolved -= HandleParryResolved;
+            }
             animDriver?.Dispose();
             animDriver = null;
             initialized = false;
@@ -358,6 +364,33 @@ namespace EtherealStar.Locomotion
             if (movementCamera == null && Camera.main != null)
             {
                 movementCamera = Camera.main.transform;
+            }
+
+            if (weaponCombat == null)
+            {
+                weaponCombat = GetComponent<CharacterWeaponCombatController>();
+            }
+
+            if (parryController == null)
+            {
+                parryController = GetComponent<CharacterParryController>();
+                if (parryController != null)
+                {
+                    parryController.OnParryResolved -= HandleParryResolved;
+                    parryController.OnParryResolved += HandleParryResolved;
+                }
+            }
+        }
+
+        private void HandleParryResolved(ParryResolutionResult result, IncomingAttackParryQuery query)
+        {
+            if (result.Outcome != ParryOutcome.PerfectDeflect && result.Outcome != ParryOutcome.LateImperfectGuard) return;
+            if (query.AttackerRoot == null) return;
+            Vector3 toAttacker = query.AttackerRoot.position - transform.position;
+            toAttacker.y = 0f;
+            if (toAttacker.sqrMagnitude > 1e-4f)
+            {
+                TryAimToward(toAttacker.normalized);
             }
         }
 
@@ -566,6 +599,7 @@ namespace EtherealStar.Locomotion
             state.ClimbMoveBlend = 0f;
             attackLoco?.Cancel(rigController, armSmear);
             counterLoco?.Cancel(rigController, armSmear);
+            weaponCombat?.CancelActiveSwing();
             MoveLandingController.ClearCounterLandingState(state);
             state.CounterSlipFlashT = 0f;
             state.AttackAirUsed = false;
@@ -1123,23 +1157,34 @@ namespace EtherealStar.Locomotion
             }
             else if (comboPressed)
             {
-                state.PerfectDodgeFollowUpT = 0f;
-                if (state.Rolling) rollLoco.CancelForAction(rigController);
-                if (state.Dodging) dodgeLoco.CancelForAction(rigController);
-                if (testLmbAnimeImpactPunch)
+                Transform lockTargetTransform = hasLockTarget && targeting != null ? targeting.CurrentTarget : null;
+                if (weaponCombat != null && weaponCombat.TryHandleEquippedPrimaryAttack(comboAim, lockTargetTransform))
                 {
-                    // Temporary dev test trigger: LMB launches DekuSmashPunch once and arms the
-                    // impact-frame effect exclusively for this punch without activating the kick combo.
-                    Transform lockTargetTransform = hasLockTarget && targeting != null ? targeting.CurrentTarget : null;
-                    if (attackLoco != null && attackLoco.RequestSmashPunch(rigController, transform, liveInput, hasLockTarget, lockTargetTransform, targetFocus))
-                    {
-                        meleeImpactVfx?.ArmForNextPunchImpact();
-                    }
-                }
-                else
-                {
+                    state.PerfectDodgeFollowUpT = 0f;
+                    if (state.Rolling) rollLoco.CancelForAction(rigController);
+                    if (state.Dodging) dodgeLoco.CancelForAction(rigController);
                     meleeImpactVfx?.DisarmPendingImpact();
-                    attackLoco?.RequestKickCombo(rigController, transform, comboAim);
+                    TryAimToward(weaponCombat.LastSwingForwardDir);
+                }
+                else if (parryController == null || !parryController.IsInPerfectDeflectWindow)
+                {
+                    state.PerfectDodgeFollowUpT = 0f;
+                    if (state.Rolling) rollLoco.CancelForAction(rigController);
+                    if (state.Dodging) dodgeLoco.CancelForAction(rigController);
+                    if (testLmbAnimeImpactPunch)
+                    {
+                        // Temporary dev test trigger: LMB launches DekuSmashPunch once and arms the
+                        // impact-frame effect exclusively for this punch without activating the kick combo.
+                        if (attackLoco != null && attackLoco.RequestSmashPunch(rigController, transform, liveInput, hasLockTarget, lockTargetTransform, targetFocus))
+                        {
+                            meleeImpactVfx?.ArmForNextPunchImpact();
+                        }
+                    }
+                    else
+                    {
+                        meleeImpactVfx?.DisarmPendingImpact();
+                        attackLoco?.RequestKickCombo(rigController, transform, comboAim);
+                    }
                 }
             }
             else if (attackPressed)

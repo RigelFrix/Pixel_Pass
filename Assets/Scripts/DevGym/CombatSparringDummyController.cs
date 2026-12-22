@@ -1,4 +1,6 @@
 using EtherealStar.Combat;
+using EtherealStar.Diagnostics;
+using EtherealStar.Npc;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -14,79 +16,54 @@ namespace EtherealStar.DevGym
     }
 
     /// <summary>
-    /// Humanoid sparring dummy controller for Dev Gym 1v1 combat experiments (Mixamo X Bot or any Humanoid rig).
-    /// Supports weapon equipping/swapping via <see cref="HumanoidWeaponMount"/>, Lock-On targeting,
-    /// confirmed-hit impact reception (<see cref="ICombatImpactReceiver"/>) with upper-body recoil + grounded
-    /// knockback slide, and proximity player-facing so it squares up naturally against Niko.
+    /// Dev Gym sparring harness for the humanoid Combat Sparring Dummy.
+    /// Keeps DevGym-specific testing conveniences (cycling weapon loadouts via N and toggling
+    /// active Soulslike sparring AI vs passive punching-bag mode via M) cleanly separated from
+    /// the reusable <see cref="EtherealStar.Npc"/> combat/movement architecture.
     /// </summary>
     [DisallowMultipleComponent]
     [AddComponentMenu("Ethereal Star/Dev Gym/Combat Sparring Dummy Controller")]
-    public sealed class CombatSparringDummyController : MonoBehaviour, ICombatImpactReceiver
+    public sealed class CombatSparringDummyController : MonoBehaviour
     {
         [Header("References")]
         [SerializeField] private HumanoidWeaponMount weaponMount;
-        [SerializeField] private Animator dummyAnimator;
-        [SerializeField] private Transform visualRoot;
+        [SerializeField] private HumanoidNpcBrain npcBrain;
 
         [Header("Weapon Loadouts")]
         [SerializeField] private GameObject runedCleaverPrefab;
         [SerializeField] private GameObject longswordPrefab;
         [SerializeField] private GameObject xiphosPrefab;
         [SerializeField] private SparringWeaponLoadout activeLoadout = SparringWeaponLoadout.RunedCleaver;
-        [Tooltip("Press this key near the sparring dummy in Play Mode to cycle Runed Cleaver -> Longsword -> Xiphos -> Dual Wield -> Unarmed.")]
+
+        [Header("Dev Gym Shortcuts")]
+        [Tooltip("Press near the sparring dummy in Play Mode to cycle Runed Cleaver -> Longsword -> Xiphos -> Dual Wield -> Unarmed.")]
         [SerializeField] private Key cycleWeaponKey = Key.N;
 
-        [Header("Sparring Awareness")]
-        [SerializeField] private bool facePlayerWhenNearby = true;
-        [SerializeField] private float facePlayerRange = 13.5f;
-        [SerializeField] private float faceTurnSpeedDeg = 210f;
+        [Tooltip("Press near the sparring dummy in Play Mode to toggle active Soulslike sparring AI vs passive dummy mode.")]
+        [SerializeField] private Key toggleAiKey = Key.F10;
 
-        [Header("Impact Recoil & Knockback")]
-        [Range(0f, 0.90f)]
-        [SerializeField] private float resistance = 0.14f;
+        [Min(2f)]
+        [SerializeField] private float shortcutRange = 16.0f;
 
-        [Range(5f, 45f)]
-        [SerializeField] private float maxUpperRecoilDeg = 28f;
-
-        [Min(0f)]
-        [SerializeField] private float knockbackDistanceBase = 2.6f;
-
-        [Range(2f, 14f)]
-        [SerializeField] private float knockbackDecay = 5.4f;
-
-        [Min(0f)]
-        [SerializeField] private float maxTetherFromSpawn = 11.0f;
-
-        [SerializeField] private bool returnToSpawnWhenIdle = false;
-        [SerializeField] private float returnHomeDelaySec = 4.0f;
-
-        private SecondOrderSpring3 recoilSpring;
         private Transform playerTarget;
-        private Vector3 spawnPosition;
-        private Quaternion spawnRotation;
-        private Vector3 pushVelocity;
-        private float recoilIntensity01;
-        private float sinceLastHitSec = 99f;
         private bool initialized;
 
         public HumanoidWeaponMount WeaponMount => weaponMount;
-        public Animator DummyAnimator => dummyAnimator;
+        public HumanoidNpcBrain NpcBrain => npcBrain;
         public SparringWeaponLoadout ActiveLoadout => activeLoadout;
-        public Vector3 CurrentImpactVelocity => pushVelocity;
-        public float CurrentRecoilIntensity01 => recoilIntensity01;
+        public Vector3 CurrentImpactVelocity => npcBrain != null ? npcBrain.CurrentImpactVelocity : Vector3.zero;
+        public float CurrentRecoilIntensity01 => npcBrain != null ? npcBrain.CurrentRecoilIntensity01 : 0f;
 
         public void ConfigureSetup(
             HumanoidWeaponMount mount,
-            Animator animator,
-            Transform modelRoot,
+            HumanoidNpcBrain brain,
             GameObject runedCleaver,
             GameObject longsword,
             GameObject xiphos,
             SparringWeaponLoadout initialLoadout = SparringWeaponLoadout.RunedCleaver)
         {
             weaponMount = mount;
-            dummyAnimator = animator;
-            visualRoot = modelRoot;
+            npcBrain = brain;
             runedCleaverPrefab = runedCleaver;
             longswordPrefab = longsword;
             xiphosPrefab = xiphos;
@@ -104,24 +81,17 @@ namespace EtherealStar.DevGym
             ApplyLoadout(activeLoadout);
         }
 
+        private void Update()
+        {
+            HandleDevGymShortcuts();
+        }
+
         private void EnsureInitialized()
         {
             if (initialized) return;
             if (weaponMount == null) weaponMount = GetComponent<HumanoidWeaponMount>();
-            if (dummyAnimator == null) dummyAnimator = GetComponentInChildren<Animator>(true);
-            if (visualRoot == null && dummyAnimator != null) visualRoot = dummyAnimator.transform;
-
-            spawnPosition = transform.position;
-            spawnRotation = transform.rotation;
-            recoilSpring.Configure(4.2f, 0.42f, 0.85f);
-            recoilSpring.Reset(Vector3.zero);
+            if (npcBrain == null) npcBrain = GetComponent<HumanoidNpcBrain>();
             initialized = true;
-        }
-
-        private void Update()
-        {
-            HandleDevWeaponCycleInput();
-            StepSparringDummy(Time.deltaTime);
         }
 
         public void ApplyLoadout(SparringWeaponLoadout loadout)
@@ -135,20 +105,25 @@ namespace EtherealStar.DevGym
             {
                 case SparringWeaponLoadout.RunedCleaver:
                     if (runedCleaverPrefab != null) weaponMount.Equip(WeaponHandSlot.RightHand, runedCleaverPrefab);
+                    npcBrain?.SetWeaponHandlingProfile(NpcWeaponHandlingStyle.TwoHanded, allowMixed1HAnd2H: true);
                     break;
                 case SparringWeaponLoadout.Longsword:
                     if (longswordPrefab != null) weaponMount.Equip(WeaponHandSlot.RightHand, longswordPrefab);
+                    npcBrain?.SetWeaponHandlingProfile(NpcWeaponHandlingStyle.OneHanded, allowMixed1HAnd2H: true);
                     break;
                 case SparringWeaponLoadout.Xiphos:
                     if (xiphosPrefab != null) weaponMount.Equip(WeaponHandSlot.RightHand, xiphosPrefab);
+                    npcBrain?.SetWeaponHandlingProfile(NpcWeaponHandlingStyle.OneHanded, allowMixed1HAnd2H: false);
                     break;
                 case SparringWeaponLoadout.DualWield:
                     if (runedCleaverPrefab != null) weaponMount.Equip(WeaponHandSlot.RightHand, runedCleaverPrefab);
                     else if (xiphosPrefab != null) weaponMount.Equip(WeaponHandSlot.RightHand, xiphosPrefab);
                     if (xiphosPrefab != null) weaponMount.Equip(WeaponHandSlot.LeftHand, xiphosPrefab);
                     else if (longswordPrefab != null) weaponMount.Equip(WeaponHandSlot.LeftHand, longswordPrefab);
+                    npcBrain?.SetWeaponHandlingProfile(NpcWeaponHandlingStyle.DualWield, allowMixed1HAnd2H: false);
                     break;
                 case SparringWeaponLoadout.Unarmed:
+                    npcBrain?.SetWeaponHandlingProfile(NpcWeaponHandlingStyle.Unarmed, allowMixed1HAnd2H: false);
                     break;
             }
         }
@@ -157,124 +132,36 @@ namespace EtherealStar.DevGym
         {
             int next = ((int)activeLoadout + 1) % 5;
             ApplyLoadout((SparringWeaponLoadout)next);
+            DevLog.Action("SparringDummy", "LoadoutChanged", $"loadout={activeLoadout}");
         }
 
-        public CombatImpactReactionReport ReceiveCombatImpact(in CombatImpactHit hit)
+        public void ToggleSparringAi()
         {
             EnsureInitialized();
-            sinceLastHitSec = 0f;
-
-            Vector3 dir = hit.ImpactDirection.sqrMagnitude > 1e-4f ? hit.ImpactDirection : -transform.forward;
-            dir.y = 0f;
-            if (dir.sqrMagnitude < 1e-4f) dir = -transform.forward;
-            dir.Normalize();
-
-            float impulse = Mathf.Clamp(hit.ImpulseStrength > 0.01f ? hit.ImpulseStrength : 1f, 0.45f, 1.65f);
-            float scale = (1f - Mathf.Clamp01(resistance)) * impulse;
-
-            float pushSpeed = Mathf.Clamp(knockbackDistanceBase * knockbackDecay * scale, 0f, 18f);
-            pushVelocity = dir * pushSpeed;
-
-            // Express recoil tilt in dummy-local coordinates so upper body whips back away from the strike
-            Vector3 localDir = transform.InverseTransformDirection(dir);
-            Vector3 kickEuler = new Vector3(localDir.z, 0f, -localDir.x) * (maxUpperRecoilDeg * 16f * scale);
-            recoilSpring.AddVelocityImpulse(kickEuler);
-
-            float recoilW = Mathf.Clamp01(0.68f * scale + 0.28f);
-            recoilIntensity01 = Mathf.Max(recoilIntensity01, recoilW);
-
-            return new CombatImpactReactionReport
-            {
-                Accepted = true,
-                AppliedPushbackSpeed = pushSpeed,
-                RecoilWeight01 = recoilW,
-                Resistance01 = Mathf.Clamp01(resistance),
-                TargetVelocityAfterHit = pushVelocity
-            };
+            if (npcBrain == null) return;
+            npcBrain.CombatAiEnabled = !npcBrain.CombatAiEnabled;
+            DevLog.Action("SparringDummy", "CombatAiToggled", $"enabled={npcBrain.CombatAiEnabled}");
         }
 
-        /// <summary>Deterministic simulation step (used by Update and EditMode tests).</summary>
-        public void StepSparringDummy(float dt)
+        private void HandleDevGymShortcuts()
         {
-            if (dt <= 0f) return;
-            EnsureInitialized();
-            sinceLastHitSec += dt;
-
-            // 1. Grounded knockback slide with exponential damping & arena tether
-            if (pushVelocity.sqrMagnitude > 1e-4f)
-            {
-                Vector3 nextPos = transform.position + pushVelocity * dt;
-                Vector3 fromSpawn = nextPos - spawnPosition;
-                fromSpawn.y = 0f;
-                if (maxTetherFromSpawn > 0.5f && fromSpawn.magnitude > maxTetherFromSpawn)
-                {
-                    fromSpawn = fromSpawn.normalized * maxTetherFromSpawn;
-                    nextPos = new Vector3(spawnPosition.x + fromSpawn.x, transform.position.y, spawnPosition.z + fromSpawn.z);
-                    pushVelocity *= 0.25f;
-                }
-                transform.position = nextPos;
-                pushVelocity *= Mathf.Exp(-knockbackDecay * dt);
-                if (pushVelocity.sqrMagnitude < 0.002f) pushVelocity = Vector3.zero;
-            }
-
-            // 2. Second-order spring recoil visual lean
-            if (!recoilSpring.IsSettled)
-            {
-                Vector3 tiltDeg = recoilSpring.Step(dt, Vector3.zero);
-                float mag = tiltDeg.magnitude;
-                if (mag > maxUpperRecoilDeg) tiltDeg *= maxUpperRecoilDeg / mag;
-                if (visualRoot != null)
-                {
-                    visualRoot.localRotation = Quaternion.Euler(tiltDeg.x, 0f, tiltDeg.z);
-                }
-                float tiltNorm = maxUpperRecoilDeg > 1f ? Mathf.Clamp01(tiltDeg.magnitude / maxUpperRecoilDeg) : 0f;
-                float slideNorm = Mathf.Clamp01(pushVelocity.magnitude / 9f);
-                recoilIntensity01 = Mathf.Max(tiltNorm, slideNorm);
-            }
-            else
-            {
-                if (visualRoot != null && visualRoot.localRotation != Quaternion.identity)
-                {
-                    visualRoot.localRotation = Quaternion.identity;
-                }
-                recoilIntensity01 = Mathf.Clamp01(pushVelocity.magnitude / 9f);
-            }
-
-            // 3. Turn calmly toward player when nearby and not actively reeling
-            if (facePlayerWhenNearby && pushVelocity.sqrMagnitude < 0.15f && recoilIntensity01 < 0.15f)
-            {
-                ResolvePlayerIfNeeded();
-                if (playerTarget != null)
-                {
-                    Vector3 toPlayer = playerTarget.position - transform.position;
-                    toPlayer.y = 0f;
-                    if (toPlayer.sqrMagnitude > 0.25f && toPlayer.sqrMagnitude <= facePlayerRange * facePlayerRange)
-                    {
-                        Quaternion desired = Quaternion.LookRotation(toPlayer.normalized, Vector3.up);
-                        transform.rotation = Quaternion.RotateTowards(transform.rotation, desired, faceTurnSpeedDeg * dt);
-                    }
-                    else if (returnToSpawnWhenIdle && sinceLastHitSec > returnHomeDelaySec)
-                    {
-                        transform.rotation = Quaternion.RotateTowards(transform.rotation, spawnRotation, faceTurnSpeedDeg * 0.5f * dt);
-                    }
-                }
-            }
-        }
-
-        private void HandleDevWeaponCycleInput()
-        {
-            if (cycleWeaponKey == Key.None) return;
             Keyboard kb = Keyboard.current;
-            if (kb == null || !kb[cycleWeaponKey].wasPressedThisFrame) return;
+            if (kb == null) return;
+
+            bool cyclePressed = cycleWeaponKey != Key.None && kb[cycleWeaponKey].wasPressedThisFrame;
+            bool togglePressed = toggleAiKey != Key.None && kb[toggleAiKey].wasPressedThisFrame;
+            if (!cyclePressed && !togglePressed) return;
 
             ResolvePlayerIfNeeded();
             if (playerTarget != null)
             {
                 Vector3 delta = playerTarget.position - transform.position;
                 delta.y = 0f;
-                if (delta.sqrMagnitude > facePlayerRange * facePlayerRange) return;
+                if (delta.sqrMagnitude > shortcutRange * shortcutRange) return;
             }
-            CycleWeaponLoadout();
+
+            if (cyclePressed) CycleWeaponLoadout();
+            if (togglePressed) ToggleSparringAi();
         }
 
         private void ResolvePlayerIfNeeded()

@@ -16,6 +16,7 @@ namespace EtherealStar.Combat
     /// stay cleanly locked inside the closed fist across arbitrary animation clips, optionally curling the
     /// equipped hand's fingers in LateUpdate when idle clips have relaxed open hands.
     /// </summary>
+    [DefaultExecutionOrder(150)]
     [DisallowMultipleComponent]
     [AddComponentMenu("Ethereal Star/Combat/Humanoid Weapon Mount")]
     public sealed class HumanoidWeaponMount : MonoBehaviour
@@ -61,6 +62,7 @@ namespace EtherealStar.Combat
             public GameObject SourcePrefab;
             public Transform BladeBase;
             public Transform BladeTip;
+            public Transform SecondaryGrip;
             public Vector3 LocalPalmDir = Vector3.forward;
             public Vector3 LocalKnucklesDir = Vector3.right;
             public Vector3 LocalFingersDir = Vector3.up;
@@ -69,6 +71,7 @@ namespace EtherealStar.Combat
 
         private readonly HandBinding rightBinding = new();
         private readonly HandBinding leftBinding = new();
+        private float secondaryLeftGripCurlWeight;
         private bool bonesResolved;
 
         public Animator TargetAnimator => targetAnimator;
@@ -83,6 +86,11 @@ namespace EtherealStar.Combat
             if (animator != null) targetAnimator = animator;
             initialRightWeaponPrefab = rightWeaponPrefab;
             initialLeftWeaponPrefab = leftWeaponPrefab;
+        }
+
+        public void SetWeaponWorldScale(float scale)
+        {
+            weaponWorldScale = Mathf.Clamp(scale, 0.4f, 2.0f);
         }
 
         private void Awake()
@@ -114,6 +122,15 @@ namespace EtherealStar.Combat
             {
                 ApplyFingerGripCurl(leftBinding, isRightHand: false, gripCurlWeight);
             }
+            else if (secondaryLeftGripCurlWeight > 0.01f && rightBinding.EquippedInstance != null)
+            {
+                ApplyFingerGripCurl(leftBinding, isRightHand: false, gripCurlWeight * secondaryLeftGripCurlWeight);
+            }
+        }
+
+        public void SetSecondaryLeftGripCurlWeight(float weight01)
+        {
+            secondaryLeftGripCurlWeight = Mathf.Clamp01(weight01);
         }
 
         public bool ResolveBonesAndSockets(bool forceRefresh = false)
@@ -162,6 +179,7 @@ namespace EtherealStar.Combat
             binding.SourcePrefab = weaponPrefab;
             binding.BladeBase = FindDeepChild(inst.transform, "BladeBase");
             binding.BladeTip = FindDeepChild(inst.transform, "BladeTip");
+            binding.SecondaryGrip = FindDeepChild(inst.transform, "SecondaryGrip");
             return inst;
         }
 
@@ -176,6 +194,7 @@ namespace EtherealStar.Combat
             binding.SourcePrefab = null;
             binding.BladeBase = null;
             binding.BladeTip = null;
+            binding.SecondaryGrip = null;
         }
 
         public void UnequipAll()
@@ -208,6 +227,35 @@ namespace EtherealStar.Combat
             Transform t = binding.EquippedInstance.transform;
             bladeBaseWS = t.TransformPoint(new Vector3(0f, 0.14f, 0f));
             bladeTipWS = t.TransformPoint(new Vector3(0f, 0.95f, 0f));
+            return true;
+        }
+
+        /// <summary>
+        /// Returns the world-space secondary (lower hilt / pommel) grip point and blade axes for
+        /// two-handed sword handling so an analytical Left-Arm IK solver can seat the off-hand
+        /// palm cleanly onto the physical sword handle.
+        /// </summary>
+        public bool TryGetSecondaryGripWorldPose(
+            WeaponHandSlot primarySlot,
+            out Vector3 gripPosWS,
+            out Vector3 bladeDirWS,
+            out Vector3 palmDirWS)
+        {
+            HandBinding binding = primarySlot == WeaponHandSlot.RightHand ? rightBinding : leftBinding;
+            if (binding.EquippedInstance == null)
+            {
+                gripPosWS = Vector3.zero;
+                bladeDirWS = Vector3.up;
+                palmDirWS = Vector3.forward;
+                return false;
+            }
+
+            Transform t = binding.EquippedInstance.transform;
+            gripPosWS = binding.SecondaryGrip != null
+                ? binding.SecondaryGrip.position
+                : t.TransformPoint(new Vector3(0f, -0.125f, 0f));
+            bladeDirWS = t.up.normalized;
+            palmDirWS = t.forward.normalized;
             return true;
         }
 
@@ -260,6 +308,7 @@ namespace EtherealStar.Combat
                 binding.EquippedInstance = existingSocket.GetChild(0).gameObject;
                 binding.BladeBase = FindDeepChild(binding.EquippedInstance.transform, "BladeBase");
                 binding.BladeTip = FindDeepChild(binding.EquippedInstance.transform, "BladeTip");
+                binding.SecondaryGrip = FindDeepChild(binding.EquippedInstance.transform, "SecondaryGrip");
             }
         }
 
@@ -368,6 +417,21 @@ namespace EtherealStar.Combat
         {
             if (binding.HandBone == null) return;
             float w = Mathf.Clamp01(weight);
+
+            // Prevent double-curling fingers when the active animation clip already closes the fist!
+            // Sample intermediate phalanx flexion on Index & Middle fingers (~0-15 deg open, ~60-85 deg closed grip).
+            float existingCurlDeg = 0f;
+            int samples = 0;
+            if (binding.FingerJoints[4] != null) { existingCurlDeg += Quaternion.Angle(Quaternion.identity, binding.FingerJoints[4].localRotation); samples++; }
+            if (binding.FingerJoints[7] != null) { existingCurlDeg += Quaternion.Angle(Quaternion.identity, binding.FingerJoints[7].localRotation); samples++; }
+            if (samples > 0)
+            {
+                existingCurlDeg /= samples;
+                float autoScale = 1f - Mathf.InverseLerp(22f, 52f, existingCurlDeg);
+                w *= autoScale;
+                if (w <= 0.01f) return;
+            }
+
             Vector3 handFingersWS = binding.HandBone.TransformDirection(binding.LocalFingersDir).normalized;
             Vector3 handPalmWS = binding.HandBone.TransformDirection(binding.LocalPalmDir).normalized;
             Vector3 fingerCurlAxisWS = Vector3.Cross(handFingersWS, handPalmWS);
