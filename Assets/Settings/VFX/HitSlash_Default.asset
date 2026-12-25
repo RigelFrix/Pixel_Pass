@@ -16,27 +16,27 @@ MonoBehaviour:
   texEdge: {fileID: 2800000, guid: 8edc34801e93dea4093ca3f1e8307137, type: 3}
   texNoise: {fileID: 2800000, guid: fda18eec0bcfc9842985fa7ae5ebfa8b, type: 3}
   color: {r: 1, g: 1, b: 1, a: 1}
-  hdrIntensity: 3
+  hdrIntensity: 3.4
   windColor: {r: 0.85, g: 0.82, b: 0.78, a: 1}
-  windAlpha: 0.35
-  totalLifetimeSec: 0.4
-  anchorFollowFraction: 0.45
-  sparkCount: 24
-  sparkIntensity: 2
-  sparkSpeedMin: 1.5
-  sparkSpeedMax: 3
+  windAlpha: 0.3
+  totalLifetimeSec: 0.34
+  anchorFollowFraction: 1
+  sparkCount: 20
+  sparkIntensity: 2.2
+  sparkSpeedMin: 1.6
+  sparkSpeedMax: 3.2
   sparkLengthMin: 0.08
   sparkLengthMax: 0.18
   sparkWidthMin: 0.012
   sparkWidthMax: 0.02
-  sparkLifeMinSec: 0.12
-  sparkLifeMaxSec: 0.25
+  sparkLifeMinSec: 0.1
+  sparkLifeMaxSec: 0.22
   impactEnabled: 1
   impactColor: {r: 1, g: 1, b: 1, a: 1}
-  impactHDRIntensity: 1.8
+  impactHDRIntensity: 2.2
   impactLength: 2.46
-  impactThickness: 0.035
+  impactThickness: 0.038
   impactAnchorOffset: {x: -0.32, y: 0.995}
-  impactStartAge: 0.1
-  impactPeakAge: 0.34
-  impactEndAge: 0.51
+  impactStartAge: 0.08
+  impactPeakAge: 0.3
+  impactEndAge: 0.5

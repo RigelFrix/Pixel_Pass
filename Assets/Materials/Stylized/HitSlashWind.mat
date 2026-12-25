@@ -16,7 +16,7 @@ Material:
   m_LightmapFlags: 4
   m_EnableInstancingVariants: 0
   m_DoubleSidedGI: 0
-  m_CustomRenderQueue: 3000
+  m_CustomRenderQueue: 3100
   stringTagMap: {}
   disabledShaderPasses: []
   m_LockedProperties: 
@@ -32,7 +32,8 @@ Material:
     - _ErosionWind: 0.05
     - _OffsetWind: 0
     - _Seed: 0
-    - _WindAlpha: 0.35
+    - _WindAlpha: 0.3
+    - _ZTest: 8
     m_Colors:
     - _WindColor: {r: 0.85, g: 0.82, b: 0.78, a: 1}
   m_BuildTextureStacks: []

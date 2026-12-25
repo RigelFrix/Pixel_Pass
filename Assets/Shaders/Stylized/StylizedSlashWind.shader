@@ -8,6 +8,7 @@ Shader "Stylized/Slash Wind"
         _ErosionWind("Wind Erosion Cutoff (0.05 -> 0.55)", Range(0.0, 1.0)) = 0.05
         _WindAlpha("Wind Opacity Multiplier", Range(0.0, 1.0)) = 0.35
         _Seed("Per-Slash Noise Offset", Float) = 0.0
+        [Enum(UnityEngine.Rendering.CompareFunction)] _ZTest("Depth Test (4=LEqual, 8=Always)", Float) = 4
     }
 
     SubShader
@@ -27,7 +28,7 @@ Shader "Stylized/Slash Wind"
 
             Blend SrcAlpha OneMinusSrcAlpha
             ZWrite Off
-            ZTest LEqual
+            ZTest [_ZTest]
             Cull Off
 
             HLSLPROGRAM

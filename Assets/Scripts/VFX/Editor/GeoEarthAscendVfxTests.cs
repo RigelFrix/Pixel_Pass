@@ -170,6 +170,7 @@ namespace EtherealStar.Vfx.Tests
                 Physics.SyncTransforms();
 
                 cfg.drill = RegentDrill.StompOnly;
+                cfg.enableSeismicWaveVfx = false;
                 cfg.enableGeoEarthAscendVfx = true;
                 var beat = new RegentStrike(RegentAttack.RiftStomp, cfg, false);
 

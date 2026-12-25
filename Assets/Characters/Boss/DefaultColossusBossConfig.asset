@@ -43,8 +43,10 @@ MonoBehaviour:
   spikeHeight: 2.15
   spikeStone: {fileID: 2100000, guid: 39d57d94ab98b9e4c92558d2e475b3b6, type: 2}
   fissureGlow: {fileID: 2100000, guid: 74de65fd458cffc49990610a077da0bc, type: 2}
+  seismicWavePreset: {fileID: 11400000, guid: a4c91e6b3f284d719c05e8b24f17a36d, type: 2}
+  enableSeismicWaveVfx: 1
   earthAscendPreset: {fileID: 11400000, guid: 8c53d68646a23054c9637f16bb4cf6cc, type: 2}
-  enableGeoEarthAscendVfx: 1
+  enableGeoEarthAscendVfx: 0
   colliderRadius: 0.85
   colliderHeight: 2.45
   lockOnFocusHeight: 1.65

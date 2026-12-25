@@ -154,6 +154,7 @@ namespace EtherealStar.Character
         }
 
         public SegmentState[] Segments => segments;
+        public bool HasReadySegments => readyIndices.Count > 0;
         public float MoveMidY => moveMidY;
         public float MoveHeight => moveHeight;
 
@@ -293,6 +294,112 @@ namespace EtherealStar.Character
                 }
             }
             return false;
+        }
+
+        /// <summary>
+        /// Exact narrow-phase blade segment vs 15-bone oriented bounding box (OBB) intersection.
+        /// Returns the actual hurtbox surface contact point and outward surface normal (never the raw
+        /// weapon sample center), plus closest near-miss clearance for optional collision debug views.
+        /// </summary>
+        public bool TryTestSegmentOverlap(
+            Vector3 segA,
+            Vector3 segB,
+            float bladeRadius,
+            out Vector3 surfaceContactPoint,
+            out Vector3 surfaceNormal,
+            out string hitSegment,
+            out float bladeFraction01,
+            out float minNearMissGap,
+            out Vector3 closestBladePoint,
+            out Vector3 closestSurfacePoint)
+        {
+            surfaceContactPoint = Vector3.zero;
+            surfaceNormal = Vector3.up;
+            hitSegment = null;
+            bladeFraction01 = 0f;
+            minNearMissGap = float.MaxValue;
+            closestBladePoint = segB;
+            closestSurfacePoint = segB;
+
+            if (segments == null || readyIndices.Count == 0) return false;
+
+            bool anyHit = false;
+            float bestHitBladeU = float.MaxValue;
+
+            for (int r = 0; r < readyIndices.Count; r++)
+            {
+                ref readonly SegmentState seg = ref segments[readyIndices[r]];
+                if (!seg.Ready) continue;
+
+                bool hit = EtherealStar.Combat.SweptBladeCollisionUtility.TestSegmentVsObb(
+                    seg.Center,
+                    seg.Size,
+                    seg.Rotation,
+                    segA,
+                    segB,
+                    bladeRadius,
+                    out Vector3 surfPt,
+                    out Vector3 surfNorm,
+                    out float u,
+                    out float gap,
+                    out Vector3 bladePt,
+                    out Vector3 surfClose);
+
+                if (hit)
+                {
+                    if (!anyHit || u < bestHitBladeU)
+                    {
+                        anyHit = true;
+                        bestHitBladeU = u;
+                        surfaceContactPoint = surfPt;
+                        surfaceNormal = surfNorm;
+                        hitSegment = seg.Name;
+                        bladeFraction01 = u;
+                        closestBladePoint = bladePt;
+                        closestSurfacePoint = surfClose;
+                        minNearMissGap = 0f;
+                    }
+                }
+                else if (!anyHit && gap < minNearMissGap)
+                {
+                    minNearMissGap = gap;
+                    closestBladePoint = bladePt;
+                    closestSurfacePoint = surfClose;
+                }
+            }
+
+            return anyHit;
+        }
+
+        /// <summary>
+        /// Draws ready hurtbox OBB wireframes via <see cref="Debug.DrawLine"/> for temporary collision debugging.
+        /// </summary>
+        public void DrawHurtboxesDebugLines(Color color)
+        {
+            if (segments == null || readyIndices.Count == 0) return;
+            for (int r = 0; r < readyIndices.Count; r++)
+            {
+                ref readonly SegmentState seg = ref segments[readyIndices[r]];
+                if (!seg.Ready) continue;
+                Vector3 h = seg.Size * 0.5f;
+                Vector3 c = seg.Center;
+                Quaternion q = seg.Rotation;
+                Vector3 c000 = c + q * new Vector3(-h.x, -h.y, -h.z);
+                Vector3 c100 = c + q * new Vector3( h.x, -h.y, -h.z);
+                Vector3 c110 = c + q * new Vector3( h.x,  h.y, -h.z);
+                Vector3 c010 = c + q * new Vector3(-h.x,  h.y, -h.z);
+                Vector3 c001 = c + q * new Vector3(-h.x, -h.y,  h.z);
+                Vector3 c101 = c + q * new Vector3( h.x, -h.y,  h.z);
+                Vector3 c111 = c + q * new Vector3( h.x,  h.y,  h.z);
+                Vector3 c011 = c + q * new Vector3(-h.x,  h.y,  h.z);
+
+                Debug.DrawLine(c000, c100, color, 0f, true); Debug.DrawLine(c100, c110, color, 0f, true);
+                Debug.DrawLine(c110, c010, color, 0f, true); Debug.DrawLine(c010, c000, color, 0f, true);
+                Debug.DrawLine(c001, c101, color, 0f, true); Debug.DrawLine(c101, c111, color, 0f, true);
+                Debug.DrawLine(c111, c011, color, 0f, true); Debug.DrawLine(c011, c001, color, 0f, true);
+                Debug.DrawLine(c000, c001, color, 0f, true); Debug.DrawLine(c100, c101, color, 0f, true);
+                Debug.DrawLine(c110, c111, color, 0f, true); Debug.DrawLine(c010, c011, color, 0f, true);
+            }
         }
 
         private void ResolveBones()

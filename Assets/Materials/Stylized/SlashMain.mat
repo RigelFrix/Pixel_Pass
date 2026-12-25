@@ -36,6 +36,7 @@ Material:
     - _Erosion: 0.3
     - _Offset: 0
     - _Seed: 0
+    - _ZTest: 4
     m_Colors:
     - _Color: {r: 1, g: 1, b: 1, a: 1}
   m_BuildTextureStacks: []

@@ -123,6 +123,22 @@ namespace EtherealStar.Vfx.Tests
             HumanoidNpcCombatExecutor exec = npcGo.AddComponent<HumanoidNpcCombatExecutor>();
             HumanoidNpcBrain brain = npcGo.AddComponent<HumanoidNpcBrain>();
 
+            // Equip a real forward-pointing mock sword on RightHand so NPC blade-segment collision is real (no fallback ray!)
+            GameObject hand = new("RightHand");
+            hand.transform.SetParent(npcGo.transform, false);
+            hand.transform.localPosition = new Vector3(0.18f, 1.08f, 0.35f);
+            hand.transform.localRotation = Quaternion.Euler(0f, -90f, 0f);
+            GameObject idx = new("RightHandIndex1"); idx.transform.SetParent(hand.transform, false); idx.transform.localPosition = new Vector3(0.03f, 0.08f, 0.01f);
+            GameObject mid = new("RightHandMiddle1"); mid.transform.SetParent(hand.transform, false); mid.transform.localPosition = new Vector3(0.0f, 0.09f, 0.0f);
+            GameObject pnk = new("RightHandPinky1"); pnk.transform.SetParent(hand.transform, false); pnk.transform.localPosition = new Vector3(-0.03f, 0.075f, 0.01f);
+            GameObject thm = new("RightHandThumb1"); thm.transform.SetParent(hand.transform, false); thm.transform.localPosition = new Vector3(0.04f, 0.04f, 0.03f);
+            GameObject mockSword = new("RegressionMockSword");
+            GameObject bBase = new("BladeBase"); bBase.transform.SetParent(mockSword.transform, false); bBase.transform.localPosition = new Vector3(0f, 0.16f, 0f);
+            GameObject bTip = new("BladeTip"); bTip.transform.SetParent(mockSword.transform, false); bTip.transform.localPosition = new Vector3(0f, 1.05f, 0f);
+            HumanoidWeaponMount mount = npcGo.AddComponent<HumanoidWeaponMount>();
+            mount.ResolveBonesAndSockets(forceRefresh: true);
+            mount.Equip(WeaponHandSlot.RightHand, mockSword);
+
             // Prove zero coupling: mutate HitConfirmedSlashVfx settings aggressively; Main Swing Slash must stay untouched!
             hitSlashVfx.FixedWorldWidth = 3.80f;
             hitSlashVfx.VerticalOffset = 1.50f;
@@ -132,10 +148,10 @@ namespace EtherealStar.Vfx.Tests
             farWhiffTarget.transform.position = new Vector3(0f, 0f, 12.0f);
 
             GameObject validTarget = CreateTargetGo("ValidPlayerTarget", CombatFaction.Player, hp: 100f);
-            validTarget.transform.position = new Vector3(0f, 0f, 1.85f);
+            validTarget.transform.position = new Vector3(0f, 1.0f, 1.85f);
 
             GameObject invalidTarget = CreateTargetGo("InvulnPlayerTarget", CombatFaction.Player, hp: 100f, invuln: true);
-            invalidTarget.transform.position = new Vector3(0f, 0f, 1.85f);
+            invalidTarget.transform.position = new Vector3(0f, 1.0f, 1.85f);
 
             try
             {
@@ -176,6 +192,7 @@ namespace EtherealStar.Vfx.Tests
 
                 Assert.IsTrue(capturedCase1, "Case 1 (No Target): Main Swing Slash MUST fire at approved swing beat.");
                 Assert.AreEqual(1, mainSwingVfx.TotalSlashesPlayed);
+                Assert.AreEqual(0, mainSwingVfx.TotalImpactsPopped, "Case 1 (No Target): Main Swing Slash MUST NOT draw the Step 7 impact line on swings/whiffs.");
                 Assert.AreEqual(1.65f, case1MainRadius, 1e-3f, "Main Swing Slash radius must match locked 1.65 baseline.");
                 Assert.AreEqual(0.40f, case1MainLife, 1e-3f, "Main Swing Slash lifetime must match locked 0.40s baseline.");
                 Assert.IsTrue(case1MainCw, "Main Swing Slash sweep direction must match locked CW baseline.");
@@ -244,6 +261,7 @@ namespace EtherealStar.Vfx.Tests
 
                 Assert.IsTrue(capturedCase3);
                 Assert.AreEqual(3, mainSwingVfx.TotalSlashesPlayed, "Case 3 (Invalid Target): Main Swing Slash must still fire identically to baseline.");
+                Assert.AreEqual(0, mainSwingVfx.TotalImpactsPopped, "Main Swing Slash must NEVER draw the Step 7 impact line across whiff, hit, or invalid target cases.");
                 Assert.AreEqual(case1MainRadius, case3MainRadius, 1e-4f);
                 Assert.AreEqual(case1MainLife, case3MainLife, 1e-4f);
                 Assert.AreEqual(case1MainCw, case3MainCw);
@@ -252,6 +270,7 @@ namespace EtherealStar.Vfx.Tests
             }
             finally
             {
+                Object.DestroyImmediate(mockSword);
                 Object.DestroyImmediate(farWhiffTarget);
                 Object.DestroyImmediate(validTarget);
                 Object.DestroyImmediate(invalidTarget);
@@ -324,6 +343,7 @@ namespace EtherealStar.Vfx.Tests
 
             GameObject go = new("TestStep7Normal");
             SwordSlashVfx vfx = go.AddComponent<SwordSlashVfx>();
+            vfx.AllowImpactLineOnSwing = true;
             try
             {
                 var req = new SwordSlashRequest
@@ -374,6 +394,7 @@ namespace EtherealStar.Vfx.Tests
         {
             GameObject go = new("TestStep7Crit");
             SwordSlashVfx vfx = go.AddComponent<SwordSlashVfx>();
+            vfx.AllowImpactLineOnSwing = true;
             try
             {
                 SwordSlashSettings goldSettings = SwordSlashSettings.CreateForStyle(SwordSlashStyleKind.HeavyGold);
@@ -410,6 +431,7 @@ namespace EtherealStar.Vfx.Tests
         {
             GameObject go = new("TestStep7FlipX");
             SwordSlashVfx vfx = go.AddComponent<SwordSlashVfx>();
+            vfx.AllowImpactLineOnSwing = true;
             try
             {
                 var req = new SwordSlashRequest
@@ -450,6 +472,7 @@ namespace EtherealStar.Vfx.Tests
                 GameObject go = new($"TestStep7Rot_{angles[i]}");
                 go.transform.rotation = Quaternion.Euler(0f, angles[i], 0f);
                 SwordSlashVfx vfx = go.AddComponent<SwordSlashVfx>();
+                vfx.AllowImpactLineOnSwing = true;
                 try
                 {
                     var req = new SwordSlashRequest
@@ -491,6 +514,7 @@ namespace EtherealStar.Vfx.Tests
                 GameObject go = new($"TestStep7Scale_{sc}");
                 go.transform.localScale = Vector3.one * sc;
                 SwordSlashVfx vfx = go.AddComponent<SwordSlashVfx>();
+                vfx.AllowImpactLineOnSwing = true;
                 try
                 {
                     var req = new SwordSlashRequest
@@ -526,14 +550,15 @@ namespace EtherealStar.Vfx.Tests
             SwordSlashVfx vfx = go.AddComponent<SwordSlashVfx>();
             try
             {
-                SwordSlashSettings disabled = SwordSlashSettings.CreateForStyle(SwordSlashStyleKind.EnemySteel).WithImpactEnabled(false);
+                Assert.IsFalse(vfx.AllowImpactLineOnSwing, "Main Swing Slash must disable the Step 7 impact line by default.");
+                // Even if caller passes CreateForStyle (which defaults ImpactEnabled=true), AllowImpactLineOnSwing=false suppresses it!
                 var req = new SwordSlashRequest
                 {
                     AnchorTransform = go.transform,
                     Radius = 1.0f,
                     DurationSec = 0.40f,
                     Clockwise = true,
-                    Settings = disabled
+                    Settings = SwordSlashSettings.CreateForStyle(SwordSlashStyleKind.EnemySteel)
                 };
 
                 Assert.IsTrue(vfx.PlaySlash(in req));
@@ -541,7 +566,7 @@ namespace EtherealStar.Vfx.Tests
                 for (int i = 0; i < 48; i++)
                 {
                     vfx.StepVfx(dt);
-                    Assert.AreEqual(0, vfx.ActiveImpactCount, "No impact line may ever appear when impactEnabled is false.");
+                    Assert.AreEqual(0, vfx.ActiveImpactCount, "No Step 7 impact line may appear on Main Swing Slash by default.");
                 }
 
                 Assert.AreEqual(0, vfx.TotalImpactsPopped);
@@ -559,6 +584,7 @@ namespace EtherealStar.Vfx.Tests
         {
             GameObject go = new("TestStep7Pool20");
             SwordSlashVfx vfx = go.AddComponent<SwordSlashVfx>();
+            vfx.AllowImpactLineOnSwing = true;
             try
             {
                 var req = new SwordSlashRequest
@@ -656,7 +682,7 @@ namespace EtherealStar.Vfx.Tests
         }
 
         [Test]
-        public void HitConfirmed_ValidHitAndCritHit_SpawnAtBlendedTargetPos_CritKeepsPaleImpact()
+        public void HitConfirmed_ValidHitAndCritHit_SpawnAtAuthoritativeHitPoint_CritKeepsPaleImpact()
         {
             GameObject attacker = new("TestAttacker");
             HitConfirmedSlashVfx vfx = attacker.AddComponent<HitConfirmedSlashVfx>();
@@ -666,8 +692,8 @@ namespace EtherealStar.Vfx.Tests
             try
             {
                 Vector3 hitPt = new(3.5f, 0.9f, 0f);
-                Vector3 aimPt = enemy.GetComponent<CombatTargetEntity>().AimPointWorld;
-                Vector3 expectedPos = Vector3.Lerp(hitPt, aimPt, 0.65f);
+                // Authoritative spawn at HitPoint + SurfaceNormalOffset along HitNormal (Vector3.left in helper)
+                Vector3 expectedPos = hitPt + Vector3.left * vfx.SurfaceNormalOffset;
 
                 Assert.IsTrue(ResolveAndPresentHitSlash(vfx, attacker.transform, enemy.GetComponent<Collider>(), swingId: 10, isCrit: false, hitPointOverride: hitPt));
                 Assert.AreEqual(1, vfx.ActiveSlashCount);
@@ -676,7 +702,7 @@ namespace EtherealStar.Vfx.Tests
                 Assert.AreEqual(vfx.FixedWorldWidth * 0.5f, rad, 1e-3f);
                 Assert.IsTrue(cw);
                 Assert.IsFalse(isCrit);
-                Assert.AreEqual(Color.white, arcCol);
+                Assert.AreEqual(Color.white, arcCol, "Normal Hit Slash restores clean Candletales painterly white look.");
                 Assert.AreEqual(Color.white, impCol);
                 Assert.AreEqual(10, sId);
                 Assert.AreEqual(enemy.GetInstanceID(), tId);
@@ -687,7 +713,8 @@ namespace EtherealStar.Vfx.Tests
                 Assert.IsTrue(vfx.TryGetActiveSlashState(0, out _, out _, out _, out _, out isCrit, out arcCol, out impCol, out _, out _, out _));
                 Assert.IsTrue(isCrit);
                 Assert.Greater(arcCol.r, 0.95f);
-                Assert.Less(arcCol.b, 0.35f);
+                Assert.Greater(arcCol.g, 0.65f);
+                Assert.Less(arcCol.b, 0.30f);
                 Assert.AreEqual(Color.white, impCol);
             }
             finally
@@ -756,11 +783,11 @@ namespace EtherealStar.Vfx.Tests
                 Assert.IsFalse(fragile.GetComponent<CombatTargetEntity>().IsAlive);
                 Assert.AreEqual(1, vfx.ActiveSlashCount);
                 Assert.IsTrue(vfx.TryGetActiveSlashState(0, out Vector3 wPos, out _, out _, out _, out _, out _, out _, out _, out _, out _));
-                Assert.Less(Vector3.Distance(wPos, preDeathAim), 0.01f);
+                Assert.Less(Vector3.Distance(wPos, preDeathAim + Vector3.left * vfx.SurfaceNormalOffset), 0.01f);
 
                 Object.DestroyImmediate(fragile);
                 fragile = null;
-                vfx.StepVfx(0.136f);
+                vfx.StepVfx(0.102f); // a = 0.30 (exact peak Step 7 impact line in 0.34s lifetime)
                 Assert.AreEqual(1, vfx.ActiveSlashCount);
                 Assert.AreEqual(1, vfx.ActiveImpactCount);
                 vfx.StepVfx(0.30f);
@@ -774,12 +801,12 @@ namespace EtherealStar.Vfx.Tests
         }
 
         [Test]
-        public void HitConfirmed_WorldSpaceIndependence_MovingAttackerTargetCameraDoesNotDragSlash()
+        public void HitConfirmed_TargetObjectSpaceAnchoring_TracksTargetNotAttackerOrCamera()
         {
             GameObject attacker = new("TestAttacker");
             HitConfirmedSlashVfx vfx = attacker.AddComponent<HitConfirmedSlashVfx>();
             GameObject target = CreateTargetGo("MovingTarget", CombatFaction.Enemy, hp: 200f);
-            target.transform.position = new Vector3(3f, 0f, 2f);
+            target.transform.SetPositionAndRotation(new Vector3(3f, 0f, 2f), Quaternion.identity);
 
             GameObject camGo = new("TestCamera");
             Camera cam = camGo.AddComponent<Camera>();
@@ -787,23 +814,161 @@ namespace EtherealStar.Vfx.Tests
 
             try
             {
+                Assert.IsTrue(vfx.OverlayOnTopOfCharacter, "Hit-Confirmed Slash must layer on top of the struck character by default.");
+                Assert.IsTrue(vfx.AnchorToTargetObjectSpace);
                 Assert.IsTrue(ResolveAndPresentHitSlash(vfx, attacker.transform, target.GetComponent<Collider>(), swingId: 40, isCrit: false, viewCam: cam));
                 Assert.IsTrue(vfx.TryGetActiveSlashState(0, out Vector3 spawnPos, out Quaternion spawnRot, out float spawnRad, out _, out _, out _, out _, out _, out _, out _));
+                Assert.IsTrue(vfx.TryGetActiveHitTargetSpaceState(0, out bool inTargetOS, out Transform targetAnchor, out Vector3 localPosOS, out _, out _, out _));
+                Assert.IsTrue(inTargetOS);
+                Assert.AreSame(target.transform, targetAnchor);
 
+                // 1. Moving/rotating attacker and camera while target stays still MUST NOT drag or re-orient the Hit Slash
                 attacker.transform.SetPositionAndRotation(new Vector3(-25f, 10f, -15f), Quaternion.Euler(0f, 145f, 0f));
-                target.transform.SetPositionAndRotation(new Vector3(40f, 5f, 30f), Quaternion.Euler(0f, -90f, 0f));
                 camGo.transform.SetPositionAndRotation(new Vector3(18f, 12f, 22f), Quaternion.Euler(35f, 210f, 0f));
+                vfx.StepVfx(0.04f);
+                Assert.IsTrue(vfx.TryGetActiveSlashState(0, out Vector3 afterAttackerMovePos, out Quaternion afterAttackerMoveRot, out float afterRad, out _, out _, out _, out _, out _, out _, out _));
+                Assert.Less(Vector3.Distance(spawnPos, afterAttackerMovePos), 1e-4f, "Attacker/camera motion must NOT drag target-local Hit Slash.");
+                Assert.Less(Quaternion.Angle(spawnRot, afterAttackerMoveRot), 1e-4f);
+                Assert.AreEqual(spawnRad, afterRad, 1e-4f);
 
-                vfx.StepVfx(0.136f);
-                Assert.IsTrue(vfx.TryGetActiveSlashState(0, out Vector3 midPos, out Quaternion midRot, out float midRad, out _, out _, out _, out _, out _, out _, out _));
-
-                Assert.AreEqual(spawnPos, midPos);
-                Assert.Less(Quaternion.Angle(spawnRot, midRot), 1e-4f);
-                Assert.AreEqual(spawnRad, midRad, 1e-4f);
+                // 2. Moving/rotating the struck target carries position in target object space while CameraOverlayDirectional stays readable (never spins edge-on)!
+                target.transform.SetPositionAndRotation(new Vector3(8.5f, 1.2f, -4.0f), Quaternion.Euler(0f, 72f, 0f));
+                vfx.StepVfx(0.04f);
+                Assert.IsTrue(vfx.TryGetActiveSlashState(0, out Vector3 trackedPos, out Quaternion trackedRot, out _, out _, out _, out _, out _, out _, out _, out _));
+                Vector3 expectedPos = target.transform.TransformPoint(localPosOS);
+                Assert.Less(Vector3.Distance(trackedPos, expectedPos), 1e-4f, "Hit Slash position must stay anchored at its exact object-space point on the target.");
+                Assert.Less(Quaternion.Angle(trackedRot, spawnRot), 1e-3f, "CameraOverlayDirectional visualizer plane must not spin edge-on when the target rotates.");
             }
             finally
             {
                 Object.DestroyImmediate(attacker);
+                Object.DestroyImmediate(target);
+                Object.DestroyImmediate(camGo);
+            }
+        }
+
+        [Test]
+        public void HitConfirmed_CameraOverlayDirectional_MatchesAll8AttackDirectionsWithoutFlipOrSkew()
+        {
+            GameObject camGo = new("TestIsoCam");
+            Camera cam = camGo.AddComponent<Camera>();
+            camGo.transform.SetPositionAndRotation(new Vector3(12.9f, 11.45f, 7.9f), Quaternion.Euler(45.7f, 225f, 0f));
+
+            GameObject host = new("TestDirHost");
+            HitConfirmedSlashVfx vfx = host.AddComponent<HitConfirmedSlashVfx>();
+            vfx.OrientationMode = SwordSlashOrientationMode.CameraOverlayDirectional;
+            vfx.RandomAngleJitterDegrees = 0f;
+
+            try
+            {
+                Vector2[] screenDirs =
+                {
+                    new(1f, 0f), new(0.7071f, 0.7071f), new(0.7071f, -0.7071f),
+                    new(-1f, 0f), new(-0.7071f, 0.7071f), new(-0.7071f, -0.7071f),
+                    new(0f, -1f), new(0f, 1f)
+                };
+
+                for (int i = 0; i < screenDirs.Length; i++)
+                {
+                    vfx.ClearAll();
+                    Vector3 worldDir = (cam.transform.right * screenDirs[i].x + cam.transform.up * screenDirs[i].y).normalized;
+                    var ctx = new SwordSlashHitContext
+                    {
+                        SwingId = 400 + i,
+                        AttackerId = 1,
+                        TargetId = 2,
+                        HitPoint = new Vector3(5f, 1.5f, 0f),
+                        HitNormal = Vector3.back,
+                        AttackDirection = worldDir,
+                        DamageDealt = 25f,
+                        Accepted = true,
+                        ViewCamera = cam
+                    };
+
+                    Assert.IsTrue(vfx.PlayAtHit(in ctx));
+                    Assert.IsTrue(vfx.TryGetActiveSlashState(0, out _, out Quaternion wRot, out _, out bool cw, out _, out _, out _, out _, out _, out _));
+
+                    // Plane normal (+Y) must face directly toward camera (-camForward) with zero edge-on skew
+                    Assert.Greater(Vector3.Dot(wRot * Vector3.up, -cam.transform.forward), 0.999f, $"Dir {i}: plane normal must face camera.");
+
+                    // Effective slash sweep direction (CW -> local +X, CCW -> local -X) must match AttackDirection cleanly!
+                    Vector3 effectiveTravelDir = cw ? (wRot * Vector3.right) : (wRot * Vector3.left);
+                    Assert.Less(Vector3.Angle(effectiveTravelDir, worldDir), 0.5f, $"Dir {i}: travel vector must match screen AttackDirection accurately.");
+                }
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+                Object.DestroyImmediate(camGo);
+            }
+        }
+
+        [Test]
+        public void HitConfirmed_RandomDirectionAngle_VariesWithinBoundsAroundHitSlashAngle()
+        {
+            GameObject camGo = new("TestCamera");
+            Camera cam = camGo.AddComponent<Camera>();
+            camGo.transform.SetPositionAndRotation(new Vector3(0f, 0f, -10f), Quaternion.identity);
+
+            GameObject host = new("TestRandomAngleHost");
+            HitConfirmedSlashVfx vfx = host.AddComponent<HitConfirmedSlashVfx>();
+            GameObject target = CreateTargetGo("RandomAngleTarget", CombatFaction.Enemy, hp: 500f);
+            target.transform.SetPositionAndRotation(new Vector3(2f, 0f, 3f), Quaternion.Euler(0f, 20f, 0f));
+
+            try
+            {
+                float maxYawJitter = vfx.RandomAngleJitterDegrees;
+                Assert.Greater(maxYawJitter, 8f, "Default random angle jitter must be active around hit slash angle.");
+
+                Vector3 hitNormal = new(0f, 0f, -1f);
+                Vector3 hitSlashDir = new Vector3(1f, 0.25f, 0f).normalized;
+
+                float minRolled = float.MaxValue;
+                float maxRolled = float.MinValue;
+                float prevRolled = float.NaN;
+                int distinctConsecutive = 0;
+
+                for (int i = 0; i < 12; i++)
+                {
+                    vfx.ClearAll();
+                    var ctx = new SwordSlashHitContext
+                    {
+                        SwingId = 300 + i,
+                        AttackerId = 1,
+                        TargetId = target.GetInstanceID(),
+                        TargetTransform = target.transform,
+                        HitPoint = new Vector3(2f, 1.15f, 2.65f),
+                        TargetAimPoint = new Vector3(2f, 1.15f, 3.0f),
+                        HitNormal = hitNormal,
+                        AttackDirection = hitSlashDir,
+                        DamageDealt = 25f,
+                        Accepted = true,
+                        ViewCamera = cam
+                    };
+                    Assert.IsTrue(vfx.PlayAtHit(in ctx));
+                    Assert.IsTrue(vfx.TryGetActiveSlashState(0, out _, out Quaternion wRot, out _, out bool cw, out _, out _, out _, out _, out _, out _));
+                    Assert.IsTrue(vfx.TryGetActiveHitTargetSpaceState(0, out bool inTargetOS, out Transform anchor, out _, out _, out _, out float randYaw));
+
+                    Assert.IsTrue(inTargetOS);
+                    Assert.AreSame(target.transform, anchor);
+                    Assert.LessOrEqual(Mathf.Abs(randYaw), maxYawJitter + 0.01f, "Random direction angle must stay within configured jitter around hit slash angle.");
+
+                    Vector3 travelAxis = cw ? (wRot * Vector3.right) : (wRot * Vector3.left);
+                    float angleFromSlash = Vector3.Angle(travelAxis, hitSlashDir);
+                    Assert.LessOrEqual(angleFromSlash, maxYawJitter + 0.5f, "Hit slash travel axis must stay guided by the incoming hit slash angle.");
+
+                    if (randYaw < minRolled) minRolled = randYaw;
+                    if (randYaw > maxRolled) maxRolled = randYaw;
+                    if (!float.IsNaN(prevRolled) && Mathf.Abs(randYaw - prevRolled) > 3f) distinctConsecutive++;
+                    prevRolled = randYaw;
+                }
+
+                Assert.Greater(maxRolled - minRolled, 10f, "Repeated hits must visibly vary their randomized direction angle.");
+                Assert.GreaterOrEqual(distinctConsecutive, 8, "Anti-repeat jitter should produce fresh angles across consecutive hits.");
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
                 Object.DestroyImmediate(target);
                 Object.DestroyImmediate(camGo);
             }
@@ -818,6 +983,9 @@ namespace EtherealStar.Vfx.Tests
 
             GameObject host = new("TestHitVfxHost");
             HitConfirmedSlashVfx vfx = host.AddComponent<HitConfirmedSlashVfx>();
+            vfx.OrientationMode = SwordSlashOrientationMode.CameraOverlayDirectional;
+            vfx.RandomAngleJitterDegrees = 0f;
+            vfx.FixedWorldWidth = 2.0f;
 
             try
             {
@@ -827,11 +995,11 @@ namespace EtherealStar.Vfx.Tests
                     AttackDirection = Vector3.right, DamageDealt = 25f, Accepted = true, ViewCamera = cam
                 };
                 Assert.IsTrue(vfx.PlayAtHit(in leftCtx));
-                vfx.StepVfx(0.136f);
+                vfx.StepVfx(0.102f);
                 Assert.IsTrue(vfx.TryGetActiveSlashState(0, out _, out _, out _, out bool cwLeft, out _, out _, out _, out _, out _, out _));
                 Assert.IsTrue(vfx.TryGetActiveImpactState(0, out _, out _, out _, out _, out Vector3 tipRight, out _, out _));
                 Assert.IsTrue(cwLeft);
-                Assert.Greater(tipRight.x, 1.0f);
+                Assert.Greater(tipRight.x, 0.8f);
                 Assert.Greater(vfx.ActiveSparkCount, 0);
                 vfx.ClearAll();
 
@@ -841,11 +1009,11 @@ namespace EtherealStar.Vfx.Tests
                     AttackDirection = Vector3.left, DamageDealt = 25f, Accepted = true, ViewCamera = cam
                 };
                 Assert.IsTrue(vfx.PlayAtHit(in rightCtx));
-                vfx.StepVfx(0.136f);
+                vfx.StepVfx(0.102f);
                 Assert.IsTrue(vfx.TryGetActiveSlashState(0, out _, out _, out _, out bool cwRight, out _, out _, out _, out _, out _, out _));
                 Assert.IsTrue(vfx.TryGetActiveImpactState(0, out _, out _, out Vector3 scaleRight, out _, out Vector3 tipLeft, out _, out _));
                 Assert.IsFalse(cwRight);
-                Assert.Less(tipLeft.x, -1.0f);
+                Assert.Less(tipLeft.x, -0.8f);
                 Assert.Greater(scaleRight.x, 0f);
             }
             finally
@@ -865,6 +1033,7 @@ namespace EtherealStar.Vfx.Tests
             GameObject host = new("TestHitVfxHost");
             HitConfirmedSlashVfx vfx = host.AddComponent<HitConfirmedSlashVfx>();
             vfx.ScaleMode = SwordSlashScaleMode.FitTarget;
+            vfx.MaxWidth = 2.20f;
 
             try
             {
@@ -897,7 +1066,7 @@ namespace EtherealStar.Vfx.Tests
                     if (!vfx.TryGetActiveSlashState(s, out _, out _, out float rad, out _, out bool isCrit, out Color arcCol, out Color impCol, out _, out _, out int sortOrd))
                         continue;
                     aliveChecked++;
-                    Assert.AreEqual(12, sortOrd);
+                    Assert.AreEqual(10 + vfx.SortingOrderOffset, sortOrd);
                     Assert.AreEqual(1.1f, rad, 0.05f);
                     Assert.AreEqual(Color.white, impCol);
                     if (isCrit) Assert.Less(arcCol.b, 0.35f);
@@ -960,6 +1129,7 @@ namespace EtherealStar.Vfx.Tests
                 SwingId = res.SwingId,
                 AttackerId = res.AttackerId,
                 TargetId = res.TargetId,
+                TargetTransform = res.TargetRoot,
                 HitPoint = res.HitPoint,
                 TargetAimPoint = res.TargetAimPoint,
                 HitNormal = res.HitNormal,
@@ -975,6 +1145,428 @@ namespace EtherealStar.Vfx.Tests
                 ViewCamera = viewCam
             };
             return vfx.PlayAtHit(in ctx);
+        }
+
+        // =========================================================================
+        // TRUE WORLD-SPACE 3D HIT-CONFIRMED SLASH & DEDUP LIFECYCLE TESTS
+        // =========================================================================
+
+        [Test]
+        public void WorldSpaceHitSlash_SpawnsAtExactHitPointWithSmallNormalOffset_NotPulledToAimPoint()
+        {
+            GameObject host = new("TestWorldHitPosHost");
+            HitConfirmedSlashVfx vfx = host.AddComponent<HitConfirmedSlashVfx>();
+
+            try
+            {
+                Assert.AreEqual(0f, vfx.HitPointBlend, 1e-5f, "Default HitPointBlend must be 0 so HitPoint is authoritative.");
+                Assert.AreEqual(SwordSlashOrientationMode.CameraOverlayDirectional, vfx.OrientationMode);
+                Assert.IsTrue(vfx.OverlayOnTopOfCharacter);
+
+                Vector3 hitPt = new(2.40f, 0.65f, 1.30f);
+                Vector3 farAimPt = new(2.00f, 1.65f, 0.90f);
+                Vector3 hitNormal = new Vector3(0f, 0f, -1f);
+
+                var ctx = new SwordSlashHitContext
+                {
+                    SwingId = 201,
+                    AttackerId = 10,
+                    TargetId = 20,
+                    HitPoint = hitPt,
+                    TargetAimPoint = farAimPt,
+                    HitNormal = hitNormal,
+                    AttackDirection = Vector3.right,
+                    DamageDealt = 25f,
+                    Accepted = true
+                };
+
+                Assert.IsTrue(vfx.PlayAtHit(in ctx));
+                Assert.IsTrue(vfx.TryGetActiveSlashState(0, out Vector3 spawnPos, out _, out _, out _, out _, out _, out _, out _, out _, out _));
+
+                Vector3 expected = hitPt + hitNormal * vfx.SurfaceNormalOffset;
+                Assert.Less(Vector3.Distance(spawnPos, expected), 1e-4f, "Hit Slash must spawn directly at HitPoint + normal offset.");
+                Assert.Greater(Vector3.Distance(spawnPos, farAimPt), 0.90f, "Hit Slash must NOT be pulled away from HitPoint toward TargetAimPoint.");
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
+
+        [Test]
+        public void WorldSpaceHitSlash_OrientationFollowsHitNormalAndAttackDirection_WithDegenerateVectorSafety()
+        {
+            GameObject host = new("TestWorldHitOrientHost");
+            HitConfirmedSlashVfx vfx = host.AddComponent<HitConfirmedSlashVfx>();
+
+            try
+            {
+                // Explicitly test ImpactPlaneWorldSpace mode collision plane basis (HitNormal + projected AttackDirection)
+                vfx.OrientationMode = SwordSlashOrientationMode.ImpactPlaneWorldSpace;
+                vfx.RandomAngleJitterDegrees = 0f;
+                vfx.ImpactAngleOffsetDegrees = 0f;
+                vfx.ImpactCrossPitchDegrees = 0f;
+
+                // 1. Horizontal slash across front-facing surface (N = -Z, D = +X)
+                var ctx1 = new SwordSlashHitContext
+                {
+                    SwingId = 210, AttackerId = 1, TargetId = 10,
+                    HitPoint = new Vector3(1f, 1f, 1f),
+                    HitNormal = new Vector3(0f, 0f, -1f),
+                    AttackDirection = new Vector3(1f, 0f, 0f),
+                    DamageDealt = 25f, Accepted = true
+                };
+                Assert.IsTrue(vfx.PlayAtHit(in ctx1));
+                Assert.IsTrue(vfx.TryGetActiveSlashState(0, out _, out Quaternion rot1, out _, out _, out _, out _, out _, out _, out _, out _));
+                Assert.Greater(Vector3.Dot(rot1 * Vector3.up, ctx1.HitNormal.normalized), 0.999f, "Slash plane normal (+Y) must align with HitNormal.");
+                Assert.Greater(Vector3.Dot(rot1 * Vector3.right, ctx1.AttackDirection.normalized), 0.999f, "Slash sweep axis (+X) must align with projected AttackDirection.");
+
+                vfx.ClearAll();
+
+                // 2. Oblique 3D surface normal & angled diagonal attack direction
+                Vector3 n2 = new Vector3(0.6f, 0.8f, 0f).normalized;
+                Vector3 d2 = new Vector3(0.2f, -0.5f, 0.85f).normalized;
+                Vector3 expectedTangent2 = Vector3.ProjectOnPlane(d2, n2).normalized;
+                var ctx2 = new SwordSlashHitContext
+                {
+                    SwingId = 211, AttackerId = 1, TargetId = 10,
+                    HitPoint = new Vector3(-2f, 1.4f, 3f),
+                    HitNormal = n2,
+                    AttackDirection = d2,
+                    DamageDealt = 25f, Accepted = true
+                };
+                Assert.IsTrue(vfx.PlayAtHit(in ctx2));
+                Assert.IsTrue(vfx.TryGetActiveSlashState(0, out _, out Quaternion rot2, out _, out _, out _, out _, out _, out _, out _, out _));
+                Assert.Greater(Vector3.Dot(rot2 * Vector3.up, n2), 0.999f, "Oblique plane normal must match HitNormal.");
+                Assert.Greater(Vector3.Dot(rot2 * Vector3.right, expectedTangent2), 0.999f, "Oblique sweep axis must match AttackDirection projected onto impact plane.");
+
+                vfx.ClearAll();
+
+                // 3. Configurable cross-cut rotational offset separates Hit Slash orientation from raw AttackDirection
+                vfx.ImpactAngleOffsetDegrees = 26f;
+                vfx.ImpactCrossPitchDegrees = 0f;
+                Assert.IsTrue(vfx.PlayAtHit(in ctx1));
+                Assert.IsTrue(vfx.TryGetActiveSlashState(0, out _, out Quaternion rotOffset, out _, out _, out _, out _, out _, out _, out _, out _));
+                Assert.Greater(Vector3.Dot(rotOffset * Vector3.up, ctx1.HitNormal.normalized), 0.999f, "Yaw roll around HitNormal must preserve impact plane normal.");
+                Assert.AreEqual(26f, Vector3.Angle(rotOffset * Vector3.right, ctx1.AttackDirection.normalized), 0.25f, "Configurable cross-cut angle offset must rotate Hit Slash away from Main Swing direction.");
+
+                vfx.ClearAll();
+
+                // 4. Degenerate parallel thrust (AttackDirection == -HitNormal): must produce finite orthonormal quaternion without NaN or flip!
+                vfx.ImpactAngleOffsetDegrees = 0f;
+                vfx.ImpactCrossPitchDegrees = 0f;
+                var ctx3 = new SwordSlashHitContext
+                {
+                    SwingId = 212, AttackerId = 1, TargetId = 10,
+                    HitPoint = Vector3.up,
+                    HitNormal = Vector3.up,
+                    AttackDirection = Vector3.down,
+                    DamageDealt = 25f, Accepted = true
+                };
+                Assert.IsTrue(vfx.PlayAtHit(in ctx3));
+                Assert.IsTrue(vfx.TryGetActiveSlashState(0, out _, out Quaternion rot3, out _, out _, out _, out _, out _, out _, out _, out _));
+                Assert.IsFalse(float.IsNaN(rot3.x) || float.IsNaN(rot3.y) || float.IsNaN(rot3.z) || float.IsNaN(rot3.w));
+                Assert.Greater(Vector3.Dot(rot3 * Vector3.up, Vector3.up), 0.999f, "Degenerate parallel vectors must safely preserve HitNormal.");
+                Assert.AreEqual(0f, Vector3.Dot(rot3 * Vector3.right, rot3 * Vector3.up), 1e-4f, "Basis must stay orthonormal.");
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
+
+        [Test]
+        public void WorldSpaceHitSlash_CameraAngleAndMotion_DoNotOverrideOrDragWorldSpace3DOrientation()
+        {
+            GameObject host = new("TestCameraIndependenceHost");
+            HitConfirmedSlashVfx vfx = host.AddComponent<HitConfirmedSlashVfx>();
+            GameObject camA = new("CamA");
+            Camera cA = camA.AddComponent<Camera>();
+            camA.transform.SetPositionAndRotation(new Vector3(5f, 8f, -8f), Quaternion.LookRotation(new Vector3(-0.4f, -0.6f, 0.7f).normalized, Vector3.up));
+
+            GameObject camB = new("CamB");
+            Camera cB = camB.AddComponent<Camera>();
+            camB.transform.SetPositionAndRotation(new Vector3(-7f, 6f, -6f), Quaternion.LookRotation(new Vector3(0.6f, -0.5f, 0.6f).normalized, Vector3.up));
+
+            try
+            {
+                vfx.OrientationMode = SwordSlashOrientationMode.ImpactPlaneWorldSpace;
+                vfx.RandomAngleJitterDegrees = 0f;
+
+                // Both cameras have non-edge-on views of HitNormal = (0, 0, -1): geometry-driven world orientation MUST be identical!
+                var ctxA = new SwordSlashHitContext
+                {
+                    SwingId = 220, AttackerId = 1, TargetId = 10,
+                    HitPoint = new Vector3(1.5f, 1.2f, 2.0f),
+                    HitNormal = new Vector3(0f, 0f, -1f),
+                    AttackDirection = new Vector3(0.8f, 0.6f, 0f).normalized,
+                    DamageDealt = 25f, Accepted = true, ViewCamera = cA
+                };
+                Assert.IsTrue(vfx.PlayAtHit(in ctxA));
+                Assert.IsTrue(vfx.TryGetActiveSlashState(0, out Vector3 posA, out Quaternion rotA, out _, out _, out _, out _, out _, out _, out _, out _));
+
+                var ctxB = ctxA;
+                ctxB.SwingId = 221;
+                ctxB.ViewCamera = cB;
+                Assert.IsTrue(vfx.PlayAtHit(in ctxB));
+                Assert.IsTrue(vfx.TryGetActiveSlashState(1, out Vector3 posB, out Quaternion rotB, out _, out _, out _, out _, out _, out _, out _, out _));
+
+                Assert.Less(Vector3.Distance(posA, posB), 1e-4f);
+                Assert.Less(Quaternion.Angle(rotA, rotB), 0.01f, "World-space impact orientation must derive from collision geometry, not arbitrary camera rotation.");
+
+                // Moving/rotating camera while active MUST NOT drag or re-orient the spawned slash
+                camA.transform.SetPositionAndRotation(new Vector3(-20f, 15f, 25f), Quaternion.Euler(40f, 195f, 0f));
+                vfx.StepVfx(0.10f);
+                Assert.IsTrue(vfx.TryGetActiveSlashState(0, out Vector3 posAfter, out Quaternion rotAfter, out _, out _, out _, out _, out _, out _, out _, out _));
+                Assert.AreEqual(posA, posAfter);
+                Assert.Less(Quaternion.Angle(rotA, rotAfter), 1e-4f);
+
+                // Verify NO Canvas / RectTransform screen-space UI components exist anywhere on host
+                Assert.IsNull(host.GetComponentInChildren<Canvas>());
+                Assert.IsNull(host.GetComponentInChildren<RectTransform>());
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+                Object.DestroyImmediate(camA);
+                Object.DestroyImmediate(camB);
+            }
+        }
+
+        [Test]
+        public void WorldSpaceHitSlash_ScopedDeduplication_SupportsMultipleAttackersRapidSwingsAndStaleExpiry()
+        {
+            GameObject host = new("TestDedupLifecycleHost");
+            HitConfirmedSlashVfx vfx = host.AddComponent<HitConfirmedSlashVfx>();
+
+            try
+            {
+                // Attacker 101 swing 1 hits Target 500 -> accepted; duplicate on same (101, 1, 500) -> rejected!
+                var ctxA1 = new SwordSlashHitContext
+                {
+                    AttackerId = 101, SwingId = 1, TargetId = 500,
+                    HitPoint = Vector3.up, HitNormal = Vector3.back, AttackDirection = Vector3.right,
+                    DamageDealt = 25f, Accepted = true
+                };
+                Assert.IsTrue(vfx.PlayAtHit(in ctxA1));
+                Assert.IsFalse(vfx.PlayAtHit(in ctxA1), "Duplicate (Attacker, Swing, Target) must be suppressed.");
+
+                // Attacker 202 with same SwingId = 1 hitting same Target 500 -> NOT suppressed!
+                var ctxB1 = ctxA1;
+                ctxB1.AttackerId = 202;
+                Assert.IsTrue(vfx.PlayAtHit(in ctxB1), "Different attacker with same SwingId must NOT be suppressed.");
+
+                // Attacker 101 rapid next swing (SwingId = 2) hitting same Target 500 -> NOT suppressed!
+                var ctxA2 = ctxA1;
+                ctxA2.SwingId = 2;
+                Assert.IsTrue(vfx.PlayAtHit(in ctxA2), "Rapid subsequent swing must generate its own Hit Slash.");
+
+                // Explicit NotifySwingEnded clears swing 1 so even a reused SwingId = 1 is never indefinitely suppressed
+                vfx.NotifySwingEnded(101, 1);
+                Assert.IsTrue(vfx.PlayAtHit(in ctxA1), "Ended swing must not indefinitely suppress a future reused SwingId.");
+
+                // Stale TTL expiry (> 3.0s) also expires old entries cleanly
+                vfx.StepVfx(3.2f);
+                Assert.IsTrue(vfx.PlayAtHit(in ctxA2), "Expired dedup record must not indefinitely suppress future hits.");
+
+                Assert.AreEqual(5, vfx.TotalHitSlashesPlayed);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
+
+        // =========================================================================
+        // MAIN SWING SLASH VS HIT-CONFIRMED SLASH VISUAL SEPARATION TESTS
+        // =========================================================================
+
+        [Test]
+        public void VisualSeparation_MainSwingDirectionalProfiles_ProduceDistinctCharacterLocalOrientationsAndMirrors()
+        {
+            GameObject attacker = new("TestLocalAttacker");
+            attacker.transform.SetPositionAndRotation(new Vector3(2f, 0f, -1f), Quaternion.Euler(0f, 35f, 0f));
+            SwordSlashVfx mainSlash = attacker.AddComponent<SwordSlashVfx>();
+
+            try
+            {
+                Quaternion PlayProfile(SwordSlashDirectionProfile profile, bool mirror, out Vector3 scale, out bool cw)
+                {
+                    mainSlash.ClearAll();
+                    var req = new SwordSlashRequest
+                    {
+                        AnchorTransform = attacker.transform,
+                        LocalOriginOffset = new Vector3(0f, 1.15f, 0.25f),
+                        DirectionProfile = profile,
+                        MirrorDirection = mirror,
+                        Radius = 1.60f,
+                        DurationSec = 0.38f,
+                        Settings = SwordSlashSettings.CreateForStyle(SwordSlashStyleKind.PlayerAzure)
+                    };
+                    Assert.IsTrue(mainSlash.PlaySlash(in req));
+                    Assert.IsTrue(mainSlash.TryGetActiveMainSlashPose(0, out _, out Quaternion rot, out _, out cw, out _));
+                    Assert.IsTrue(mainSlash.TryGetActiveMainSlashVisualState(0, out _, out _, out scale, out _, out _, out SwordSlashDirectionProfile activeProf));
+                    Assert.AreEqual(profile, activeProf);
+                    return rot;
+                }
+
+                Quaternion rotHorizL = PlayProfile(SwordSlashDirectionProfile.Horizontal, false, out _, out bool cwHorizL);
+                Quaternion rotHorizR = PlayProfile(SwordSlashDirectionProfile.Horizontal, true, out _, out bool cwHorizR);
+                Quaternion rotDiagAsc = PlayProfile(SwordSlashDirectionProfile.DiagonalAscending, false, out _, out _);
+                Quaternion rotDiagDesc = PlayProfile(SwordSlashDirectionProfile.DiagonalDescending, false, out _, out _);
+                Quaternion rotVertDown = PlayProfile(SwordSlashDirectionProfile.Vertical, false, out _, out bool cwVertDown);
+                Quaternion rotVertUp = PlayProfile(SwordSlashDirectionProfile.Vertical, true, out _, out bool cwVertUp);
+                Quaternion rotThrust = PlayProfile(SwordSlashDirectionProfile.ForwardThrust, false, out Vector3 thrustScale, out _);
+
+                Assert.IsTrue(cwHorizL);
+                Assert.IsFalse(cwHorizR, "Mirrored horizontal slash must invert sweep handedness.");
+                Assert.IsTrue(cwVertDown);
+                Assert.IsFalse(cwVertUp, "Mirrored vertical slash must reverse downward cleave into upward cut.");
+
+                Assert.Greater(Quaternion.Angle(rotHorizL, rotDiagAsc), 25f, "DiagonalAscending must differ clearly from Horizontal.");
+                Assert.Greater(Quaternion.Angle(rotDiagAsc, rotDiagDesc), 50f, "DiagonalAscending and DiagonalDescending must tilt oppositely.");
+                Assert.Greater(Quaternion.Angle(rotHorizL, rotVertDown), 70f, "Vertical overhead cleave must rotate sharply into the vertical plane.");
+                Assert.Greater(thrustScale.z / Mathf.Max(0.01f, thrustScale.x), 3.0f, "ForwardThrust must strongly elongate forward along character +Z.");
+                Assert.Less(Vector3.Angle(rotThrust * Vector3.forward, attacker.transform.forward), 18f, "ForwardThrust must align with attacker facing, not camera.");
+            }
+            finally
+            {
+                Object.DestroyImmediate(attacker);
+            }
+        }
+
+        [Test]
+        public void VisualSeparation_AttackerTurnsAndMoves_MainSwingFollowsCharacterLocal_HitSlashStaysWorldAnchored()
+        {
+            GameObject attacker = new("TestMovingAttacker");
+            attacker.transform.SetPositionAndRotation(new Vector3(0f, 0f, 0f), Quaternion.identity);
+            SwordSlashVfx mainSlash = attacker.AddComponent<SwordSlashVfx>();
+            HitConfirmedSlashVfx hitSlash = attacker.AddComponent<HitConfirmedSlashVfx>();
+
+            try
+            {
+                var swingReq = new SwordSlashRequest
+                {
+                    AnchorTransform = attacker.transform,
+                    LocalOriginOffset = new Vector3(0f, 1.15f, 0.25f),
+                    DirectionProfile = SwordSlashDirectionProfile.Horizontal,
+                    SwingId = 77,
+                    Radius = 1.65f,
+                    DurationSec = 0.40f,
+                    Settings = SwordSlashSettings.CreateForStyle(SwordSlashStyleKind.EnemySteel)
+                };
+                Assert.IsTrue(mainSlash.PlaySlash(in swingReq));
+                Assert.IsTrue(mainSlash.TryGetActiveMainSlashPose(0, out Vector3 swingStartPos, out Quaternion swingStartRot, out _, out _, out _));
+
+                var hitCtx = new SwordSlashHitContext
+                {
+                    AttackerId = attacker.GetInstanceID(),
+                    SwingId = 77,
+                    TargetId = 999,
+                    HitPoint = new Vector3(0.4f, 1.1f, 1.4f),
+                    TargetAimPoint = new Vector3(0.0f, 1.2f, 1.6f),
+                    HitNormal = new Vector3(0f, 0f, -1f),
+                    AttackDirection = new Vector3(1f, 0f, 0f),
+                    DamageDealt = 25f,
+                    Accepted = true
+                };
+                Assert.IsTrue(hitSlash.PlayAtHit(in hitCtx));
+                Assert.IsTrue(hitSlash.TryGetActiveSlashState(0, out Vector3 hitStartPos, out Quaternion hitStartRot, out _, out _, out _, out _, out _, out _, out _, out _));
+
+                // Move & rotate attacker sharply mid-swing
+                attacker.transform.SetPositionAndRotation(new Vector3(5f, 0f, -3f), Quaternion.Euler(0f, 110f, 0f));
+                mainSlash.StepVfx(0.05f);
+                hitSlash.StepVfx(0.05f);
+
+                Assert.IsTrue(mainSlash.TryGetActiveMainSlashPose(0, out Vector3 swingMovedPos, out Quaternion swingMovedRot, out _, out _, out _));
+                Assert.IsTrue(hitSlash.TryGetActiveSlashState(0, out Vector3 hitMovedPos, out Quaternion hitMovedRot, out _, out _, out _, out _, out _, out _, out _, out _));
+
+                // Main Swing Slash tracks character-local transform
+                Assert.Greater(Vector3.Distance(swingStartPos, swingMovedPos), 4.0f, "Character-local Main Swing Slash must move with attacker.");
+                Assert.Greater(Quaternion.Angle(swingStartRot, swingMovedRot), 90f, "Character-local Main Swing Slash must turn with attacker facing.");
+
+                // Hit-Confirmed Slash remains strictly anchored at its world-space collision point
+                Assert.AreEqual(hitStartPos, hitMovedPos, "World-anchored Hit-Confirmed Slash must NOT follow attacker position.");
+                Assert.Less(Quaternion.Angle(hitStartRot, hitMovedRot), 1e-4f, "World-anchored Hit-Confirmed Slash must NOT rotate with attacker.");
+            }
+            finally
+            {
+                Object.DestroyImmediate(attacker);
+            }
+        }
+
+        [Test]
+        public void VisualSeparation_SimultaneousHit_PreservesApprovedSlashLookAndSupportsOptionalYield()
+        {
+            GameObject attacker = new("TestSimultaneousHost");
+            SwordSlashVfx mainSlash = attacker.AddComponent<SwordSlashVfx>();
+            HitConfirmedSlashVfx hitSlash = attacker.AddComponent<HitConfirmedSlashVfx>();
+
+            try
+            {
+                // Approved Candletales Main Swing Slash look must NEVER be dimmed by default
+                Assert.AreEqual(1.0f, mainSlash.SwingOpacityMultiplier, 1e-4f);
+                Assert.AreEqual(1.0f, mainSlash.SwingEdgeIntensityMultiplier, 1e-4f);
+                Assert.IsFalse(mainSlash.YieldVisibilityOnConfirmedHit);
+
+                // Opt in to optional hit-yield ducking to verify clean runtime separation when enabled
+                mainSlash.YieldVisibilityOnConfirmedHit = true;
+
+                var swingReq = new SwordSlashRequest
+                {
+                    AnchorTransform = attacker.transform,
+                    LocalOriginOffset = new Vector3(0f, 1.15f, 0.25f),
+                    DirectionProfile = SwordSlashDirectionProfile.Horizontal,
+                    SwingId = 88,
+                    Radius = 1.65f,
+                    DurationSec = 0.40f,
+                    Settings = SwordSlashSettings.CreateForStyle(SwordSlashStyleKind.PlayerAzure)
+                };
+                Assert.IsTrue(mainSlash.PlaySlash(in swingReq));
+                Assert.IsTrue(mainSlash.TryGetActiveMainSlashVisualState(0, out _, out Quaternion mainRot, out Vector3 mainScale, out float mainOpacityBeforeHit, out bool yieldedBefore, out _));
+                Assert.IsFalse(yieldedBefore);
+
+                var hitCtx = new SwordSlashHitContext
+                {
+                    AttackerId = attacker.GetInstanceID(),
+                    SwingId = 88,
+                    TargetId = 777,
+                    HitPoint = new Vector3(0.2f, 1.15f, 1.45f),
+                    HitNormal = new Vector3(0f, 0f, -1f),
+                    AttackDirection = new Vector3(1f, 0f, 0f),
+                    DamageDealt = 25f,
+                    Accepted = true
+                };
+                Assert.IsTrue(hitSlash.PlayAtHit(in hitCtx));
+                mainSlash.NotifyHitConfirmedYield(88);
+
+                // Step briefly so optional Main Swing hit-yield ducks cleanly while Hit Slash punctuates immediately
+                mainSlash.StepVfx(0.05f);
+                hitSlash.StepVfx(0.05f);
+
+                Assert.IsTrue(mainSlash.TryGetActiveMainSlashVisualState(0, out _, out _, out _, out float mainOpacityAfterHit, out bool yieldedAfter, out _));
+                Assert.IsTrue(hitSlash.TryGetActiveHitVisualMetrics(0, out _, out _, out Vector3 hitScale, out float hitOpacity, out _, out float hitHdr, out float hitLife));
+
+                Assert.IsTrue(yieldedAfter, "Opt-in Main Swing hit-yield must activate when hit confirms.");
+                Assert.Less(mainOpacityAfterHit, mainOpacityBeforeHit, "Opt-in Main Swing hit-yield must reduce opacity when hit confirms.");
+                Assert.Greater(hitOpacity, mainOpacityAfterHit, "Hit-Confirmed Slash must remain full opacity while Main Swing yields.");
+                Assert.Greater(hitHdr, 3.2f, "Hit-Confirmed Slash must keep crisp HDR leading edge punch.");
+                Assert.Less(hitScale.magnitude, mainScale.magnitude, "Hit-Confirmed Slash must stay tighter around the target than the sweeping Main Swing arc.");
+                Assert.LessOrEqual(hitLife, 0.36f, "Hit-Confirmed Slash must be a briefer impact punctuation than the 0.40s swing arc.");
+                Assert.IsTrue(hitSlash.OverlayOnTopOfCharacter, "Hit-Confirmed Slash must layer cleanly on top of the character.");
+                Assert.IsFalse(mainSlash.AllowImpactLineOnSwing, "Main Swing Slash must NOT draw the Step 7 impact line.");
+
+                // Verify Main and Hit meshes are strictly isolated instances that both preserve the approved R_in=0.58..1.00 Candletales geometry
+                Mesh mainArcMesh = SwordSlashMeshKit.GetOrCreateMainArcMesh(true);
+                Mesh hitArcMesh = SwordSlashMeshKit.GetOrCreateHitMainArcMesh(true);
+                Assert.AreNotSame(mainArcMesh, hitArcMesh);
+                VerifyFlatArcGeometry(mainArcMesh, SwordSlashMeshKit.MainInnerRadius, SwordSlashMeshKit.MainOuterRadius);
+                VerifyFlatArcGeometry(hitArcMesh, SwordSlashMeshKit.MainInnerRadius, SwordSlashMeshKit.MainOuterRadius);
+            }
+            finally
+            {
+                Object.DestroyImmediate(attacker);
+            }
         }
     }
 }

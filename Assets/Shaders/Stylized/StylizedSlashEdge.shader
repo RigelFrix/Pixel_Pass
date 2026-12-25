@@ -10,6 +10,7 @@ Shader "Stylized/Slash Edge"
         _Erosion("Main Erosion Value (0.3 -> 1.0)", Range(0.0, 1.05)) = 0.30
         _EdgeFade("Edge Lifecycle Fade [0..1]", Range(0.0, 1.0)) = 1.0
         _Seed("Per-Slash Noise Offset", Float) = 0.0
+        [Enum(UnityEngine.Rendering.CompareFunction)] _ZTest("Depth Test (4=LEqual, 8=Always)", Float) = 4
     }
 
     SubShader
@@ -29,7 +30,7 @@ Shader "Stylized/Slash Edge"
 
             Blend SrcAlpha One
             ZWrite Off
-            ZTest LEqual
+            ZTest [_ZTest]
             Cull Off
 
             HLSLPROGRAM

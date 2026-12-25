@@ -46,12 +46,10 @@ namespace EtherealStar.Combat
             ICombatTarget combatTarget = candidateCollider.GetComponentInParent<ICombatTarget>();
             ICombatImpactReceiver impactReceiver = null;
             Transform targetRoot = null;
-            int targetId = 0;
 
             if (combatTarget != null)
             {
                 targetRoot = combatTarget.TargetRoot;
-                targetId = combatTarget.TargetId;
                 impactReceiver = targetRoot != null ? targetRoot.GetComponent<ICombatImpactReceiver>() : null;
             }
             else
@@ -60,7 +58,6 @@ namespace EtherealStar.Combat
                 if (impactReceiver is Component recComp)
                 {
                     targetRoot = recComp.transform;
-                    targetId = recComp.gameObject.GetInstanceID();
                 }
             }
 
@@ -76,6 +73,74 @@ namespace EtherealStar.Combat
                 result.Outcome = CombatHitOutcome.FriendlyRejected;
                 return false;
             }
+
+            return TryResolveTargetHit(
+                targetRoot: targetRoot,
+                combatTarget: combatTarget,
+                impactReceiver: impactReceiver,
+                hitCollider: candidateCollider,
+                attackerRoot: attackerRoot,
+                attackerFaction: attackerFaction,
+                swingId: swingId,
+                hitPoint: hitPoint,
+                hitNormal: hitNormal,
+                attackDirection: attackDirection,
+                rawDamage: rawDamage,
+                impulseStrength: impulseStrength,
+                hitstopSec: hitstopSec,
+                isCrit: isCrit,
+                forceHeavyStagger: forceHeavyStagger,
+                allowFriendlyFire: allowFriendlyFire,
+                hitTargetIdsThisSwing: hitTargetIdsThisSwing,
+                out result);
+        }
+
+        /// <summary>
+        /// Canonical target validation &amp; damage resolution shared by both collider-based player combat
+        /// and hurtbox/collider-based NPC combat so both paths enforce identical alive, faction, dodge,
+        /// invulnerability, per-swing deduplication, pre-death snapshotting, and contact-geometry preservation.
+        /// </summary>
+        public static bool TryResolveTargetHit(
+            Transform targetRoot,
+            ICombatTarget combatTarget,
+            ICombatImpactReceiver impactReceiver,
+            Collider hitCollider,
+            Transform attackerRoot,
+            CombatFaction attackerFaction,
+            int swingId,
+            Vector3 hitPoint,
+            Vector3 hitNormal,
+            Vector3 attackDirection,
+            float rawDamage,
+            float impulseStrength,
+            float hitstopSec,
+            bool isCrit,
+            bool forceHeavyStagger,
+            bool allowFriendlyFire,
+            HashSet<int> hitTargetIdsThisSwing,
+            out CombatHitResult result,
+            bool allowLegacyTargetWithoutContracts = false)
+        {
+            result = default;
+            if (targetRoot == null)
+            {
+                result.Outcome = CombatHitOutcome.Miss;
+                return false;
+            }
+
+            if (attackerRoot != null && (targetRoot == attackerRoot || targetRoot.IsChildOf(attackerRoot)))
+            {
+                result.Outcome = CombatHitOutcome.FriendlyRejected;
+                return false;
+            }
+
+            if (!allowLegacyTargetWithoutContracts && combatTarget == null && impactReceiver == null)
+            {
+                result.Outcome = CombatHitOutcome.NonDamageableRejected;
+                return false;
+            }
+
+            int targetId = combatTarget != null ? combatTarget.TargetId : targetRoot.gameObject.GetInstanceID();
 
             // 2. Per-swing target deduplication (one slash per root target per swingId, even with many child colliders)
             if (hitTargetIdsThisSwing != null && hitTargetIdsThisSwing.Contains(targetId))
@@ -125,16 +190,16 @@ namespace EtherealStar.Combat
             }
 
             // 4. Snapshot target aim point, radius, and sorting BEFORE damage/death (survives killing blow!)
-            Vector3 snapAimPoint = ResolveTargetAimPoint(combatTarget, targetRoot, candidateCollider);
-            float snapRadius = ResolveTargetRadius(combatTarget, targetRoot, candidateCollider);
+            Vector3 snapAimPoint = ResolveTargetAimPoint(combatTarget, targetRoot, hitCollider);
+            float snapRadius = ResolveTargetRadius(combatTarget, targetRoot, hitCollider);
             SnapshotSorting(targetRoot, out int sortingLayerId, out int sortingOrder);
 
-            Vector3 flatAttackDir = attackDirection.sqrMagnitude > 1e-4f
+            Vector3 resolvedAttackDir = attackDirection.sqrMagnitude > 1e-5f
                 ? attackDirection.normalized
                 : (snapAimPoint - (attackerRoot != null ? attackerRoot.position : hitPoint)).normalized;
-            if (flatAttackDir.sqrMagnitude < 1e-4f) flatAttackDir = Vector3.forward;
+            if (resolvedAttackDir.sqrMagnitude < 1e-5f) resolvedAttackDir = Vector3.forward;
 
-            Vector3 snapNormal = hitNormal.sqrMagnitude > 1e-4f ? hitNormal.normalized : -flatAttackDir;
+            Vector3 snapNormal = hitNormal.sqrMagnitude > 1e-5f ? hitNormal.normalized : -resolvedAttackDir;
 
             // 5. Apply damage through target contract (or fallback to impact receiver for legacy boss/NPC/dummy without CombatTargetEntity)
             float damageDealt = 0f;
@@ -173,7 +238,7 @@ namespace EtherealStar.Combat
                     HitPoint = hitPoint,
                     TargetAimPoint = snapAimPoint,
                     HitNormal = snapNormal,
-                    AttackDirection = flatAttackDir,
+                    AttackDirection = resolvedAttackDir,
                     IsCrit = isCrit,
                     DamageDealt = 0f,
                     ShieldDamageDealt = 0f,
@@ -203,8 +268,8 @@ namespace EtherealStar.Combat
                 {
                     ContactWorldPos = hitPoint,
                     SurfaceNormal = snapNormal,
-                    ImpactDirection = flatAttackDir,
-                    AttackerWorldPos = attackerRoot != null ? attackerRoot.position : hitPoint - flatAttackDir,
+                    ImpactDirection = resolvedAttackDir,
+                    AttackerWorldPos = attackerRoot != null ? attackerRoot.position : hitPoint - resolvedAttackDir,
                     ImpulseStrength = impulseStrength,
                     HitstopSec = hitstopSec,
                     AttackerRoot = attackerRoot,
@@ -238,7 +303,7 @@ namespace EtherealStar.Combat
                     HitPoint = hitPoint,
                     TargetAimPoint = snapAimPoint,
                     HitNormal = snapNormal,
-                    AttackDirection = flatAttackDir,
+                    AttackDirection = resolvedAttackDir,
                     IsCrit = isCrit,
                     DamageDealt = 0f,
                     ShieldDamageDealt = 0f,
@@ -266,7 +331,7 @@ namespace EtherealStar.Combat
                 HitPoint = hitPoint,
                 TargetAimPoint = snapAimPoint,
                 HitNormal = snapNormal,
-                AttackDirection = flatAttackDir,
+                AttackDirection = resolvedAttackDir,
                 IsCrit = isCrit,
                 DamageDealt = damageDealt,
                 ShieldDamageDealt = shieldDamageDealt,

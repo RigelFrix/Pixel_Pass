@@ -113,6 +113,7 @@ namespace EtherealStar.Boss
         public bool IsInImpactRecoil => staggerActive || impactRecoilIntensity01 > 0.02f || impactPushVelocity.sqrMagnitude > 0.01f;
         public HeavyGroundSkidVfx GroundSkidVfx => groundSkidVfx;
         public KnockbackSmearVfx KnockbackSmearVfx => knockbackSmearVfx;
+        public SeismicWaveVfx SeismicWaveVfx => rift?.SeismicWaveVfx;
         public GeoEarthAscendVfx EarthAscendVfx => rift?.EarthAscendVfx;
         public bool HasActiveKnockbackSmear => knockbackSmearVfx != null && knockbackSmearVfx.IsActive;
         public int TotalKnockbackSmearTriggers => knockbackSmearVfx != null ? knockbackSmearVfx.TotalTriggers : 0;
@@ -782,7 +783,7 @@ namespace EtherealStar.Boss
                 }
                 rift ??= new RegentRiftVisual(fissureBlock);
                 foot.y = SampleGroundY(foot, scale);
-                rift.Place(foot, riftCentre, normal, in strike, config, TryGround);
+                rift.Place(foot, riftCentre, normal, transform.forward, in strike, config, TryGround);
             }
             if (!riftPlaced) return;
             if (previous < strike.Impact && punchTime >= strike.Impact)

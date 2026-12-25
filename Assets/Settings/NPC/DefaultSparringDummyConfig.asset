@@ -73,7 +73,7 @@ MonoBehaviour:
       endNorm01: 0.54
       dodgeLeadNorm01: 0.21
       hitHand: 0
-      hitRadiusScale: 1.14
+      hitRadiusScale: 1
       cameraHitShake: 0.068
       requiresDodgeDisplacement: 0
       preferMirrorDodge: 1
@@ -141,7 +141,7 @@ MonoBehaviour:
     windupTurnTrackingDeg: 240
     trackingCutoffNormOfAnticipation: 0.72
     deflectability: 0
-    bladeHitRadius: 0.46
+    bladeHitRadius: 0.105
     fallbackMeleeReach: 2.55
     requiresDodgeDisplacement: 0
     preferMirrorDodge: 1
@@ -156,9 +156,11 @@ MonoBehaviour:
     catchSquashY: 0.94
     enableSwordSlashVfx: 1
     slashVfxPreset: {fileID: 11400000, guid: 34f05799e3d47f04a9356e727fea348c, type: 2}
+    slashDirectionProfile: 1
+    slashMirrorDirection: 0
     slashStartNorm01: 0.415
     slashDurationSec: 0.4
     slashRadius: 1.65
     slashSweepClockwise: 1
     slashLocalOriginOffset: {x: 0.06, y: 1.16, z: 0.26}
-    slashLocalPlaneEuler: {x: 6, y: 4, z: 10}
+    slashLocalPlaneEuler: {x: 2, y: 4, z: 4}

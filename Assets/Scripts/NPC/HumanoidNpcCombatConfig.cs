@@ -131,7 +131,7 @@ namespace EtherealStar.Npc
         [Header("Contact & Threat Properties")]
         [Tooltip("Controls Sekiro parry interaction: normal deflect, heavy posture deflect, or undeflectable perilous strike.")]
         public IncomingAttackDeflectability deflectability = IncomingAttackDeflectability.Deflectable;
-        [Min(0.15f)] public float bladeHitRadius = 0.42f;
+        [Min(0.03f)] public float bladeHitRadius = 0.10f;
         [Min(0.5f)] public float fallbackMeleeReach = 2.30f;
         public bool requiresDodgeDisplacement;
         public bool preferMirrorDodge;
@@ -153,15 +153,19 @@ namespace EtherealStar.Npc
         [Range(0.90f, 1.00f)] public float catchSquashY = 0.94f;
 
         [Header("Sword Slash Arc VFX")]
-        [Tooltip("Triggers the reusable 4-layer SwordSlashVfx (Steps 1-6: Wind, Main, HDR Edge, Tangent Sparks) synchronized to the explosive swing beat.")]
+        [Tooltip("Triggers the character-local Main Swing Slash synchronized to the explosive swing beat.")]
         public bool enableSwordSlashVfx = true;
         public SwordSlashVfxPreset slashVfxPreset;
+        [Tooltip("Character-local directional motion profile matching the authored attack swing trajectory.")]
+        public SwordSlashDirectionProfile slashDirectionProfile = SwordSlashDirectionProfile.Horizontal;
+        [Tooltip("Mirrors sweep direction & tilt for opposite-handed or combo-reversed swings.")]
+        public bool slashMirrorDirection = false;
         [Range(0.05f, 0.85f)] public float slashStartNorm01 = 0.415f;
         [Range(0.15f, 1.50f)] public float slashDurationSec = 0.40f;
         [Range(0.75f, 3.60f)] public float slashRadius = 1.65f;
         public bool slashSweepClockwise = true;
         public Vector3 slashLocalOriginOffset = new(0.06f, 1.16f, 0.26f);
-        public Vector3 slashLocalPlaneEuler = new(6f, 4f, 10f);
+        public Vector3 slashLocalPlaneEuler = new(2f, 4f, 4f);
 
         public float TotalDuration => overrideClip != null && overrideClip.length > 0.15f
             ? overrideClip.length
@@ -247,7 +251,7 @@ namespace EtherealStar.Npc
                         endNorm01 = 0.54f,
                         dodgeLeadNorm01 = 0.21f,
                         hitHand = NpcHitHand.RightHand,
-                        hitRadiusScale = 1.14f,
+                        hitRadiusScale = 1.0f,
                         cameraHitShake = 0.068f,
                         requiresDodgeDisplacement = false,
                         preferMirrorDodge = true
@@ -264,7 +268,7 @@ namespace EtherealStar.Npc
                 windupTurnTrackingDeg = 240f,
                 trackingCutoffNormOfAnticipation = 0.72f,
                 deflectability = IncomingAttackDeflectability.Deflectable,
-                bladeHitRadius = 0.46f,
+                bladeHitRadius = 0.105f,
                 fallbackMeleeReach = 2.55f,
                 requiresDodgeDisplacement = false,
                 preferMirrorDodge = true,
@@ -276,12 +280,14 @@ namespace EtherealStar.Npc
                 swingStretchArmLength = 1.11f,
                 catchSquashY = 0.94f,
                 enableSwordSlashVfx = true,
+                slashDirectionProfile = SwordSlashDirectionProfile.Horizontal,
+                slashMirrorDirection = false,
                 slashStartNorm01 = 0.415f,
                 slashDurationSec = 0.40f,
                 slashRadius = 1.65f,
                 slashSweepClockwise = true,
                 slashLocalOriginOffset = new Vector3(0.06f, 1.16f, 0.26f),
-                slashLocalPlaneEuler = new Vector3(6f, 4f, 10f)
+                slashLocalPlaneEuler = new Vector3(2f, 4f, 4f)
             };
         }
 

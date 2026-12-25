@@ -7,13 +7,14 @@ namespace EtherealStar.Boss
 {
     /// <summary>
     /// Thin Boss-side presentation adapter for <see cref="RegentAttack.RiftStomp"/>.
-    /// Delegates to the reusable, entity-agnostic <see cref="GeoEarthAscendVfx"/> system
-    /// (beveled Voronoi stone slabs surging upward out of molten-ember earth cracks from the
-    /// boss's stomp foot through the target eruption crater), with a clean fallback to legacy
-    /// procedural basalt meshes if Geo Earth Ascend is explicitly disabled on config.
+    /// Delegates by default to the reusable, entity-agnostic <see cref="SeismicWaveVfx"/> system
+    /// (a low, ground-hugging widening triangular wedge of broken matte stone chunks, warm tan dust,
+    /// and popping pebbles with zero emissive glow or tall spires), with fallback support for legacy
+    /// <see cref="GeoEarthAscendVfx"/> or basic basalt meshes when explicitly configured.
     /// </summary>
     internal sealed class RegentRiftVisual
     {
+        private readonly SeismicWaveVfx seismicWave = new();
         private readonly GeoEarthAscendVfx earthAscend = new();
         private readonly MaterialPropertyBlock glow;
         private Mesh legacyCrown;
@@ -22,8 +23,9 @@ namespace EtherealStar.Boss
         private Quaternion slope;
         private bool disposed;
 
+        public SeismicWaveVfx SeismicWaveVfx => seismicWave;
         public GeoEarthAscendVfx EarthAscendVfx => earthAscend;
-        public bool HasActiveEffects => !disposed && earthAscend.HasActiveEffects;
+        public bool HasActiveEffects => !disposed && (seismicWave.HasActiveEffects || earthAscend.HasActiveEffects);
 
         public RegentRiftVisual(MaterialPropertyBlock glowBlock) => glow = glowBlock;
 
@@ -31,6 +33,7 @@ namespace EtherealStar.Boss
             Vector3 foot,
             Vector3 target,
             Vector3 normal,
+            Vector3 casterForward,
             in RegentStrike strike,
             ColossusBossConfig cfg,
             GeoEarthAscendVfx.GeoGroundSampleFunc groundSampler)
@@ -39,11 +42,30 @@ namespace EtherealStar.Boss
             centre = target;
             slope = Quaternion.FromToRotation(Vector3.up, normal);
 
-            GeoEarthAscendSettings settings = cfg != null
+            SeismicWaveSettings seismicSettings = cfg != null
+                ? cfg.ResolveSeismicWaveSettings()
+                : SeismicWaveSettings.Default;
+
+            if (seismicSettings.Enabled)
+            {
+                SeismicWaveVfx.GroundSampleFunc sampler = groundSampler != null
+                    ? (Vector3 pos, float probeScale, out Vector3 pt, out Vector3 n) => groundSampler(pos, probeScale, out pt, out n)
+                    : null;
+                seismicWave.TriggerSeismicWave(
+                    foot,
+                    target,
+                    casterForward,
+                    strike.Radius,
+                    sampler,
+                    in seismicSettings);
+                return;
+            }
+
+            GeoEarthAscendSettings earthSettings = cfg != null
                 ? cfg.ResolveEarthAscendSettings()
                 : GeoEarthAscendSettings.Default;
 
-            if (settings.Enabled)
+            if (earthSettings.Enabled)
             {
                 earthAscend.TriggerEarthAscend(
                     foot,
@@ -53,7 +75,7 @@ namespace EtherealStar.Boss
                     strike.Height,
                     strike.EruptionDelay,
                     groundSampler,
-                    in settings);
+                    in earthSettings);
             }
         }
 
@@ -73,13 +95,23 @@ namespace EtherealStar.Boss
         {
             if (disposed) return;
 
-            GeoEarthAscendSettings settings = cfg != null
+            SeismicWaveSettings seismicSettings = cfg != null
+                ? cfg.ResolveSeismicWaveSettings()
+                : SeismicWaveSettings.Default;
+
+            if (seismicSettings.Enabled || seismicWave.HasActiveEffects)
+            {
+                seismicWave.StepAndRender(dt, in seismicSettings, activeCam, layer);
+                if (!earthAscend.HasActiveEffects) return;
+            }
+
+            GeoEarthAscendSettings earthSettings = cfg != null
                 ? cfg.ResolveEarthAscendSettings()
                 : GeoEarthAscendSettings.Default;
 
-            if (settings.Enabled)
+            if (earthSettings.Enabled || earthAscend.HasActiveEffects)
             {
-                if (activeStomp)
+                if (activeStomp && earthSettings.Enabled)
                 {
                     float elapsed = Mathf.Max(0f, t - strike.ReleaseEnd);
                     float age = t - strike.Impact;
@@ -91,7 +123,7 @@ namespace EtherealStar.Boss
                     earthAscend.ReleasePrimaryToAutonomousFade();
                 }
 
-                earthAscend.StepAndRender(dt, in settings, activeCam, layer);
+                earthAscend.StepAndRender(dt, in earthSettings, activeCam, layer);
                 return;
             }
 
@@ -207,6 +239,7 @@ namespace EtherealStar.Boss
         {
             if (disposed) return;
             disposed = true;
+            seismicWave.Dispose();
             earthAscend.Dispose();
             if (legacyCrown != null)
             {

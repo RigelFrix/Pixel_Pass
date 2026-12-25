@@ -87,11 +87,17 @@ namespace EtherealStar.Boss
         public Material spikeStone;
         public Material fissureGlow;
 
-        [Header("Geo Earth Ascend Stomp VFX")]
-        [Tooltip("Dedicated Geo-Petra-inspired Earth-Crack & Earth-Ascend preset (GeoEarthAscend_AshenStomp.asset).")]
+        [Header("Seismic Wave Ground Attack VFX")]
+        [Tooltip("Dedicated Seismic Wave preset (SeismicWave_BossStomp.asset): widening triangular wedge of matte broken stone chunks, warm tan ground dust, and popping pebbles (zero glow or tall spikes).")]
+        public SeismicWavePreset seismicWavePreset;
+        [Tooltip("Enables the low ground-hugging Seismic Wave broken-stone wedge VFX for Rift Stomp.")]
+        public bool enableSeismicWaveVfx = true;
+
+        [Header("Legacy Geo Earth Ascend Stomp VFX (Fallback)")]
+        [Tooltip("Legacy Geo-Petra Earth-Crack & Earth-Ascend preset (GeoEarthAscend_AshenStomp.asset), used only if enableSeismicWaveVfx is disabled.")]
         public GeoEarthAscendPreset earthAscendPreset;
-        [Tooltip("Enables the beveled Voronoi earth-crack & ascending seismic wave VFX for Rift Stomp.")]
-        public bool enableGeoEarthAscendVfx = true;
+        [Tooltip("Enables legacy molten earth-crack & spire ascend VFX when Seismic Wave is disabled.")]
+        public bool enableGeoEarthAscendVfx = false;
 
         [Header("Hitbox, Lock-On & Impact")]
         public float colliderRadius = 0.85f;
@@ -197,6 +203,11 @@ namespace EtherealStar.Boss
         [Range(0f, 1.35f)] public float knockbackMotionBlurWakeTail = 0.90f;
         [Tooltip("Opacity of the directional motion-blur wake fading off the Boss's trailing edge.")]
         [Range(0f, 1f)] public float knockbackMotionBlurTailOpacity = 0.85f;
+
+        public SeismicWaveSettings ResolveSeismicWaveSettings()
+        {
+            return SeismicWavePreset.Resolve(seismicWavePreset, enableSeismicWaveVfx);
+        }
 
         public GeoEarthAscendSettings ResolveEarthAscendSettings()
         {

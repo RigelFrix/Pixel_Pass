@@ -6,7 +6,8 @@ namespace EtherealStar.Vfx
 {
     /// <summary>
     /// Parameter payload passed to <see cref="SwordSlashVfx.PlaySlash"/> by any humanoid NPC,
-    /// boss, or player sword combat controller for the locked Main Swing Slash.
+    /// boss, or player sword combat controller for the character-local Main Swing Slash.
+    /// Orientation and shape are driven strictly by character-local attack space (never camera direction).
     /// </summary>
     public struct SwordSlashRequest
     {
@@ -15,6 +16,10 @@ namespace EtherealStar.Vfx
         public Quaternion WorldRotationFallback;
         public Vector3 LocalOriginOffset;
         public Vector3 LocalPlaneEuler;
+        public Vector3 LocalScaleOverride;
+        public SwordSlashDirectionProfile DirectionProfile;
+        public bool MirrorDirection;
+        public int SwingId;
         public float Radius;
         public float DurationSec;
         public bool Clockwise;
@@ -88,14 +93,19 @@ namespace EtherealStar.Vfx
         {
             public bool Alive;
             public Transform Anchor;
+            public int SwingId;
+            public SwordSlashDirectionProfile DirectionProfile;
             public Vector3 LocalOffset;
             public Quaternion LocalPlaneRot;
+            public Vector3 LocalShapeScale;
             public Vector3 WorldPos;
             public Quaternion WorldRot;
             public float Radius;
             public bool Clockwise;
             public float Elapsed;
             public float TotalLifetime;
+            public bool HitYielded;
+            public float YieldOpacity;
             public float Seed;
             public SwordSlashSettings Settings;
             public int ScheduledSparkCount;
@@ -145,6 +155,22 @@ namespace EtherealStar.Vfx
         [SerializeField] private Material windMaterialTemplate;
         [SerializeField] private Material sparkMaterialTemplate;
         [SerializeField] private Material impactMaterialTemplate;
+
+        [Header("Character-Local Motion Controls")]
+        [Tooltip("When true, Main Swing Slash stays anchored in character-local space throughout its swing lifetime (respecting character facing, never camera space).")]
+        [SerializeField] private bool trackCharacterLocalSpace = true;
+        [Tooltip("Keep false so Main Swing Slash renders Steps 1-6 only (arc + HDR edge + wind + sparks). The Step 7 impact line belongs exclusively to HitConfirmedSlashVfx on confirmed hits.")]
+        [SerializeField] private bool allowImpactLineOnSwing = false;
+        [Tooltip("Optional opacity multiplier for the main swing brush stroke (default 1.0 preserves approved slash look).")]
+        [Range(0.15f, 1.0f)] [SerializeField] private float swingOpacityMultiplier = 1.0f;
+        [Tooltip("Optional HDR edge multiplier for the swing leading edge (default 1.0 preserves approved slash look).")]
+        [Range(0.20f, 1.5f)] [SerializeField] private float swingEdgeIntensityMultiplier = 1.0f;
+
+        [Header("Optional Hit-Confirmation Visual Yield")]
+        [Tooltip("Optional: when enabled, subtly ducks Main Swing opacity on confirmed hit so Hit-Confirmed Slash dominates. Off by default to preserve approved Main Swing Slash visuals.")]
+        [SerializeField] private bool yieldVisibilityOnConfirmedHit = false;
+        [Range(0.10f, 1.0f)] [SerializeField] private float hitYieldOpacityFactor = 0.45f;
+        [Range(1.0f, 3.0f)] [SerializeField] private float hitYieldFadeSpeedMultiplier = 1.65f;
 
         private readonly ActiveSlash[] slashes = new ActiveSlash[MaxActiveSlashes];
         private readonly ActiveSpark[] sparks = new ActiveSpark[MaxActiveSparks];
@@ -206,6 +232,13 @@ namespace EtherealStar.Vfx
         public float LastNormalizedAge => lastNormalizedAge;
         public SwordSlashTimelineSample LastTimelineSample => lastTimelineSample;
         public SwordSlashImpactSample LastImpactSample => lastImpactSample;
+        public bool TrackCharacterLocalSpace { get => trackCharacterLocalSpace; set => trackCharacterLocalSpace = value; }
+        public bool AllowImpactLineOnSwing { get => allowImpactLineOnSwing; set => allowImpactLineOnSwing = value; }
+        public float SwingOpacityMultiplier { get => swingOpacityMultiplier; set => swingOpacityMultiplier = Mathf.Clamp(value, 0.15f, 1.0f); }
+        public float SwingEdgeIntensityMultiplier { get => swingEdgeIntensityMultiplier; set => swingEdgeIntensityMultiplier = Mathf.Clamp(value, 0.20f, 1.5f); }
+        public bool YieldVisibilityOnConfirmedHit { get => yieldVisibilityOnConfirmedHit; set => yieldVisibilityOnConfirmedHit = value; }
+        public float HitYieldOpacityFactor { get => hitYieldOpacityFactor; set => hitYieldOpacityFactor = Mathf.Clamp(value, 0.10f, 1.0f); }
+        public float HitYieldFadeSpeedMultiplier { get => hitYieldFadeSpeedMultiplier; set => hitYieldFadeSpeedMultiplier = Mathf.Clamp(value, 1.0f, 3.0f); }
 
         public void ConfigureTemplates(
             SwordSlashVfxPreset preset,
@@ -304,13 +337,27 @@ namespace EtherealStar.Vfx
 
             SwordSlashSettings settings = request.Settings.Enabled ? request.Settings : ResolveSettings(null);
             if (!settings.Enabled) return false;
+            if (!allowImpactLineOnSwing && settings.ImpactEnabled)
+            {
+                settings = settings.WithImpactEnabled(false);
+            }
 
             int slot = FindFreeSlashSlot();
             float lifetime = request.DurationSec > 0.05f ? request.DurationSec : settings.TotalLifetimeSec;
             lifetime = Mathf.Clamp(lifetime, 0.15f, 1.50f);
 
             Transform anchor = request.AnchorTransform;
-            Quaternion localPlane = Quaternion.Euler(request.LocalPlaneEuler);
+            SwordSlashLocalOrientation.Resolve(
+                request.DirectionProfile,
+                request.MirrorDirection,
+                request.LocalPlaneEuler,
+                request.LocalScaleOverride,
+                request.Clockwise,
+                out Vector3 resolvedLocalEuler,
+                out Vector3 resolvedLocalScale,
+                out bool resolvedClockwise);
+
+            Quaternion localPlane = Quaternion.Euler(resolvedLocalEuler);
             float anchorScale = anchor != null ? Mathf.Clamp(anchor.lossyScale.y, 0.5f, 3.0f) : 1.0f;
 
             Vector3 worldPos;
@@ -329,21 +376,26 @@ namespace EtherealStar.Vfx
             float baseRadius = request.Radius > 0.1f ? request.Radius : 1.25f;
             float worldRadius = Mathf.Clamp(baseRadius * anchorScale, 0.45f, 7.0f);
 
-            Mesh mainMesh = SwordSlashMeshKit.GetOrCreateMainArcMesh(request.Clockwise);
-            Mesh windMesh = SwordSlashMeshKit.GetOrCreateWindArcMesh(request.Clockwise);
+            Mesh mainMesh = SwordSlashMeshKit.GetOrCreateMainArcMesh(resolvedClockwise);
+            Mesh windMesh = SwordSlashMeshKit.GetOrCreateWindArcMesh(resolvedClockwise);
             Mesh impactMesh = SwordSlashMeshKit.GetOrCreateImpactLineQuadMesh();
 
             ref ActiveSlash s = ref slashes[slot];
             s.Alive = true;
             s.Anchor = anchor;
+            s.SwingId = request.SwingId;
+            s.DirectionProfile = request.DirectionProfile;
             s.LocalOffset = request.LocalOriginOffset;
             s.LocalPlaneRot = localPlane;
+            s.LocalShapeScale = resolvedLocalScale;
             s.WorldPos = worldPos;
             s.WorldRot = worldRot;
             s.Radius = worldRadius;
-            s.Clockwise = request.Clockwise;
+            s.Clockwise = resolvedClockwise;
             s.Elapsed = 0f;
             s.TotalLifetime = lifetime;
+            s.HitYielded = false;
+            s.YieldOpacity = 1.0f;
             s.Seed = NextFloat01() * 11.7f;
             s.Settings = settings;
             s.ImpactShownThisPlay = false;
@@ -394,7 +446,9 @@ namespace EtherealStar.Vfx
             {
                 if (texMain != null) s.MainMat.SetTexture(PropMainTex, texMain);
                 if (texNoise != null) s.MainMat.SetTexture(PropNoiseTex, texNoise);
-                s.MainMat.SetColor(PropColor, settings.Color);
+                Color motionCol = settings.Color;
+                motionCol.a *= swingOpacityMultiplier;
+                s.MainMat.SetColor(PropColor, motionCol);
                 s.MainMat.SetFloat(PropSeed, s.Seed);
             }
             if (s.EdgeMat != null)
@@ -402,7 +456,7 @@ namespace EtherealStar.Vfx
                 if (texEdge != null) s.EdgeMat.SetTexture(PropEdgeTex, texEdge);
                 if (texNoise != null) s.EdgeMat.SetTexture(PropNoiseTex, texNoise);
                 s.EdgeMat.SetColor(PropColor, settings.Color);
-                s.EdgeMat.SetFloat(PropHdrIntensity, settings.HdrIntensity);
+                s.EdgeMat.SetFloat(PropHdrIntensity, settings.HdrIntensity * swingEdgeIntensityMultiplier);
                 s.EdgeMat.SetFloat(PropSeed, s.Seed);
             }
             if (s.ImpactMat != null)
@@ -418,7 +472,50 @@ namespace EtherealStar.Vfx
             lastImpactSample = default;
 
             DevLog.Action("SwordSlash", "PlayMainSwing",
-                $"host={name} pos=({worldPos.x:F2},{worldPos.y:F2},{worldPos.z:F2}) r={worldRadius:F2} scale={anchorScale:F2} cw={request.Clockwise} life={lifetime:F2}s");
+                $"host={name} swing={request.SwingId} profile={request.DirectionProfile} mirror={request.MirrorDirection} pos=({worldPos.x:F2},{worldPos.y:F2},{worldPos.z:F2}) r={worldRadius:F2} scale={anchorScale:F2} cw={resolvedClockwise} life={lifetime:F2}s");
+            return true;
+        }
+
+        /// <summary>
+        /// Called when a confirmed combat hit lands during an active swing so the character-local Main Swing Slash
+        /// subtly ducks opacity and finishes eroding faster, letting the world-anchored Hit-Confirmed Slash dominate.
+        /// Never suppresses or delays the swing on misses.
+        /// </summary>
+        public void NotifyHitConfirmedYield(int swingId = 0)
+        {
+            if (!yieldVisibilityOnConfirmedHit) return;
+            for (int i = 0; i < slashes.Length; i++)
+            {
+                if (!slashes[i].Alive) continue;
+                if (swingId > 0 && slashes[i].SwingId > 0 && slashes[i].SwingId != swingId) continue;
+                slashes[i].HitYielded = true;
+            }
+        }
+
+        public bool TryGetActiveMainSlashVisualState(
+            int slotIndex,
+            out Vector3 worldPos,
+            out Quaternion worldRot,
+            out Vector3 worldScale,
+            out float effectiveOpacity,
+            out bool hitYielded,
+            out SwordSlashDirectionProfile profile)
+        {
+            worldPos = Vector3.zero;
+            worldRot = Quaternion.identity;
+            worldScale = Vector3.zero;
+            effectiveOpacity = 0f;
+            hitYielded = false;
+            profile = SwordSlashDirectionProfile.Custom;
+
+            if (slotIndex < 0 || slotIndex >= slashes.Length || !slashes[slotIndex].Alive) return false;
+            ref readonly ActiveSlash s = ref slashes[slotIndex];
+            worldPos = s.WorldPos;
+            worldRot = s.WorldRot;
+            worldScale = s.LocalShapeScale * s.Radius;
+            effectiveOpacity = s.Settings.Color.a * swingOpacityMultiplier * s.YieldOpacity;
+            hitYielded = s.HitYielded;
+            profile = s.DirectionProfile;
             return true;
         }
 
@@ -523,13 +620,19 @@ namespace EtherealStar.Vfx
                 if (!slashes[i].Alive) continue;
 
                 ref ActiveSlash s = ref slashes[i];
-                s.Elapsed += dt;
+                float timeMul = s.HitYielded ? hitYieldFadeSpeedMultiplier : 1.0f;
+                s.Elapsed += dt * timeMul;
+                if (s.HitYielded)
+                {
+                    s.YieldOpacity = Mathf.MoveTowards(s.YieldOpacity, hitYieldOpacityFactor, dt * 18f);
+                }
 
                 float a = Mathf.Clamp01(s.Elapsed / Mathf.Max(0.05f, s.TotalLifetime));
                 lastNormalizedAge = a;
                 lastTimelineSample = SwordSlashTimelineSample.Evaluate(a, s.Settings.WindAlpha);
 
-                if (s.Anchor != null && a <= s.Settings.AnchorFollowFraction)
+                // Character-local tracking: keeps Main Swing Slash anchored to character facing/movement (never camera-space!)
+                if (s.Anchor != null && (trackCharacterLocalSpace || a <= s.Settings.AnchorFollowFraction))
                 {
                     s.WorldPos = s.Anchor.TransformPoint(s.LocalOffset);
                     s.WorldRot = s.Anchor.rotation * s.LocalPlaneRot;
@@ -589,6 +692,9 @@ namespace EtherealStar.Vfx
             int slot = FindFreeSparkSlot();
             float rLocal = (SwordSlashMeshKit.MainMidRadius + spec.RadialJitter) * slash.Radius;
             SwordSlashMeshKit.SampleRingPointAndTangent(slash.Clockwise, spec.ArcT, rLocal, out Vector3 localPos, out Vector3 localTan);
+            localPos = Vector3.Scale(localPos, slash.LocalShapeScale);
+            localTan = Vector3.Scale(localTan, slash.LocalShapeScale);
+            if (localTan.sqrMagnitude > 1e-4f) localTan.Normalize();
 
             Vector3 localRadial = localPos.sqrMagnitude > 1e-4f ? localPos.normalized : Vector3.forward;
             Vector3 launchLocalDir = (localTan + localRadial * spec.RadialSplay).normalized;
@@ -608,7 +714,7 @@ namespace EtherealStar.Vfx
                 Elapsed = 0f,
                 Duration = spec.LifeSec,
                 Color = slash.Settings.Color,
-                Intensity = slash.Settings.SparkIntensity
+                Intensity = slash.Settings.SparkIntensity * swingEdgeIntensityMultiplier
             };
             totalSparksSpawned++;
         }
@@ -637,11 +743,13 @@ namespace EtherealStar.Vfx
                 float a = Mathf.Clamp01(s.Elapsed / Mathf.Max(0.05f, s.TotalLifetime));
                 SwordSlashTimelineSample tl = SwordSlashTimelineSample.Evaluate(a, s.Settings.WindAlpha);
                 Vector3 planeUpWS = s.WorldRot * Vector3.up;
-                Vector3 scaleVec = new(s.Radius, s.Radius, s.Radius);
+                Vector3 scaleVec = s.LocalShapeScale * s.Radius;
+                float yieldOp = s.YieldOpacity;
 
                 if (s.WindRenderer != null && s.WindMat != null)
                 {
-                    bool showWind = tl.WindAlpha > 0.003f;
+                    float windAlpha = tl.WindAlpha * yieldOp;
+                    bool showWind = windAlpha > 0.003f;
                     s.WindRenderer.enabled = showWind;
                     if (showWind)
                     {
@@ -649,7 +757,7 @@ namespace EtherealStar.Vfx
                         s.WindTransform.localScale = scaleVec;
                         s.WindMat.SetFloat(PropOffsetWind, tl.OffsetWind);
                         s.WindMat.SetFloat(PropErosionWind, tl.ErosionWind);
-                        s.WindMat.SetFloat(PropWindAlpha, tl.WindAlpha);
+                        s.WindMat.SetFloat(PropWindAlpha, windAlpha);
                     }
                 }
 
@@ -661,6 +769,9 @@ namespace EtherealStar.Vfx
                     {
                         s.MainTransform.SetPositionAndRotation(s.WorldPos + planeUpWS * MainPlaneOffset, s.WorldRot);
                         s.MainTransform.localScale = scaleVec;
+                        Color col = s.Settings.Color;
+                        col.a *= swingOpacityMultiplier * yieldOp;
+                        s.MainMat.SetColor(PropColor, col);
                         s.MainMat.SetFloat(PropOffset, tl.Offset);
                         s.MainMat.SetFloat(PropErosion, tl.Erosion);
                     }
@@ -668,7 +779,8 @@ namespace EtherealStar.Vfx
 
                 if (s.EdgeRenderer != null && s.EdgeMat != null)
                 {
-                    bool showEdge = tl.EdgeFade > 0.004f;
+                    float edgeFade = tl.EdgeFade * yieldOp;
+                    bool showEdge = edgeFade > 0.004f;
                     s.EdgeRenderer.enabled = showEdge;
                     if (showEdge)
                     {
@@ -676,7 +788,7 @@ namespace EtherealStar.Vfx
                         s.EdgeTransform.localScale = scaleVec;
                         s.EdgeMat.SetFloat(PropOffset, tl.Offset);
                         s.EdgeMat.SetFloat(PropErosion, tl.Erosion);
-                        s.EdgeMat.SetFloat(PropEdgeFade, tl.EdgeFade);
+                        s.EdgeMat.SetFloat(PropEdgeFade, edgeFade);
                     }
                 }
 

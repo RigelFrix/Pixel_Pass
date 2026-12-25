@@ -22,7 +22,7 @@ namespace EtherealStar.Combat
         public WeaponHandSlot preferredSlot = WeaponHandSlot.RightHand;
 
         [Header("Combat & Parry Properties")]
-        [Min(0.15f)] public float bladeHitRadius = 0.44f;
+        [Min(0.03f)] public float bladeHitRadius = 0.095f;
         [Range(0.4f, 2.0f)] public float lightAttackImpulse = 0.92f;
         [Range(0.6f, 2.5f)] public float heavyAttackImpulse = 1.38f;
         [Range(0.5f, 2.0f)] public float parryPostureDamageMultiplier = 1.0f;

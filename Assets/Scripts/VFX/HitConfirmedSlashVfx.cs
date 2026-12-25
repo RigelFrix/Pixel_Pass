@@ -5,15 +5,25 @@ using UnityEngine.Rendering;
 namespace EtherealStar.Vfx
 {
     /// <summary>
-    /// Dedicated, completely isolated Hit Slash presenter (separate from Main Swing Slash <see cref="SwordSlashVfx"/>).
-    /// Spawns ONLY on combat-confirmed valid target hits via <see cref="PlayAtHit"/>, anchored in pure world space
-    /// at the snapshotted target hit location (unparented identity pool, zero post-spawn drift when attacker,
-    /// weapon, target, or camera moves, survives killing blows).
+    /// Dedicated, isolated Hit-Confirmed Slash presenter — strictly separated from Main Swing Slash
+    /// (<see cref="SwordSlashVfx"/>, which renders Steps 1-6 only on swings/whiffs/dodges).
     ///
-    /// Owns its own independent preset copies (<c>HitSlash_Default</c>, <c>HitSlash_CritGold</c>),
-    /// independent material copies (<c>HitSlashMain/Edge/Wind/Spark/Impact.mat</c>), independent cached meshes,
-    /// and independent pool (<c>HitConfirmedSlashPool_*</c>), so tuning Hit Slash has ZERO effect on the locked
-    /// Main Swing Slash and vice versa.
+    /// Visual &amp; spatial behavior:
+    ///   - Preserves the approved Candletales Hit-Confirmed Slash visual language:
+    ///       Layer C: Wind Arc        (queue 3100)
+    ///       Layer A: Main Brush Arc  (queue 3104)
+    ///       Layer B: HDR Leading Edge (queue 3108)
+    ///       Layer D: Tangent Sparks  (queue 3112)
+    ///       Layer E: Step 7 Impact Line (queue 3115, pale white on both normal &amp; crit hits)
+    ///   - Renders **layered on top of the struck character** as a crisp VFX visualizer
+    ///     (<c>_ZTest = Always</c>, <c>ZWrite Off</c>, queues 3100..3115) so limbs, torso, hair, and
+    ///     weapons never clip or occlude hit confirmation.
+    ///   - Anchors position in the struck target's local/object space (<c>TargetAnchor.TransformPoint(LocalPosOS)</c>)
+    ///     so the hit slash rides smoothly with the target during recoil/knockback while freezing cleanly
+    ///     at its last world pose on killing blows or target disable/destroy.
+    ///   - Aligns direction cleanly across 360 deg from the actual incoming <c>AttackDirection</c> projected
+    ///     onto the camera visualizer plane (with controlled anti-repeat angle jitter) so every hit
+    ///     matches the sword's true travel direction without edge-on foreshortening or sideways 3D skew.
     /// </summary>
     [DisallowMultipleComponent]
     [DefaultExecutionOrder(166)]
@@ -23,13 +33,35 @@ namespace EtherealStar.Vfx
         private const int MaxActiveSlashes = 16;
         private const int MaxSparksPerSlash = 36;
         private const int MaxActiveSparks = 256;
-        private const int DedupRingCapacity = 32;
+        private const int DedupRingCapacity = 64;
+        private const float DedupExpirySec = 3.0f;
+
+        private const int OverlayQueueWind = 3100;
+        private const int OverlayQueueMain = 3104;
+        private const int OverlayQueueEdge = 3108;
+        private const int OverlayQueueSpark = 3112;
+        private const int OverlayQueueImpact = 3115;
+
+        private const int WorldQueueWind = 3000;
+        private const int WorldQueueMain = 3010;
+        private const int WorldQueueEdge = 3020;
+        private const int WorldQueueSpark = 3030;
+        private const int WorldQueueImpact = 3040;
 
         private const float WindPlaneOffset = -0.01f;
         private const float MainPlaneOffset = 0.00f;
         private const float EdgePlaneOffset = 0.01f;
         private const float SparkPlaneOffset = 0.02f;
         private const float ImpactPlaneOffset = 0.03f;
+
+        private struct SwingTargetDedupKey
+        {
+            public bool Valid;
+            public int AttackerId;
+            public int SwingId;
+            public int TargetId;
+            public float RecordedClockSec;
+        }
 
         private static readonly int PropMainTex = Shader.PropertyToID("_MainTex");
         private static readonly int PropEdgeTex = Shader.PropertyToID("_EdgeTex");
@@ -46,6 +78,7 @@ namespace EtherealStar.Vfx
         private static readonly int PropSparkIntensity = Shader.PropertyToID("_SparkIntensity");
         private static readonly int PropImpactAlpha = Shader.PropertyToID("_ImpactAlpha");
         private static readonly int PropSeed = Shader.PropertyToID("_Seed");
+        private static readonly int PropZTest = Shader.PropertyToID("_ZTest");
 
         private struct ScheduledSpark
         {
@@ -63,13 +96,23 @@ namespace EtherealStar.Vfx
         private struct ActiveHitSlash
         {
             public bool Alive;
+            public Transform TargetAnchor;
+            public bool AnchoredToTargetObjectSpace;
+            public bool TrackTargetRotation;
+            public Vector3 LocalPosOS;
+            public Quaternion LocalRotOS;
             public Vector3 WorldPos;
             public Quaternion WorldRot;
             public float Radius;
             public bool Clockwise;
             public bool IsCrit;
+            public int AttackerId;
             public int SwingId;
             public int TargetId;
+            public Vector3 SurfaceNormalWS;
+            public Vector3 AttackDirectionWS;
+            public float AppliedDirectionAngleDeg;
+            public float AppliedRandomAngleDeg;
             public int SortingLayerId;
             public int SortingOrder;
             public float Elapsed;
@@ -116,7 +159,7 @@ namespace EtherealStar.Vfx
             public float Intensity;
         }
 
-        [Header("Isolated Hit Slash Presets & Materials")]
+        [Header("Isolated Hit-Confirmed Slash Presets & Materials")]
         [SerializeField] private SwordSlashVfxPreset defaultHitPreset;
         [SerializeField] private SwordSlashVfxPreset critHitPreset;
         [SerializeField] private Material hitMainMaterialTemplate;
@@ -125,25 +168,41 @@ namespace EtherealStar.Vfx
         [SerializeField] private Material hitSparkMaterialTemplate;
         [SerializeField] private Material hitImpactMaterialTemplate;
 
-        [Header("World-Space Hit Spawn Transform")]
-        [Tooltip("0 = raw collider hitPoint, 1 = targetAimPoint. Default 0.65 centers the hit slash on the target.")]
-        [Range(0f, 1f)] [SerializeField] private float hitPointBlend = 0.65f;
-        [Tooltip("Additional world-space vertical offset added to the hit slash spawn position.")]
+        [Header("Character Overlay Visualizer & Target Space")]
+        [Tooltip("When true, Hit-Confirmed Slash renders cleanly ON TOP of the struck character (ZTest Always, queues 3100..3115) so body meshes never clip or hide the impact visualizer.")]
+        [SerializeField] private bool overlayOnTopOfCharacter = true;
+        [Tooltip("When true, anchors position in the struck target's local/object space around the hit contact point so the VFX rides with the target during recoil/movement (freezes safely on killing blow).")]
+        [SerializeField] private bool anchorToTargetObjectSpace = true;
+        [Tooltip("0 = authoritative collider/hurtbox HitPoint (default), 1 = TargetAimPoint.")]
+        [Range(0f, 1f)] [SerializeField] private float hitPointBlend = 0.0f;
+        [Tooltip("Small outward standoff along HitNormal (used mainly when overlayOnTopOfCharacter is false).")]
+        [Range(0f, 0.25f)] [SerializeField] private float surfaceNormalOffset = 0.03f;
+        [Tooltip("Additional world-space vertical offset added to the hit contact point.")]
         [SerializeField] private float verticalOffset = 0.0f;
-        [Tooltip("How the hit slash plane is oriented once at spawn.")]
-        [SerializeField] private SwordSlashOrientationMode orientationMode = SwordSlashOrientationMode.FaceCameraUpright;
-        [Tooltip("Static roll offset in degrees around the hit slash normal (default 0 preserves approved look).")]
-        [Range(-180f, 180f)] [SerializeField] private float rollOffsetDegrees = 0.0f;
-        [Tooltip("Optional: tilt the crescent slightly with the screen-space attack angle (clamped by maxAttackRollDegrees).")]
-        [SerializeField] private bool alignRollToAttack = false;
-        [Range(0f, 45f)] [SerializeField] private float maxAttackRollDegrees = 20.0f;
 
-        [Header("Hit Slash Scale, Sorting & Time")]
+        [Header("Attack-Direction Alignment & Angle Variation")]
+        [Tooltip("Default CameraOverlayDirectional faces the camera visualizer plane and rotates across 360 deg to follow the exact projected AttackDirection without edge-on skew.")]
+        [SerializeField] private SwordSlashOrientationMode orientationMode = SwordSlashOrientationMode.CameraOverlayDirectional;
+        [Tooltip("Subtle randomized angular spread (+/- deg) around the actual hit slash direction so consecutive hits feel lively without losing directional readability.")]
+        [Range(0f, 45f)] [SerializeField] private float randomAngleJitterDegrees = 16.0f;
+        [Tooltip("Optional static angular offset (deg) added around the slash plane normal.")]
+        [Range(-90f, 90f)] [SerializeField] private float impactAngleOffsetDegrees = 0.0f;
+        [Tooltip("Optional static pitch tilt (deg) used only in ImpactPlaneWorldSpace mode.")]
+        [Range(-45f, 45f)] [SerializeField] private float impactCrossPitchDegrees = 0.0f;
+        [Tooltip("Optional gentle readability tilt (deg) used only in ImpactPlaneWorldSpace mode.")]
+        [Range(0f, 30f)] [SerializeField] private float maxEdgeOnReadabilityTiltDeg = 10.0f;
+        [Range(-180f, 180f)] [SerializeField] private float rollOffsetDegrees = 0.0f;
+        [Tooltip("Legacy FaceCameraUpright mode option: tilt crescent slightly with screen-space attack angle.")]
+        [SerializeField] private bool alignRollToAttack = true;
+        [Range(0f, 90f)] [SerializeField] private float maxAttackRollDegrees = 90.0f;
+
+        [Header("Hit Slash Scale & Sorting")]
         [SerializeField] private SwordSlashScaleMode scaleMode = SwordSlashScaleMode.Fixed;
-        [Min(0.4f)] [SerializeField] private float fixedWorldWidth = 2.00f;
-        [Min(0.4f)] [SerializeField] private float minWidth = 1.40f;
-        [Min(0.6f)] [SerializeField] private float maxWidth = 4.20f;
-        [SerializeField] private int sortingOrderOffset = 2;
+        [Min(0.4f)] [SerializeField] private float fixedWorldWidth = 1.65f;
+        [Min(0.4f)] [SerializeField] private float minWidth = 1.05f;
+        [Min(0.6f)] [SerializeField] private float maxWidth = 2.60f;
+        [SerializeField] private Vector3 impactShapeScale = Vector3.one;
+        [SerializeField] private int sortingOrderOffset = 6;
         [SerializeField] private bool useUnscaledTime = false;
 
         [Header("Hit Confirmation Gates")]
@@ -152,8 +211,11 @@ namespace EtherealStar.Vfx
 
         private readonly ActiveHitSlash[] slashes = new ActiveHitSlash[MaxActiveSlashes];
         private readonly ActiveSpark[] sparks = new ActiveSpark[MaxActiveSparks];
-        private readonly long[] dedupSwingTargetKeys = new long[DedupRingCapacity];
+        private readonly SwingTargetDedupKey[] dedupSwingTargetKeys = new SwingTargetDedupKey[DedupRingCapacity];
         private int dedupWriteIndex;
+        private float vfxClockSec;
+        private float lastRandomAngleDeg;
+        private bool hasLastRandomAngle;
 
         private readonly Vector3[] sparkVerts = new Vector3[MaxActiveSparks * 4];
         private readonly Vector2[] sparkUvs = new Vector2[MaxActiveSparks * 4];
@@ -208,12 +270,20 @@ namespace EtherealStar.Vfx
         public int TotalImpactsPopped => totalImpactsPopped;
         public Transform PoolRootTransform => poolRoot != null ? poolRoot.transform : null;
 
+        public bool OverlayOnTopOfCharacter { get => overlayOnTopOfCharacter; set => overlayOnTopOfCharacter = value; }
+        public bool AnchorToTargetObjectSpace { get => anchorToTargetObjectSpace; set => anchorToTargetObjectSpace = value; }
         public float HitPointBlend { get => hitPointBlend; set => hitPointBlend = Mathf.Clamp01(value); }
+        public float SurfaceNormalOffset { get => surfaceNormalOffset; set => surfaceNormalOffset = Mathf.Clamp(value, 0f, 0.25f); }
         public float VerticalOffset { get => verticalOffset; set => verticalOffset = value; }
         public SwordSlashOrientationMode OrientationMode { get => orientationMode; set => orientationMode = value; }
+        public float RandomAngleJitterDegrees { get => randomAngleJitterDegrees; set => randomAngleJitterDegrees = Mathf.Clamp(value, 0f, 45f); }
+        public float ImpactAngleOffsetDegrees { get => impactAngleOffsetDegrees; set => impactAngleOffsetDegrees = Mathf.Clamp(value, -90f, 90f); }
+        public float ImpactCrossPitchDegrees { get => impactCrossPitchDegrees; set => impactCrossPitchDegrees = Mathf.Clamp(value, -45f, 45f); }
+        public float MaxEdgeOnReadabilityTiltDeg { get => maxEdgeOnReadabilityTiltDeg; set => maxEdgeOnReadabilityTiltDeg = Mathf.Clamp(value, 0f, 30f); }
         public float RollOffsetDegrees { get => rollOffsetDegrees; set => rollOffsetDegrees = value; }
+        public Vector3 ImpactShapeScale { get => impactShapeScale; set => impactShapeScale = value; }
         public bool AlignRollToAttack { get => alignRollToAttack; set => alignRollToAttack = value; }
-        public float MaxAttackRollDegrees { get => maxAttackRollDegrees; set => maxAttackRollDegrees = Mathf.Clamp(value, 0f, 45f); }
+        public float MaxAttackRollDegrees { get => maxAttackRollDegrees; set => maxAttackRollDegrees = Mathf.Clamp(value, 0f, 90f); }
         public SwordSlashScaleMode ScaleMode { get => scaleMode; set => scaleMode = value; }
         public float FixedWorldWidth { get => fixedWorldWidth; set => fixedWorldWidth = Mathf.Max(0.4f, value); }
         public float MinWidth { get => minWidth; set => minWidth = Mathf.Max(0.4f, value); }
@@ -279,15 +349,16 @@ namespace EtherealStar.Vfx
 
             if (Application.isPlaying)
             {
-                BuildWorldSpaceRendererPool();
+                BuildRendererPool();
             }
 
             initialized = true;
         }
 
         /// <summary>
-        /// Spawns one pure world-space Hit Slash anchored strictly at the snapshotted target hit location.
-        /// Never parented to attacker, weapon, target, or camera; never fires on whiff/miss/invalid targets.
+        /// Spawns one Hit-Confirmed Slash layered cleanly on top of the struck target in target object
+        /// space, aligned across 360 deg to the incoming attack direction (with controlled angle jitter).
+        /// Never fires on whiff, miss, or invalid target.
         /// </summary>
         public bool PlayAtHit(in SwordSlashHitContext context)
         {
@@ -301,20 +372,35 @@ namespace EtherealStar.Vfx
             if (totalDamage <= 0f && !spawnOnZeroDamageHit && !(context.WasBlocked && spawnOnBlockedHit))
                 return false;
 
-            if (context.SwingId > 0 && context.TargetId != 0 && HasAlreadySpawnedForSwingTarget(context.SwingId, context.TargetId))
+            if (context.SwingId > 0 && context.TargetId != 0 && HasAlreadySpawnedForSwingTarget(context.AttackerId, context.SwingId, context.TargetId))
                 return false;
 
             EnsureInitialized();
             if (Application.isPlaying && poolRoot == null)
             {
-                BuildWorldSpaceRendererPool();
+                BuildRendererPool();
             }
 
-            Vector3 aimPt = context.TargetAimPoint.sqrMagnitude > 1e-6f ? context.TargetAimPoint : context.HitPoint;
-            Vector3 hitPt = context.HitPoint.sqrMagnitude > 1e-6f ? context.HitPoint : aimPt;
-            Vector3 spawnPos = Vector3.Lerp(hitPt, aimPt, Mathf.Clamp01(hitPointBlend)) + Vector3.up * verticalOffset;
+            Vector3 resolvedNormal = context.HitNormal.sqrMagnitude > 1e-5f
+                ? context.HitNormal.normalized
+                : (context.AttackDirection.sqrMagnitude > 1e-5f ? -context.AttackDirection.normalized : Vector3.up);
+            Vector3 resolvedAttackDir = context.AttackDirection.sqrMagnitude > 1e-5f
+                ? context.AttackDirection.normalized
+                : Vector3.right;
 
-            ComputeHitSpawnOrientationAndFlip(in context, out Quaternion spawnRot, out bool clockwise);
+            Vector3 aimPt = context.TargetAimPoint.sqrMagnitude > 1e-6f ? context.TargetAimPoint : context.HitPoint;
+            float blend = Mathf.Clamp01(hitPointBlend);
+            Vector3 basePos = blend > 1e-5f ? Vector3.Lerp(context.HitPoint, aimPt, blend) : context.HitPoint;
+            Vector3 spawnWorldPos = basePos + resolvedNormal * surfaceNormalOffset + Vector3.up * verticalOffset;
+
+            ComputeHitSpawnOrientationAndDirection(
+                in context,
+                resolvedNormal,
+                resolvedAttackDir,
+                out Quaternion spawnWorldRot,
+                out bool clockwise,
+                out float appliedDirAngleDeg,
+                out float appliedRandomAngleDeg);
 
             float worldWidth = scaleMode == SwordSlashScaleMode.FitTarget && context.TargetRadius > 0.05f
                 ? Mathf.Clamp(context.TargetRadius * 2.2f, minWidth, Mathf.Max(minWidth, maxWidth))
@@ -327,20 +413,30 @@ namespace EtherealStar.Vfx
                 SwordSlashVfxPreset chosenCrit = critHitPreset != null ? critHitPreset : (context.PresetOverride != null ? context.PresetOverride : defaultHitPreset);
                 settings = chosenCrit != null
                     ? chosenCrit.ToSettings().WithArcColor(new Color(1.00f, 0.80f, 0.24f, 1f))
-                    : SwordSlashSettings.CreateForStyle(SwordSlashStyleKind.HeavyGold);
+                    : CreateCompactHitImpactDefaults(isCrit: true);
             }
             else
             {
                 SwordSlashVfxPreset chosen = context.PresetOverride != null ? context.PresetOverride : defaultHitPreset;
-                settings = chosen != null ? chosen.ToSettings() : SwordSlashSettings.CreateForStyle(SwordSlashStyleKind.EnemySteel);
+                settings = chosen != null
+                    ? chosen.ToSettings()
+                    : CreateCompactHitImpactDefaults(isCrit: false);
             }
 
             if (!settings.Enabled) return false;
 
             if (context.SwingId > 0 && context.TargetId != 0)
             {
-                RecordSwingTargetSpawn(context.SwingId, context.TargetId);
+                RecordSwingTargetSpawn(context.AttackerId, context.SwingId, context.TargetId);
             }
+
+            // Anchor position in target's object space; only rotate with target in 3D surface-decal mode so
+            // CameraOverlayDirectional stays 100% readable on top of the character even if the target spins!
+            Transform targetAnchor = anchorToTargetObjectSpace ? context.TargetTransform : null;
+            bool attachedToTargetOS = targetAnchor != null;
+            bool trackTargetRot = attachedToTargetOS && orientationMode == SwordSlashOrientationMode.ImpactPlaneWorldSpace;
+            Vector3 localPosOS = attachedToTargetOS ? targetAnchor.InverseTransformPoint(spawnWorldPos) : Vector3.zero;
+            Quaternion localRotOS = trackTargetRot ? Quaternion.Inverse(targetAnchor.rotation) * spawnWorldRot : Quaternion.identity;
 
             int slot = FindFreeSlashSlot();
             float lifetime = Mathf.Clamp(settings.TotalLifetimeSec, 0.15f, 1.50f);
@@ -352,13 +448,23 @@ namespace EtherealStar.Vfx
 
             ref ActiveHitSlash s = ref slashes[slot];
             s.Alive = true;
-            s.WorldPos = spawnPos;
-            s.WorldRot = spawnRot;
+            s.TargetAnchor = targetAnchor;
+            s.AnchoredToTargetObjectSpace = attachedToTargetOS;
+            s.TrackTargetRotation = trackTargetRot;
+            s.LocalPosOS = localPosOS;
+            s.LocalRotOS = localRotOS;
+            s.WorldPos = spawnWorldPos;
+            s.WorldRot = spawnWorldRot;
             s.Radius = worldRadius;
             s.Clockwise = clockwise;
             s.IsCrit = context.IsCrit;
+            s.AttackerId = context.AttackerId;
             s.SwingId = context.SwingId;
             s.TargetId = context.TargetId;
+            s.SurfaceNormalWS = resolvedNormal;
+            s.AttackDirectionWS = resolvedAttackDir;
+            s.AppliedDirectionAngleDeg = appliedDirAngleDeg;
+            s.AppliedRandomAngleDeg = appliedRandomAngleDeg;
             s.SortingLayerId = context.SortingLayerId;
             s.SortingOrder = sortingOrder;
             s.Elapsed = 0f;
@@ -399,24 +505,26 @@ namespace EtherealStar.Vfx
             if (s.ImpactFilter != null) s.ImpactFilter.sharedMesh = impactMesh;
 
             ApplySortingAndHide(s.WindRenderer, context.SortingLayerId, sortingOrder);
-            ApplySortingAndHide(s.MainRenderer, context.SortingLayerId, sortingOrder);
-            ApplySortingAndHide(s.EdgeRenderer, context.SortingLayerId, sortingOrder);
-            ApplySortingAndHide(s.ImpactRenderer, context.SortingLayerId, sortingOrder);
+            ApplySortingAndHide(s.MainRenderer, context.SortingLayerId, sortingOrder + 1);
+            ApplySortingAndHide(s.EdgeRenderer, context.SortingLayerId, sortingOrder + 2);
+            ApplySortingAndHide(s.ImpactRenderer, context.SortingLayerId, sortingOrder + 4);
             if (sparkBatchRenderer != null)
             {
                 sparkBatchRenderer.sortingLayerID = context.SortingLayerId;
-                sparkBatchRenderer.sortingOrder = sortingOrder;
+                sparkBatchRenderer.sortingOrder = sortingOrder + 3;
             }
 
             Texture texMain = ResolveTexMain(in settings);
             Texture texEdge = ResolveTexEdge(in settings);
             Texture texNoise = ResolveTexNoise(in settings);
+            int zTestVal = overlayOnTopOfCharacter ? (int)CompareFunction.Always : (int)CompareFunction.LessEqual;
 
             if (s.WindMat != null)
             {
                 if (texNoise != null) s.WindMat.SetTexture(PropNoiseTex, texNoise);
                 s.WindMat.SetColor(PropWindColor, settings.WindColor);
                 s.WindMat.SetFloat(PropSeed, s.Seed);
+                ApplyOverlayRenderState(s.WindMat, zTestVal, overlayOnTopOfCharacter ? OverlayQueueWind : WorldQueueWind);
             }
             if (s.MainMat != null)
             {
@@ -424,6 +532,7 @@ namespace EtherealStar.Vfx
                 if (texNoise != null) s.MainMat.SetTexture(PropNoiseTex, texNoise);
                 s.MainMat.SetColor(PropColor, settings.Color);
                 s.MainMat.SetFloat(PropSeed, s.Seed);
+                ApplyOverlayRenderState(s.MainMat, zTestVal, overlayOnTopOfCharacter ? OverlayQueueMain : WorldQueueMain);
             }
             if (s.EdgeMat != null)
             {
@@ -432,17 +541,23 @@ namespace EtherealStar.Vfx
                 s.EdgeMat.SetColor(PropColor, settings.Color);
                 s.EdgeMat.SetFloat(PropHdrIntensity, settings.HdrIntensity);
                 s.EdgeMat.SetFloat(PropSeed, s.Seed);
+                ApplyOverlayRenderState(s.EdgeMat, zTestVal, overlayOnTopOfCharacter ? OverlayQueueEdge : WorldQueueEdge);
             }
             if (s.ImpactMat != null)
             {
                 s.ImpactMat.SetColor(PropColor, settings.ImpactColor);
                 s.ImpactMat.SetFloat(PropHdrIntensity, settings.ImpactHDRIntensity);
                 s.ImpactMat.SetFloat(PropImpactAlpha, 0f);
+                ApplyOverlayRenderState(s.ImpactMat, zTestVal, overlayOnTopOfCharacter ? OverlayQueueImpact : WorldQueueImpact);
+            }
+            if (sparkBatchMat != null)
+            {
+                ApplyOverlayRenderState(sparkBatchMat, zTestVal, overlayOnTopOfCharacter ? OverlayQueueSpark : WorldQueueSpark);
             }
 
             totalHitSlashesPlayed++;
             DevLog.Action("HitSlash", "PlayAtHit",
-                $"host={name} swing={context.SwingId} target={context.TargetId} crit={context.IsCrit} pos=({spawnPos.x:F2},{spawnPos.y:F2},{spawnPos.z:F2}) r={worldRadius:F2} cw={clockwise}");
+                $"host={name} swing={context.SwingId} target={context.TargetId} overlay={overlayOnTopOfCharacter} targetOS={attachedToTargetOS} mode={orientationMode} cw={clockwise} dirDeg={appliedDirAngleDeg:+0.0;-0.0} randDeg={appliedRandomAngleDeg:+0.0;-0.0} pos=({spawnWorldPos.x:F2},{spawnWorldPos.y:F2},{spawnWorldPos.z:F2}) r={worldRadius:F2}");
             return true;
         }
 
@@ -451,7 +566,11 @@ namespace EtherealStar.Vfx
             for (int i = 0; i < slashes.Length; i++)
             {
                 slashes[i].Alive = false;
+                slashes[i].TargetAnchor = null;
+                slashes[i].AnchoredToTargetObjectSpace = false;
+                slashes[i].TrackTargetRotation = false;
                 slashes[i].IsCrit = false;
+                slashes[i].AttackerId = 0;
                 slashes[i].SwingId = 0;
                 slashes[i].TargetId = 0;
                 slashes[i].SortingLayerId = 0;
@@ -466,8 +585,22 @@ namespace EtherealStar.Vfx
 
         public void ClearSwingDeduplicationHistory()
         {
-            for (int i = 0; i < dedupSwingTargetKeys.Length; i++) dedupSwingTargetKeys[i] = 0L;
+            for (int i = 0; i < dedupSwingTargetKeys.Length; i++) dedupSwingTargetKeys[i] = default;
             dedupWriteIndex = 0;
+        }
+
+        public void NotifySwingEnded(int attackerId, int swingId)
+        {
+            if (swingId <= 0) return;
+            for (int i = 0; i < dedupSwingTargetKeys.Length; i++)
+            {
+                if (dedupSwingTargetKeys[i].Valid &&
+                    dedupSwingTargetKeys[i].AttackerId == attackerId &&
+                    dedupSwingTargetKeys[i].SwingId == swingId)
+                {
+                    dedupSwingTargetKeys[i].Valid = false;
+                }
+            }
         }
 
         public bool TryGetActiveSlashState(
@@ -509,6 +642,67 @@ namespace EtherealStar.Vfx
             return true;
         }
 
+        public bool TryGetActiveHitTargetSpaceState(
+            int slotIndex,
+            out bool anchoredToTargetOS,
+            out Transform targetAnchor,
+            out Vector3 localPosOS,
+            out Quaternion localRotOS,
+            out float appliedDirectionAngleDeg,
+            out float appliedRandomAngleDeg)
+        {
+            anchoredToTargetOS = false;
+            targetAnchor = null;
+            localPosOS = Vector3.zero;
+            localRotOS = Quaternion.identity;
+            appliedDirectionAngleDeg = 0f;
+            appliedRandomAngleDeg = 0f;
+
+            if (slotIndex < 0 || slotIndex >= slashes.Length || !slashes[slotIndex].Alive) return false;
+            ref readonly ActiveHitSlash s = ref slashes[slotIndex];
+            anchoredToTargetOS = s.AnchoredToTargetObjectSpace;
+            targetAnchor = s.TargetAnchor;
+            localPosOS = s.LocalPosOS;
+            localRotOS = s.LocalRotOS;
+            appliedDirectionAngleDeg = s.AppliedDirectionAngleDeg;
+            appliedRandomAngleDeg = s.AppliedRandomAngleDeg;
+            return true;
+        }
+
+        public bool TryGetActiveHitVisualMetrics(
+            int slotIndex,
+            out Vector3 worldPos,
+            out Quaternion worldRot,
+            out Vector3 worldScale,
+            out float effectiveOpacity,
+            out float effectiveCoreIntensity,
+            out float effectiveHdrIntensity,
+            out float totalLifetime)
+        {
+            worldPos = Vector3.zero;
+            worldRot = Quaternion.identity;
+            worldScale = Vector3.zero;
+            effectiveOpacity = 0f;
+            effectiveCoreIntensity = 0f;
+            effectiveHdrIntensity = 0f;
+            totalLifetime = 0f;
+
+            if (slotIndex < 0 || slotIndex >= slashes.Length || !slashes[slotIndex].Alive) return false;
+            ref readonly ActiveHitSlash s = ref slashes[slotIndex];
+            Vector3 safeShape = new(
+                Mathf.Max(0.25f, impactShapeScale.x),
+                Mathf.Max(0.25f, impactShapeScale.y),
+                Mathf.Max(0.25f, impactShapeScale.z));
+            worldPos = s.WorldPos;
+            worldRot = s.WorldRot;
+            worldScale = safeShape * s.Radius;
+            effectiveOpacity = s.Settings.Color.a;
+            effectiveCoreIntensity = 1.0f;
+            effectiveHdrIntensity = s.Settings.HdrIntensity;
+            totalLifetime = s.TotalLifetime;
+            return true;
+        }
+
         public bool TryGetActiveImpactState(
             int slotIndex,
             out Vector3 anchorWorldPos,
@@ -527,9 +721,9 @@ namespace EtherealStar.Vfx
             alpha = 0f;
             impactColor = Color.white;
 
-            if (slotIndex < 0 || slotIndex >= slashes.Length) return false;
+            if (slotIndex < 0 || slotIndex >= slashes.Length || !slashes[slotIndex].Alive) return false;
             ref readonly ActiveHitSlash s = ref slashes[slotIndex];
-            if (!s.Alive || !s.LastImpactSample.Visible) return false;
+            if (!s.Settings.ImpactEnabled || !s.LastImpactSample.Visible) return false;
 
             ComputeImpactQuadPose(in s, in s.LastImpactSample, out anchorWorldPos, out quadWorldRot, out quadWorldScale);
             leftEndWorldPos = anchorWorldPos + quadWorldRot * new Vector3(-SwordSlashMeshKit.ImpactPivotLeftFraction * quadWorldScale.x, 0f, 0f);
@@ -543,63 +737,85 @@ namespace EtherealStar.Vfx
         {
             float dt = useUnscaledTime ? Time.unscaledDeltaTime : Time.deltaTime;
             StepVfx(dt);
-            UpdatePooledRenderers();
         }
 
         public void StepVfx(float dt)
         {
-            if (dt <= 0f) return;
-            EnsureInitialized();
+            if (!initialized) return;
+            dt = Mathf.Max(0f, dt);
+            vfxClockSec += dt;
 
             for (int i = 0; i < slashes.Length; i++)
             {
-                if (!slashes[i].Alive) continue;
-
                 ref ActiveHitSlash s = ref slashes[i];
-                s.Elapsed += dt;
+                if (!s.Alive) continue;
 
+                // Keep hit position attached to struck target's local/object space while active;
+                // freeze cleanly at last world pose on killing blow or target disable/destroy.
+                if (s.AnchoredToTargetObjectSpace)
+                {
+                    if (s.TargetAnchor != null && s.TargetAnchor.gameObject.activeInHierarchy)
+                    {
+                        s.WorldPos = s.TargetAnchor.TransformPoint(s.LocalPosOS);
+                        if (s.TrackTargetRotation)
+                        {
+                            s.WorldRot = s.TargetAnchor.rotation * s.LocalRotOS;
+                        }
+                    }
+                    else
+                    {
+                        s.AnchoredToTargetObjectSpace = false;
+                        s.TargetAnchor = null;
+                    }
+                }
+
+                s.Elapsed += dt;
                 float a = Mathf.Clamp01(s.Elapsed / Mathf.Max(0.05f, s.TotalLifetime));
 
-                SwordSlashImpactSample imp = SwordSlashImpactSample.Evaluate(
-                    a,
-                    s.Settings.ImpactEnabled,
-                    s.Settings.ImpactStartAge,
-                    s.Settings.ImpactPeakAge,
-                    s.Settings.ImpactEndAge);
-                s.LastImpactSample = imp;
-                if (imp.Visible && !s.ImpactShownThisPlay)
+                if (s.Settings.ImpactEnabled)
                 {
-                    s.ImpactShownThisPlay = true;
-                    totalImpactsPopped++;
+                    SwordSlashImpactSample imp = SwordSlashImpactSample.Evaluate(
+                        a,
+                        s.Settings.ImpactEnabled,
+                        s.Settings.ImpactStartAge,
+                        s.Settings.ImpactPeakAge,
+                        s.Settings.ImpactEndAge);
+                    if (imp.Visible && !s.ImpactShownThisPlay)
+                    {
+                        s.ImpactShownThisPlay = true;
+                        totalImpactsPopped++;
+                    }
+                    s.LastImpactSample = imp;
+                }
+                else
+                {
+                    s.LastImpactSample = default;
                 }
 
                 for (int k = 0; k < s.ScheduledSparkCount; k++)
                 {
-                    if (s.Schedule[k].Spawned) continue;
-                    if (a >= s.Schedule[k].SpawnAgeNorm)
+                    ref ScheduledSpark sp = ref s.Schedule[k];
+                    if (!sp.Spawned && a >= sp.SpawnAgeNorm)
                     {
-                        s.Schedule[k].Spawned = true;
-                        SpawnTangentSpark(in s, in s.Schedule[k]);
+                        sp.Spawned = true;
+                        SpawnTangentSpark(in s, in sp);
                     }
                 }
 
                 if (s.Elapsed >= s.TotalLifetime)
                 {
                     s.Alive = false;
-                    s.IsCrit = false;
-                    s.SwingId = 0;
-                    s.TargetId = 0;
-                    s.SortingLayerId = 0;
-                    s.SortingOrder = 0;
+                    s.TargetAnchor = null;
+                    s.AnchoredToTargetObjectSpace = false;
                     s.LastImpactSample = default;
                 }
             }
 
-            float dragFactor = Mathf.Exp(-3.0f * dt);
             for (int i = 0; i < sparks.Length; i++)
             {
-                if (!sparks[i].Alive) continue;
                 ref ActiveSpark sp = ref sparks[i];
+                if (!sp.Alive) continue;
+
                 sp.Elapsed += dt;
                 if (sp.Elapsed >= sp.Duration)
                 {
@@ -608,61 +824,218 @@ namespace EtherealStar.Vfx
                 }
 
                 sp.WorldPos += sp.VelocityWS * dt;
-                sp.VelocityWS *= dragFactor;
+                sp.VelocityWS *= Mathf.Exp(-3.0f * dt);
             }
+
+            UpdatePooledRenderers();
         }
 
-        private void ComputeHitSpawnOrientationAndFlip(in SwordSlashHitContext context, out Quaternion worldRot, out bool clockwise)
+        private void ComputeHitSpawnOrientationAndDirection(
+            in SwordSlashHitContext context,
+            Vector3 resolvedNormal,
+            Vector3 resolvedAttackDir,
+            out Quaternion worldRot,
+            out bool clockwise,
+            out float appliedDirectionAngleDeg,
+            out float appliedRandomAngleDeg)
         {
+            appliedDirectionAngleDeg = 0f;
+            appliedRandomAngleDeg = 0f;
+
             Camera cam = context.ViewCamera != null ? context.ViewCamera : Camera.main;
-            Vector3 camRight = cam != null ? cam.transform.right : Vector3.right;
-            Vector3 camUp = cam != null ? cam.transform.up : Vector3.up;
             Vector3 camForward = cam != null ? cam.transform.forward : Vector3.forward;
+            Vector3 camUp = cam != null ? cam.transform.up : Vector3.up;
+            Vector3 camRight = cam != null ? cam.transform.right : Vector3.right;
 
-            Vector3 atkDir = context.AttackDirection.sqrMagnitude > 1e-4f
-                ? context.AttackDirection.normalized
-                : camRight;
+            if (orientationMode == SwordSlashOrientationMode.CameraOverlayDirectional)
+            {
+                // Layered VFX visualizer plane facing the camera view:
+                //   local +X = +camRight, local +Y = -camForward (normal toward camera), local +Z = +camUp
+                // Project AttackDirection onto (camRight, camUp) so the slash sweep & Step 7 impact line
+                // ALWAYS travel along the exact on-screen blade swing direction with ZERO edge-on skew.
+                Vector3 atkDir = resolvedAttackDir;
+                float screenX = Vector3.Dot(atkDir, camRight);
+                float screenY = Vector3.Dot(atkDir, camUp);
 
-            float screenX = Vector3.Dot(atkDir, camRight);
-            float screenY = Vector3.Dot(atkDir, camUp);
-            clockwise = screenX >= -1e-4f;
+                // If blade travels nearly straight into/out of camera, derive clean lateral sweep from HitNormal
+                if (screenX * screenX + screenY * screenY < 0.04f)
+                {
+                    Vector3 fallback = Vector3.Cross(resolvedNormal, camUp);
+                    if (fallback.sqrMagnitude < 1e-4f) fallback = camRight;
+                    fallback.Normalize();
+                    screenX = Vector3.Dot(fallback, camRight);
+                    screenY = Vector3.Dot(fallback, camUp);
+                    if (screenX * screenX + screenY * screenY < 0.01f)
+                    {
+                        screenX = 1f;
+                        screenY = 0f;
+                    }
+                }
 
-            Quaternion baseRot;
+                clockwise = screenX >= -1e-4f;
+                // Unity left-handed AngleAxis(+theta, +Y) rotates +X toward -Z (-camUp) and -X toward +Z (+camUp).
+                // Therefore: CW (+X travel) needs roll = -angleDeg; CCW (-X travel) needs roll = +angleDeg!
+                float angleDeg = Mathf.Atan2(screenY, Mathf.Abs(screenX)) * Mathf.Rad2Deg;
+                appliedDirectionAngleDeg = clockwise ? -angleDeg : +angleDeg;
+                appliedRandomAngleDeg = RollAntiRepeatRandomAngle();
+
+                Quaternion baseRot = Quaternion.LookRotation(camUp, -camForward);
+                float totalRoll = appliedDirectionAngleDeg + appliedRandomAngleDeg + impactAngleOffsetDegrees + rollOffsetDegrees;
+                worldRot = Mathf.Abs(totalRoll) > 0.01f
+                    ? baseRot * Quaternion.AngleAxis(totalRoll, Vector3.up)
+                    : baseRot;
+                return;
+            }
+
+            if (orientationMode == SwordSlashOrientationMode.ImpactPlaneWorldSpace)
+            {
+                Vector3 planeNormal = resolvedNormal.sqrMagnitude > 1e-5f
+                    ? resolvedNormal.normalized
+                    : -resolvedAttackDir;
+
+                Vector3 sweepTangent = Vector3.ProjectOnPlane(resolvedAttackDir, planeNormal);
+                if (sweepTangent.sqrMagnitude < 1e-4f)
+                {
+                    sweepTangent = Vector3.Cross(Vector3.up, planeNormal);
+                    if (sweepTangent.sqrMagnitude < 1e-4f)
+                        sweepTangent = Vector3.Cross(Vector3.right, planeNormal);
+                }
+                sweepTangent.Normalize();
+
+                if (cam != null && maxEdgeOnReadabilityTiltDeg > 0.01f)
+                {
+                    Vector3 toCam = cam.orthographic ? -camForward : (cam.transform.position - context.HitPoint);
+                    float viewDot = Vector3.Dot(planeNormal, toCam.normalized);
+                    float absDot = Mathf.Abs(viewDot);
+                    const float edgeOnThreshold = 0.22f;
+                    if (absDot < edgeOnThreshold)
+                    {
+                        float edgeFactor = 1f - (absDot / edgeOnThreshold);
+                        Vector3 desiredNormal = Vector3.ProjectOnPlane(viewDot >= 0f ? toCam : -toCam, sweepTangent);
+                        if (desiredNormal.sqrMagnitude > 1e-5f)
+                        {
+                            desiredNormal.Normalize();
+                            float signedAngle = Vector3.SignedAngle(planeNormal, desiredNormal, sweepTangent);
+                            float tiltDeg = Mathf.Clamp(signedAngle, -maxEdgeOnReadabilityTiltDeg, maxEdgeOnReadabilityTiltDeg) * edgeFactor;
+                            planeNormal = (Quaternion.AngleAxis(tiltDeg, sweepTangent) * planeNormal).normalized;
+                        }
+                    }
+                }
+
+                Vector3 arcApex = Vector3.Cross(sweepTangent, planeNormal);
+                if (arcApex.sqrMagnitude < 1e-5f)
+                {
+                    arcApex = Vector3.Cross(Vector3.right, planeNormal);
+                    if (arcApex.sqrMagnitude < 1e-5f) arcApex = Vector3.forward;
+                }
+                arcApex.Normalize();
+
+                Quaternion geomRot = Quaternion.LookRotation(arcApex, planeNormal);
+                clockwise = true;
+                appliedRandomAngleDeg = RollAntiRepeatRandomAngle();
+
+                Quaternion offsetRot = Quaternion.identity;
+                float totalYawRoll = appliedRandomAngleDeg + impactAngleOffsetDegrees + rollOffsetDegrees;
+                if (Mathf.Abs(totalYawRoll) > 0.01f) offsetRot *= Quaternion.AngleAxis(totalYawRoll, Vector3.up);
+                if (Mathf.Abs(impactCrossPitchDegrees) > 0.01f) offsetRot *= Quaternion.AngleAxis(impactCrossPitchDegrees, Vector3.right);
+                worldRot = geomRot * offsetRot;
+                return;
+            }
+
+            Vector3 legacyAtkDir = resolvedAttackDir;
+            float legacyScreenX = Vector3.Dot(legacyAtkDir, camRight);
+            float legacyScreenY = Vector3.Dot(legacyAtkDir, camUp);
+            clockwise = legacyScreenX >= -1e-4f;
+
+            Quaternion legacyBaseRot;
             switch (orientationMode)
             {
                 case SwordSlashOrientationMode.AlignToAttackDirection:
                 {
-                    Vector3 flatDir = new(atkDir.x, 0f, atkDir.z);
+                    Vector3 flatDir = new(legacyAtkDir.x, 0f, legacyAtkDir.z);
                     if (flatDir.sqrMagnitude < 1e-4f) flatDir = Vector3.forward;
-                    baseRot = Quaternion.LookRotation(flatDir.normalized, Vector3.up);
+                    legacyBaseRot = Quaternion.LookRotation(flatDir.normalized, Vector3.up);
                     break;
                 }
                 case SwordSlashOrientationMode.AlignToHitNormal:
                 {
-                    Vector3 normal = context.HitNormal.sqrMagnitude > 1e-4f ? context.HitNormal.normalized : -camForward;
+                    Vector3 normal = resolvedNormal.sqrMagnitude > 1e-4f ? resolvedNormal.normalized : -camForward;
                     Vector3 up = Vector3.ProjectOnPlane(camUp, normal);
                     if (up.sqrMagnitude < 1e-4f) up = Vector3.ProjectOnPlane(Vector3.up, normal);
                     if (up.sqrMagnitude < 1e-4f) up = Vector3.forward;
-                    baseRot = Quaternion.LookRotation(up.normalized, normal);
+                    legacyBaseRot = Quaternion.LookRotation(up.normalized, normal);
                     break;
                 }
                 default: // FaceCameraUpright
-                    baseRot = Quaternion.LookRotation(camUp, -camForward);
+                    legacyBaseRot = Quaternion.LookRotation(camUp, -camForward);
                     break;
             }
 
-            float attackRollDeg = 0f;
             if (alignRollToAttack && maxAttackRollDegrees > 0.01f)
             {
-                float signedX = clockwise ? screenX : -screenX;
-                float rawDeg = Mathf.Atan2(screenY, Mathf.Max(0.15f, Mathf.Abs(signedX))) * Mathf.Rad2Deg;
-                attackRollDeg = Mathf.Clamp(clockwise ? rawDeg : -rawDeg, -maxAttackRollDegrees, maxAttackRollDegrees);
+                float rawDeg = Mathf.Atan2(legacyScreenY, Mathf.Max(0.10f, Mathf.Abs(legacyScreenX))) * Mathf.Rad2Deg;
+                float clampedDeg = Mathf.Clamp(rawDeg, -maxAttackRollDegrees, maxAttackRollDegrees);
+                appliedDirectionAngleDeg = clockwise ? -clampedDeg : +clampedDeg;
             }
 
-            float totalRoll = rollOffsetDegrees + attackRollDeg;
-            worldRot = Mathf.Abs(totalRoll) > 0.01f
-                ? baseRot * Quaternion.AngleAxis(totalRoll, Vector3.up)
-                : baseRot;
+            appliedRandomAngleDeg = RollAntiRepeatRandomAngle();
+            float legacyTotalRoll = rollOffsetDegrees + appliedDirectionAngleDeg + appliedRandomAngleDeg;
+            worldRot = Mathf.Abs(legacyTotalRoll) > 0.01f
+                ? legacyBaseRot * Quaternion.AngleAxis(legacyTotalRoll, Vector3.up)
+                : legacyBaseRot;
+        }
+
+        private float RollAntiRepeatRandomAngle()
+        {
+            if (randomAngleJitterDegrees <= 0.01f) return 0f;
+
+            float raw = (NextFloat01() * 2f - 1f) * randomAngleJitterDegrees;
+            if (hasLastRandomAngle && randomAngleJitterDegrees >= 6f &&
+                Mathf.Abs(raw - lastRandomAngleDeg) < randomAngleJitterDegrees * 0.45f)
+            {
+                float shifted = lastRandomAngleDeg >= 0f
+                    ? raw - randomAngleJitterDegrees * 0.85f
+                    : raw + randomAngleJitterDegrees * 0.85f;
+                raw = Mathf.Clamp(shifted, -randomAngleJitterDegrees, randomAngleJitterDegrees);
+            }
+            lastRandomAngleDeg = raw;
+            hasLastRandomAngle = true;
+            return raw;
+        }
+
+        public static SwordSlashSettings CreateCompactHitImpactDefaults(bool isCrit)
+        {
+            Color mainColor = isCrit ? new Color(1.00f, 0.80f, 0.24f, 1f) : Color.white;
+            return new SwordSlashSettings(
+                enabled: true,
+                texMain: null,
+                texEdge: null,
+                texNoise: null,
+                color: mainColor,
+                hdrIntensity: isCrit ? 4.0f : 3.4f,
+                windColor: new Color(0.85f, 0.82f, 0.78f, 1f),
+                windAlpha: 0.30f,
+                totalLifetimeSec: 0.34f,
+                anchorFollowFraction: 1.0f,
+                sparkCount: isCrit ? 24 : 20,
+                sparkIntensity: isCrit ? 2.6f : 2.2f,
+                sparkSpeedMin: 1.6f,
+                sparkSpeedMax: 3.2f,
+                sparkLengthMin: 0.08f,
+                sparkLengthMax: 0.18f,
+                sparkWidthMin: 0.012f,
+                sparkWidthMax: 0.020f,
+                sparkLifeMinSec: 0.10f,
+                sparkLifeMaxSec: 0.22f,
+                impactEnabled: true,
+                impactColor: Color.white,
+                impactHDRIntensity: isCrit ? 2.6f : 2.2f,
+                impactLength: SwordSlashSettings.DefaultImpactLength,
+                impactThickness: 0.038f,
+                impactAnchorOffset: SwordSlashSettings.DefaultImpactAnchorOffset,
+                impactStartAge: 0.08f,
+                impactPeakAge: 0.30f,
+                impactEndAge: 0.50f);
         }
 
         private static void ComputeImpactQuadPose(
@@ -688,6 +1061,14 @@ namespace EtherealStar.Vfx
             int slot = FindFreeSparkSlot();
             float rLocal = (SwordSlashMeshKit.MainMidRadius + spec.RadialJitter) * slash.Radius;
             SwordSlashMeshKit.SampleRingPointAndTangent(slash.Clockwise, spec.ArcT, rLocal, out Vector3 localPos, out Vector3 localTan);
+
+            Vector3 safeShape = new(
+                Mathf.Max(0.25f, impactShapeScale.x),
+                Mathf.Max(0.25f, impactShapeScale.y),
+                Mathf.Max(0.25f, impactShapeScale.z));
+            localPos = Vector3.Scale(localPos, safeShape);
+            localTan = Vector3.Scale(localTan, safeShape);
+            if (localTan.sqrMagnitude > 1e-4f) localTan.Normalize();
 
             Vector3 localRadial = localPos.sqrMagnitude > 1e-4f ? localPos.normalized : Vector3.forward;
             Vector3 launchLocalDir = (localTan + localRadial * spec.RadialSplay).normalized;
@@ -736,7 +1117,11 @@ namespace EtherealStar.Vfx
                 float a = Mathf.Clamp01(s.Elapsed / Mathf.Max(0.05f, s.TotalLifetime));
                 SwordSlashTimelineSample tl = SwordSlashTimelineSample.Evaluate(a, s.Settings.WindAlpha);
                 Vector3 planeUpWS = s.WorldRot * Vector3.up;
-                Vector3 scaleVec = new(s.Radius, s.Radius, s.Radius);
+                Vector3 safeShape = new(
+                    Mathf.Max(0.25f, impactShapeScale.x),
+                    Mathf.Max(0.25f, impactShapeScale.y),
+                    Mathf.Max(0.25f, impactShapeScale.z));
+                Vector3 scaleVec = safeShape * s.Radius;
 
                 if (s.WindRenderer != null && s.WindMat != null)
                 {
@@ -799,7 +1184,7 @@ namespace EtherealStar.Vfx
                 int activeCount = 0;
                 Vector3 boundsMin = new(float.MaxValue, float.MaxValue, float.MaxValue);
                 Vector3 boundsMax = new(float.MinValue, float.MinValue, float.MinValue);
-                float lastIntensity = 2.0f;
+                float lastIntensity = 2.2f;
 
                 for (int i = 0; i < sparks.Length; i++)
                 {
@@ -889,7 +1274,14 @@ namespace EtherealStar.Vfx
             }
         }
 
-        private void BuildWorldSpaceRendererPool()
+        private static void ApplyOverlayRenderState(Material mat, int zTestValue, int renderQueue)
+        {
+            if (mat == null) return;
+            if (mat.HasProperty(PropZTest)) mat.SetInt(PropZTest, zTestValue);
+            mat.renderQueue = renderQueue;
+        }
+
+        private void BuildRendererPool()
         {
             if (poolRoot != null) return;
 
@@ -910,19 +1302,24 @@ namespace EtherealStar.Vfx
             poolRoot.transform.localScale = Vector3.one;
 
             int renderLayer = gameObject.layer;
+            int zTestVal = overlayOnTopOfCharacter ? (int)CompareFunction.Always : (int)CompareFunction.LessEqual;
 
             for (int i = 0; i < MaxActiveSlashes; i++)
             {
-                CreatePooledRenderer($"HitWind_{i}", renderLayer, null, hitWindMaterialTemplate, shWind, 3000,
+                CreatePooledRenderer($"HitWind_{i}", renderLayer, null, hitWindMaterialTemplate, shWind,
+                    overlayOnTopOfCharacter ? OverlayQueueWind : WorldQueueWind, zTestVal,
                     out slashes[i].WindTransform, out slashes[i].WindFilter, out slashes[i].WindRenderer, out slashes[i].WindMat);
 
-                CreatePooledRenderer($"HitMain_{i}", renderLayer, null, hitMainMaterialTemplate, shMain, 3010,
+                CreatePooledRenderer($"HitMain_{i}", renderLayer, null, hitMainMaterialTemplate, shMain,
+                    overlayOnTopOfCharacter ? OverlayQueueMain : WorldQueueMain, zTestVal,
                     out slashes[i].MainTransform, out slashes[i].MainFilter, out slashes[i].MainRenderer, out slashes[i].MainMat);
 
-                CreatePooledRenderer($"HitEdge_{i}", renderLayer, null, hitEdgeMaterialTemplate, shEdge, 3020,
+                CreatePooledRenderer($"HitEdge_{i}", renderLayer, null, hitEdgeMaterialTemplate, shEdge,
+                    overlayOnTopOfCharacter ? OverlayQueueEdge : WorldQueueEdge, zTestVal,
                     out slashes[i].EdgeTransform, out slashes[i].EdgeFilter, out slashes[i].EdgeRenderer, out slashes[i].EdgeMat);
 
-                CreatePooledRenderer($"HitImpact_{i}", renderLayer, SwordSlashMeshKit.GetOrCreateHitImpactLineQuadMesh(), hitImpactMaterialTemplate, shImpact, 3040,
+                CreatePooledRenderer($"HitImpact_{i}", renderLayer, SwordSlashMeshKit.GetOrCreateHitImpactLineQuadMesh(), hitImpactMaterialTemplate, shImpact,
+                    overlayOnTopOfCharacter ? OverlayQueueImpact : WorldQueueImpact, zTestVal,
                     out slashes[i].ImpactTransform, out slashes[i].ImpactFilter, out slashes[i].ImpactRenderer, out slashes[i].ImpactMat);
             }
 
@@ -937,7 +1334,8 @@ namespace EtherealStar.Vfx
             sparkBatchMesh.colors = sparkColors;
             sparkBatchMesh.triangles = sparkTris;
 
-            CreatePooledRenderer("HitSparksBatch", renderLayer, sparkBatchMesh, hitSparkMaterialTemplate, shSpark, 3030,
+            CreatePooledRenderer("HitSparksBatch", renderLayer, sparkBatchMesh, hitSparkMaterialTemplate, shSpark,
+                overlayOnTopOfCharacter ? OverlayQueueSpark : WorldQueueSpark, zTestVal,
                 out _, out _, out sparkBatchRenderer, out sparkBatchMat);
         }
 
@@ -948,6 +1346,7 @@ namespace EtherealStar.Vfx
             Material templateMat,
             Shader fallbackShader,
             int renderQueue,
+            int zTestVal,
             out Transform tr,
             out MeshFilter mf,
             out MeshRenderer mr,
@@ -978,7 +1377,7 @@ namespace EtherealStar.Vfx
             {
                 mat.name = $"RuntimeHitSlashMat_{childName}";
                 mat.hideFlags = HideFlags.HideAndDontSave;
-                mat.renderQueue = renderQueue;
+                ApplyOverlayRenderState(mat, zTestVal, renderQueue);
                 mr.sharedMaterial = mat;
             }
             tr = go.transform;
@@ -992,20 +1391,33 @@ namespace EtherealStar.Vfx
             mr.sortingOrder = sortingOrder;
         }
 
-        private bool HasAlreadySpawnedForSwingTarget(int swingId, int targetId)
+        private bool HasAlreadySpawnedForSwingTarget(int attackerId, int swingId, int targetId)
         {
-            long key = ((long)swingId << 32) ^ (uint)targetId;
             for (int i = 0; i < dedupSwingTargetKeys.Length; i++)
             {
-                if (dedupSwingTargetKeys[i] == key) return true;
+                ref SwingTargetDedupKey k = ref dedupSwingTargetKeys[i];
+                if (!k.Valid) continue;
+                if (vfxClockSec - k.RecordedClockSec > DedupExpirySec)
+                {
+                    k.Valid = false;
+                    continue;
+                }
+                if (k.AttackerId == attackerId && k.SwingId == swingId && k.TargetId == targetId)
+                    return true;
             }
             return false;
         }
 
-        private void RecordSwingTargetSpawn(int swingId, int targetId)
+        private void RecordSwingTargetSpawn(int attackerId, int swingId, int targetId)
         {
-            long key = ((long)swingId << 32) ^ (uint)targetId;
-            dedupSwingTargetKeys[dedupWriteIndex] = key;
+            dedupSwingTargetKeys[dedupWriteIndex] = new SwingTargetDedupKey
+            {
+                Valid = true,
+                AttackerId = attackerId,
+                SwingId = swingId,
+                TargetId = targetId,
+                RecordedClockSec = vfxClockSec
+            };
             dedupWriteIndex = (dedupWriteIndex + 1) % dedupSwingTargetKeys.Length;
         }
 

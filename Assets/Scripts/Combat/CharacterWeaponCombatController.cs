@@ -19,11 +19,14 @@ namespace EtherealStar.Combat
     /// <summary>
     /// Modular player melee weapon combat controller triggered when <see cref="CharacterEquipmentController"/>
     /// has an equipped weapon. Drives a responsive 3-hit sword combo + instant post-deflect Counter Slash
-    /// using live blade-segment collision (<see cref="HumanoidWeaponMount.TryGetWeaponBladeSegment"/>) against
-    /// any <see cref="ICombatImpactReceiver"/> without replacing unarmed player locomotion or kick/punch combat.
+    /// using subdivided swept blade-segment narrow-phase collision (<see cref="SweptBladeCollisionUtility"/>)
+    /// against valid targets via <see cref="CombatHitResolver"/> without replacing unarmed locomotion or kick/punch combat.
+    /// Runs at execution order 155 so Play Mode <c>LateUpdate</c> evaluates live blade geometry strictly after
+    /// <see cref="CharacterSwordPoseDriver"/> (132) and <see cref="HumanoidWeaponMount"/> (150) pose the weapon,
+    /// and before <see cref="HitConfirmedSlashVfx"/> (166) renders the frame.
     /// </summary>
     [DisallowMultipleComponent]
-    [DefaultExecutionOrder(129)]
+    [DefaultExecutionOrder(155)]
     [AddComponentMenu("Ethereal Star/Combat/Character Weapon Combat Controller")]
     public sealed class CharacterWeaponCombatController : MonoBehaviour
     {
@@ -49,8 +52,15 @@ namespace EtherealStar.Combat
         [Min(1f)] [SerializeField] private float heavyAttackDamage = 45f;
         [Min(1f)] [SerializeField] private float deflectCounterDamage = 55f;
 
-        private readonly Collider[] overlapScratch = new Collider[24];
+        [Header("Collision Validation & Debug")]
+        [Tooltip("Development-only fallback if equipped blade markers are unavailable. OFF by default so production combat fails closed.")]
+        [SerializeField] private bool allowDevProximityFallback = false;
+        [Tooltip("Optional temporary collision debug visualization (previous/current blade, swept volume, candidates, contact/normal, near misses). Disabled by default.")]
+        [SerializeField] private bool debugCollisionVisualization = false;
+
+        private readonly Collider[] overlapScratch = new Collider[32];
         private readonly HashSet<int> hitTargetIdsThisSwing = new();
+        private readonly BladeCollisionDebugTrace debugTrace = new();
 
         private PlayerSwordAttackKind activeAttack = PlayerSwordAttackKind.None;
         private float attackTimer;
@@ -69,6 +79,7 @@ namespace EtherealStar.Combat
         private Vector3 prevBladeTipWS;
         private Vector3 swingForwardDir = Vector3.forward;
         private bool slashVfxFiredThisSwing;
+        private bool pendingLateUpdateHitEval;
         private int totalConfirmedHits;
 
         public event Action<CombatHitResult> OnHitConfirmed;
@@ -82,6 +93,8 @@ namespace EtherealStar.Combat
         public Vector3 LastSwingForwardDir => swingForwardDir;
         public bool AllowFriendlyFire { get => allowFriendlyFire; set => allowFriendlyFire = value; }
         public bool ForceNextSwingCrit { get => forceNextSwingCrit; set => forceNextSwingCrit = value; }
+        public bool AllowDevProximityFallback { get => allowDevProximityFallback; set => allowDevProximityFallback = value; }
+        public bool DebugCollisionVisualization { get => debugCollisionVisualization; set => debugCollisionVisualization = value; }
 
         public void Configure(
             CharacterEquipmentController equip,
@@ -121,7 +134,32 @@ namespace EtherealStar.Combat
                 return;
             }
 
-            StepWeaponCombat(Time.deltaTime);
+            StepWeaponCombat(Time.deltaTime, deferBladeEvaluationToLateUpdate: true);
+        }
+
+        private void LateUpdate()
+        {
+            if (pendingLateUpdateHitEval)
+            {
+                pendingLateUpdateHitEval = false;
+                if (IsSwinging && IsInActiveHitWindow)
+                {
+                    EvaluateLiveBladeHits();
+                }
+            }
+
+            if (debugCollisionVisualization || SweptBladeCollisionUtility.GlobalDebugDrawEnabled)
+            {
+                debugTrace.DrawRuntimeDebugLines(Time.time);
+            }
+        }
+
+        private void OnDrawGizmos()
+        {
+            if (debugCollisionVisualization || SweptBladeCollisionUtility.GlobalDebugDrawEnabled)
+            {
+                debugTrace.DrawGizmos(Application.isPlaying ? Time.time : 0f);
+            }
         }
 
         /// <summary>
@@ -177,11 +215,12 @@ namespace EtherealStar.Combat
             activeSwingIsCrit = false;
             queuedNextSlash = false;
             hasPrevBladeSample = false;
+            pendingLateUpdateHitEval = false;
             hitTargetIdsThisSwing.Clear();
         }
 
         /// <summary>Deterministic combat step (used by Update and EditMode tests).</summary>
-        public void StepWeaponCombat(float dt)
+        public void StepWeaponCombat(float dt, bool deferBladeEvaluationToLateUpdate = false)
         {
             if (dt <= 0f) return;
 
@@ -220,7 +259,14 @@ namespace EtherealStar.Combat
             // Live blade hit window: isolated Hit Slash (HitConfirmedSlashVfx) fires ONLY on confirmed valid hits
             if (norm >= activeStartNorm && norm <= activeEndNorm)
             {
-                EvaluateLiveBladeHits();
+                if (deferBladeEvaluationToLateUpdate)
+                {
+                    pendingLateUpdateHitEval = true;
+                }
+                else
+                {
+                    EvaluateLiveBladeHits();
+                }
             }
 
             // Early combo chain transition out of recovery
@@ -245,6 +291,7 @@ namespace EtherealStar.Combat
                 activeSwingId = 0;
                 activeSwingIsCrit = false;
                 hasPrevBladeSample = false;
+                pendingLateUpdateHitEval = false;
                 hitTargetIdsThisSwing.Clear();
                 comboWindowResetTimer = comboChainGraceSec;
             }
@@ -306,52 +353,100 @@ namespace EtherealStar.Combat
 
         private void EvaluateLiveBladeHits()
         {
-            Vector3 curBase;
-            Vector3 curTip;
-            if (equipment == null || !equipment.TryGetActiveBladeSegment(out curBase, out curTip))
+            Vector3 curBase = Vector3.zero;
+            Vector3 curTip = Vector3.zero;
+            bool hasBlade = equipment != null && equipment.TryGetActiveBladeSegment(out curBase, out curTip);
+            if (!hasBlade)
             {
-                curBase = transform.position + Vector3.up * 1.15f + transform.forward * 0.3f;
-                curTip = transform.position + Vector3.up * 1.15f + transform.forward * 1.9f;
+                if (!allowDevProximityFallback)
+                {
+                    hasPrevBladeSample = false;
+                    return;
+                }
+                curBase = transform.position + Vector3.up * 1.15f + transform.forward * 0.25f;
+                curTip = transform.position + Vector3.up * 1.15f + transform.forward * 1.15f;
             }
 
             WeaponDefinition def = equipment != null ? equipment.EquippedWeapon : null;
-            float bladeRadius = def != null ? def.bladeHitRadius : 0.44f;
+            float bladeRadius = Mathf.Max(
+                SweptBladeCollisionUtility.MinBladeRadius,
+                def != null ? def.bladeHitRadius : SweptBladeCollisionUtility.DefaultPhysicalBladeRadius);
 
-            Vector3 sweepCenter = Vector3.Lerp(curBase, curTip, 0.55f);
-            float sweepRadius = Vector3.Distance(curBase, curTip) * 0.65f + bladeRadius + 0.55f;
+            SweptBladeCollisionUtility.ComputeSweptBroadPhaseSphere(
+                hasPrevBladeSample,
+                prevBladeBaseWS,
+                prevBladeTipWS,
+                curBase,
+                curTip,
+                bladeRadius,
+                out Vector3 sweepCenter,
+                out float sweepRadius);
 
             int count = Physics.OverlapSphereNonAlloc(sweepCenter, sweepRadius, overlapScratch, targetMask, QueryTriggerInteraction.Ignore);
+
+            bool recordDebug = debugCollisionVisualization || SweptBladeCollisionUtility.GlobalDebugDrawEnabled;
+            bool anyConfirmedHit = false;
+            Vector3 debugHitPt = Vector3.zero;
+            Vector3 debugHitNormal = Vector3.up;
+            Vector3 debugAttackDir = swingForwardDir;
+            bool hasDebugNearMiss = false;
+            float bestNearMissGap = float.MaxValue;
+            Vector3 nearMissBladePt = curTip;
+            Vector3 nearMissSurfPt = curTip;
+            bool hasDebugCandidateBounds = false;
+            Bounds debugCandidateBounds = default;
+
+            bool isHeavy = activeAttack == PlayerSwordAttackKind.HeavyOverheadFinisher ||
+                           activeAttack == PlayerSwordAttackKind.DeflectCounterSlash;
+            float impulse = def != null
+                ? (isHeavy ? def.heavyAttackImpulse : def.lightAttackImpulse)
+                : (isHeavy ? 1.35f : 0.92f);
+            float rawDamage = activeAttack == PlayerSwordAttackKind.DeflectCounterSlash
+                ? deflectCounterDamage
+                : (isHeavy ? heavyAttackDamage : lightAttackDamage);
+            float hitstopSec = isHeavy ? 0.064f : 0.042f;
+
             for (int i = 0; i < count; i++)
             {
                 Collider col = overlapScratch[i];
-                if (col == null) continue;
+                if (col == null || !col.enabled || col.isTrigger) continue;
                 if (col.transform == transform || col.transform.IsChildOf(transform)) continue;
 
-                if (!TestBladeOverlap(col, curBase, curTip, bladeRadius, out Vector3 contactPt)) continue;
-
-                bool isHeavy = activeAttack == PlayerSwordAttackKind.HeavyOverheadFinisher ||
-                               activeAttack == PlayerSwordAttackKind.DeflectCounterSlash;
-                float impulse = def != null
-                    ? (isHeavy ? def.heavyAttackImpulse : def.lightAttackImpulse)
-                    : (isHeavy ? 1.35f : 0.92f);
-                float rawDamage = activeAttack == PlayerSwordAttackKind.DeflectCounterSlash
-                    ? deflectCounterDamage
-                    : (isHeavy ? heavyAttackDamage : lightAttackDamage);
-                float hitstopSec = isHeavy ? 0.064f : 0.042f;
-
-                Vector3 impactDir = col.bounds.center - transform.position;
-                impactDir.y = 0f;
-                if (impactDir.sqrMagnitude < 1e-4f) impactDir = swingForwardDir;
-                impactDir.Normalize();
+                // Narrow-phase subdivided swept-blade intersection (broad-phase overlap alone NEVER confirms a hit!)
+                if (!SweptBladeCollisionUtility.TryTestSweptBladeAgainstCollider(
+                        col,
+                        hasPrevBladeSample,
+                        prevBladeBaseWS,
+                        prevBladeTipWS,
+                        curBase,
+                        curTip,
+                        bladeRadius,
+                        swingForwardDir,
+                        out SweptBladeContact contact,
+                        out float nearMissGap,
+                        out Vector3 nmBlade,
+                        out Vector3 nmSurf))
+                {
+                    if (recordDebug && nearMissGap < bestNearMissGap)
+                    {
+                        bestNearMissGap = nearMissGap;
+                        nearMissBladePt = nmBlade;
+                        nearMissSurfPt = nmSurf;
+                        hasDebugNearMiss = true;
+                        debugCandidateBounds = SweptBladeCollisionUtility.ComputeLiveColliderBounds(col);
+                        hasDebugCandidateBounds = true;
+                    }
+                    continue;
+                }
 
                 bool accepted = CombatHitResolver.TryResolveColliderHit(
                     candidateCollider: col,
                     attackerRoot: transform,
                     attackerFaction: attackerFaction,
                     swingId: activeSwingId,
-                    hitPoint: contactPt,
-                    hitNormal: -impactDir,
-                    attackDirection: impactDir,
+                    hitPoint: contact.ContactPoint,
+                    hitNormal: contact.SurfaceNormal,
+                    attackDirection: contact.AttackDirection,
                     rawDamage: rawDamage,
                     impulseStrength: impulse,
                     hitstopSec: hitstopSec,
@@ -371,7 +466,18 @@ namespace EtherealStar.Combat
                     continue;
                 }
 
+                anyConfirmedHit = true;
+                debugHitPt = hitResult.HitPoint;
+                debugHitNormal = hitResult.HitNormal;
+                debugAttackDir = hitResult.AttackDirection;
+                if (recordDebug)
+                {
+                    debugCandidateBounds = SweptBladeCollisionUtility.ComputeLiveColliderBounds(col);
+                    hasDebugCandidateBounds = true;
+                }
+
                 totalConfirmedHits++;
+                swordSlashVfx?.NotifyHitConfirmedYield(hitResult.SwingId);
                 OnHitConfirmed?.Invoke(hitResult);
                 PresentConfirmedHitSlash(in hitResult);
 
@@ -384,6 +490,32 @@ namespace EtherealStar.Combat
                 DevLog.Action("WeaponCombat", "SwordHitConfirmed",
                     $"swing={hitResult.SwingId} kind={activeAttack} target={(hitResult.TargetRoot != null ? hitResult.TargetRoot.name : "none")} " +
                     $"dmg={hitResult.DamageDealt:F1} crit={hitResult.IsCrit} kill={hitResult.WasKillingBlow} push={hitResult.ReactionReport.AppliedPushbackSpeed:F2}");
+            }
+
+            if (recordDebug)
+            {
+                debugTrace.Record(new BladeCollisionDebugEntry
+                {
+                    Valid = true,
+                    ExpireTime = (Application.isPlaying ? Time.time : 0f) + 0.35f,
+                    PrevBase = prevBladeBaseWS,
+                    PrevTip = prevBladeTipWS,
+                    CurBase = curBase,
+                    CurTip = curTip,
+                    HasPrevious = hasPrevBladeSample,
+                    BladeRadius = bladeRadius,
+                    SubstepCount = SweptBladeCollisionUtility.ComputeTemporalSubsteps(hasPrevBladeSample, prevBladeBaseWS, prevBladeTipWS, curBase, curTip, bladeRadius),
+                    ConfirmedHit = anyConfirmedHit,
+                    ContactPoint = debugHitPt,
+                    SurfaceNormal = debugHitNormal,
+                    AttackDirection = debugAttackDir,
+                    HasNearMiss = !anyConfirmedHit && hasDebugNearMiss,
+                    NearMissBladePoint = nearMissBladePt,
+                    NearMissSurfacePoint = nearMissSurfPt,
+                    NearMissGap = bestNearMissGap,
+                    CandidateBounds = debugCandidateBounds,
+                    HasCandidateBounds = hasDebugCandidateBounds
+                });
             }
 
             prevBladeBaseWS = curBase;
@@ -399,6 +531,8 @@ namespace EtherealStar.Combat
             ResolvePlayerSlashSpec(
                 kind,
                 out SwordSlashSettings settings,
+                out SwordSlashDirectionProfile directionProfile,
+                out bool mirrorDirection,
                 out Vector3 localOffset,
                 out Vector3 localEuler,
                 out float radius,
@@ -412,6 +546,9 @@ namespace EtherealStar.Combat
                 WorldRotationFallback = transform.rotation,
                 LocalOriginOffset = localOffset,
                 LocalPlaneEuler = localEuler,
+                DirectionProfile = directionProfile,
+                MirrorDirection = mirrorDirection,
+                SwingId = activeSwingId,
                 Radius = radius,
                 DurationSec = dur,
                 Clockwise = clockwise,
@@ -423,6 +560,8 @@ namespace EtherealStar.Combat
         private void ResolvePlayerSlashSpec(
             PlayerSwordAttackKind kind,
             out SwordSlashSettings settings,
+            out SwordSlashDirectionProfile directionProfile,
+            out bool mirrorDirection,
             out Vector3 localOffset,
             out Vector3 localEuler,
             out float radius,
@@ -432,35 +571,47 @@ namespace EtherealStar.Combat
             switch (kind)
             {
                 case PlayerSwordAttackKind.SlashRightToLeft:
+                    // Matches CharacterSwordPoseDriver: high-right windup sweeping diagonally down-left across chest
                     settings = swordSlashVfx.ResolveSettings(lightSlashPreset, SwordSlashStyleKind.PlayerAzure);
+                    directionProfile = SwordSlashDirectionProfile.DiagonalDescending;
+                    mirrorDirection = true;
                     localOffset = new Vector3(0f, 1.14f, 0.22f);
-                    localEuler = new Vector3(4f, 0f, -10f);
+                    localEuler = Vector3.zero;
                     radius = 1.60f;
-                    dur = 0.40f;
+                    dur = 0.38f;
                     clockwise = false;
                     break;
                 case PlayerSwordAttackKind.SlashRisingBackhand:
+                    // Matches CharacterSwordPoseDriver: low-left windup rising diagonally up-right
                     settings = swordSlashVfx.ResolveSettings(lightSlashPreset, SwordSlashStyleKind.PlayerAzure);
+                    directionProfile = SwordSlashDirectionProfile.DiagonalAscending;
+                    mirrorDirection = false;
                     localOffset = new Vector3(0f, 1.10f, 0.24f);
-                    localEuler = new Vector3(-10f, 0f, 20f);
+                    localEuler = Vector3.zero;
                     radius = 1.62f;
-                    dur = 0.40f;
+                    dur = 0.38f;
                     clockwise = true;
                     break;
                 case PlayerSwordAttackKind.HeavyOverheadFinisher:
+                    // Matches CharacterSwordPoseDriver: vertical overhead downward cleave
                     settings = swordSlashVfx.ResolveSettings(heavySlashPreset, SwordSlashStyleKind.HeavyGold);
+                    directionProfile = SwordSlashDirectionProfile.Vertical;
+                    mirrorDirection = false;
                     localOffset = new Vector3(0.06f, 1.24f, 0.32f);
-                    localEuler = new Vector3(0f, -8f, 78f);
+                    localEuler = Vector3.zero;
                     radius = 1.75f;
-                    dur = 0.46f;
+                    dur = 0.44f;
                     clockwise = true;
                     break;
                 default: // DeflectCounterSlash
+                    // Crisp horizontal retaliatory counter-cut
                     settings = swordSlashVfx.ResolveSettings(deflectCounterSlashPreset, SwordSlashStyleKind.DeflectCounter);
+                    directionProfile = SwordSlashDirectionProfile.Horizontal;
+                    mirrorDirection = false;
                     localOffset = new Vector3(0f, 1.16f, 0.28f);
-                    localEuler = new Vector3(-6f, 0f, 14f);
+                    localEuler = Vector3.zero;
                     radius = 1.72f;
-                    dur = 0.40f;
+                    dur = 0.36f;
                     clockwise = true;
                     break;
             }
@@ -476,6 +627,7 @@ namespace EtherealStar.Combat
                 SwingId = hitResult.SwingId,
                 AttackerId = hitResult.AttackerId,
                 TargetId = hitResult.TargetId,
+                TargetTransform = hitResult.TargetRoot,
                 HitPoint = hitResult.HitPoint,
                 TargetAimPoint = hitResult.TargetAimPoint,
                 HitNormal = hitResult.HitNormal,
@@ -492,38 +644,6 @@ namespace EtherealStar.Combat
                 PresetOverride = null
             };
             hitSlashVfx.PlayAtHit(in ctx);
-        }
-
-        private bool TestBladeOverlap(Collider col, Vector3 curBase, Vector3 curTip, float radius, out Vector3 contactPt)
-        {
-            contactPt = Vector3.zero;
-            int samples = 4;
-            for (int i = 0; i <= samples; i++)
-            {
-                Vector3 pt = Vector3.Lerp(curBase, curTip, i / (float)samples);
-                Vector3 closest = col.ClosestPoint(pt);
-                if ((closest - pt).sqrMagnitude <= radius * radius)
-                {
-                    contactPt = closest;
-                    return true;
-                }
-            }
-
-            if (hasPrevBladeSample)
-            {
-                for (int i = 1; i <= 3; i++)
-                {
-                    Vector3 pt = Vector3.Lerp(prevBladeTipWS, curTip, i / 3f);
-                    Vector3 closest = col.ClosestPoint(pt);
-                    if ((closest - pt).sqrMagnitude <= radius * radius)
-                    {
-                        contactPt = closest;
-                        return true;
-                    }
-                }
-            }
-
-            return false;
         }
     }
 }

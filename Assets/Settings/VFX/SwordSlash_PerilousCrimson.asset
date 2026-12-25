@@ -31,7 +31,7 @@ MonoBehaviour:
   sparkWidthMax: 0.02
   sparkLifeMinSec: 0.12
   sparkLifeMaxSec: 0.25
-  impactEnabled: 1
+  impactEnabled: 0
   impactColor: {r: 1, g: 1, b: 1, a: 1}
   impactHDRIntensity: 1.8
   impactLength: 2.46

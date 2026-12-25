@@ -24,26 +24,23 @@ namespace EtherealStar.Combat.Tests
             return prefab;
         }
 
-        private static WeaponDefinition BuildMockWeaponDef(GameObject prefab)
+        private static WeaponDefinition BuildMockWeaponDef(GameObject prefab, float bladeRadius = 0.095f)
         {
             WeaponDefinition def = ScriptableObject.CreateInstance<WeaponDefinition>();
             def.weaponId = "RunedCleaverSword";
             def.displayName = "Runed Cleaver";
             def.equippedPrefab = prefab;
             def.preferredSlot = WeaponHandSlot.RightHand;
-            def.bladeHitRadius = 0.45f;
+            def.bladeHitRadius = bladeRadius;
             return def;
         }
 
-        private static (GameObject playerGo, HumanoidWeaponMount mount, CharacterEquipmentController equip, CharacterParryController parry, CharacterWeaponCombatController combat, ParryConfig parryCfg) CreateTestPlayer(Vector3 pos, Quaternion rot)
+        private static Transform AddMockRightHandHierarchy(GameObject root, Vector3 handLocalPos, Quaternion handLocalRot)
         {
-            GameObject go = new("TestPlayer");
-            go.transform.SetPositionAndRotation(pos, rot);
-
-            // Minimal Mixamo-compatible hand hierarchy so HumanoidWeaponMount resolves exact sockets without an FBX asset
             GameObject hand = new("RightHand");
-            hand.transform.SetParent(go.transform, false);
-            hand.transform.localPosition = new Vector3(0.32f, 1.12f, 0.48f);
+            hand.transform.SetParent(root.transform, false);
+            hand.transform.localPosition = handLocalPos;
+            hand.transform.localRotation = handLocalRot;
 
             GameObject idx = new("RightHandIndex1");
             idx.transform.SetParent(hand.transform, false);
@@ -60,6 +57,22 @@ namespace EtherealStar.Combat.Tests
             GameObject thm = new("RightHandThumb1");
             thm.transform.SetParent(hand.transform, false);
             thm.transform.localPosition = new Vector3(0.04f, 0.04f, 0.03f);
+            return hand.transform;
+        }
+
+        private static (GameObject playerGo, HumanoidWeaponMount mount, CharacterEquipmentController equip, CharacterParryController parry, CharacterWeaponCombatController combat, ParryConfig parryCfg) CreateTestPlayer(Vector3 pos, Quaternion rot)
+        {
+            GameObject go = new("TestPlayer");
+            go.transform.SetPositionAndRotation(pos, rot);
+
+            // Real humanoid collider so incoming NPC swept blades perform true narrow-phase intersection
+            CapsuleCollider cc = go.AddComponent<CapsuleCollider>();
+            cc.radius = 0.34f;
+            cc.height = 1.95f;
+            cc.center = new Vector3(0f, 0.975f, 0f);
+
+            // Minimal Mixamo-compatible hand hierarchy oriented forward so equipped sword sweeps cleanly along +Z
+            AddMockRightHandHierarchy(go, new Vector3(0.18f, 1.08f, 0.35f), Quaternion.Euler(0f, -90f, 0f));
 
             HumanoidWeaponMount mount = go.AddComponent<HumanoidWeaponMount>();
             mount.ResolveBonesAndSockets(forceRefresh: true);
@@ -77,7 +90,7 @@ namespace EtherealStar.Combat.Tests
             return (go, mount, equip, parry, combat, parryCfg);
         }
 
-        private static (GameObject npcGo, HumanoidNpcBrain brain, HumanoidNpcMotor motor, HumanoidNpcCombatExecutor exec, HumanoidNpcCombatConfig cfg) CreateTestNpc(Vector3 pos, Quaternion rot)
+        private static (GameObject npcGo, HumanoidNpcBrain brain, HumanoidNpcMotor motor, HumanoidNpcCombatExecutor exec, HumanoidNpcCombatConfig cfg, GameObject mockSwordPrefab) CreateTestNpc(Vector3 pos, Quaternion rot)
         {
             GameObject go = new("TestSparringNpc");
             go.transform.SetPositionAndRotation(pos, rot);
@@ -86,6 +99,13 @@ namespace EtherealStar.Combat.Tests
             cc.radius = 0.34f;
             cc.height = 1.95f;
             cc.center = new Vector3(0f, 0.975f, 0f);
+
+            // Equip a real mock sword on RightHand pointing forward so NPC swings perform real blade-segment sweeps
+            AddMockRightHandHierarchy(go, new Vector3(0.18f, 1.08f, 0.35f), Quaternion.Euler(0f, -90f, 0f));
+            GameObject mockSword = BuildMockWeaponPrefab("NpcMockSword");
+            HumanoidWeaponMount mount = go.AddComponent<HumanoidWeaponMount>();
+            mount.ResolveBonesAndSockets(forceRefresh: true);
+            mount.Equip(WeaponHandSlot.RightHand, mockSword);
 
             HumanoidNpcCombatConfig cfg = HumanoidNpcCombatConfig.CreateRuntimeDefault();
             cfg.locomotion.groundLayers = 0;
@@ -97,7 +117,7 @@ namespace EtherealStar.Combat.Tests
 
             brain.Configure(cfg, motor, exec, anim);
             brain.EnsureInitialized();
-            return (go, brain, motor, exec, cfg);
+            return (go, brain, motor, exec, cfg, mockSword);
         }
 
         [Test]
@@ -155,7 +175,7 @@ namespace EtherealStar.Combat.Tests
             GameObject weaponPrefab = BuildMockWeaponPrefab("Weapon_RunedCleaverSword");
             WeaponDefinition weaponDef = BuildMockWeaponDef(weaponPrefab);
             var (playerGo, _, equip, _, combat, parryCfg) = CreateTestPlayer(Vector3.zero, Quaternion.identity);
-            var (npcGo, _, _, exec, npcCfg) = CreateTestNpc(new Vector3(0f, 0f, 1.35f), Quaternion.Euler(0f, 180f, 0f));
+            var (npcGo, _, _, exec, npcCfg, npcSword) = CreateTestNpc(new Vector3(0f, 0f, 1.35f), Quaternion.Euler(0f, 180f, 0f));
 
             try
             {
@@ -182,6 +202,7 @@ namespace EtherealStar.Combat.Tests
             {
                 Object.DestroyImmediate(npcGo);
                 Object.DestroyImmediate(npcCfg);
+                Object.DestroyImmediate(npcSword);
                 Object.DestroyImmediate(playerGo);
                 Object.DestroyImmediate(weaponPrefab);
                 Object.DestroyImmediate(weaponDef);
@@ -195,7 +216,7 @@ namespace EtherealStar.Combat.Tests
             GameObject weaponPrefab = BuildMockWeaponPrefab("Weapon_RunedCleaverSword");
             WeaponDefinition weaponDef = BuildMockWeaponDef(weaponPrefab);
             var (playerGo, _, equip, parry, combat, parryCfg) = CreateTestPlayer(Vector3.zero, Quaternion.identity);
-            var (npcGo, _, motor, exec, npcCfg) = CreateTestNpc(new Vector3(0f, 0f, 1.55f), Quaternion.Euler(0f, 180f, 0f));
+            var (npcGo, _, motor, exec, npcCfg, npcSword) = CreateTestNpc(new Vector3(0f, 0f, 1.55f), Quaternion.Euler(0f, 180f, 0f));
 
             try
             {
@@ -242,6 +263,7 @@ namespace EtherealStar.Combat.Tests
             {
                 Object.DestroyImmediate(npcGo);
                 Object.DestroyImmediate(npcCfg);
+                Object.DestroyImmediate(npcSword);
                 Object.DestroyImmediate(playerGo);
                 Object.DestroyImmediate(weaponPrefab);
                 Object.DestroyImmediate(weaponDef);
@@ -255,7 +277,7 @@ namespace EtherealStar.Combat.Tests
             GameObject weaponPrefab = BuildMockWeaponPrefab("Weapon_RunedCleaverSword");
             WeaponDefinition weaponDef = BuildMockWeaponDef(weaponPrefab);
             var (playerGo, _, equip, parry, _, parryCfg) = CreateTestPlayer(Vector3.zero, Quaternion.identity);
-            var (npcGo, _, _, exec, npcCfg) = CreateTestNpc(new Vector3(0f, 0f, 1.55f), Quaternion.Euler(0f, 180f, 0f));
+            var (npcGo, _, _, exec, npcCfg, npcSword) = CreateTestNpc(new Vector3(0f, 0f, 1.55f), Quaternion.Euler(0f, 180f, 0f));
 
             try
             {
@@ -303,6 +325,7 @@ namespace EtherealStar.Combat.Tests
             {
                 Object.DestroyImmediate(npcGo);
                 Object.DestroyImmediate(npcCfg);
+                Object.DestroyImmediate(npcSword);
                 Object.DestroyImmediate(playerGo);
                 Object.DestroyImmediate(weaponPrefab);
                 Object.DestroyImmediate(weaponDef);
@@ -316,7 +339,7 @@ namespace EtherealStar.Combat.Tests
             GameObject weaponPrefab = BuildMockWeaponPrefab("Weapon_RunedCleaverSword");
             WeaponDefinition weaponDef = BuildMockWeaponDef(weaponPrefab);
             var (playerGo, _, equip, parry, _, parryCfg) = CreateTestPlayer(Vector3.zero, Quaternion.identity);
-            var (npcGo, _, _, exec, npcCfg) = CreateTestNpc(new Vector3(0f, 0f, 1.75f), Quaternion.Euler(0f, 180f, 0f));
+            var (npcGo, _, _, exec, npcCfg, npcSword) = CreateTestNpc(new Vector3(0f, 0f, 1.75f), Quaternion.Euler(0f, 180f, 0f));
 
             try
             {
@@ -363,6 +386,337 @@ namespace EtherealStar.Combat.Tests
             {
                 Object.DestroyImmediate(npcGo);
                 Object.DestroyImmediate(npcCfg);
+                Object.DestroyImmediate(npcSword);
+                Object.DestroyImmediate(playerGo);
+                Object.DestroyImmediate(weaponPrefab);
+                Object.DestroyImmediate(weaponDef);
+                Object.DestroyImmediate(parryCfg);
+            }
+        }
+
+        // =========================================================================
+        // COLLISION CORRECTNESS REGRESSION TESTS (Swept Blade & False-Positive Fix)
+        // =========================================================================
+
+        [Test]
+        public void Collision_WeaponSwingThroughTargetCollider_RegistersConfirmedHitWithSurfaceContact()
+        {
+            GameObject weaponPrefab = BuildMockWeaponPrefab("Weapon_ExactHit");
+            WeaponDefinition weaponDef = BuildMockWeaponDef(weaponPrefab, bladeRadius: 0.095f);
+            var (playerGo, _, equip, _, combat, parryCfg) = CreateTestPlayer(Vector3.zero, Quaternion.identity);
+            EtherealStar.Vfx.SwordSlashVfx mainSlash = playerGo.AddComponent<EtherealStar.Vfx.SwordSlashVfx>();
+            EtherealStar.Vfx.HitConfirmedSlashVfx hitSlash = playerGo.AddComponent<EtherealStar.Vfx.HitConfirmedSlashVfx>();
+            combat.Configure(equip, null, null, mainSlash, null, null, null, hitSlash);
+
+            GameObject targetGo = new("ExactHitTarget");
+            targetGo.transform.position = new Vector3(0.20f, 0f, 1.35f);
+            CapsuleCollider cap = targetGo.AddComponent<CapsuleCollider>();
+            cap.radius = 0.30f;
+            cap.height = 1.90f;
+            cap.center = new Vector3(0f, 0.95f, 0f);
+            CombatTargetEntity entity = targetGo.AddComponent<CombatTargetEntity>();
+            entity.Configure(CombatFaction.Enemy, health: 100f);
+
+            CombatHitResult captured = default;
+            int hitCallbacks = 0;
+            combat.OnHitConfirmed += r => { captured = r; hitCallbacks++; };
+
+            try
+            {
+                Assert.IsTrue(equip.EquipWeapon(weaponDef, dropPreviousToWorld: false));
+                Assert.IsTrue(combat.TryHandleEquippedPrimaryAttack(Vector3.forward));
+                Physics.SyncTransforms();
+
+                for (int i = 0; i < 40; i++)
+                {
+                    combat.StepWeaponCombat(1f / 60f);
+                    Physics.SyncTransforms();
+                }
+
+                Assert.AreEqual(1, combat.TotalConfirmedHits);
+                Assert.AreEqual(1, hitCallbacks);
+                Assert.IsTrue(captured.Accepted);
+                Assert.AreEqual(1, mainSlash.TotalSlashesPlayed, "Main Swing Slash must play on swing.");
+                Assert.AreEqual(1, hitSlash.TotalHitSlashesPlayed, "Hit-Confirmed Slash must play strictly once on valid contact.");
+                Assert.Less(entity.CurrentHealth, 100f);
+
+                // Verify HitPoint lies on the actual target capsule surface (NOT attacker origin)
+                Vector3 toContactXZ = new(captured.HitPoint.x - targetGo.transform.position.x, 0f, captured.HitPoint.z - targetGo.transform.position.z);
+                Assert.LessOrEqual(toContactXZ.magnitude, cap.radius + 0.04f, "Contact point must lie on actual target surface.");
+                Assert.Greater(captured.HitNormal.sqrMagnitude, 0.9f, "Surface normal must be unit length.");
+            }
+            finally
+            {
+                Object.DestroyImmediate(targetGo);
+                Object.DestroyImmediate(playerGo);
+                Object.DestroyImmediate(weaponPrefab);
+                Object.DestroyImmediate(weaponDef);
+                Object.DestroyImmediate(parryCfg);
+            }
+        }
+
+        [Test]
+        public void Collision_WeaponSwingJustOutsideTargetCollider_DoesNotRegisterHit()
+        {
+            GameObject weaponPrefab = BuildMockWeaponPrefab("Weapon_NearMiss");
+            WeaponDefinition weaponDef = BuildMockWeaponDef(weaponPrefab, bladeRadius: 0.095f);
+            var (playerGo, _, equip, _, combat, parryCfg) = CreateTestPlayer(Vector3.zero, Quaternion.identity);
+            EtherealStar.Vfx.SwordSlashVfx mainSlash = playerGo.AddComponent<EtherealStar.Vfx.SwordSlashVfx>();
+            EtherealStar.Vfx.HitConfirmedSlashVfx hitSlash = playerGo.AddComponent<EtherealStar.Vfx.HitConfirmedSlashVfx>();
+            combat.Configure(equip, null, null, mainSlash, null, null, null, hitSlash);
+
+            // Place target just outside the blade's real physical envelope (blade at x ~ 0.18, r = 0.095; target at x = -0.30, r = 0.30 -> 0.085m air gap!)
+            // Under the old 0.44m false-positive radius, this registered a false hit; now it MUST miss!
+            GameObject nearTarget = new("NearMissTarget");
+            nearTarget.transform.position = new Vector3(-0.32f, 0f, 1.35f);
+            CapsuleCollider cap = nearTarget.AddComponent<CapsuleCollider>();
+            cap.radius = 0.30f;
+            cap.height = 1.90f;
+            cap.center = new Vector3(0f, 0.95f, 0f);
+            CombatTargetEntity entity = nearTarget.AddComponent<CombatTargetEntity>();
+            entity.Configure(CombatFaction.Enemy, health: 100f);
+
+            try
+            {
+                Assert.IsTrue(equip.EquipWeapon(weaponDef, dropPreviousToWorld: false));
+                Assert.IsTrue(combat.TryHandleEquippedPrimaryAttack(Vector3.forward));
+                Physics.SyncTransforms();
+
+                for (int i = 0; i < 40; i++)
+                {
+                    combat.StepWeaponCombat(1f / 60f);
+                    Physics.SyncTransforms();
+                }
+
+                Assert.AreEqual(0, combat.TotalConfirmedHits, "Blade passing just outside collider MUST NOT register a hit.");
+                Assert.AreEqual(100f, entity.CurrentHealth, "Near-miss target must take zero damage.");
+                Assert.AreEqual(1, mainSlash.TotalSlashesPlayed, "Main Swing Slash must still play on near-miss swing.");
+                Assert.AreEqual(0, hitSlash.TotalHitSlashesPlayed, "Hit-Confirmed Slash MUST NOT spawn on near miss.");
+            }
+            finally
+            {
+                Object.DestroyImmediate(nearTarget);
+                Object.DestroyImmediate(playerGo);
+                Object.DestroyImmediate(weaponPrefab);
+                Object.DestroyImmediate(weaponDef);
+                Object.DestroyImmediate(parryCfg);
+            }
+        }
+
+        [Test]
+        public void Collision_BroadPhaseOverlapWithoutNarrowPhaseIntersection_DoesNotRegisterHit()
+        {
+            // Place a BoxCollider strictly inside the swept broad-phase bounding sphere of a horizontal blade sweep,
+            // yet outside the swept blade capsule volume itself.
+            GameObject boxGo = new("BroadPhaseOnlyTarget");
+            boxGo.transform.position = new Vector3(0.50f, 1.00f, 0.42f);
+            BoxCollider box = boxGo.AddComponent<BoxCollider>();
+            box.size = new Vector3(0.40f, 0.40f, 0.40f); // occupies z in [0.22, 0.62]
+
+            try
+            {
+                Vector3 prevBase = new(0.0f, 1.0f, 0.0f);
+                Vector3 prevTip = new(0.9f, 1.0f, 0.0f);
+                Vector3 curBase = new(0.1f, 1.0f, 0.05f);
+                Vector3 curTip = new(1.0f, 1.0f, 0.05f);
+                const float bladeRadius = 0.095f;
+
+                SweptBladeCollisionUtility.ComputeSweptBroadPhaseSphere(
+                    hasPrev: true, prevBase, prevTip, curBase, curTip, bladeRadius,
+                    out Vector3 bpCenter, out float bpRadius);
+
+                // Prove target IS inside broad-phase sphere!
+                Bounds liveBounds = SweptBladeCollisionUtility.ComputeLiveColliderBounds(box);
+                float distToBounds = Vector3.Distance(bpCenter, liveBounds.ClosestPoint(bpCenter));
+                Assert.Less(distToBounds, bpRadius, "Setup invariant: target must overlap broad-phase sphere.");
+
+                // Narrow-phase MUST reject (z gap = 0.22 - 0.05 = 0.17m > 0.095m blade radius!)
+                bool hit = SweptBladeCollisionUtility.TryTestSweptBladeAgainstCollider(
+                    box, true, prevBase, prevTip, curBase, curTip, bladeRadius, Vector3.right,
+                    out SweptBladeContact contact, out float gap, out _, out _);
+
+                Assert.IsFalse(hit, "Broad-phase overlap without narrow-phase intersection MUST NOT confirm a hit.");
+                Assert.IsFalse(contact.Hit);
+                Assert.Greater(gap, 0.05f, "Near-miss clearance gap must be positive.");
+            }
+            finally
+            {
+                Object.DestroyImmediate(boxGo);
+            }
+        }
+
+        [Test]
+        public void Collision_CompleteMiss_GeneratesMainSwingSlash_NeverHitConfirmedSlash()
+        {
+            GameObject weaponPrefab = BuildMockWeaponPrefab("Weapon_Whiff");
+            WeaponDefinition weaponDef = BuildMockWeaponDef(weaponPrefab, bladeRadius: 0.095f);
+            var (playerGo, _, equip, _, combat, parryCfg) = CreateTestPlayer(Vector3.zero, Quaternion.identity);
+            EtherealStar.Vfx.SwordSlashVfx mainSlash = playerGo.AddComponent<EtherealStar.Vfx.SwordSlashVfx>();
+            EtherealStar.Vfx.HitConfirmedSlashVfx hitSlash = playerGo.AddComponent<EtherealStar.Vfx.HitConfirmedSlashVfx>();
+            combat.Configure(equip, null, null, mainSlash, null, null, null, hitSlash);
+
+            try
+            {
+                Assert.IsTrue(equip.EquipWeapon(weaponDef, dropPreviousToWorld: false));
+                Assert.IsTrue(combat.TryHandleEquippedPrimaryAttack(Vector3.forward));
+
+                for (int i = 0; i < 40; i++)
+                {
+                    combat.StepWeaponCombat(1f / 60f);
+                }
+
+                Assert.AreEqual(0, combat.TotalConfirmedHits);
+                Assert.AreEqual(1, mainSlash.TotalSlashesPlayed, "Main Swing Slash must play on complete whiff.");
+                Assert.AreEqual(0, hitSlash.TotalHitSlashesPlayed, "Hit-Confirmed Slash MUST NOT spawn on complete whiff.");
+            }
+            finally
+            {
+                Object.DestroyImmediate(playerGo);
+                Object.DestroyImmediate(weaponPrefab);
+                Object.DestroyImmediate(weaponDef);
+                Object.DestroyImmediate(parryCfg);
+            }
+        }
+
+        [Test]
+        public void Collision_FastWeaponSweep_DoesNotTunnelThroughTargetCollider()
+        {
+            GameObject targetGo = new("FastSweepTarget");
+            targetGo.transform.position = new Vector3(0f, 1.0f, 0f);
+            CapsuleCollider cap = targetGo.AddComponent<CapsuleCollider>();
+            cap.radius = 0.25f;
+            cap.height = 1.80f;
+            cap.center = Vector3.zero;
+
+            try
+            {
+                // Single-frame 3.6m horizontal slash: both prev (x=-1.8) and cur (x=+1.8) are far outside the target!
+                Vector3 prevBase = new(-1.8f, 1.0f, -0.45f);
+                Vector3 prevTip = new(-1.8f, 1.0f, +0.45f);
+                Vector3 curBase = new(+1.8f, 1.0f, -0.45f);
+                Vector3 curTip = new(+1.8f, 1.0f, +0.45f);
+                const float bladeRadius = 0.095f;
+
+                // Prove neither static endpoint overlaps the target
+                Assert.IsFalse(SweptBladeCollisionUtility.TryTestSweptBladeAgainstCollider(
+                    cap, false, prevBase, prevTip, prevBase, prevTip, bladeRadius, Vector3.right, out _, out _, out _, out _));
+                Assert.IsFalse(SweptBladeCollisionUtility.TryTestSweptBladeAgainstCollider(
+                    cap, false, curBase, curTip, curBase, curTip, bladeRadius, Vector3.right, out _, out _, out _, out _));
+
+                // Subdivided swept blade MUST catch the intersection without tunneling!
+                bool sweptHit = SweptBladeCollisionUtility.TryTestSweptBladeAgainstCollider(
+                    cap, true, prevBase, prevTip, curBase, curTip, bladeRadius, Vector3.right,
+                    out SweptBladeContact contact, out _, out _, out _);
+
+                Assert.IsTrue(sweptHit, "Fast swept weapon movement must NOT tunnel through intersecting target.");
+                Assert.IsTrue(contact.Hit);
+                Assert.Less(contact.ContactPoint.x, 0f, "Contact must register on the -X entry side of the capsule.");
+                Assert.Less(contact.SurfaceNormal.x, -0.8f, "Entry surface normal must point toward -X.");
+                Assert.Greater(contact.AttackDirection.x, 0.9f, "AttackDirection must capture the real +X sweep motion.");
+            }
+            finally
+            {
+                Object.DestroyImmediate(targetGo);
+            }
+        }
+
+        [Test]
+        public void Collision_MultipleChildCollidersOnSingleTarget_GenerateSingleConfirmedHitPerSwing()
+        {
+            GameObject weaponPrefab = BuildMockWeaponPrefab("Weapon_MultiCol");
+            WeaponDefinition weaponDef = BuildMockWeaponDef(weaponPrefab, bladeRadius: 0.095f);
+            var (playerGo, _, equip, _, combat, parryCfg) = CreateTestPlayer(Vector3.zero, Quaternion.identity);
+            EtherealStar.Vfx.HitConfirmedSlashVfx hitSlash = playerGo.AddComponent<EtherealStar.Vfx.HitConfirmedSlashVfx>();
+            combat.Configure(equip, null, null, null, null, null, null, hitSlash);
+
+            GameObject targetRoot = new("MultiColliderEnemyRoot");
+            targetRoot.transform.position = new Vector3(0.20f, 0f, 1.35f);
+            CombatTargetEntity entity = targetRoot.AddComponent<CombatTargetEntity>();
+            entity.Configure(CombatFaction.Enemy, health: 200f);
+
+            GameObject torso = new("TorsoCol"); torso.transform.SetParent(targetRoot.transform, false);
+            BoxCollider c1 = torso.AddComponent<BoxCollider>(); c1.center = new Vector3(0f, 1.15f, 0f); c1.size = new Vector3(0.55f, 0.70f, 0.45f);
+            GameObject arm = new("ArmCol"); arm.transform.SetParent(targetRoot.transform, false);
+            BoxCollider c2 = arm.AddComponent<BoxCollider>(); c2.center = new Vector3(0.10f, 1.18f, -0.10f); c2.size = new Vector3(0.45f, 0.55f, 0.45f);
+            GameObject chest = new("ChestCol"); chest.transform.SetParent(targetRoot.transform, false);
+            SphereCollider c3 = chest.AddComponent<SphereCollider>(); c3.center = new Vector3(0f, 1.20f, 0f); c3.radius = 0.35f;
+
+            try
+            {
+                Assert.IsTrue(equip.EquipWeapon(weaponDef, dropPreviousToWorld: false));
+                Assert.IsTrue(combat.TryHandleEquippedPrimaryAttack(Vector3.forward));
+                Physics.SyncTransforms();
+
+                for (int i = 0; i < 40; i++)
+                {
+                    combat.StepWeaponCombat(1f / 60f);
+                    Physics.SyncTransforms();
+                }
+
+                Assert.AreEqual(1, combat.TotalConfirmedHits, "Multiple child colliders across multiple active frames must produce strictly ONE hit per swing.");
+                Assert.AreEqual(1, hitSlash.TotalHitSlashesPlayed, "Strictly ONE Hit-Confirmed Slash per target per swing.");
+                Assert.AreEqual(175f, entity.CurrentHealth, 0.01f, "Damage must be applied strictly once (200 - 25 = 175).");
+            }
+            finally
+            {
+                Object.DestroyImmediate(targetRoot);
+                Object.DestroyImmediate(playerGo);
+                Object.DestroyImmediate(weaponPrefab);
+                Object.DestroyImmediate(weaponDef);
+                Object.DestroyImmediate(parryCfg);
+            }
+        }
+
+        [Test]
+        public void Collision_BlockedContact_OnlyGeneratesHitSlashWhenEnabled_AndStillRequiresActualContact()
+        {
+            GameObject weaponPrefab = BuildMockWeaponPrefab("Weapon_BlockTest");
+            WeaponDefinition weaponDef = BuildMockWeaponDef(weaponPrefab, bladeRadius: 0.095f);
+            var (playerGo, _, equip, _, combat, parryCfg) = CreateTestPlayer(Vector3.zero, Quaternion.identity);
+            EtherealStar.Vfx.HitConfirmedSlashVfx hitSlash = playerGo.AddComponent<EtherealStar.Vfx.HitConfirmedSlashVfx>();
+            combat.Configure(equip, null, null, null, null, null, null, hitSlash);
+
+            GameObject blocker = new("BlockingTarget");
+            blocker.transform.position = new Vector3(0.20f, 0f, 1.35f);
+            CapsuleCollider cap = blocker.AddComponent<CapsuleCollider>();
+            cap.radius = 0.32f;
+            cap.height = 1.90f;
+            cap.center = new Vector3(0f, 0.95f, 0f);
+            CombatTargetEntity entity = blocker.AddComponent<CombatTargetEntity>();
+            entity.Configure(CombatFaction.Enemy, health: 100f, isBlocking: true);
+
+            try
+            {
+                Assert.IsTrue(equip.EquipWeapon(weaponDef, dropPreviousToWorld: false));
+
+                // 1. Default (SpawnOnBlockedHit = false): genuine blocked contact spawns 0 Hit Slashes
+                hitSlash.SpawnOnBlockedHit = false;
+                Assert.IsTrue(combat.TryHandleEquippedPrimaryAttack(Vector3.forward));
+                Physics.SyncTransforms();
+                for (int i = 0; i < 45; i++) { combat.StepWeaponCombat(1f / 60f); Physics.SyncTransforms(); }
+                Assert.AreEqual(0, combat.TotalConfirmedHits);
+                Assert.AreEqual(0, hitSlash.TotalHitSlashesPlayed, "Blocked contact must not spawn Hit Slash when SpawnOnBlockedHit is false.");
+
+                // 2. Enabled (SpawnOnBlockedHit = true): genuine blocked contact spawns 1 Hit Slash
+                playerGo.transform.position = Vector3.zero;
+                hitSlash.SpawnOnBlockedHit = true;
+                Assert.IsTrue(combat.TryHandleEquippedPrimaryAttack(Vector3.forward));
+                Physics.SyncTransforms();
+                for (int i = 0; i < 45; i++) { combat.StepWeaponCombat(1f / 60f); Physics.SyncTransforms(); }
+                Assert.AreEqual(0, combat.TotalConfirmedHits, "Blocked contact still deals zero damage and is not an accepted hit.");
+                Assert.AreEqual(1, hitSlash.TotalHitSlashesPlayed, "Genuine blocked contact must spawn Hit Slash when explicitly enabled.");
+
+                // 3. Enabled (SpawnOnBlockedHit = true) but swing MISSES blocking target: 0 additional Hit Slashes!
+                playerGo.transform.position = Vector3.zero;
+                blocker.transform.position = new Vector3(4.0f, 0f, 1.35f);
+                Physics.SyncTransforms();
+                Assert.IsTrue(combat.TryHandleEquippedPrimaryAttack(Vector3.forward));
+                for (int i = 0; i < 45; i++) { combat.StepWeaponCombat(1f / 60f); Physics.SyncTransforms(); }
+                Assert.AreEqual(1, hitSlash.TotalHitSlashesPlayed, "Missed swing against a blocking target must NOT spawn blocked Hit Slash.");
+            }
+            finally
+            {
+                Object.DestroyImmediate(blocker);
                 Object.DestroyImmediate(playerGo);
                 Object.DestroyImmediate(weaponPrefab);
                 Object.DestroyImmediate(weaponDef);

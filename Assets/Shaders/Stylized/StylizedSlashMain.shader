@@ -8,6 +8,7 @@ Shader "Stylized/Slash Main"
         _Offset("UV.x Sweep Offset (1 -> 0)", Range(0.0, 1.2)) = 0.0
         _Erosion("Noise Erosion Cutoff (0.3 -> 1.0)", Range(0.0, 1.05)) = 0.30
         _Seed("Per-Slash Noise Offset", Float) = 0.0
+        [Enum(UnityEngine.Rendering.CompareFunction)] _ZTest("Depth Test (4=LEqual, 8=Always)", Float) = 4
     }
 
     SubShader
@@ -27,7 +28,7 @@ Shader "Stylized/Slash Main"
 
             Blend SrcAlpha OneMinusSrcAlpha
             ZWrite Off
-            ZTest LEqual
+            ZTest [_ZTest]
             Cull Off
 
             HLSLPROGRAM

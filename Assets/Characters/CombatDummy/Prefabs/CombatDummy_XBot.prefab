@@ -415,6 +415,13 @@ MonoBehaviour:
   windMaterialTemplate: {fileID: 2100000, guid: 850494bf68a758748a7f5c1246ae7043, type: 2}
   sparkMaterialTemplate: {fileID: 2100000, guid: 2c62c299bf3649340b88724f2ca8f12e, type: 2}
   impactMaterialTemplate: {fileID: 2100000, guid: 256fec3fa958d5a4e9fbe230dd62c443, type: 2}
+  trackCharacterLocalSpace: 1
+  allowImpactLineOnSwing: 0
+  swingOpacityMultiplier: 1
+  swingEdgeIntensityMultiplier: 1
+  yieldVisibilityOnConfirmedHit: 0
+  hitYieldOpacityFactor: 0.45
+  hitYieldFadeSpeedMultiplier: 1.65
 --- !u!114 &502946807714848864
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -434,17 +441,25 @@ MonoBehaviour:
   hitWindMaterialTemplate: {fileID: 2100000, guid: c0bc768cd79d54d4b8a03393c4d268eb, type: 2}
   hitSparkMaterialTemplate: {fileID: 2100000, guid: 5f7922f049d640044b74ffaaf30026b5, type: 2}
   hitImpactMaterialTemplate: {fileID: 2100000, guid: 1baa69a579ad9d4419848cedab6ab8be, type: 2}
-  hitPointBlend: 0.65
+  overlayOnTopOfCharacter: 1
+  anchorToTargetObjectSpace: 1
+  hitPointBlend: 0
+  surfaceNormalOffset: 0.03
   verticalOffset: 0
-  orientationMode: 0
+  orientationMode: 4
+  randomAngleJitterDegrees: 16
+  impactAngleOffsetDegrees: 0
+  impactCrossPitchDegrees: 0
+  maxEdgeOnReadabilityTiltDeg: 10
   rollOffsetDegrees: 0
-  alignRollToAttack: 0
-  maxAttackRollDegrees: 20
+  alignRollToAttack: 1
+  maxAttackRollDegrees: 90
   scaleMode: 0
-  fixedWorldWidth: 2
-  minWidth: 1.4
-  maxWidth: 4.2
-  sortingOrderOffset: 2
+  fixedWorldWidth: 1.65
+  minWidth: 1.05
+  maxWidth: 2.6
+  impactShapeScale: {x: 1, y: 1, z: 1}
+  sortingOrderOffset: 6
   useUnscaledTime: 0
   spawnOnBlockedHit: 0
   spawnOnZeroDamageHit: 0
@@ -466,6 +481,8 @@ MonoBehaviour:
   weaponMount: {fileID: 9205307799692273261}
   swordSlashVfx: {fileID: 7524131852912693374}
   hitSlashVfx: {fileID: 502946807714848864}
+  allowDevProximityFallback: 0
+  debugCollisionVisualization: 0
 --- !u!114 &8826286310864968596
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -700,7 +717,7 @@ PrefabInstance:
     m_AddedComponents:
     - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: cb45189eb779b7c48921ae9c2a29ceb3, type: 3}
       insertIndex: -1
-      addedObject: {fileID: 4799211447009913996}
+      addedObject: {fileID: 5581010464702450126}
   m_SourcePrefab: {fileID: 100100000, guid: cb45189eb779b7c48921ae9c2a29ceb3, type: 3}
 --- !u!95 &3739709085828860070 stripped
 Animator:
@@ -727,7 +744,7 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 919132149155446097, guid: cb45189eb779b7c48921ae9c2a29ceb3, type: 3}
   m_PrefabInstance: {fileID: 7101200454140425527}
   m_PrefabAsset: {fileID: 0}
---- !u!114 &4799211447009913996
+--- !u!114 &5581010464702450126
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}

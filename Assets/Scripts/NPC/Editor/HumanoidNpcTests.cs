@@ -1,7 +1,9 @@
 using EtherealStar.CameraRig;
+using EtherealStar.Character;
 using EtherealStar.Combat;
 using EtherealStar.Locomotion;
 using EtherealStar.Npc;
+using EtherealStar.Vfx;
 using NUnit.Framework;
 using UnityEngine;
 
@@ -318,6 +320,139 @@ namespace EtherealStar.Npc.Tests
                 Object.DestroyImmediate(player);
                 Object.DestroyImmediate(npcGo);
                 Object.DestroyImmediate(cfg);
+            }
+        }
+
+        [Test]
+        public void Npc_CollisionValidation_FailsClosedWithoutHitboxes_RejectsInvalidAndNearMiss_HitsActualHurtboxSurface()
+        {
+            var (npcGo, brain, _, exec, _, cfg) = CreateTestNpc(Vector3.zero, Quaternion.identity);
+
+            // Attach a real mock sword to the NPC so live BladeBase..BladeTip sweep forward along +Z
+            GameObject hand = new("RightHand");
+            hand.transform.SetParent(npcGo.transform, false);
+            hand.transform.localPosition = new Vector3(0.18f, 1.08f, 0.35f);
+            hand.transform.localRotation = Quaternion.Euler(0f, -90f, 0f);
+            GameObject idx = new("RightHandIndex1"); idx.transform.SetParent(hand.transform, false); idx.transform.localPosition = new Vector3(0.03f, 0.08f, 0.01f);
+            GameObject mid = new("RightHandMiddle1"); mid.transform.SetParent(hand.transform, false); mid.transform.localPosition = new Vector3(0.0f, 0.09f, 0.0f);
+            GameObject pnk = new("RightHandPinky1"); pnk.transform.SetParent(hand.transform, false); pnk.transform.localPosition = new Vector3(-0.03f, 0.075f, 0.01f);
+            GameObject thm = new("RightHandThumb1"); thm.transform.SetParent(hand.transform, false); thm.transform.localPosition = new Vector3(0.04f, 0.04f, 0.03f);
+
+            GameObject swordPrefab = new("NpcTestSword");
+            GameObject bBase = new("BladeBase"); bBase.transform.SetParent(swordPrefab.transform, false); bBase.transform.localPosition = new Vector3(0f, 0.16f, 0f);
+            GameObject bTip = new("BladeTip"); bTip.transform.SetParent(swordPrefab.transform, false); bTip.transform.localPosition = new Vector3(0f, 1.05f, 0f);
+
+            HumanoidWeaponMount mount = npcGo.AddComponent<HumanoidWeaponMount>();
+            mount.ResolveBonesAndSockets(forceRefresh: true);
+            mount.Equip(WeaponHandSlot.RightHand, swordPrefab);
+
+            SwordSlashVfx mainSlash = npcGo.AddComponent<SwordSlashVfx>();
+            HitConfirmedSlashVfx hitSlash = npcGo.AddComponent<HitConfirmedSlashVfx>();
+            brain.Configure(cfg, brain.Motor, exec, brain.AnimationDriver);
+
+            // Target 1: bare Transform with NO CharacterHitboxes and NO Collider -> MUST fail closed (no proximity phantom hit!)
+            GameObject bareTarget = new("BareTargetNoCollider");
+            bareTarget.transform.position = new Vector3(0.18f, 0f, 1.65f);
+
+            // Target 2: Invulnerable / Dodging targets with real humanoid colliders -> MUST reject!
+            GameObject invulnTarget = new("InvulnTarget");
+            invulnTarget.transform.position = new Vector3(0.18f, 0f, 1.65f);
+            CapsuleCollider invCol = invulnTarget.AddComponent<CapsuleCollider>();
+            invCol.radius = 0.34f; invCol.height = 1.95f; invCol.center = new Vector3(0f, 0.975f, 0f);
+            invulnTarget.AddComponent<CombatTargetEntity>().Configure(CombatFaction.Player, health: 100f, isInvulnerable: true);
+
+            GameObject dodgingTarget = new("DodgingTarget");
+            dodgingTarget.transform.position = new Vector3(0.18f, 0f, 1.65f);
+            CapsuleCollider dodgeCol = dodgingTarget.AddComponent<CapsuleCollider>();
+            dodgeCol.radius = 0.34f; dodgeCol.height = 1.95f; dodgeCol.center = new Vector3(0f, 0.975f, 0f);
+            dodgingTarget.AddComponent<CombatTargetEntity>().Configure(CombatFaction.Player, health: 100f, isDodging: true);
+
+            // Target 3: Real CharacterHitboxes 15-OBB hurtbox rig (Spine1->Neck chest OBB)
+            GameObject hurtboxTarget = new("HurtboxPlayerTarget");
+            hurtboxTarget.transform.position = new Vector3(0.18f, 0f, 1.85f);
+            GameObject hips = new("Hips"); hips.transform.SetParent(hurtboxTarget.transform, false); hips.transform.localPosition = new Vector3(0f, 0.92f, 0f);
+            GameObject spine1 = new("Spine1"); spine1.transform.SetParent(hips.transform, false); spine1.transform.localPosition = new Vector3(0f, 0.14f, 0f);
+            GameObject neck = new("Neck"); neck.transform.SetParent(spine1.transform, false); neck.transform.localPosition = new Vector3(0f, 0.42f, 0f);
+            GameObject head = new("Head"); head.transform.SetParent(neck.transform, false); head.transform.localPosition = new Vector3(0f, 0.16f, 0f);
+            GameObject lf = new("LeftFoot"); lf.transform.SetParent(hurtboxTarget.transform, false); lf.transform.localPosition = new Vector3(-0.12f, 0.05f, 0f);
+            GameObject rf = new("RightFoot"); rf.transform.SetParent(hurtboxTarget.transform, false); rf.transform.localPosition = new Vector3(0.12f, 0.05f, 0f);
+            CharacterHitboxes hb = hurtboxTarget.AddComponent<CharacterHitboxes>();
+            hb.RefreshNow();
+            hurtboxTarget.AddComponent<CombatTargetEntity>().Configure(CombatFaction.Player, health: 100f);
+
+            CombatHitResult confirmedHit = default;
+            exec.OnHitConfirmed += r => confirmedHit = r;
+
+            try
+            {
+                NpcAttackDefinition slash = cfg.attacks[0];
+                Assert.IsFalse(exec.AllowDevProximityFallback, "Dev proximity fallback MUST be OFF by default.");
+                Assert.IsFalse(exec.DebugCollisionVisualization, "Collision debug visualization MUST be OFF by default.");
+
+                // 1. Bare target without hitboxes/colliders: fails closed!
+                RunSingleNpcAttack(brain, exec, slash, bareTarget.transform, npcGo.transform);
+                Assert.AreEqual(0, exec.TotalConfirmedHits, "Missing target hitboxes/colliders must fail closed.");
+                Assert.AreEqual(0, hitSlash.TotalHitSlashesPlayed);
+                Assert.AreEqual(1, mainSlash.TotalSlashesPlayed, "Main Swing Slash still plays independently.");
+
+                // 2. Invulnerable target: zero confirmed hits, zero Hit Slash
+                RunSingleNpcAttack(brain, exec, slash, invulnTarget.transform, npcGo.transform);
+                Assert.AreEqual(0, exec.TotalConfirmedHits);
+                Assert.AreEqual(0, hitSlash.TotalHitSlashesPlayed);
+
+                // 3. Dodging target: zero confirmed hits, zero Hit Slash
+                RunSingleNpcAttack(brain, exec, slash, dodgingTarget.transform, npcGo.transform);
+                Assert.AreEqual(0, exec.TotalConfirmedHits);
+                Assert.AreEqual(0, hitSlash.TotalHitSlashesPlayed);
+
+                // 4. CharacterHitboxes near miss: disable windup auto-tracking so blade sweeps cleanly past the target's side
+                //    (blade at x ~ 0.15, r = 0.105; target chest/head OBB at x = -0.35, halfWidth <= 0.18 -> ~0.21m air gap -> MUST MISS!)
+                float savedTracking = slash.windupTurnTrackingDeg;
+                slash.windupTurnTrackingDeg = 0f;
+                hurtboxTarget.transform.position = new Vector3(-0.35f, 0f, 1.85f);
+                RunSingleNpcAttack(brain, exec, slash, hurtboxTarget.transform, npcGo.transform);
+                Assert.AreEqual(0, exec.TotalConfirmedHits, "Blade passing outside 15-OBB hurtboxes must NOT register a hit.");
+                Assert.AreEqual(0, hitSlash.TotalHitSlashesPlayed);
+
+                // 5. CharacterHitboxes genuine intersection: registers 1 confirmed hit with real OBB surface contact & normal!
+                slash.windupTurnTrackingDeg = savedTracking;
+                hurtboxTarget.transform.position = new Vector3(0.18f, 0f, 1.85f);
+                RunSingleNpcAttack(brain, exec, slash, hurtboxTarget.transform, npcGo.transform);
+                Assert.AreEqual(1, exec.TotalConfirmedHits, "Genuine blade intersection with CharacterHitboxes must confirm hit.");
+                Assert.AreEqual(1, hitSlash.TotalHitSlashesPlayed, "Hit-Confirmed Slash must fire once on genuine hurtbox hit.");
+                Assert.IsTrue(confirmedHit.Accepted);
+                Assert.Greater(confirmedHit.HitNormal.sqrMagnitude, 0.9f);
+                // Contact point must be near the hurtbox OBB chest/hips surface (within 0.35m of target XZ), NOT at attacker origin!
+                Vector2 hitDeltaXZ = new(confirmedHit.HitPoint.x - hurtboxTarget.transform.position.x, confirmedHit.HitPoint.z - hurtboxTarget.transform.position.z);
+                Assert.LessOrEqual(hitDeltaXZ.magnitude, 0.30f, "Hurtbox contact point must sit on the actual OBB surface.");
+            }
+            finally
+            {
+                Object.DestroyImmediate(bareTarget);
+                Object.DestroyImmediate(invulnTarget);
+                Object.DestroyImmediate(dodgingTarget);
+                Object.DestroyImmediate(hurtboxTarget);
+                Object.DestroyImmediate(swordPrefab);
+                Object.DestroyImmediate(npcGo);
+                Object.DestroyImmediate(cfg);
+            }
+        }
+
+        private static void RunSingleNpcAttack(
+            HumanoidNpcBrain brain,
+            HumanoidNpcCombatExecutor exec,
+            NpcAttackDefinition slash,
+            Transform target,
+            Transform npcRoot)
+        {
+            for (int c = 0; c < 120; c++) exec.StepCombat(1f / 60f, target);
+            npcRoot.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+            brain.SetTarget(target);
+            Assert.IsTrue(exec.TryStartAttack(slash, target));
+            for (int i = 0; i < 95; i++)
+            {
+                brain.StepNpc(1f / 60f);
+                if (!exec.IsBusy) break;
             }
         }
     }

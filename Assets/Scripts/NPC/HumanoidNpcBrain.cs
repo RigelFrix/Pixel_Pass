@@ -133,7 +133,7 @@ namespace EtherealStar.Npc
 
         private void Update()
         {
-            StepNpc(Time.deltaTime);
+            StepNpc(Time.deltaTime, deferBladeEvaluationToLateUpdate: true);
         }
 
         public void EnsureInitialized()
@@ -166,7 +166,7 @@ namespace EtherealStar.Npc
         /// <summary>
         /// Deterministic full NPC simulation tick (called by Update and directly testable in EditMode).
         /// </summary>
-        public void StepNpc(float dt)
+        public void StepNpc(float dt, bool deferBladeEvaluationToLateUpdate = false)
         {
             if (dt <= 0f) return;
             EnsureInitialized();
@@ -176,7 +176,7 @@ namespace EtherealStar.Npc
             // 1. If staggered or executing an active attack/special ability, combat executor owns movement & phase
             if (combatExecutor.IsBusy)
             {
-                combatExecutor.StepCombat(dt, activeTarget);
+                combatExecutor.StepCombat(dt, activeTarget, deferBladeEvaluationToLateUpdate);
                 aiState = combatExecutor.IsStaggered
                     ? NpcAiState.Staggered
                     : (combatExecutor.ActiveAttack != null && combatExecutor.ActiveAttack.isSpecialAbility
@@ -192,7 +192,7 @@ namespace EtherealStar.Npc
                 return;
             }
 
-            combatExecutor.StepCombat(dt, activeTarget);
+            combatExecutor.StepCombat(dt, activeTarget, deferBladeEvaluationToLateUpdate);
             animationDriver.SetWeaponHandlingStyle(primaryHandlingStyle);
 
             // 2. Passive sparring mode: hold position, face nearby player gently, stay receptive to impacts

@@ -18,10 +18,12 @@ namespace EtherealStar.Vfx
     public sealed class GeoRockMeshKit
     {
         public const int SlabVariantCount = 4;
+        public const int RubbleVariantCount = 3;
         public const int SpireVariantCount = 3;
         public const int PebbleVariantCount = 3;
 
         public readonly Mesh[] SlabMeshes = new Mesh[SlabVariantCount];
+        public readonly Mesh[] RubbleMeshes = new Mesh[RubbleVariantCount];
         public readonly Mesh[] SpireMeshes = new Mesh[SpireVariantCount];
         public readonly Mesh[] PebbleMeshes = new Mesh[PebbleVariantCount];
         public readonly Mesh GroundQuadMesh;
@@ -35,6 +37,10 @@ namespace EtherealStar.Vfx
             SlabMeshes[1] = BuildBeveledVoronoiSlab(sides: 6, seed: 29, topSlopeX: -0.06f, topSlopeZ: 0.09f, aspectX: 0.96f, aspectZ: 1.12f, name: "GeoSlab_Voronoi6A");
             SlabMeshes[2] = BuildBeveledVoronoiSlab(sides: 6, seed: 53, topSlopeX: 0.05f, topSlopeZ: 0.07f, aspectX: 1.16f, aspectZ: 0.88f, name: "GeoSlab_Voronoi6B");
             SlabMeshes[3] = BuildBeveledVoronoiSlab(sides: 7, seed: 79, topSlopeX: -0.07f, topSlopeZ: -0.06f, aspectX: 1.02f, aspectZ: 1.04f, name: "GeoSlab_Voronoi7");
+
+            RubbleMeshes[0] = BuildFacetedRubbleChunk(sides: 5, seed: 503, crestBiasX: 0.16f, crestBiasZ: 0.12f, aspectX: 1.18f, aspectZ: 0.86f, name: "GeoRubble_WedgeChunkA");
+            RubbleMeshes[1] = BuildFacetedRubbleChunk(sides: 6, seed: 569, crestBiasX: -0.14f, crestBiasZ: 0.18f, aspectX: 0.90f, aspectZ: 1.16f, name: "GeoRubble_FractureBlockB");
+            RubbleMeshes[2] = BuildFacetedRubbleChunk(sides: 5, seed: 631, crestBiasX: 0.10f, crestBiasZ: -0.16f, aspectX: 1.06f, aspectZ: 0.94f, name: "GeoRubble_BrokenSlabC");
 
             SpireMeshes[0] = BuildBeveledEarthSpire(sides: 5, seed: 101, leanX: 0.14f, leanZ: 0.22f, shoulderHeight: 0.54f, shoulderScale: 0.64f, name: "GeoSpire_MainFang");
             SpireMeshes[1] = BuildBeveledEarthSpire(sides: 6, seed: 149, leanX: -0.18f, leanZ: 0.28f, shoulderHeight: 0.48f, shoulderScale: 0.72f, name: "GeoSpire_Monolith");
@@ -53,6 +59,7 @@ namespace EtherealStar.Vfx
             if (disposed) return;
             disposed = true;
             DisposeArray(SlabMeshes);
+            DisposeArray(RubbleMeshes);
             DisposeArray(SpireMeshes);
             DisposeArray(PebbleMeshes);
             SafeDestroy(GroundQuadMesh);
@@ -201,6 +208,91 @@ namespace EtherealStar.Vfx
                 // Top corner triangular bevel gusset joining vertical corner bevel cleanly into top rim
                 Vector3 gussetOut = (cornerOut + Vector3.up * 0.9f).normalized;
                 AddFlatTri(verts, norms, cols, tris, wallL[i], wallR[i], topInner[i], gussetOut, cCornerTop, cCornerTop, cBevelTop);
+            }
+
+            return FinalizeMesh(name, verts, norms, cols, tris);
+        }
+
+        /// <summary>
+        /// Builds a low, chunky, fractured angular stone piece anchored below y=0 (-0.28..1.0) with an
+        /// off-center broken ridge and faceted flat faces (no tall spike silhouette, no cube/sphere uniformity,
+        /// zero ember seam weight). Designed for broken-pavement seismic waves and rubble patches.
+        /// </summary>
+        private static Mesh BuildFacetedRubbleChunk(
+            int sides, int seed, float crestBiasX, float crestBiasZ, float aspectX, float aspectZ, string name)
+        {
+            var verts = new List<Vector3>(sides * 24);
+            var norms = new List<Vector3>(sides * 24);
+            var cols = new List<Color>(sides * 24);
+            var tris = new List<int>(sides * 32);
+
+            Vector2[] poly = BuildVoronoiPolygon2D(sides, seed, aspectX, aspectZ);
+            const float baseDepth = -0.28f;
+            const float shoulderBase = 0.56f;
+            const float crestHeight = 0.96f;
+            const float cornerSplit = 0.08f;
+
+            var baseL = new Vector3[sides];
+            var baseR = new Vector3[sides];
+            var midL = new Vector3[sides];
+            var midR = new Vector3[sides];
+            var crown = new Vector3[sides];
+
+            Vector3 crestCenter = new(crestBiasX * 0.42f, crestHeight, crestBiasZ * 0.42f);
+
+            for (int i = 0; i < sides; i++)
+            {
+                int prev = (i - 1 + sides) % sides;
+                int next = (i + 1) % sides;
+                Vector2 p = poly[i];
+                Vector2 cPrev = Vector2.Lerp(p, poly[prev], cornerSplit);
+                Vector2 cNext = Vector2.Lerp(p, poly[next], cornerSplit);
+
+                float slopeBias = p.x * crestBiasX * 0.45f + p.y * crestBiasZ * 0.45f;
+                float shoulderY = Mathf.Clamp(shoulderBase + slopeBias + (Hash(seed, 20 + i) - 0.5f) * 0.22f, 0.34f, 0.80f);
+                float crownY = Mathf.Clamp(shoulderY + Mathf.Lerp(0.14f, 0.26f, Hash(seed, 40 + i)), 0.56f, 0.98f);
+                float crownInset = Mathf.Lerp(0.56f, 0.74f, Hash(seed, 60 + i));
+
+                baseL[i] = new Vector3(cPrev.x * 1.14f, baseDepth, cPrev.y * 1.14f);
+                baseR[i] = new Vector3(cNext.x * 1.14f, baseDepth, cNext.y * 1.14f);
+
+                midL[i] = new Vector3(cPrev.x * 0.96f, shoulderY, cPrev.y * 0.96f);
+                midR[i] = new Vector3(cNext.x * 0.96f, shoulderY, cNext.y * 0.96f);
+
+                crown[i] = new Vector3(
+                    p.x * crownInset + crestBiasX * 0.22f,
+                    crownY,
+                    p.y * crownInset + crestBiasZ * 0.22f);
+            }
+
+            Color cCrest = new(0.12f, 1.0f, Mathf.Lerp(0.76f, 0.94f, Hash(seed, 95)), 0f);
+
+            for (int i = 0; i < sides; i++)
+            {
+                int next = (i + 1) % sides;
+                Vector2 mid2 = (poly[i] + poly[next]) * 0.5f;
+                Vector3 sideOut = new Vector3(mid2.x, 0.08f, mid2.y).normalized;
+                Vector3 bevelOut = (sideOut + Vector3.up * 0.95f).normalized;
+                Vector3 cornerOut = new Vector3(poly[i].x, 0.08f, poly[i].y).normalized;
+
+                float wallTone = Mathf.Lerp(0.28f, 0.72f, Hash(seed, 110 + i));
+                float capTone = Mathf.Lerp(0.62f, 0.92f, Hash(seed, 130 + i));
+
+                Color cWallBot = new(0f, 0.04f, wallTone * 0.84f, 0f);
+                Color cWallTop = new(0f, 0.68f, wallTone, 0f);
+                Color cCap = new(0f, 0.92f, capTone, 0f);
+                Color cBevelBot = new(0.85f, 0.74f, 0.86f, 0f);
+                Color cBevelTop = new(0.95f, 0.94f, 0.92f, 0f);
+
+                // Lower broken wall
+                AddFlatQuad(verts, norms, cols, tris, baseR[i], baseL[next], midL[next], midR[i], sideOut, cWallBot, cWallBot, cWallTop, cWallTop);
+                // Angled fractured upper shoulder bevel
+                AddFlatQuad(verts, norms, cols, tris, midR[i], midL[next], crown[next], crown[i], bevelOut, cBevelBot, cBevelBot, cBevelTop, cBevelTop);
+                // Faceted asymmetric top cap
+                AddFlatTri(verts, norms, cols, tris, crestCenter, crown[next], crown[i], Vector3.up, cCrest, cCap, cCap);
+                // Vertical corner chamfer + top gusset
+                AddFlatQuad(verts, norms, cols, tris, baseL[i], baseR[i], midR[i], midL[i], cornerOut, cWallBot, cWallBot, cBevelBot, cBevelBot);
+                AddFlatTri(verts, norms, cols, tris, midL[i], midR[i], crown[i], (cornerOut + Vector3.up * 0.85f).normalized, cBevelBot, cBevelBot, cBevelTop);
             }
 
             return FinalizeMesh(name, verts, norms, cols, tris);

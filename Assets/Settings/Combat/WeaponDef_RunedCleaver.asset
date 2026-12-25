@@ -16,7 +16,7 @@ MonoBehaviour:
   displayName: Runed Cleaver
   equippedPrefab: {fileID: 6555044671719511095, guid: 61388048fa71ead4497f2a4a1a4b9231, type: 3}
   preferredSlot: 0
-  bladeHitRadius: 0.44
+  bladeHitRadius: 0.095
   lightAttackImpulse: 0.92
   heavyAttackImpulse: 1.4
   parryPostureDamageMultiplier: 1

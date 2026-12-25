@@ -5,6 +5,7 @@ Shader "Stylized/Slash Impact"
         _Color("Impact Color (Stays Pale White on Crit)", Color) = (1, 1, 1, 1)
         _HDRIntensity("HDR Brightness Multiplier", Range(0.5, 5.0)) = 1.8
         _ImpactAlpha("Lifecycle Alpha [0..1]", Range(0.0, 1.0)) = 1.0
+        [Enum(UnityEngine.Rendering.CompareFunction)] _ZTest("Depth Test (4=LEqual, 8=Always)", Float) = 4
     }
 
     SubShader
@@ -24,7 +25,7 @@ Shader "Stylized/Slash Impact"
 
             Blend SrcAlpha One
             ZWrite Off
-            ZTest LEqual
+            ZTest [_ZTest]
             Cull Off
 
             HLSLPROGRAM

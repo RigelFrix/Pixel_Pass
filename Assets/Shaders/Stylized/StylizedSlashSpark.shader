@@ -4,6 +4,7 @@ Shader "Stylized/Slash Spark"
     {
         _Color("Spark Base Color", Color) = (1, 1, 1, 1)
         _SparkIntensity("Spark HDR Intensity (1.5 - 2.5)", Range(1.0, 4.0)) = 2.0
+        [Enum(UnityEngine.Rendering.CompareFunction)] _ZTest("Depth Test (4=LEqual, 8=Always)", Float) = 4
     }
 
     SubShader
@@ -23,7 +24,7 @@ Shader "Stylized/Slash Spark"
 
             Blend SrcAlpha One
             ZWrite Off
-            ZTest LEqual
+            ZTest [_ZTest]
             Cull Off
 
             HLSLPROGRAM
