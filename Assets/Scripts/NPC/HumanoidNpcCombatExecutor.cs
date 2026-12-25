@@ -5,6 +5,7 @@ using EtherealStar.Character;
 using EtherealStar.Combat;
 using EtherealStar.Diagnostics;
 using EtherealStar.Locomotion;
+using EtherealStar.Vfx;
 using UnityEngine;
 
 namespace EtherealStar.Npc
@@ -33,6 +34,8 @@ namespace EtherealStar.Npc
         [SerializeField] private HumanoidNpcMotor motor;
         [SerializeField] private HumanoidNpcAnimationDriver animationDriver;
         [SerializeField] private HumanoidWeaponMount weaponMount;
+        [SerializeField] private SwordSlashVfx swordSlashVfx;
+        [SerializeField] private HitConfirmedSlashVfx hitSlashVfx;
 
         private readonly Dictionary<string, float> cooldownRemainingByAttack = new(12);
         private readonly List<NpcHitWindow> runtimeWindows = new(4);
@@ -53,6 +56,7 @@ namespace EtherealStar.Npc
         private Vector3 prevLeftBaseWS;
         private Vector3 prevLeftTipWS;
         private Vector3 lockedAttackDir = Vector3.forward;
+        private bool slashVfxFiredThisAttack;
 
         // Poise & hit-reaction state
         private float currentPoise = 1f;
@@ -65,8 +69,10 @@ namespace EtherealStar.Npc
         private CharacterHitboxes targetHitboxes;
         private CharacterLocomotionController targetLocomotion;
         private ICombatDeflectableReceiver targetDeflectReceiver;
+        private ICombatTarget targetCombatEntity;
 
         public event Action<NpcAttackDefinition, Vector3, string> OnAttackResolved;
+        public event Action<CombatHitResult> OnHitConfirmed;
 
         public NpcCombatPhase Phase => phase;
         public NpcAttackDefinition ActiveAttack => activeAttack;
@@ -101,12 +107,16 @@ namespace EtherealStar.Npc
             HumanoidNpcCombatConfig combatConfig,
             HumanoidNpcMotor npcMotor,
             HumanoidNpcAnimationDriver animDriver,
-            HumanoidWeaponMount mount)
+            HumanoidWeaponMount mount,
+            SwordSlashVfx slashVfx = null,
+            HitConfirmedSlashVfx confirmedHitSlashVfx = null)
         {
             if (combatConfig != null) config = combatConfig;
             if (npcMotor != null) motor = npcMotor;
             if (animDriver != null) animationDriver = animDriver;
             if (mount != null) weaponMount = mount;
+            if (slashVfx != null) swordSlashVfx = slashVfx;
+            if (confirmedHitSlashVfx != null) hitSlashVfx = confirmedHitSlashVfx;
             ResetPoise();
         }
 
@@ -115,6 +125,8 @@ namespace EtherealStar.Npc
             if (motor == null) motor = GetComponent<HumanoidNpcMotor>();
             if (animationDriver == null) animationDriver = GetComponent<HumanoidNpcAnimationDriver>();
             if (weaponMount == null) weaponMount = GetComponent<HumanoidWeaponMount>();
+            if (swordSlashVfx == null) swordSlashVfx = GetComponent<SwordSlashVfx>();
+            if (hitSlashVfx == null) hitSlashVfx = GetComponent<HitConfirmedSlashVfx>();
             ResetPoise();
         }
 
@@ -142,6 +154,7 @@ namespace EtherealStar.Npc
             currentHitWindowIndex = -1;
             hasPrevRightBlade = false;
             hasPrevLeftBlade = false;
+            slashVfxFiredThisAttack = false;
 
             BuildRuntimeHitWindows(attack);
 
@@ -503,10 +516,76 @@ namespace EtherealStar.Npc
             motor?.StepActionDisplacement(worldDelta, desiredFaceDir, turnRate, target, dt);
             animationDriver?.SetCombatActionPresentation(phase, activeAttack, norm, actionElapsedSec);
 
+            // Locked Main Swing Slash (Steps 1-7 baseline): triggers on every swing at slashStartNorm01
+            if (!slashVfxFiredThisAttack && activeAttack.enableSwordSlashVfx && norm >= activeAttack.slashStartNorm01)
+            {
+                slashVfxFiredThisAttack = true;
+                FireMainSwingSlashVfx(activeAttack);
+            }
+
+            // Live blade hit window: isolated Hit Slash (HitConfirmedSlashVfx) fires ONLY on confirmed valid hits
             if (currentHitWindowIndex >= 0 && !windowResolvedFlags[currentHitWindowIndex] && target != null)
             {
                 EvaluateActiveWindowHit(currentHitWindowIndex, runtimeWindows[currentHitWindowIndex], target);
             }
+        }
+
+        private void FireMainSwingSlashVfx(NpcAttackDefinition attack)
+        {
+            if (attack == null) return;
+            if (swordSlashVfx == null) swordSlashVfx = GetComponent<SwordSlashVfx>();
+            if (swordSlashVfx == null) return;
+
+            SwordSlashStyleKind fallbackStyle = attack.deflectability switch
+            {
+                IncomingAttackDeflectability.PerilousUndeflectable => SwordSlashStyleKind.PerilousCrimson,
+                IncomingAttackDeflectability.HeavyDeflectable => SwordSlashStyleKind.HeavyGold,
+                _ => SwordSlashStyleKind.EnemySteel
+            };
+
+            SwordSlashSettings settings = swordSlashVfx.ResolveSettings(attack.slashVfxPreset, fallbackStyle);
+            var req = new SwordSlashRequest
+            {
+                AnchorTransform = transform,
+                WorldOriginFallback = transform.position,
+                WorldRotationFallback = transform.rotation,
+                LocalOriginOffset = attack.slashLocalOriginOffset,
+                LocalPlaneEuler = attack.slashLocalPlaneEuler,
+                Radius = attack.slashRadius,
+                DurationSec = attack.slashDurationSec,
+                Clockwise = attack.slashSweepClockwise,
+                Settings = settings
+            };
+            swordSlashVfx.PlaySlash(in req);
+        }
+
+        private void PresentNpcHitConfirmedSlash(NpcAttackDefinition attack, in CombatHitResult hitResult)
+        {
+            if (attack == null || !attack.enableSwordSlashVfx) return;
+            if (hitSlashVfx == null) hitSlashVfx = GetComponent<HitConfirmedSlashVfx>();
+            if (hitSlashVfx == null) return;
+
+            var ctx = new SwordSlashHitContext
+            {
+                SwingId = hitResult.SwingId,
+                AttackerId = hitResult.AttackerId,
+                TargetId = hitResult.TargetId,
+                HitPoint = hitResult.HitPoint,
+                TargetAimPoint = hitResult.TargetAimPoint,
+                HitNormal = hitResult.HitNormal,
+                AttackDirection = hitResult.AttackDirection,
+                IsCrit = hitResult.IsCrit,
+                DamageDealt = hitResult.DamageDealt,
+                ShieldDamageDealt = hitResult.ShieldDamageDealt,
+                Accepted = hitResult.Accepted,
+                WasBlocked = hitResult.WasBlocked,
+                TargetRadius = hitResult.TargetRadius,
+                SortingLayerId = hitResult.SortingLayerId,
+                SortingOrder = hitResult.SortingOrder,
+                ViewCamera = null,
+                PresetOverride = null
+            };
+            hitSlashVfx.PlayAtHit(in ctx);
         }
 
         private void EvaluateActiveWindowHit(int winIdx, NpcHitWindow window, Transform target)
@@ -666,6 +745,11 @@ namespace EtherealStar.Npc
                 if (parryRes.Outcome == ParryOutcome.LateImperfectGuard)
                 {
                     lastOutcome = "LATE_GUARD";
+                    CombatHitResult blockedRes = BuildNpcTargetHitResult(resolvedAttackId, contactPoint, snapAimPoint: ResolveCachedTargetAimPoint(contactPoint), snapRadius: ResolveCachedTargetRadius(), isCrit: false, accepted: false, wasBlocked: true, damageDealt: 0f, shieldDamageDealt: 0f, wasKillingBlow: false, CombatHitOutcome.Blocked);
+                    if (hitSlashVfx != null && hitSlashVfx.SpawnOnBlockedHit)
+                    {
+                        PresentNpcHitConfirmedSlash(resolvedAttack, in blockedRes);
+                    }
                     OnAttackResolved?.Invoke(resolvedAttack, parryRes.BladeContactWorldPos, lastOutcome);
                     DevLog.Action("NpcCombat", "BladeContact",
                         $"npc={name} id={resolvedAttackId} attack={resolvedAttack.attackId} hitIdx={winIdx} hand={window.hitHand} result={lastOutcome}");
@@ -676,6 +760,7 @@ namespace EtherealStar.Npc
                 {
                     lastOutcome = "PERILOUS_HIT";
                     CameraImpulseFeedback.Active?.AddVerticalImpact(window.cameraHitShake * 1.25f);
+                    DispatchConfirmedNpcHit(resolvedAttackId, resolvedAttack, contactPoint, rawDamage: 35f, isCrit: true);
                     OnAttackResolved?.Invoke(resolvedAttack, contactPoint, lastOutcome);
                     DevLog.Action("NpcCombat", "BladeContact",
                         $"npc={name} id={resolvedAttackId} attack={resolvedAttack.attackId} hitIdx={winIdx} hand={window.hitHand} result={lastOutcome}");
@@ -686,17 +771,125 @@ namespace EtherealStar.Npc
             if (playerState != null && playerState.Blocking)
             {
                 lastOutcome = "BLOCKED";
+                CombatHitResult blockedRes = BuildNpcTargetHitResult(resolvedAttackId, contactPoint, snapAimPoint: ResolveCachedTargetAimPoint(contactPoint), snapRadius: ResolveCachedTargetRadius(), isCrit: false, accepted: false, wasBlocked: true, damageDealt: 0f, shieldDamageDealt: 0f, wasKillingBlow: false, CombatHitOutcome.Blocked);
+                if (hitSlashVfx != null && hitSlashVfx.SpawnOnBlockedHit)
+                {
+                    PresentNpcHitConfirmedSlash(resolvedAttack, in blockedRes);
+                }
                 CameraImpulseFeedback.Active?.AddVerticalImpact(window.cameraHitShake * 0.55f);
             }
             else
             {
                 lastOutcome = "HIT";
                 CameraImpulseFeedback.Active?.AddVerticalImpact(window.cameraHitShake);
+                bool isCrit = resolvedAttack != null && resolvedAttack.deflectability == IncomingAttackDeflectability.HeavyDeflectable;
+                DispatchConfirmedNpcHit(resolvedAttackId, resolvedAttack, contactPoint, rawDamage: isCrit ? 35f : 22f, isCrit: isCrit);
             }
 
             OnAttackResolved?.Invoke(resolvedAttack, contactPoint, lastOutcome);
             DevLog.Action("NpcCombat", "BladeContact",
                 $"npc={name} id={resolvedAttackId} attack={resolvedAttack?.attackId} hitIdx={winIdx} hand={window.hitHand} result={lastOutcome}");
+        }
+
+        private void DispatchConfirmedNpcHit(int swingId, NpcAttackDefinition attack, Vector3 contactPoint, float rawDamage, bool isCrit)
+        {
+            if (cachedTarget == null) return;
+
+            // Snapshot target aim point & radius BEFORE damage/death so killing blows survive target disable/destroy
+            Vector3 snapAimPoint = ResolveCachedTargetAimPoint(contactPoint);
+            float snapRadius = ResolveCachedTargetRadius();
+
+            float dmgDealt = rawDamage;
+            float shieldDmg = 0f;
+            bool wasBlocked = false;
+            bool wasKill = false;
+            bool accepted = true;
+
+            if (targetCombatEntity != null)
+            {
+                if (!targetCombatEntity.IsAlive || targetCombatEntity.IsInvulnerable || targetCombatEntity.IsDodging)
+                    return;
+                if (targetCombatEntity.Faction == CombatFaction.Enemy)
+                    return;
+                accepted = targetCombatEntity.TryApplyDamage(rawDamage, isCrit, out dmgDealt, out shieldDmg, out wasBlocked, out wasKill);
+            }
+
+            CombatHitResult hitResult = BuildNpcTargetHitResult(
+                swingId,
+                contactPoint,
+                snapAimPoint,
+                snapRadius,
+                isCrit,
+                accepted: accepted && !wasBlocked,
+                wasBlocked: wasBlocked,
+                damageDealt: dmgDealt,
+                shieldDamageDealt: shieldDmg,
+                wasKillingBlow: wasKill,
+                outcome: wasBlocked ? CombatHitOutcome.Blocked : (accepted ? CombatHitOutcome.Hit : CombatHitOutcome.Invulnerable));
+
+            if (!hitResult.Accepted)
+            {
+                if (hitResult.WasBlocked && hitSlashVfx != null && hitSlashVfx.SpawnOnBlockedHit)
+                {
+                    PresentNpcHitConfirmedSlash(attack, in hitResult);
+                }
+                return;
+            }
+
+            OnHitConfirmed?.Invoke(hitResult);
+            PresentNpcHitConfirmedSlash(attack, in hitResult);
+        }
+
+        private Vector3 ResolveCachedTargetAimPoint(Vector3 fallback)
+        {
+            if (targetCombatEntity != null) return targetCombatEntity.AimPointWorld;
+            return cachedTarget != null ? cachedTarget.position + Vector3.up * 1.15f : fallback;
+        }
+
+        private float ResolveCachedTargetRadius()
+        {
+            return targetCombatEntity != null ? targetCombatEntity.TargetRadius : 0.52f;
+        }
+
+        private CombatHitResult BuildNpcTargetHitResult(
+            int swingId,
+            Vector3 contactPoint,
+            Vector3 snapAimPoint,
+            float snapRadius,
+            bool isCrit,
+            bool accepted,
+            bool wasBlocked,
+            float damageDealt,
+            float shieldDamageDealt,
+            bool wasKillingBlow,
+            CombatHitOutcome outcome)
+        {
+            Vector3 atkDir = cachedTarget != null ? (snapAimPoint - transform.position) : lockedAttackDir;
+            atkDir.y = 0f;
+            atkDir = atkDir.sqrMagnitude > 1e-4f ? atkDir.normalized : lockedAttackDir;
+
+            return new CombatHitResult
+            {
+                SwingId = swingId,
+                AttackerId = gameObject.GetInstanceID(),
+                TargetId = cachedTarget != null ? cachedTarget.gameObject.GetInstanceID() : 0,
+                AttackerRoot = transform,
+                TargetRoot = cachedTarget,
+                Outcome = outcome,
+                Accepted = accepted,
+                HitPoint = contactPoint,
+                TargetAimPoint = snapAimPoint,
+                HitNormal = -atkDir,
+                AttackDirection = atkDir,
+                IsCrit = isCrit,
+                DamageDealt = damageDealt,
+                ShieldDamageDealt = shieldDamageDealt,
+                WasBlocked = wasBlocked,
+                WasKillingBlow = wasKillingBlow,
+                TargetRadius = snapRadius,
+                SortingLayerId = 0,
+                SortingOrder = 0
+            };
         }
 
         private void ResolveTargetComponents(Transform target)
@@ -706,6 +899,7 @@ namespace EtherealStar.Npc
             targetHitboxes = target != null ? target.GetComponent<CharacterHitboxes>() : null;
             targetLocomotion = target != null ? target.GetComponent<CharacterLocomotionController>() : null;
             targetDeflectReceiver = target != null ? target.GetComponentInParent<ICombatDeflectableReceiver>() : null;
+            targetCombatEntity = target != null ? target.GetComponentInParent<ICombatTarget>() : null;
         }
 
         private void ExitActionToNone()

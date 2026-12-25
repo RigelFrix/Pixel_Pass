@@ -1,0 +1,42 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 0aca21ed1cddc5e48a334a3c05ca077f, type: 3}
+  m_Name: SwordSlash_PerilousCrimson
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Vfx.SwordSlashVfxPreset
+  texMain: {fileID: 2800000, guid: f4045e393fd023442b4b04899d23a344, type: 3}
+  texEdge: {fileID: 2800000, guid: 8edc34801e93dea4093ca3f1e8307137, type: 3}
+  texNoise: {fileID: 2800000, guid: fda18eec0bcfc9842985fa7ae5ebfa8b, type: 3}
+  color: {r: 1, g: 0.24, b: 0.18, a: 1}
+  hdrIntensity: 3
+  windColor: {r: 0.85, g: 0.82, b: 0.78, a: 1}
+  windAlpha: 0.35
+  totalLifetimeSec: 0.4
+  anchorFollowFraction: 0.45
+  sparkCount: 24
+  sparkIntensity: 2
+  sparkSpeedMin: 1.5
+  sparkSpeedMax: 3
+  sparkLengthMin: 0.08
+  sparkLengthMax: 0.18
+  sparkWidthMin: 0.012
+  sparkWidthMax: 0.02
+  sparkLifeMinSec: 0.12
+  sparkLifeMaxSec: 0.25
+  impactEnabled: 1
+  impactColor: {r: 1, g: 1, b: 1, a: 1}
+  impactHDRIntensity: 1.8
+  impactLength: 2.46
+  impactThickness: 0.035
+  impactAnchorOffset: {x: -0.32, y: 0.995}
+  impactStartAge: 0.1
+  impactPeakAge: 0.34
+  impactEndAge: 0.51

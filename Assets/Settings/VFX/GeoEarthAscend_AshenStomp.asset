@@ -1,0 +1,42 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 58b17863bb3b653418c1c0fff6b836b3, type: 3}
+  m_Name: GeoEarthAscend_AshenStomp
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Vfx.GeoEarthAscendPreset
+  stoneLitColor: {r: 0.86, g: 0.81, b: 0.76, a: 1}
+  stoneShadowTint: {r: 0.5, g: 0.54, b: 0.68, a: 1}
+  bevelEdgeColor: {r: 1, g: 0.96, b: 0.89, a: 1}
+  bevelEdgeStrength: 0.76
+  baseDustColor: {r: 0.56, g: 0.4, b: 0.33, a: 1}
+  emberGlowColor: {r: 2.85, g: 0.9, b: 0.2, a: 1}
+  ascendFlashColor: {r: 2.15, g: 1.68, b: 1.02, a: 1}
+  telegraphRingColor: {r: 2.8, g: 0.56, b: 0.14, a: 1}
+  dustHiColor: {r: 0.9, g: 0.75, b: 0.63, a: 1}
+  dustLoColor: {r: 0.56, g: 0.41, b: 0.34, a: 1}
+  dustOpacity: 0.42
+  waveRowCount: 6
+  slabsPerWaveRow: 6
+  waveWidthStart: 1.15
+  waveWidthEnd: 2.35
+  waveAscendHeightMin: 0.46
+  waveAscendHeightMax: 1.02
+  waveSlabScale: 1
+  waveOvershoot: 1.2
+  waveSubsideFloor: 0.42
+  footRingSlabCount: 8
+  craterCollarSlabCount: 14
+  innerSpireCount: 9
+  telegraphPebbleCount: 16
+  eruptionPebbleBurstCount: 28
+  emberFlashDuration: 0.22
+  crackLingerSec: 0.55
+  crackFadeSec: 0.52

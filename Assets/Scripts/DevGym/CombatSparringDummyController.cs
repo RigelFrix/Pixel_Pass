@@ -42,6 +42,9 @@ namespace EtherealStar.DevGym
         [Tooltip("Press near the sparring dummy in Play Mode to toggle active Soulslike sparring AI vs passive dummy mode.")]
         [SerializeField] private Key toggleAiKey = Key.F10;
 
+        [Tooltip("Press near the sparring dummy in Play Mode to immediately trigger the stylized Anime Inward Slash for testing.")]
+        [SerializeField] private Key testAnimeSlashKey = Key.V;
+
         [Min(2f)]
         [SerializeField] private float shortcutRange = 16.0f;
 
@@ -105,7 +108,7 @@ namespace EtherealStar.DevGym
             {
                 case SparringWeaponLoadout.RunedCleaver:
                     if (runedCleaverPrefab != null) weaponMount.Equip(WeaponHandSlot.RightHand, runedCleaverPrefab);
-                    npcBrain?.SetWeaponHandlingProfile(NpcWeaponHandlingStyle.TwoHanded, allowMixed1HAnd2H: true);
+                    npcBrain?.SetWeaponHandlingProfile(NpcWeaponHandlingStyle.OneHanded, allowMixed1HAnd2H: true);
                     break;
                 case SparringWeaponLoadout.Longsword:
                     if (longswordPrefab != null) weaponMount.Equip(WeaponHandSlot.RightHand, longswordPrefab);
@@ -143,6 +146,24 @@ namespace EtherealStar.DevGym
             DevLog.Action("SparringDummy", "CombatAiToggled", $"enabled={npcBrain.CombatAiEnabled}");
         }
 
+        public bool TryTriggerNamedAttack(string attackId)
+        {
+            EnsureInitialized();
+            if (npcBrain == null || npcBrain.Config == null || npcBrain.CombatExecutor == null) return false;
+            NpcAttackDefinition atk = npcBrain.Config.attacks.Find(a => a != null && a.attackId == attackId);
+            if (atk == null) return false;
+
+            ResolvePlayerIfNeeded();
+            if (npcBrain.CombatExecutor.TryStartAttack(atk, playerTarget))
+            {
+                npcBrain.AnimationDriver?.SetWeaponHandlingStyle(atk.handlingStyle);
+                npcBrain.AnimationDriver?.SetCombatStance(true);
+                DevLog.Action("SparringDummy", "ForcedAttack", $"attack={attackId}");
+                return true;
+            }
+            return false;
+        }
+
         private void HandleDevGymShortcuts()
         {
             Keyboard kb = Keyboard.current;
@@ -150,7 +171,8 @@ namespace EtherealStar.DevGym
 
             bool cyclePressed = cycleWeaponKey != Key.None && kb[cycleWeaponKey].wasPressedThisFrame;
             bool togglePressed = toggleAiKey != Key.None && kb[toggleAiKey].wasPressedThisFrame;
-            if (!cyclePressed && !togglePressed) return;
+            bool animeSlashPressed = testAnimeSlashKey != Key.None && kb[testAnimeSlashKey].wasPressedThisFrame;
+            if (!cyclePressed && !togglePressed && !animeSlashPressed) return;
 
             ResolvePlayerIfNeeded();
             if (playerTarget != null)
@@ -162,6 +184,7 @@ namespace EtherealStar.DevGym
 
             if (cyclePressed) CycleWeaponLoadout();
             if (togglePressed) ToggleSparringAi();
+            if (animeSlashPressed) TryTriggerNamedAttack("AnimeInwardSlash");
         }
 
         private void ResolvePlayerIfNeeded()

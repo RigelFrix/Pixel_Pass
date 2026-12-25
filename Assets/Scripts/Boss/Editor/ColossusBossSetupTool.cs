@@ -85,6 +85,8 @@ namespace EtherealStar.Boss.Editor
         public const string BossRingMaterialPath = BossMaterialsDir + "/Boss_TargetRing.mat";
         public const string BossRingMeshPath = BossMeshesDir + "/BossTargetRing.asset";
         public const string BossPrefabPath = BossPrefabsDir + "/ColossusBoss.prefab";
+        public const string VfxSettingsDir = "Assets/Settings/VFX";
+        public const string EarthAscendPresetPath = VfxSettingsDir + "/GeoEarthAscend_AshenStomp.asset";
 
         private const string MovementGymPath = "Assets/Scenes/MovementGym.unity";
 
@@ -92,7 +94,7 @@ namespace EtherealStar.Boss.Editor
         public static readonly Vector3 MovementGymBossPosition = new(-28f, 0f, 0f);
         public static readonly Vector3 MovementGymSpawnPosition = new(5f, 0f, 0f);
 
-        private const string SessionVerifiedKey = "ColossusBossSetupTool.VerifiedV1";
+        private const string SessionVerifiedKey = "ColossusBossSetupTool.VerifiedV2";
 
         private static bool pendingBootstrap;
         private static bool isEnsuringGymScene;
@@ -100,7 +102,9 @@ namespace EtherealStar.Boss.Editor
         static ColossusBossSetupTool()
         {
             EditorSceneManager.sceneOpened += OnSceneOpened;
-            if (!SessionState.GetBool(SessionVerifiedKey, false) || !File.Exists(BossPrefabPath))
+            if (!SessionState.GetBool(SessionVerifiedKey, false) ||
+                !File.Exists(BossPrefabPath) ||
+                !File.Exists(EarthAscendPresetPath))
             {
                 ScheduleAutoBootstrap();
             }
@@ -144,8 +148,10 @@ namespace EtherealStar.Boss.Editor
             pendingBootstrap = false;
             EditorApplication.update -= PollAutoBootstrap;
 
-            // Fast-path when already verified in this Editor session and prefab exists on disk
-            if (SessionState.GetBool(SessionVerifiedKey, false) && File.Exists(BossPrefabPath))
+            // Fast-path when already verified in this Editor session and prefab + earth-ascend preset exist on disk
+            if (SessionState.GetBool(SessionVerifiedKey, false) &&
+                File.Exists(BossPrefabPath) &&
+                File.Exists(EarthAscendPresetPath))
             {
                 Scene activeFast = SceneManager.GetActiveScene();
                 if (activeFast.IsValid() &&
@@ -164,12 +170,14 @@ namespace EtherealStar.Boss.Editor
                 fbxImp.SaveAndReimport();
             }
 
+            EnsureBossConfig();
+
             GameObject existingPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(BossPrefabPath);
             if (existingPrefab == null || existingPrefab.GetComponent<StylizedSkinnedSmear>() == null)
             {
                 BuildBossAssetsAndPrefab();
-                AssetDatabase.SaveAssets();
             }
+            AssetDatabase.SaveAssets();
 
             EnsureBossInMovementGymScene();
             SessionState.SetBool(SessionVerifiedKey, true);
@@ -405,6 +413,19 @@ namespace EtherealStar.Boss.Editor
             return inst;
         }
 
+        public static GeoEarthAscendPreset EnsureEarthAscendPreset()
+        {
+            EnsureFolder(VfxSettingsDir);
+            GeoEarthAscendPreset preset = AssetDatabase.LoadAssetAtPath<GeoEarthAscendPreset>(EarthAscendPresetPath);
+            if (preset == null)
+            {
+                preset = ScriptableObject.CreateInstance<GeoEarthAscendPreset>();
+                AssetDatabase.CreateAsset(preset, EarthAscendPresetPath);
+                EditorUtility.SetDirty(preset);
+            }
+            return preset;
+        }
+
         private static ColossusBossConfig EnsureBossConfig()
         {
             ColossusBossConfig cfg = AssetDatabase.LoadAssetAtPath<ColossusBossConfig>(BossConfigPath);
@@ -415,6 +436,14 @@ namespace EtherealStar.Boss.Editor
                 cfg.fissureGlow = EnsureTargetRingMaterial();
                 AssetDatabase.CreateAsset(cfg, BossConfigPath);
             }
+
+            GeoEarthAscendPreset preset = EnsureEarthAscendPreset();
+            if (cfg.earthAscendPreset == null && preset != null)
+            {
+                cfg.earthAscendPreset = preset;
+                cfg.enableGeoEarthAscendVfx = true;
+            }
+
             EditorUtility.SetDirty(cfg);
             return cfg;
         }

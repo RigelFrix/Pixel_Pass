@@ -200,17 +200,17 @@ namespace EtherealStar.Combat.Tests
             try
             {
                 Assert.IsTrue(equip.EquipWeapon(weaponDef, dropPreviousToWorld: false));
-                NpcAttackDefinition slash = npcCfg.attacks.Find(a => a.attackId == "HeavyWideSlash");
+                NpcAttackDefinition slash = npcCfg.attacks.Find(a => a.attackId == "AnimeInwardSlash");
                 Assert.IsNotNull(slash);
                 Assert.AreEqual(IncomingAttackDeflectability.Deflectable, slash.deflectability);
 
                 Assert.IsTrue(exec.TryStartAttack(slash, playerGo.transform));
 
-                // Advance until just before active strike window (startNorm01 = 0.37 -> ~0.48s)
+                // Advance until just before active strike window (startNorm01 = 0.43 -> ~0.56s)
                 bool parryTriggered = false;
                 for (int i = 0; i < 90; i++)
                 {
-                    if (!parryTriggered && exec.NormalizedActionProgress01 >= 0.32f)
+                    if (!parryTriggered && exec.NormalizedActionProgress01 >= 0.37f)
                     {
                         Assert.IsTrue(parry.TryTriggerParry(), "Armed player must enter PerfectWindow on timed parry input.");
                         Assert.AreEqual(ParryPhase.PerfectWindow, parry.Phase);
@@ -260,15 +260,15 @@ namespace EtherealStar.Combat.Tests
             try
             {
                 Assert.IsTrue(equip.EquipWeapon(weaponDef, dropPreviousToWorld: false));
-                NpcAttackDefinition slash = npcCfg.attacks.Find(a => a.attackId == "HeavyWideSlash");
+                NpcAttackDefinition slash = npcCfg.attacks.Find(a => a.attackId == "AnimeInwardSlash");
                 Assert.IsNotNull(slash);
 
-                // 1. EARLY PARRY: press at t=0.22s so by contact (~0.48s) perfect window (0.22s) has expired into LateGuardWindow!
+                // 1. EARLY PARRY: press at t~0.26s so by contact (~0.56s) perfect window (0.22s) has expired into LateGuardWindow!
                 Assert.IsTrue(exec.TryStartAttack(slash, playerGo.transform));
                 bool pressedEarly = false;
                 for (int i = 0; i < 90; i++)
                 {
-                    if (!pressedEarly && exec.NormalizedActionProgress01 >= 0.16f)
+                    if (!pressedEarly && exec.NormalizedActionProgress01 >= 0.20f)
                     {
                         Assert.IsTrue(parry.TryTriggerParry());
                         pressedEarly = true;
@@ -321,8 +321,20 @@ namespace EtherealStar.Combat.Tests
             try
             {
                 Assert.IsTrue(equip.EquipWeapon(weaponDef, dropPreviousToWorld: false));
-                NpcAttackDefinition perilousSpin = npcCfg.attacks.Find(a => a.attackId == "Special_WhirlwindCleave");
-                Assert.IsNotNull(perilousSpin);
+                var perilousSpin = new NpcAttackDefinition
+                {
+                    attackId = "TestPerilousCleave",
+                    handlingStyle = NpcWeaponHandlingStyle.TwoHanded,
+                    isSpecialAbility = true,
+                    anticipationSec = 0.65f,
+                    activeSec = 0.35f,
+                    recoverySec = 0.60f,
+                    deflectability = IncomingAttackDeflectability.PerilousUndeflectable,
+                    hitWindows = new System.Collections.Generic.List<NpcHitWindow>
+                    {
+                        new() { startNorm01 = 0.38f, endNorm01 = 0.54f, dodgeLeadNorm01 = 0.16f, requiresDodgeDisplacement = true }
+                    }
+                };
                 Assert.AreEqual(IncomingAttackDeflectability.PerilousUndeflectable, perilousSpin.deflectability);
 
                 Assert.IsTrue(exec.TryStartAttack(perilousSpin, playerGo.transform));

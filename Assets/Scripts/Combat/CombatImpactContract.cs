@@ -3,7 +3,35 @@ using UnityEngine;
 namespace EtherealStar.Combat
 {
     /// <summary>
-    /// Reusable collision payload dispatched from any player attack to a struck target
+    /// Team/faction alignment used by <see cref="CombatHitResolver"/> to enforce friendly-fire rules.
+    /// </summary>
+    public enum CombatFaction
+    {
+        Neutral = 0,
+        Player = 1,
+        Enemy = 2
+    }
+
+    /// <summary>
+    /// Deterministic resolution outcome produced by <see cref="CombatHitResolver"/> before any hit VFX presents.
+    /// </summary>
+    public enum CombatHitOutcome
+    {
+        None = 0,
+        Hit = 1,
+        Miss = 2,
+        Dodged = 3,
+        Blocked = 4,
+        Deflected = 5,
+        Invulnerable = 6,
+        FriendlyRejected = 7,
+        DeadRejected = 8,
+        DuplicateRejected = 9,
+        NonDamageableRejected = 10
+    }
+
+    /// <summary>
+    /// Reusable collision payload dispatched from any attack to a struck target
     /// implementing <see cref="ICombatImpactReceiver"/>.
     /// </summary>
     public struct CombatImpactHit
@@ -16,6 +44,11 @@ namespace EtherealStar.Combat
         public float HitstopSec;
         public Transform AttackerRoot;
         public bool ForceHeavyStaggerOverride;
+        public int SwingId;
+        public float Damage;
+        public bool IsCrit;
+        public CombatFaction AttackerFaction;
+        public bool AllowFriendlyFire;
     }
 
     /// <summary>
@@ -61,6 +94,65 @@ namespace EtherealStar.Combat
         public float RecoilWeight01;
         public float Resistance01;
         public Vector3 TargetVelocityAfterHit;
+        public float DamageDealt;
+        public float ShieldDamageDealt;
+        public bool WasBlocked;
+        public bool WasKillingBlow;
+        public CombatHitOutcome Outcome;
+    }
+
+    /// <summary>
+    /// Canonical hit-confirmed combat result emitted strictly after target validation and damage
+    /// application succeed. All values are snapshotted at hit moment so downstream VFX never need
+    /// to read target or attacker transforms after spawning (including on killing blows).
+    /// </summary>
+    public struct CombatHitResult
+    {
+        public int SwingId;
+        public int AttackerId;
+        public int TargetId;
+        public Transform AttackerRoot;
+        public Transform TargetRoot;
+        public CombatHitOutcome Outcome;
+        public bool Accepted;
+        public Vector3 HitPoint;
+        public Vector3 TargetAimPoint;
+        public Vector3 HitNormal;
+        public Vector3 AttackDirection;
+        public bool IsCrit;
+        public float DamageDealt;
+        public float ShieldDamageDealt;
+        public bool WasBlocked;
+        public bool WasKillingBlow;
+        public float TargetRadius;
+        public int SortingLayerId;
+        public int SortingOrder;
+        public CombatImpactReactionReport ReactionReport;
+    }
+
+    /// <summary>
+    /// Optional target metadata &amp; health contract implemented by <see cref="CombatTargetEntity"/>
+    /// (or any future enemy/ally health system) so <see cref="CombatHitResolver"/> can validate
+    /// alive state, faction/friendly-fire, invulnerability, dodge state, damage, and killing blows.
+    /// </summary>
+    public interface ICombatTarget
+    {
+        int TargetId { get; }
+        Transform TargetRoot { get; }
+        CombatFaction Faction { get; }
+        bool IsAlive { get; }
+        bool IsInvulnerable { get; }
+        bool IsDodging { get; }
+        bool IsBlocking { get; }
+        Vector3 AimPointWorld { get; }
+        float TargetRadius { get; }
+        bool TryApplyDamage(
+            float rawDamage,
+            bool isCrit,
+            out float damageDealt,
+            out float shieldDamageDealt,
+            out bool wasBlocked,
+            out bool wasKillingBlow);
     }
 
     /// <summary>

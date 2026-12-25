@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using EtherealStar.CameraRig;
 using EtherealStar.Combat;
 using EtherealStar.Locomotion;
+using EtherealStar.Vfx;
 using UnityEngine;
 
 namespace EtherealStar.Npc
@@ -40,7 +41,7 @@ namespace EtherealStar.Npc
 
         [Header("Weapon Handling & Behavior Controls")]
         [Tooltip("Primary weapon stance held during combat locomotion (1H, 2H, Dual-Wield, or Unarmed).")]
-        [SerializeField] private NpcWeaponHandlingStyle primaryHandlingStyle = NpcWeaponHandlingStyle.TwoHanded;
+        [SerializeField] private NpcWeaponHandlingStyle primaryHandlingStyle = NpcWeaponHandlingStyle.OneHanded;
 
         [Tooltip("Allows bastard swords / cleavers to mix weighty Two-Handed slams/whirlwinds with agile One-Handed slashes.")]
         [SerializeField] private bool allowMixedOneAndTwoHanded = true;
@@ -91,8 +92,10 @@ namespace EtherealStar.Npc
             if (focusPoint != null) lockOnFocusPoint = focusPoint;
 
             HumanoidWeaponMount mount = GetComponent<HumanoidWeaponMount>();
+            SwordSlashVfx slashVfx = GetComponent<SwordSlashVfx>();
+            HitConfirmedSlashVfx hitSlashVfx = GetComponent<HitConfirmedSlashVfx>();
             motor?.Configure(config);
-            combatExecutor?.Configure(config, motor, animationDriver, mount);
+            combatExecutor?.Configure(config, motor, animationDriver, mount, slashVfx, hitSlashVfx);
             animationDriver?.Configure(null, motor, config, mount);
             animationDriver?.SetWeaponHandlingStyle(primaryHandlingStyle);
         }
@@ -144,11 +147,13 @@ namespace EtherealStar.Npc
             if (lockOnFocusPoint == null) lockOnFocusPoint = transform.Find("LockOnFocus");
 
             HumanoidWeaponMount mount = GetComponent<HumanoidWeaponMount>();
+            SwordSlashVfx slashVfx = GetComponent<SwordSlashVfx>();
+            HitConfirmedSlashVfx hitSlashVfx = GetComponent<HitConfirmedSlashVfx>();
             motor.Configure(config);
             motor.EnsureInitialized();
             animationDriver.Configure(null, motor, config, mount);
             animationDriver.SetWeaponHandlingStyle(primaryHandlingStyle);
-            combatExecutor.Configure(config, motor, animationDriver, mount);
+            combatExecutor.Configure(config, motor, animationDriver, mount, slashVfx, hitSlashVfx);
 
             rngState ^= (uint)(GetInstanceID() * 2654435761u);
             if (rngState == 0u) rngState = 0x51A7F31Bu;
@@ -369,8 +374,8 @@ namespace EtherealStar.Npc
 
             if (primaryHandlingStyle == NpcWeaponHandlingStyle.DualWield)
             {
-                // Dual-wielding stays focused on DualWield & agile 1H lunges (never attempts 2H single-sword grip!)
-                return atk.handlingStyle == NpcWeaponHandlingStyle.OneHanded && atk.archetype == NpcAttackArchetype.LungingThrust;
+                // Dual-wielding stays focused on DualWield & agile 1H attacks (never attempts 2H single-sword grip!)
+                return atk.handlingStyle == NpcWeaponHandlingStyle.OneHanded;
             }
 
             if (allowMixedOneAndTwoHanded &&

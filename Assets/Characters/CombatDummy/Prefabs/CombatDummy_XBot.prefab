@@ -294,6 +294,8 @@ GameObject:
   - component: {fileID: 2500979206752022627}
   - component: {fileID: 1612758199210321766}
   - component: {fileID: 8979554673489773653}
+  - component: {fileID: 7524131852912693374}
+  - component: {fileID: 502946807714848864}
   - component: {fileID: 4696222993879754298}
   - component: {fileID: 8826286310864968596}
   - component: {fileID: 5426231746441961275}
@@ -395,6 +397,57 @@ MonoBehaviour:
   minLocomotionSpeedMul: 0.78
   maxLocomotionSpeedMul: 1.26
   combatGuardBlendSpeed: 8
+--- !u!114 &7524131852912693374
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7900420171339845919}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: aeb8c5b35c3cfc64c98e29373185eb7d, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Vfx.SwordSlashVfx
+  defaultPreset: {fileID: 11400000, guid: 34f05799e3d47f04a9356e727fea348c, type: 2}
+  mainMaterialTemplate: {fileID: 2100000, guid: dbf3e8b8a9c36df4a9777650a7884037, type: 2}
+  edgeMaterialTemplate: {fileID: 2100000, guid: e3ee2028598ac5947859deb850d792e5, type: 2}
+  windMaterialTemplate: {fileID: 2100000, guid: 850494bf68a758748a7f5c1246ae7043, type: 2}
+  sparkMaterialTemplate: {fileID: 2100000, guid: 2c62c299bf3649340b88724f2ca8f12e, type: 2}
+  impactMaterialTemplate: {fileID: 2100000, guid: 256fec3fa958d5a4e9fbe230dd62c443, type: 2}
+--- !u!114 &502946807714848864
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7900420171339845919}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d0ed1944c5e12134b9aef113081cabc9, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Vfx.HitConfirmedSlashVfx
+  defaultHitPreset: {fileID: 11400000, guid: b13e8cb6cf61bcf41b613bf4f861b61b, type: 2}
+  critHitPreset: {fileID: 11400000, guid: de45828f4b88eb54784f7506d0403765, type: 2}
+  hitMainMaterialTemplate: {fileID: 2100000, guid: c7c931f5523f2bd4e9424c60e363b998, type: 2}
+  hitEdgeMaterialTemplate: {fileID: 2100000, guid: 4cdfc82a7905fe94299c46735c1b63bf, type: 2}
+  hitWindMaterialTemplate: {fileID: 2100000, guid: c0bc768cd79d54d4b8a03393c4d268eb, type: 2}
+  hitSparkMaterialTemplate: {fileID: 2100000, guid: 5f7922f049d640044b74ffaaf30026b5, type: 2}
+  hitImpactMaterialTemplate: {fileID: 2100000, guid: 1baa69a579ad9d4419848cedab6ab8be, type: 2}
+  hitPointBlend: 0.65
+  verticalOffset: 0
+  orientationMode: 0
+  rollOffsetDegrees: 0
+  alignRollToAttack: 0
+  maxAttackRollDegrees: 20
+  scaleMode: 0
+  fixedWorldWidth: 2
+  minWidth: 1.4
+  maxWidth: 4.2
+  sortingOrderOffset: 2
+  useUnscaledTime: 0
+  spawnOnBlockedHit: 0
+  spawnOnZeroDamageHit: 0
 --- !u!114 &4696222993879754298
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -411,6 +464,8 @@ MonoBehaviour:
   motor: {fileID: 1612758199210321766}
   animationDriver: {fileID: 8979554673489773653}
   weaponMount: {fileID: 9205307799692273261}
+  swordSlashVfx: {fileID: 7524131852912693374}
+  hitSlashVfx: {fileID: 502946807714848864}
 --- !u!114 &8826286310864968596
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -428,7 +483,7 @@ MonoBehaviour:
   combatExecutor: {fileID: 4696222993879754298}
   animationDriver: {fileID: 8979554673489773653}
   lockOnFocusPoint: {fileID: 9185893347387713313}
-  primaryHandlingStyle: 1
+  primaryHandlingStyle: 0
   allowMixedOneAndTwoHanded: 1
   combatAiEnabled: 1
   explicitTarget: {fileID: 0}
@@ -452,6 +507,7 @@ MonoBehaviour:
   activeLoadout: 0
   cycleWeaponKey: 28
   toggleAiKey: 103
+  testAnimeSlashKey: 36
   shortcutRange: 16
 --- !u!114 &6681041318804043780
 MonoBehaviour:
@@ -644,7 +700,7 @@ PrefabInstance:
     m_AddedComponents:
     - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: cb45189eb779b7c48921ae9c2a29ceb3, type: 3}
       insertIndex: -1
-      addedObject: {fileID: 9158866178570216118}
+      addedObject: {fileID: 4799211447009913996}
   m_SourcePrefab: {fileID: 100100000, guid: cb45189eb779b7c48921ae9c2a29ceb3, type: 3}
 --- !u!95 &3739709085828860070 stripped
 Animator:
@@ -671,7 +727,7 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 919132149155446097, guid: cb45189eb779b7c48921ae9c2a29ceb3, type: 3}
   m_PrefabInstance: {fileID: 7101200454140425527}
   m_PrefabAsset: {fileID: 0}
---- !u!114 &9158866178570216118
+--- !u!114 &4799211447009913996
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}

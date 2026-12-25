@@ -113,6 +113,7 @@ namespace EtherealStar.Boss
         public bool IsInImpactRecoil => staggerActive || impactRecoilIntensity01 > 0.02f || impactPushVelocity.sqrMagnitude > 0.01f;
         public HeavyGroundSkidVfx GroundSkidVfx => groundSkidVfx;
         public KnockbackSmearVfx KnockbackSmearVfx => knockbackSmearVfx;
+        public GeoEarthAscendVfx EarthAscendVfx => rift?.EarthAscendVfx;
         public bool HasActiveKnockbackSmear => knockbackSmearVfx != null && knockbackSmearVfx.IsActive;
         public int TotalKnockbackSmearTriggers => knockbackSmearVfx != null ? knockbackSmearVfx.TotalTriggers : 0;
 
@@ -189,6 +190,8 @@ namespace EtherealStar.Boss
 
         private void OnDestroy()
         {
+            rift?.Dispose();
+            rift = null;
             groundSkidVfx?.Dispose();
             groundSkidVfx = null;
             knockbackSmearVfx?.Dispose();
@@ -682,6 +685,7 @@ namespace EtherealStar.Boss
                 : (Camera.main != null ? Camera.main : (Camera.allCamerasCount > 0 ? Camera.allCameras[0] : null));
 
             StepKnockbackMotionVfx(dt, bodyScale, inHitFreeze, activeCam);
+            StepEarthAscendVfx(dt, activeCam);
 
             if (config != null && !config.enableGroundSkidVfx && (groundSkidVfx == null || !groundSkidVfx.HasActiveEffects))
             {
@@ -751,6 +755,14 @@ namespace EtherealStar.Boss
             havePalm = true;
         }
 
+        private void StepEarthAscendVfx(float dt, Camera activeCam)
+        {
+            if (rift == null) return;
+            bool activeStomp = attackActive && strike.Stomp && riftPlaced;
+            if (!activeStomp && !rift.HasActiveEffects) return;
+            rift.StepAndDraw(dt, config, in strike, punchTime, activeStomp, activeCam, gameObject.layer);
+        }
+
         private void StepStomp(float previous, Vector3 playerPos, float scale, float range)
         {
             if (previous < strike.ReleaseEnd && punchTime >= strike.ReleaseEnd)
@@ -763,18 +775,20 @@ namespace EtherealStar.Boss
                 target.y = playerPos.y;
                 riftPlaced = TryGround(target, 1f, out riftCentre, out Vector3 normal) && playerTarget != null;
                 if (!riftPlaced) return;
+
                 if (Application.isPlaying)
                 {
-                    cameraImpulse?.AddVerticalImpact(0.09f);
-                    rift ??= new RegentRiftVisual(fissureBlock);
-                    foot.y = SampleGroundY(foot, scale);
-                    rift.Place(foot, riftCentre, normal);
+                    cameraImpulse?.AddVerticalImpact(0.095f);
                 }
+                rift ??= new RegentRiftVisual(fissureBlock);
+                foot.y = SampleGroundY(foot, scale);
+                rift.Place(foot, riftCentre, normal, in strike, config, TryGround);
             }
             if (!riftPlaced) return;
             if (previous < strike.Impact && punchTime >= strike.Impact)
-                cameraImpulse?.AddVerticalImpact(0.05f);
-            rift?.Draw(config, strike, punchTime);
+            {
+                if (Application.isPlaying) cameraImpulse?.AddVerticalImpact(0.085f);
+            }
             if (resolved || playerTarget == null || punchTime < strike.ActiveStart || previous >= strike.ActiveEnd) return;
             Vector3 offset = playerPos - riftCentre;
             if (strike.InsideRift(offset) && offset.y <= strike.Height * strike.SpikeRise(punchTime))

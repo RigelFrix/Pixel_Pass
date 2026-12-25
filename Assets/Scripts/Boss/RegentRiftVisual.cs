@@ -1,34 +1,116 @@
 using System.Collections.Generic;
+using EtherealStar.Vfx;
 using UnityEngine;
 using UnityEngine.Rendering;
 
 namespace EtherealStar.Boss
 {
-    // Two reusable meshes. A low ridge races from the foot to the marked point.
-    // Only the final crown is dangerous. No debris colliders or spawned GameObjects.
+    /// <summary>
+    /// Thin Boss-side presentation adapter for <see cref="RegentAttack.RiftStomp"/>.
+    /// Delegates to the reusable, entity-agnostic <see cref="GeoEarthAscendVfx"/> system
+    /// (beveled Voronoi stone slabs surging upward out of molten-ember earth cracks from the
+    /// boss's stomp foot through the target eruption crater), with a clean fallback to legacy
+    /// procedural basalt meshes if Geo Earth Ascend is explicitly disabled on config.
+    /// </summary>
     internal sealed class RegentRiftVisual
     {
-        private readonly Mesh crown = BuildMesh(true);
-        private readonly Mesh warning = BuildMesh(false);
+        private readonly GeoEarthAscendVfx earthAscend = new();
+        private readonly MaterialPropertyBlock glow;
+        private Mesh legacyCrown;
+        private Mesh legacyWarning;
         private Vector3 origin, centre;
         private Quaternion slope;
-        private readonly MaterialPropertyBlock glow;
+        private bool disposed;
+
+        public GeoEarthAscendVfx EarthAscendVfx => earthAscend;
+        public bool HasActiveEffects => !disposed && earthAscend.HasActiveEffects;
 
         public RegentRiftVisual(MaterialPropertyBlock glowBlock) => glow = glowBlock;
 
-        public void Place(Vector3 foot, Vector3 target, Vector3 normal)
+        public void Place(
+            Vector3 foot,
+            Vector3 target,
+            Vector3 normal,
+            in RegentStrike strike,
+            ColossusBossConfig cfg,
+            GeoEarthAscendVfx.GeoGroundSampleFunc groundSampler)
         {
             origin = foot;
             centre = target;
             slope = Quaternion.FromToRotation(Vector3.up, normal);
+
+            GeoEarthAscendSettings settings = cfg != null
+                ? cfg.ResolveEarthAscendSettings()
+                : GeoEarthAscendSettings.Default;
+
+            if (settings.Enabled)
+            {
+                earthAscend.TriggerEarthAscend(
+                    foot,
+                    target,
+                    normal,
+                    strike.Radius,
+                    strike.Height,
+                    strike.EruptionDelay,
+                    groundSampler,
+                    in settings);
+            }
         }
 
-        public void Draw(ColossusBossConfig cfg, in RegentStrike strike, float t)
+        public void ReleaseToAutonomousFade()
         {
+            earthAscend.ReleasePrimaryToAutonomousFade();
+        }
+
+        public void StepAndDraw(
+            float dt,
+            ColossusBossConfig cfg,
+            in RegentStrike strike,
+            float t,
+            bool activeStomp,
+            Camera activeCam,
+            int layer)
+        {
+            if (disposed) return;
+
+            GeoEarthAscendSettings settings = cfg != null
+                ? cfg.ResolveEarthAscendSettings()
+                : GeoEarthAscendSettings.Default;
+
+            if (settings.Enabled)
+            {
+                if (activeStomp)
+                {
+                    float elapsed = Mathf.Max(0f, t - strike.ReleaseEnd);
+                    float age = t - strike.Impact;
+                    float sink = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.26f, 0.68f, age));
+                    earthAscend.SyncPrimaryCombatClock(elapsed, strike.SpikeRise(t), sink);
+                }
+                else
+                {
+                    earthAscend.ReleasePrimaryToAutonomousFade();
+                }
+
+                earthAscend.StepAndRender(dt, in settings, activeCam, layer);
+                return;
+            }
+
+            if (activeStomp && cfg != null && Application.isPlaying)
+            {
+                DrawLegacy(cfg, in strike, t);
+            }
+        }
+
+        private void DrawLegacy(ColossusBossConfig cfg, in RegentStrike strike, float t)
+        {
+            if (legacyCrown == null) legacyCrown = BuildLegacyMesh(true);
+            if (legacyWarning == null) legacyWarning = BuildLegacyMesh(false);
+
             float travel = Mathf.InverseLerp(strike.ReleaseEnd, strike.Impact, t);
             float age = t - strike.Impact;
             float sink = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.26f, 0.68f, age));
             if (sink <= 0f) return;
+
             if (cfg.fissureGlow != null && age < 0.18f)
             {
                 var light = new RenderParams(cfg.fissureGlow)
@@ -36,9 +118,9 @@ namespace EtherealStar.Boss
                     matProps = glow, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false
                 };
                 Vector3 lifted = centre + Vector3.up * 0.055f;
-                Graphics.RenderMesh(light, warning, 0, Matrix4x4.TRS(lifted, slope, Vector3.one * strike.Radius));
+                Graphics.RenderMesh(light, legacyWarning, 0, Matrix4x4.TRS(lifted, slope, Vector3.one * strike.Radius));
                 if (travel < 1f)
-                    Graphics.RenderMesh(light, warning, 0, Matrix4x4.TRS(lifted + Vector3.up * 0.008f,
+                    Graphics.RenderMesh(light, legacyWarning, 0, Matrix4x4.TRS(lifted + Vector3.up * 0.008f,
                         slope, Vector3.one * (strike.Radius * Mathf.Lerp(0.96f, 0.08f, travel))));
             }
             if (cfg.spikeStone == null) return;
@@ -50,16 +132,15 @@ namespace EtherealStar.Boss
                 if (lift <= 0f) continue;
                 Vector3 pos = Vector3.Lerp(origin, centre, along);
                 Vector3 size = new(0.36f, (0.18f + along * 0.39f) * lift * sink, 0.36f);
-                Graphics.RenderMesh(rock, crown, 0, Matrix4x4.TRS(pos, Quaternion.Euler(0f, i * 83f, 0f), size));
+                Graphics.RenderMesh(rock, legacyCrown, 0, Matrix4x4.TRS(pos, Quaternion.Euler(0f, i * 83f, 0f), size));
             }
-            // A low bed of fractured stone swells under the warning before the tips shoot up.
             float height = Mathf.Lerp(0.12f * travel, strike.Height, strike.SpikeRise(t)) * sink;
             if (height > 0f)
-                Graphics.RenderMesh(rock, crown, 0, Matrix4x4.TRS(centre, Quaternion.identity,
+                Graphics.RenderMesh(rock, legacyCrown, 0, Matrix4x4.TRS(centre, Quaternion.identity,
                     new Vector3(strike.Radius, height, strike.Radius)));
         }
 
-        private static Mesh BuildMesh(bool stone)
+        private static Mesh BuildLegacyMesh(bool stone)
         {
             var vertices = new List<Vector3>();
             var colours = new List<Color>();
@@ -77,7 +158,6 @@ namespace EtherealStar.Boss
             static Vector3 Radial(float angle) => new(Mathf.Sin(angle), 0f, Mathf.Cos(angle));
             if (stone)
             {
-                // Flat facets, broken shoulders and outward-leaning, uneven basalt teeth.
                 for (int i = 0; i <= 8; i++)
                 {
                     Vector3 axis = Radial(i * Mathf.PI / 4f);
@@ -125,8 +205,21 @@ namespace EtherealStar.Boss
 
         public void Dispose()
         {
-            Object.Destroy(crown);
-            Object.Destroy(warning);
+            if (disposed) return;
+            disposed = true;
+            earthAscend.Dispose();
+            if (legacyCrown != null)
+            {
+                if (Application.isPlaying) Object.Destroy(legacyCrown);
+                else Object.DestroyImmediate(legacyCrown);
+                legacyCrown = null;
+            }
+            if (legacyWarning != null)
+            {
+                if (Application.isPlaying) Object.Destroy(legacyWarning);
+                else Object.DestroyImmediate(legacyWarning);
+                legacyWarning = null;
+            }
         }
     }
 }

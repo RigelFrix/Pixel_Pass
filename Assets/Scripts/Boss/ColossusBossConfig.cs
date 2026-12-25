@@ -87,6 +87,12 @@ namespace EtherealStar.Boss
         public Material spikeStone;
         public Material fissureGlow;
 
+        [Header("Geo Earth Ascend Stomp VFX")]
+        [Tooltip("Dedicated Geo-Petra-inspired Earth-Crack & Earth-Ascend preset (GeoEarthAscend_AshenStomp.asset).")]
+        public GeoEarthAscendPreset earthAscendPreset;
+        [Tooltip("Enables the beveled Voronoi earth-crack & ascending seismic wave VFX for Rift Stomp.")]
+        public bool enableGeoEarthAscendVfx = true;
+
         [Header("Hitbox, Lock-On & Impact")]
         public float colliderRadius = 0.85f;
         public float colliderHeight = 2.45f;
@@ -191,6 +197,11 @@ namespace EtherealStar.Boss
         [Range(0f, 1.35f)] public float knockbackMotionBlurWakeTail = 0.90f;
         [Tooltip("Opacity of the directional motion-blur wake fading off the Boss's trailing edge.")]
         [Range(0f, 1f)] public float knockbackMotionBlurTailOpacity = 0.85f;
+
+        public GeoEarthAscendSettings ResolveEarthAscendSettings()
+        {
+            return GeoEarthAscendPreset.Resolve(earthAscendPreset, enableGeoEarthAscendVfx);
+        }
 
         public HeavyGroundSkidSettings ResolveGroundSkidSettings()
         {

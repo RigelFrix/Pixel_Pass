@@ -21,18 +21,14 @@ namespace EtherealStar.DevGym.Tests
             Assert.IsNotNull(avatar, "CombatDummy_XBot.fbx must generate a Unity Humanoid Avatar.");
             Assert.IsTrue(avatar.isValid && avatar.isHuman, "CombatDummy_XBot Avatar must be valid and Humanoid.");
 
-            // Verify all 9 authored full-body 60fps Humanoid combat clips exist on disk
+            // Verify all authored full-body 60fps Humanoid combat clips exist on disk
             string[] expectedClips =
             {
                 Editor.CombatDummySetupTool.ClipStance1HPath,
                 Editor.CombatDummySetupTool.ClipStance2HPath,
                 Editor.CombatDummySetupTool.ClipStanceDWPath,
-                Editor.CombatDummySetupTool.Clip1HHeavyWideSlashPath,
-                Editor.CombatDummySetupTool.Clip1HChainedCrossComboPath,
-                Editor.CombatDummySetupTool.Clip1HLungingPiercerPath,
-                Editor.CombatDummySetupTool.Clip2HOverheadBreakerPath,
-                Editor.CombatDummySetupTool.Clip2HWhirlwindCleavePath,
-                Editor.CombatDummySetupTool.ClipDWTwinCrossFlurryPath,
+                Editor.CombatDummySetupTool.Clip1HAnimeInwardSlashPath,
+                Editor.CombatDummySetupTool.ClipDeflectedRecoilPath,
             };
             for (int i = 0; i < expectedClips.Length; i++)
             {
@@ -49,7 +45,10 @@ namespace EtherealStar.DevGym.Tests
             Assert.IsNotNull(dummyPrefab);
             Assert.IsNotNull(controller);
             Assert.IsNotNull(npcConfig);
-            Assert.GreaterOrEqual(npcConfig.attacks.Count, 6, "Default config must include 1H, 2H, Special 360, and Dual-Wield moves.");
+            Assert.AreEqual(1, npcConfig.attacks.Count, "Default config must contain our clean single flagship AnimeInwardSlash attack.");
+            NpcAttackDefinition flagship = npcConfig.attacks.Find(a => a != null && a.attackId == "AnimeInwardSlash");
+            Assert.IsNotNull(flagship, "Default config must include the flagship AnimeInwardSlash attack.");
+            Assert.IsTrue(flagship.enableAnimeSquashStretch, "Flagship anime attack must enable solid-bodied Squash & Stretch.");
 
             for (int i = 0; i < npcConfig.attacks.Count; i++)
             {
@@ -102,9 +101,9 @@ namespace EtherealStar.DevGym.Tests
 
                 Assert.IsTrue(mount.ResolveBonesAndSockets(forceRefresh: true));
 
-                // RunedCleaver -> TwoHanded + SecondaryGrip pommel pose valid
+                // RunedCleaver -> OneHanded guard matching flagship AnimeInwardSlash + SecondaryGrip pommel pose valid
                 harness.ApplyLoadout(SparringWeaponLoadout.RunedCleaver);
-                Assert.AreEqual(NpcWeaponHandlingStyle.TwoHanded, brain.PrimaryHandlingStyle);
+                Assert.AreEqual(NpcWeaponHandlingStyle.OneHanded, brain.PrimaryHandlingStyle);
                 Assert.IsTrue(mount.TryGetWeaponBladeSegment(WeaponHandSlot.RightHand, out Vector3 baseWS, out Vector3 tipWS));
                 Assert.Greater(Vector3.Distance(baseWS, tipWS), 0.70f);
                 Assert.IsTrue(mount.TryGetSecondaryGripWorldPose(WeaponHandSlot.RightHand, out Vector3 secGrip, out _, out _));

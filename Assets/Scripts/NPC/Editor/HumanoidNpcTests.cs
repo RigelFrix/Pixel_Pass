@@ -109,51 +109,69 @@ namespace EtherealStar.Npc.Tests
         }
 
         [Test]
-        public void Npc_ExecutesAttackAndSpecialAbility_WithPhases_ControlledLunge_AndPerfectDodgeWindow()
+        public void Npc_ExecutesAnimeInwardSlash_WithPhases_SquashStretchBounds_ControlledLunge_AndPerfectDodgeWindow()
         {
-            var (npcGo, brain, motor, exec, _, cfg) = CreateTestNpc(Vector3.zero, Quaternion.identity);
+            var (npcGo, brain, motor, exec, anim, cfg) = CreateTestNpc(Vector3.zero, Quaternion.identity);
             GameObject player = new("TestPlayer");
-            player.transform.position = new Vector3(0f, 0f, 3.6f);
+            player.transform.position = new Vector3(0f, 0f, 2.8f);
 
             try
             {
                 brain.SetTarget(player.transform);
 
-                // Find the configured Special Ability (Special_RunedCleave)
-                NpcAttackDefinition special = cfg.attacks.Find(a => a.isSpecialAbility);
-                Assert.IsNotNull(special, "Default config must include a Special Ability definition.");
+                NpcAttackDefinition slash = cfg.attacks.Find(a => a.attackId == "AnimeInwardSlash");
+                Assert.IsNotNull(slash, "Default config must include the flagship AnimeInwardSlash definition.");
+                Assert.IsTrue(slash.enableAnimeSquashStretch);
 
-                Assert.IsTrue(exec.TryStartAttack(special, player.transform));
+                Assert.IsTrue(exec.TryStartAttack(slash, player.transform));
                 Assert.AreEqual(NpcCombatPhase.Anticipation, exec.Phase);
 
                 bool sawDodgeWindow = false;
                 bool sawActivePhase = false;
                 bool sawRecoveryPhase = false;
-                DodgeThreatInfo capturedThreat = default;
+                bool sawWindupSquash = false;
+                bool sawWindupTremble = false;
+                bool sawSwingStretch = false;
 
-                for (int i = 0; i < 140; i++)
+                for (int i = 0; i < 110; i++)
                 {
                     brain.StepNpc(1f / 60f);
 
-                    if (!sawDodgeWindow && brain.TryQueryPerfectDodgeWindow(player.transform.position, 12f, out DodgeThreatInfo threat))
-                    {
-                        sawDodgeWindow = true;
-                        capturedThreat = threat;
-                    }
+                    Vector3 bodyScale = anim.CurrentAnimeBodyScaleMultiplier;
+                    float armStretch = anim.CurrentAnimeArmStretchMultiplier;
+                    Assert.GreaterOrEqual(bodyScale.y, 0.90f - 0.001f, "Solid-bodied squash must respect >= 0.90 guardrail.");
+                    Assert.LessOrEqual(bodyScale.y, 1.08f + 0.001f, "Solid-bodied stretch must respect <= 1.08 guardrail.");
+                    Assert.LessOrEqual(armStretch, 1.13f + 0.001f, "Arm whip stretch must respect <= 1.13 guardrail.");
+
+                    if (exec.Phase == NpcCombatPhase.Anticipation && bodyScale.y <= 0.95f) sawWindupSquash = true;
+                    if (exec.Phase == NpcCombatPhase.Anticipation && anim.CurrentAnimeWindupTrembleEuler.sqrMagnitude > 0.02f) sawWindupTremble = true;
                     if (exec.Phase == NpcCombatPhase.Active)
                     {
                         sawActivePhase = true;
+                        if (armStretch >= 1.04f) sawSwingStretch = true;
                         Assert.AreEqual(NpcMovementAuthority.ActionDriven, motor.Authority);
+                    }
+
+                    if (!sawDodgeWindow && brain.TryQueryPerfectDodgeWindow(player.transform.position, 12f, out _))
+                    {
+                        sawDodgeWindow = true;
                     }
                     if (exec.Phase == NpcCombatPhase.Recovery) sawRecoveryPhase = true;
                     if (!exec.IsBusy && sawRecoveryPhase) break;
                 }
 
-                Assert.IsTrue(sawDodgeWindow, "Special ability must open an IDodgeableThreat Perfect Dodge window.");
-                Assert.IsTrue(capturedThreat.RequiresDisplacement, "Charged Special Cleave must require displacement dodge.");
+                // One extra settle tick to verify Squash & Stretch resets cleanly to 1.0
+                brain.StepNpc(1f / 60f);
+
+                Assert.IsTrue(sawDodgeWindow, "AnimeInwardSlash must open an IDodgeableThreat Perfect Dodge window.");
+                Assert.IsTrue(sawWindupSquash, "Coiled wind-up must apply solid-bodied squash compression.");
+                Assert.IsTrue(sawWindupTremble, "Coiled wind-up hold must apply subtle high-tension micro-tremble.");
+                Assert.IsTrue(sawSwingStretch, "Hard swing must apply bounded anime arm stretch.");
                 Assert.IsTrue(sawActivePhase, "Attack must pass through Active swing phase.");
                 Assert.IsTrue(sawRecoveryPhase, "Attack must pass through punishable Recovery phase.");
                 Assert.IsFalse(exec.IsBusy, "Attack must return cleanly to idle/spacing after Recovery.");
+                Assert.AreEqual(1f, anim.CurrentAnimeBodyScaleMultiplier.y, 0.001f, "Body scale must reset to 1.0 after attack.");
+                Assert.AreEqual(1f, anim.CurrentAnimeArmStretchMultiplier, 0.001f, "Arm stretch must reset to 1.0 after attack.");
                 Assert.Greater(npcGo.transform.position.z, 0.8f, "Controlled attack displacement curve must advance NPC forward during lunge.");
             }
             finally
@@ -221,7 +239,7 @@ namespace EtherealStar.Npc.Tests
         }
 
         [Test]
-        public void Npc_MultiHitDualWieldAndSpecialWhirlwind_ExposeDistinctPerHitDodgeWindows()
+        public void Npc_MultiHitAndSpecialAttackFixtures_ExposeDistinctPerHitDodgeWindows()
         {
             var (npcGo, brain, _, exec, _, cfg) = CreateTestNpc(Vector3.zero, Quaternion.identity);
             GameObject player = new("TestPlayer");
@@ -231,12 +249,23 @@ namespace EtherealStar.Npc.Tests
             {
                 brain.SetTarget(player.transform);
 
-                // 1. Verify Dual-Wield 3-beat Twin Cross Flurry emits 3 distinct dodgeable AttackIds
-                NpcAttackDefinition dwFlurry = cfg.attacks.Find(a => a.attackId == "DualWieldTwinCrossFlurry");
-                Assert.IsNotNull(dwFlurry);
-                Assert.AreEqual(3, dwFlurry.hitWindows.Count);
+                // 1. Verify multi-hit attack definitions emit distinct dodgeable AttackIds per window
+                var multiHitFixture = new NpcAttackDefinition
+                {
+                    attackId = "TestMultiHitFlurry",
+                    handlingStyle = NpcWeaponHandlingStyle.DualWield,
+                    anticipationSec = 0.25f,
+                    activeSec = 1.05f,
+                    recoverySec = 0.40f,
+                    hitWindows = new System.Collections.Generic.List<NpcHitWindow>
+                    {
+                        new() { startNorm01 = 0.15f, endNorm01 = 0.24f, dodgeLeadNorm01 = 0.12f, hitHand = NpcHitHand.LeftHand },
+                        new() { startNorm01 = 0.36f, endNorm01 = 0.45f, dodgeLeadNorm01 = 0.11f, hitHand = NpcHitHand.RightHand },
+                        new() { startNorm01 = 0.65f, endNorm01 = 0.76f, dodgeLeadNorm01 = 0.14f, hitHand = NpcHitHand.BothHands }
+                    }
+                };
 
-                Assert.IsTrue(exec.TryStartAttack(dwFlurry, player.transform));
+                Assert.IsTrue(exec.TryStartAttack(multiHitFixture, player.transform));
                 var seenIds = new System.Collections.Generic.HashSet<int>();
                 for (int i = 0; i < 130; i++)
                 {
@@ -248,15 +277,26 @@ namespace EtherealStar.Npc.Tests
                     }
                     if (!exec.IsBusy) break;
                 }
-                Assert.AreEqual(3, seenIds.Count, "3-beat Dual-Wield Twin Cross Flurry must expose 3 distinct per-hit Perfect Dodge windows.");
+                Assert.AreEqual(3, seenIds.Count, "3-beat multi-hit definition must expose 3 distinct per-hit Perfect Dodge windows.");
 
-                // 2. Verify Special 360-deg Whirlwind Cleave emits 2 sweeping displacement-dodge windows
-                NpcAttackDefinition whirlwind = cfg.attacks.Find(a => a.attackId == "Special_WhirlwindCleave");
-                Assert.IsNotNull(whirlwind);
-                Assert.IsTrue(whirlwind.useTwoHandedGripIk);
-                Assert.AreEqual(2, whirlwind.hitWindows.Count);
+                // 2. Verify special displacement-dodge multi-window attack fixture
+                var specialFixture = new NpcAttackDefinition
+                {
+                    attackId = "TestSpecialSpin",
+                    handlingStyle = NpcWeaponHandlingStyle.TwoHanded,
+                    isSpecialAbility = true,
+                    useTwoHandedGripIk = true,
+                    anticipationSec = 0.65f,
+                    activeSec = 0.45f,
+                    recoverySec = 0.60f,
+                    hitWindows = new System.Collections.Generic.List<NpcHitWindow>
+                    {
+                        new() { startNorm01 = 0.38f, endNorm01 = 0.49f, dodgeLeadNorm01 = 0.16f, requiresDodgeDisplacement = true },
+                        new() { startNorm01 = 0.52f, endNorm01 = 0.64f, dodgeLeadNorm01 = 0.12f, requiresDodgeDisplacement = true }
+                    }
+                };
 
-                Assert.IsTrue(exec.TryStartAttack(whirlwind, player.transform));
+                Assert.IsTrue(exec.TryStartAttack(specialFixture, player.transform));
                 var spinIds = new System.Collections.Generic.HashSet<int>();
                 bool allRequireDisplacement = true;
                 for (int i = 0; i < 150; i++)
@@ -270,8 +310,8 @@ namespace EtherealStar.Npc.Tests
                     }
                     if (!exec.IsBusy) break;
                 }
-                Assert.AreEqual(2, spinIds.Count, "360-deg Whirlwind Cleave must expose 2 sweeping hit windows.");
-                Assert.IsTrue(allRequireDisplacement, "Heavy 360-deg Whirlwind Cleave sweeps must require displacement dodge.");
+                Assert.AreEqual(2, spinIds.Count, "2-window special attack fixture must expose 2 sweeping hit windows.");
+                Assert.IsTrue(allRequireDisplacement, "Displacement-dodge special sweeps must flag RequiresDisplacement.");
             }
             finally
             {

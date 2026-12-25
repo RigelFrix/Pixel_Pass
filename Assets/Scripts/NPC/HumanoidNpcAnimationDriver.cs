@@ -79,6 +79,19 @@ namespace EtherealStar.Npc
         private Transform leftHandBone;
         private bool bonesCached;
 
+        // Cached rest scales for solid-bodied anime Squash & Stretch (always restored cleanly to rest!)
+        private Vector3 restModelScale = Vector3.one;
+        private Vector3 restRightLowerArmScale = Vector3.one;
+        private Vector3 restRightHandScale = Vector3.one;
+        private Vector3 restHeadScale = Vector3.one;
+        private bool modelScaleCached;
+
+        // Evaluated anime Squash & Stretch & tension tremble state
+        private Vector3 animeBodyScaleMul = Vector3.one;
+        private float animeArmStretchMul = 1f;
+        private Vector3 animeWindupTrembleEuler;
+        private bool animeSquashStretchDirty;
+
         // Runtime animator parameter & layer cache
         private bool hasParamMoveX;
         private bool hasParamMoveZ;
@@ -101,7 +114,7 @@ namespace EtherealStar.Npc
         private float combatStanceWeight01;
         private float upperStanceLayerWeight01;
         private float twoHandedGripIkWeight01;
-        private NpcWeaponHandlingStyle weaponStyle = NpcWeaponHandlingStyle.TwoHanded;
+        private NpcWeaponHandlingStyle weaponStyle = NpcWeaponHandlingStyle.OneHanded;
         private SecondOrderSpring3 recoilSpring;
         private float staggerPoseWeight01;
         private Vector3 staggerHitLocalDir = Vector3.back;
@@ -123,6 +136,9 @@ namespace EtherealStar.Npc
         public NpcWeaponHandlingStyle WeaponStyle => weaponStyle;
         public float CurrentRecoilIntensity01 => recoilIntensity01;
         public bool IsPlayingExternalClip => playingExternalClip;
+        public Vector3 CurrentAnimeBodyScaleMultiplier => animeBodyScaleMul;
+        public float CurrentAnimeArmStretchMultiplier => animeArmStretchMul;
+        public Vector3 CurrentAnimeWindupTrembleEuler => animeWindupTrembleEuler;
 
         public void Configure(
             Animator animator,
@@ -136,12 +152,18 @@ namespace EtherealStar.Npc
             if (mount != null) weaponMount = mount;
             paramsChecked = false;
             bonesCached = false;
+            modelScaleCached = false;
             EnsureInitialized();
         }
 
         private void Awake()
         {
             EnsureInitialized();
+        }
+
+        private void OnDisable()
+        {
+            RestoreAnimeSquashStretchRestScales();
         }
 
         public void EnsureInitialized()
@@ -156,6 +178,12 @@ namespace EtherealStar.Npc
                 recoilSpring.Configure(4.6f, 0.44f, 0.85f);
                 recoilSpring.Reset(Vector3.zero);
                 bonesCached = true;
+            }
+
+            if (!modelScaleCached && targetAnimator != null)
+            {
+                restModelScale = targetAnimator.transform.localScale;
+                modelScaleCached = true;
             }
 
             if (!paramsChecked && targetAnimator != null && targetAnimator.runtimeAnimatorController != null)
@@ -343,6 +371,9 @@ namespace EtherealStar.Npc
             float targetStaggerW = isHeavyStagger ? 1f : 0f;
             float staggerRate = isHeavyStagger ? 9.5f : 4.2f;
             staggerPoseWeight01 = Mathf.MoveTowards(staggerPoseWeight01, targetStaggerW, staggerRate * dt);
+
+            // 5. Evaluate solid-bodied anime Squash & Stretch + coiled wind-up tension tremble
+            EvaluateAnimeSquashStretch(activePhase, activeAttack, phaseProgress01, elapsedActionSec);
         }
 
         private void LateUpdate()
@@ -361,8 +392,182 @@ namespace EtherealStar.Npc
                 ApplyTwoHandedLeftArmHiltIk(twoHandedGripIkWeight01);
             }
 
+            // Apply solid-bodied anime Squash & Stretch (ground-anchored pivot) + wind-up tension tremble
+            ApplyAnimeSquashStretchAndTremble();
+
             // Always apply crisp hit-impact recoil & heavy stagger on top
             ApplyRecoilAndStaggerBones();
+        }
+
+        private void EvaluateAnimeSquashStretch(
+            NpcCombatPhase phase,
+            NpcAttackDefinition attack,
+            float actionNorm01,
+            float actionElapsedSec)
+        {
+            bool isAttackPhase =
+                attack != null &&
+                attack.enableAnimeSquashStretch &&
+                (phase == NpcCombatPhase.Anticipation || phase == NpcCombatPhase.Active || phase == NpcCombatPhase.Recovery);
+
+            if (!isAttackPhase)
+            {
+                animeBodyScaleMul = Vector3.one;
+                animeArmStretchMul = 1f;
+                animeWindupTrembleEuler = Vector3.zero;
+                return;
+            }
+
+            float activeStart = 0.42f;
+            float activeEnd = 0.54f;
+            if (attack.hitWindows != null && attack.hitWindows.Count > 0 && attack.hitWindows[0] != null)
+            {
+                activeStart = Mathf.Clamp(attack.hitWindows[0].startNorm01, 0.08f, 0.85f);
+                activeEnd = Mathf.Clamp(attack.hitWindows[attack.hitWindows.Count - 1].endNorm01, activeStart + 0.04f, 0.94f);
+            }
+            else
+            {
+                float total = Mathf.Max(0.15f, attack.TotalDuration);
+                activeStart = Mathf.Clamp(attack.anticipationSec / total, 0.08f, 0.85f);
+                activeEnd = Mathf.Clamp((attack.anticipationSec + attack.activeSec) / total, activeStart + 0.04f, 0.94f);
+            }
+
+            float norm = Mathf.Clamp01(actionNorm01);
+            float squashY = Mathf.Clamp(attack.windupSquashY, 0.90f, 1.00f);
+            float stretchY = Mathf.Clamp(attack.swingStretchBodyY, 1.00f, 1.08f);
+            float catchY = Mathf.Clamp(attack.catchSquashY, 0.90f, 1.00f);
+            float maxArmStretch = Mathf.Clamp(attack.swingStretchArmLength, 1.00f, 1.12f);
+
+            float bodyY = 1f;
+            float armStretch = 1f;
+            Vector3 tremble = Vector3.zero;
+
+            if (norm < activeStart)
+            {
+                // Beat 1: Fast snap into coiled wind-up squash, deepening slightly before launch
+                float snapIn = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.03f, activeStart * 0.45f, norm));
+                float deepCoil = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(activeStart * 0.45f, activeStart - 0.02f, norm));
+                float targetWindupY = Mathf.Max(0.90f, squashY - 0.012f * deepCoil);
+                bodyY = Mathf.Lerp(1f, targetWindupY, snapIn);
+
+                // Charged high-tension micro-tremble during coiled telegraph hold
+                float holdStart = activeStart * 0.42f;
+                float holdEnd = activeStart - 0.01f;
+                if (norm >= holdStart && norm <= holdEnd && attack.windupTrembleDeg > 0.01f)
+                {
+                    float holdT = Mathf.InverseLerp(holdStart, holdEnd, norm);
+                    float env = Mathf.Sin(holdT * Mathf.PI) * (0.55f + 0.45f * holdT);
+                    float osc1 = Mathf.Sin(actionElapsedSec * 62f);
+                    float osc2 = Mathf.Cos(actionElapsedSec * 89f);
+                    float amp = Mathf.Min(3.0f, attack.windupTrembleDeg) * env;
+                    tremble = new Vector3(osc2 * amp * 0.35f, osc1 * amp, osc2 * amp * 0.50f);
+                }
+            }
+            else if (norm <= activeEnd)
+            {
+                // Beat 2: Explosive 8-frame anime stretch on body + striking forearm whip
+                float activeT = Mathf.InverseLerp(activeStart, activeEnd, norm);
+                float snapRise = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0f, 0.24f, activeT));
+                float peakArc = Mathf.Sin(activeT * Mathf.PI);
+                bodyY = Mathf.Lerp(squashY, stretchY, snapRise);
+                bodyY = Mathf.Lerp(1f, bodyY, 0.45f + 0.55f * peakArc);
+                armStretch = Mathf.Lerp(1f, maxArmStretch, peakArc);
+            }
+            else
+            {
+                // Beat 3: Crisp slammed-lock catch squash bounce into clean recovery settle
+                float catchPeakNorm = Mathf.Min(0.92f, activeEnd + 0.045f);
+                float settleEndNorm = Mathf.Min(0.98f, activeEnd + 0.20f);
+                if (norm <= catchPeakNorm)
+                {
+                    float t = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(activeEnd, catchPeakNorm, norm));
+                    bodyY = Mathf.Lerp(1.015f, catchY, t);
+                }
+                else if (norm <= settleEndNorm)
+                {
+                    float t = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(catchPeakNorm, settleEndNorm, norm));
+                    bodyY = Mathf.Lerp(catchY, 1f, t);
+                }
+                else
+                {
+                    bodyY = 1f;
+                }
+            }
+
+            // Hard solid-bodied guardrails (Docs/animation-direction.md: [0.90, 1.13])
+            bodyY = Mathf.Clamp(bodyY, 0.90f, 1.08f);
+            float bodyXZ = Mathf.Clamp(1f / Mathf.Sqrt(bodyY), 0.94f, 1.07f);
+            animeBodyScaleMul = new Vector3(bodyXZ, bodyY, bodyXZ);
+            animeArmStretchMul = Mathf.Clamp(armStretch, 0.95f, 1.12f);
+            animeWindupTrembleEuler = tremble;
+        }
+
+        private void ApplyAnimeSquashStretchAndTremble()
+        {
+            bool hasDeform =
+                (animeBodyScaleMul - Vector3.one).sqrMagnitude > 1e-6f ||
+                Mathf.Abs(animeArmStretchMul - 1f) > 1e-4f ||
+                animeWindupTrembleEuler.sqrMagnitude > 1e-5f;
+
+            if (!hasDeform)
+            {
+                if (animeSquashStretchDirty)
+                {
+                    RestoreAnimeSquashStretchRestScales();
+                }
+                return;
+            }
+
+            animeSquashStretchDirty = true;
+
+            // 1. Ground-anchored body Squash & Stretch on targetAnimator.transform (pivot at Y = 0 keeps feet glued!)
+            if (targetAnimator != null && modelScaleCached)
+            {
+                targetAnimator.transform.localScale = Vector3.Scale(restModelScale, animeBodyScaleMul);
+            }
+
+            // 2. Gentle isotropic head compensation so head remains crisp & solid
+            if (headBone != null)
+            {
+                float avgBody = (animeBodyScaleMul.y + animeBodyScaleMul.x) * 0.5f;
+                float headComp = Mathf.Clamp(1f / Mathf.Max(0.85f, avgBody), 0.94f, 1.06f);
+                headBone.localScale = restHeadScale * headComp;
+            }
+
+            // 3. Directional forearm whip stretch during peak active swing (counter-scaled on hand so weapon stays solid!)
+            if (rightLowerArmBone != null)
+            {
+                float armLen = animeArmStretchMul;
+                float armThick = Mathf.Clamp(1f / Mathf.Sqrt(armLen), 0.94f, 1.04f);
+                rightLowerArmBone.localScale = Vector3.Scale(restRightLowerArmScale, new Vector3(armThick, armLen, armThick));
+            }
+            if (rightHandBone != null)
+            {
+                float handComp = Mathf.Clamp(1f / Mathf.Sqrt(animeArmStretchMul), 0.92f, 1.04f);
+                rightHandBone.localScale = restRightHandScale * handComp;
+            }
+
+            // 4. Coiled high-tension micro-tremble on upper torso & weapon arm right before snap
+            if (animeWindupTrembleEuler.sqrMagnitude > 1e-5f)
+            {
+                ApplyCharSpaceDelta(chestBone != null ? chestBone : upperChestBone, animeWindupTrembleEuler);
+                ApplyCharSpaceDelta(rightUpperArmBone, animeWindupTrembleEuler * 0.75f);
+            }
+        }
+
+        private void RestoreAnimeSquashStretchRestScales()
+        {
+            if (targetAnimator != null && modelScaleCached)
+            {
+                targetAnimator.transform.localScale = restModelScale;
+            }
+            if (headBone != null) headBone.localScale = restHeadScale;
+            if (rightLowerArmBone != null) rightLowerArmBone.localScale = restRightLowerArmScale;
+            if (rightHandBone != null) rightHandBone.localScale = restRightHandScale;
+            animeBodyScaleMul = Vector3.one;
+            animeArmStretchMul = 1f;
+            animeWindupTrembleEuler = Vector3.zero;
+            animeSquashStretchDirty = false;
         }
 
         /// <summary>
@@ -641,6 +846,10 @@ namespace EtherealStar.Npc
             leftUpperArmBone = targetAnimator.GetBoneTransform(HumanBodyBones.LeftUpperArm);
             leftLowerArmBone = targetAnimator.GetBoneTransform(HumanBodyBones.LeftLowerArm);
             leftHandBone = targetAnimator.GetBoneTransform(HumanBodyBones.LeftHand);
+
+            if (headBone != null) restHeadScale = headBone.localScale;
+            if (rightLowerArmBone != null) restRightLowerArmScale = rightLowerArmBone.localScale;
+            if (rightHandBone != null) restRightHandScale = rightHandBone.localScale;
         }
 
         private void CacheAnimatorParameters()

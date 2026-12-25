@@ -36,16 +36,18 @@ MonoBehaviour:
   dodgeLead: 0.22
   comboCooldown: 0.35
   enableSecondHit: 1
-  colliderRadius: 0.85
-  colliderHeight: 2.45
-  lockOnFocusHeight: 1.65
   highHeight: 1.66
+  clawRadius: 0.36
   eruptionDelay: 0.4
   eruptionRadius: 1.15
   spikeHeight: 2.15
   spikeStone: {fileID: 2100000, guid: 39d57d94ab98b9e4c92558d2e475b3b6, type: 2}
   fissureGlow: {fileID: 2100000, guid: 74de65fd458cffc49990610a077da0bc, type: 2}
-  clawRadius: 0.36
+  earthAscendPreset: {fileID: 11400000, guid: 8c53d68646a23054c9637f16bb4cf6cc, type: 2}
+  enableGeoEarthAscendVfx: 1
+  colliderRadius: 0.85
+  colliderHeight: 2.45
+  lockOnFocusHeight: 1.65
   hit1CameraShake: 0.25
   hit2CameraShake: 0.28
   impactPushbackDistance: 8.2
@@ -88,6 +90,12 @@ MonoBehaviour:
   knockbackSmearOpacity: 0.96
   knockbackStreakCoreColor: {r: 1, g: 0.72, b: 0.36, a: 1}
   knockbackStreakEdgeColor: {r: 0.05, g: 0.04, b: 0.07, a: 1}
+  enableKnockbackMotionBlur: 1
+  knockbackMotionBlurSpan: 1.35
+  knockbackMotionBlurIntensity: 0.9
+  knockbackMotionBlurBodyMix: 0.78
+  knockbackMotionBlurWakeTail: 0.9
+  knockbackMotionBlurTailOpacity: 0.85
   smearLagWeight: 6.8
   smearStretch: 1.48
   smearNoiseScale: 8.5

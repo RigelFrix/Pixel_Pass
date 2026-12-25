@@ -1,6 +1,8 @@
+using System;
 using System.Collections.Generic;
 using EtherealStar.CameraRig;
 using EtherealStar.Diagnostics;
+using EtherealStar.Vfx;
 using UnityEngine;
 
 namespace EtherealStar.Combat
@@ -29,14 +31,26 @@ namespace EtherealStar.Combat
         [SerializeField] private CharacterEquipmentController equipment;
         [SerializeField] private CharacterParryController parryController;
         [SerializeField] private ParryDeflectionFeedbackVfx feedbackVfx;
+        [SerializeField] private SwordSlashVfx swordSlashVfx;
+        [SerializeField] private HitConfirmedSlashVfx hitSlashVfx;
 
-        [Header("Timing & Reach")]
+        [Header("Sword Slash VFX Presets")]
+        [SerializeField] private SwordSlashVfxPreset lightSlashPreset;
+        [SerializeField] private SwordSlashVfxPreset heavySlashPreset;
+        [SerializeField] private SwordSlashVfxPreset deflectCounterSlashPreset;
+
+        [Header("Timing, Reach & Hit Validation")]
         [SerializeField] private LayerMask targetMask = ~0;
         [SerializeField] private float comboChainGraceSec = 0.42f;
         [SerializeField] private float forwardStepSpeed = 3.2f;
+        [SerializeField] private CombatFaction attackerFaction = CombatFaction.Player;
+        [SerializeField] private bool allowFriendlyFire = false;
+        [Min(1f)] [SerializeField] private float lightAttackDamage = 25f;
+        [Min(1f)] [SerializeField] private float heavyAttackDamage = 45f;
+        [Min(1f)] [SerializeField] private float deflectCounterDamage = 55f;
 
         private readonly Collider[] overlapScratch = new Collider[24];
-        private readonly HashSet<ICombatImpactReceiver> hitTargetsThisSwing = new();
+        private readonly HashSet<int> hitTargetIdsThisSwing = new();
 
         private PlayerSwordAttackKind activeAttack = PlayerSwordAttackKind.None;
         private float attackTimer;
@@ -45,28 +59,48 @@ namespace EtherealStar.Combat
         private float activeEndNorm;
         private float comboWindowResetTimer;
         private int comboStepIndex;
+        private int nextSwingId;
+        private int activeSwingId;
+        private bool activeSwingIsCrit;
+        private bool forceNextSwingCrit;
         private bool queuedNextSlash;
         private bool hasPrevBladeSample;
         private Vector3 prevBladeBaseWS;
         private Vector3 prevBladeTipWS;
         private Vector3 swingForwardDir = Vector3.forward;
+        private bool slashVfxFiredThisSwing;
         private int totalConfirmedHits;
+
+        public event Action<CombatHitResult> OnHitConfirmed;
 
         public PlayerSwordAttackKind ActiveAttack => activeAttack;
         public bool IsSwinging => activeAttack != PlayerSwordAttackKind.None;
         public float AttackNorm01 => attackDuration > 1e-4f ? Mathf.Clamp01(attackTimer / attackDuration) : 0f;
         public bool IsInActiveHitWindow => IsSwinging && AttackNorm01 >= activeStartNorm && AttackNorm01 <= activeEndNorm;
+        public int ActiveSwingId => activeSwingId;
         public int TotalConfirmedHits => totalConfirmedHits;
         public Vector3 LastSwingForwardDir => swingForwardDir;
+        public bool AllowFriendlyFire { get => allowFriendlyFire; set => allowFriendlyFire = value; }
+        public bool ForceNextSwingCrit { get => forceNextSwingCrit; set => forceNextSwingCrit = value; }
 
         public void Configure(
             CharacterEquipmentController equip,
             CharacterParryController parry,
-            ParryDeflectionFeedbackVfx vfx = null)
+            ParryDeflectionFeedbackVfx vfx = null,
+            SwordSlashVfx slashVfx = null,
+            SwordSlashVfxPreset lightPreset = null,
+            SwordSlashVfxPreset heavyPreset = null,
+            SwordSlashVfxPreset counterPreset = null,
+            HitConfirmedSlashVfx confirmedHitSlashVfx = null)
         {
             if (equip != null) equipment = equip;
             if (parry != null) parryController = parry;
             if (vfx != null) feedbackVfx = vfx;
+            if (slashVfx != null) swordSlashVfx = slashVfx;
+            if (lightPreset != null) lightSlashPreset = lightPreset;
+            if (heavyPreset != null) heavySlashPreset = heavyPreset;
+            if (counterPreset != null) deflectCounterSlashPreset = counterPreset;
+            if (confirmedHitSlashVfx != null) hitSlashVfx = confirmedHitSlashVfx;
         }
 
         private void Awake()
@@ -74,6 +108,8 @@ namespace EtherealStar.Combat
             if (equipment == null) equipment = GetComponent<CharacterEquipmentController>();
             if (parryController == null) parryController = GetComponent<CharacterParryController>();
             if (feedbackVfx == null) feedbackVfx = GetComponent<ParryDeflectionFeedbackVfx>();
+            if (swordSlashVfx == null) swordSlashVfx = GetComponent<SwordSlashVfx>();
+            if (hitSlashVfx == null) hitSlashVfx = GetComponent<HitConfirmedSlashVfx>();
         }
 
         private void Update()
@@ -137,9 +173,11 @@ namespace EtherealStar.Combat
             activeAttack = PlayerSwordAttackKind.None;
             attackTimer = 0f;
             attackDuration = 0f;
+            activeSwingId = 0;
+            activeSwingIsCrit = false;
             queuedNextSlash = false;
             hasPrevBladeSample = false;
-            hitTargetsThisSwing.Clear();
+            hitTargetIdsThisSwing.Clear();
         }
 
         /// <summary>Deterministic combat step (used by Update and EditMode tests).</summary>
@@ -172,6 +210,14 @@ namespace EtherealStar.Combat
                 transform.position += swingForwardDir * (forwardStepSpeed * stepMul * dt);
             }
 
+            // Locked Main Swing Slash: plays on every sword swing at the exact approved swing timing
+            if (!slashVfxFiredThisSwing && norm >= Mathf.Max(0.08f, activeStartNorm - 0.03f))
+            {
+                slashVfxFiredThisSwing = true;
+                FirePlayerSwordSlashVfx(activeAttack);
+            }
+
+            // Live blade hit window: isolated Hit Slash (HitConfirmedSlashVfx) fires ONLY on confirmed valid hits
             if (norm >= activeStartNorm && norm <= activeEndNorm)
             {
                 EvaluateLiveBladeHits();
@@ -196,8 +242,10 @@ namespace EtherealStar.Combat
             {
                 activeAttack = PlayerSwordAttackKind.None;
                 attackTimer = 0f;
+                activeSwingId = 0;
+                activeSwingIsCrit = false;
                 hasPrevBladeSample = false;
-                hitTargetsThisSwing.Clear();
+                hitTargetIdsThisSwing.Clear();
                 comboWindowResetTimer = comboChainGraceSec;
             }
         }
@@ -205,10 +253,14 @@ namespace EtherealStar.Combat
         private void StartSwing(PlayerSwordAttackKind kind, Vector3 aimDir, Transform lockedTarget)
         {
             activeAttack = kind;
+            activeSwingId = ++nextSwingId;
+            activeSwingIsCrit = forceNextSwingCrit || kind == PlayerSwordAttackKind.DeflectCounterSlash;
+            forceNextSwingCrit = false;
             attackTimer = 0f;
             queuedNextSlash = false;
             hasPrevBladeSample = false;
-            hitTargetsThisSwing.Clear();
+            slashVfxFiredThisSwing = false;
+            hitTargetIdsThisSwing.Clear();
 
             switch (kind)
             {
@@ -275,51 +327,171 @@ namespace EtherealStar.Combat
                 if (col == null) continue;
                 if (col.transform == transform || col.transform.IsChildOf(transform)) continue;
 
-                ICombatImpactReceiver receiver = col.GetComponentInParent<ICombatImpactReceiver>();
-                if (receiver == null || hitTargetsThisSwing.Contains(receiver)) continue;
-
                 if (!TestBladeOverlap(col, curBase, curTip, bladeRadius, out Vector3 contactPt)) continue;
-
-                hitTargetsThisSwing.Add(receiver);
-                totalConfirmedHits++;
 
                 bool isHeavy = activeAttack == PlayerSwordAttackKind.HeavyOverheadFinisher ||
                                activeAttack == PlayerSwordAttackKind.DeflectCounterSlash;
                 float impulse = def != null
                     ? (isHeavy ? def.heavyAttackImpulse : def.lightAttackImpulse)
                     : (isHeavy ? 1.35f : 0.92f);
+                float rawDamage = activeAttack == PlayerSwordAttackKind.DeflectCounterSlash
+                    ? deflectCounterDamage
+                    : (isHeavy ? heavyAttackDamage : lightAttackDamage);
+                float hitstopSec = isHeavy ? 0.064f : 0.042f;
 
-                Vector3 impactDir = (col.bounds.center - transform.position);
+                Vector3 impactDir = col.bounds.center - transform.position;
                 impactDir.y = 0f;
                 if (impactDir.sqrMagnitude < 1e-4f) impactDir = swingForwardDir;
                 impactDir.Normalize();
 
-                var hit = new CombatImpactHit
-                {
-                    ContactWorldPos = contactPt,
-                    SurfaceNormal = -impactDir,
-                    ImpactDirection = impactDir,
-                    AttackerWorldPos = transform.position,
-                    ImpulseStrength = impulse,
-                    HitstopSec = isHeavy ? 0.064f : 0.042f,
-                    AttackerRoot = transform,
-                    ForceHeavyStaggerOverride = isHeavy
-                };
+                bool accepted = CombatHitResolver.TryResolveColliderHit(
+                    candidateCollider: col,
+                    attackerRoot: transform,
+                    attackerFaction: attackerFaction,
+                    swingId: activeSwingId,
+                    hitPoint: contactPt,
+                    hitNormal: -impactDir,
+                    attackDirection: impactDir,
+                    rawDamage: rawDamage,
+                    impulseStrength: impulse,
+                    hitstopSec: hitstopSec,
+                    isCrit: activeSwingIsCrit,
+                    forceHeavyStagger: isHeavy,
+                    allowFriendlyFire: allowFriendlyFire,
+                    hitTargetIdsThisSwing: hitTargetIdsThisSwing,
+                    out CombatHitResult hitResult);
 
-                CombatImpactReactionReport report = receiver.ReceiveCombatImpact(in hit);
-                if (report.Accepted && Application.isPlaying)
+                if (!accepted)
+                {
+                    // Optionally present blocked-hit slash ONLY if HitConfirmedSlashVfx.SpawnOnBlockedHit was explicitly enabled
+                    if (hitResult.WasBlocked && hitSlashVfx != null && hitSlashVfx.SpawnOnBlockedHit)
+                    {
+                        PresentConfirmedHitSlash(in hitResult);
+                    }
+                    continue;
+                }
+
+                totalConfirmedHits++;
+                OnHitConfirmed?.Invoke(hitResult);
+                PresentConfirmedHitSlash(in hitResult);
+
+                if (Application.isPlaying)
                 {
                     CameraImpulseFeedback.Active?.AddVerticalImpact(isHeavy ? 0.062f : 0.036f);
-                    feedbackVfx?.PlaySwordHitImpact(contactPt, -impactDir, isHeavy);
+                    feedbackVfx?.PlaySwordHitImpact(hitResult.HitPoint, hitResult.HitNormal, isHeavy);
                 }
 
                 DevLog.Action("WeaponCombat", "SwordHitConfirmed",
-                    $"kind={activeAttack} target={col.transform.root.name} heavy={isHeavy} push={report.AppliedPushbackSpeed:F2}");
+                    $"swing={hitResult.SwingId} kind={activeAttack} target={(hitResult.TargetRoot != null ? hitResult.TargetRoot.name : "none")} " +
+                    $"dmg={hitResult.DamageDealt:F1} crit={hitResult.IsCrit} kill={hitResult.WasKillingBlow} push={hitResult.ReactionReport.AppliedPushbackSpeed:F2}");
             }
 
             prevBladeBaseWS = curBase;
             prevBladeTipWS = curTip;
             hasPrevBladeSample = true;
+        }
+
+        private void FirePlayerSwordSlashVfx(PlayerSwordAttackKind kind)
+        {
+            if (swordSlashVfx == null) swordSlashVfx = GetComponent<SwordSlashVfx>();
+            if (swordSlashVfx == null) return;
+
+            ResolvePlayerSlashSpec(
+                kind,
+                out SwordSlashSettings settings,
+                out Vector3 localOffset,
+                out Vector3 localEuler,
+                out float radius,
+                out float dur,
+                out bool clockwise);
+
+            var req = new SwordSlashRequest
+            {
+                AnchorTransform = transform,
+                WorldOriginFallback = transform.position,
+                WorldRotationFallback = transform.rotation,
+                LocalOriginOffset = localOffset,
+                LocalPlaneEuler = localEuler,
+                Radius = radius,
+                DurationSec = dur,
+                Clockwise = clockwise,
+                Settings = settings
+            };
+            swordSlashVfx.PlaySlash(in req);
+        }
+
+        private void ResolvePlayerSlashSpec(
+            PlayerSwordAttackKind kind,
+            out SwordSlashSettings settings,
+            out Vector3 localOffset,
+            out Vector3 localEuler,
+            out float radius,
+            out float dur,
+            out bool clockwise)
+        {
+            switch (kind)
+            {
+                case PlayerSwordAttackKind.SlashRightToLeft:
+                    settings = swordSlashVfx.ResolveSettings(lightSlashPreset, SwordSlashStyleKind.PlayerAzure);
+                    localOffset = new Vector3(0f, 1.14f, 0.22f);
+                    localEuler = new Vector3(4f, 0f, -10f);
+                    radius = 1.60f;
+                    dur = 0.40f;
+                    clockwise = false;
+                    break;
+                case PlayerSwordAttackKind.SlashRisingBackhand:
+                    settings = swordSlashVfx.ResolveSettings(lightSlashPreset, SwordSlashStyleKind.PlayerAzure);
+                    localOffset = new Vector3(0f, 1.10f, 0.24f);
+                    localEuler = new Vector3(-10f, 0f, 20f);
+                    radius = 1.62f;
+                    dur = 0.40f;
+                    clockwise = true;
+                    break;
+                case PlayerSwordAttackKind.HeavyOverheadFinisher:
+                    settings = swordSlashVfx.ResolveSettings(heavySlashPreset, SwordSlashStyleKind.HeavyGold);
+                    localOffset = new Vector3(0.06f, 1.24f, 0.32f);
+                    localEuler = new Vector3(0f, -8f, 78f);
+                    radius = 1.75f;
+                    dur = 0.46f;
+                    clockwise = true;
+                    break;
+                default: // DeflectCounterSlash
+                    settings = swordSlashVfx.ResolveSettings(deflectCounterSlashPreset, SwordSlashStyleKind.DeflectCounter);
+                    localOffset = new Vector3(0f, 1.16f, 0.28f);
+                    localEuler = new Vector3(-6f, 0f, 14f);
+                    radius = 1.72f;
+                    dur = 0.40f;
+                    clockwise = true;
+                    break;
+            }
+        }
+
+        private void PresentConfirmedHitSlash(in CombatHitResult hitResult)
+        {
+            if (hitSlashVfx == null) hitSlashVfx = GetComponent<HitConfirmedSlashVfx>();
+            if (hitSlashVfx == null) return;
+
+            var ctx = new SwordSlashHitContext
+            {
+                SwingId = hitResult.SwingId,
+                AttackerId = hitResult.AttackerId,
+                TargetId = hitResult.TargetId,
+                HitPoint = hitResult.HitPoint,
+                TargetAimPoint = hitResult.TargetAimPoint,
+                HitNormal = hitResult.HitNormal,
+                AttackDirection = hitResult.AttackDirection,
+                IsCrit = hitResult.IsCrit,
+                DamageDealt = hitResult.DamageDealt,
+                ShieldDamageDealt = hitResult.ShieldDamageDealt,
+                Accepted = hitResult.Accepted,
+                WasBlocked = hitResult.WasBlocked,
+                TargetRadius = hitResult.TargetRadius,
+                SortingLayerId = hitResult.SortingLayerId,
+                SortingOrder = hitResult.SortingOrder,
+                ViewCamera = null,
+                PresetOverride = null
+            };
+            hitSlashVfx.PlayAtHit(in ctx);
         }
 
         private bool TestBladeOverlap(Collider col, Vector3 curBase, Vector3 curTip, float radius, out Vector3 contactPt)

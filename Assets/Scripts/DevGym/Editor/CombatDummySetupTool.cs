@@ -4,6 +4,7 @@ using EtherealStar.Character;
 using EtherealStar.Combat;
 using EtherealStar.Locomotion;
 using EtherealStar.Npc;
+using EtherealStar.Vfx;
 using UnityEditor;
 using UnityEditor.Animations;
 using UnityEditor.SceneManagement;
@@ -115,6 +116,7 @@ namespace EtherealStar.DevGym.Editor
                     p == CombatDummySetupTool.RunedCleaverModelPath ||
                     p == CombatDummySetupTool.LongswordModelPath ||
                     p == CombatDummySetupTool.XiphosModelPath ||
+                    p.StartsWith(CombatDummySetupTool.SwordSlashTexturesDir + "/") ||
                     (p.StartsWith(CombatDummySetupTool.DummyClipsDir + "/") && p.EndsWith(".fbx")))
                 {
                     CombatDummySetupTool.ScheduleAutoSetup();
@@ -153,6 +155,32 @@ namespace EtherealStar.DevGym.Editor
         public const string RunedCleaverDefPath = CombatSettingsDir + "/WeaponDef_RunedCleaver.asset";
         public const string DefaultParryConfigPath = CombatSettingsDir + "/DefaultParryConfig.asset";
 
+        public const string VfxSettingsDir = "Assets/Settings/VFX";
+        public const string StylizedMaterialsDir = "Assets/Materials/Stylized";
+        public const string SwordSlashTexturesDir = "Assets/Textures/VFX/SwordSlash";
+        public const string TexMainPath = SwordSlashTexturesDir + "/TexMain.png";
+        public const string TexEdgePath = SwordSlashTexturesDir + "/TexEdge.png";
+        public const string TexNoisePath = SwordSlashTexturesDir + "/TexNoise.png";
+        public const string SlashMainMaterialPath = StylizedMaterialsDir + "/SlashMain.mat";
+        public const string SlashEdgeMaterialPath = StylizedMaterialsDir + "/SlashEdge.mat";
+        public const string SlashWindMaterialPath = StylizedMaterialsDir + "/SlashWind.mat";
+        public const string SlashSparkMaterialPath = StylizedMaterialsDir + "/SlashSpark.mat";
+        public const string SlashImpactMaterialPath = StylizedMaterialsDir + "/SlashImpact.mat";
+
+        // Completely separate Hit Slash material & preset copies so tuning Hit Slash has ZERO effect on Main Swing Slash
+        public const string HitSlashMainMaterialPath = StylizedMaterialsDir + "/HitSlashMain.mat";
+        public const string HitSlashEdgeMaterialPath = StylizedMaterialsDir + "/HitSlashEdge.mat";
+        public const string HitSlashWindMaterialPath = StylizedMaterialsDir + "/HitSlashWind.mat";
+        public const string HitSlashSparkMaterialPath = StylizedMaterialsDir + "/HitSlashSpark.mat";
+        public const string HitSlashImpactMaterialPath = StylizedMaterialsDir + "/HitSlashImpact.mat";
+        public const string HitSlashDefaultPresetPath = VfxSettingsDir + "/HitSlash_Default.asset";
+        public const string HitSlashCritGoldPresetPath = VfxSettingsDir + "/HitSlash_CritGold.asset";
+        public const string SwordSlashEnemySteelPresetPath = VfxSettingsDir + "/SwordSlash_EnemySteel.asset";
+        public const string SwordSlashPlayerAzurePresetPath = VfxSettingsDir + "/SwordSlash_PlayerAzure.asset";
+        public const string SwordSlashHeavyGoldPresetPath = VfxSettingsDir + "/SwordSlash_HeavyGold.asset";
+        public const string SwordSlashDeflectCounterPresetPath = VfxSettingsDir + "/SwordSlash_DeflectCounter.asset";
+        public const string SwordSlashPerilousCrimsonPresetPath = VfxSettingsDir + "/SwordSlash_PerilousCrimson.asset";
+
         public const string WeaponsRootDir = "Assets/Weapons";
         public const string WeaponsModelsDir = WeaponsRootDir + "/Models";
         public const string WeaponsTexturesDir = WeaponsRootDir + "/Textures";
@@ -172,12 +200,7 @@ namespace EtherealStar.DevGym.Editor
         public const string ClipStance1HPath = DummyClipsDir + "/Npc_Stance_1H_Guard.fbx";
         public const string ClipStance2HPath = DummyClipsDir + "/Npc_Stance_2H_Guard.fbx";
         public const string ClipStanceDWPath = DummyClipsDir + "/Npc_Stance_DW_Guard.fbx";
-        public const string Clip1HHeavyWideSlashPath = DummyClipsDir + "/Npc_1H_HeavyWideSlash.fbx";
-        public const string Clip1HChainedCrossComboPath = DummyClipsDir + "/Npc_1H_ChainedCrossCombo.fbx";
-        public const string Clip1HLungingPiercerPath = DummyClipsDir + "/Npc_1H_LungingPiercer.fbx";
-        public const string Clip2HOverheadBreakerPath = DummyClipsDir + "/Npc_2H_OverheadBreaker.fbx";
-        public const string Clip2HWhirlwindCleavePath = DummyClipsDir + "/Npc_2H_WhirlwindCleave.fbx";
-        public const string ClipDWTwinCrossFlurryPath = DummyClipsDir + "/Npc_DW_TwinCrossFlurry.fbx";
+        public const string Clip1HAnimeInwardSlashPath = DummyClipsDir + "/Npc_1H_AnimeInwardSlash.fbx";
         public const string ClipDeflectedRecoilPath = DummyClipsDir + "/Npc_DeflectedRecoil.fbx";
 
         private const string MaleAnimRoot = "Assets/Kevin Iglesias/Human Animations/Animations/Male";
@@ -189,9 +212,11 @@ namespace EtherealStar.DevGym.Editor
 
         public const string SceneObjectName = "CombatDummy_XBot_Sparring";
         public const string PickupSceneObjectName = "Pickup_RunedCleaverSword";
+        public const string SlashTestRangeSceneObjectName = "SlashVfx_HitConfirmedTestRange";
         public static readonly Vector3 DevGymDummyPosition = new(11.5f, 0f, 3.5f);
         public static readonly Vector3 DevGymPlayerWarpPosition = new(7.0f, 0f, 1.5f);
         public static readonly Vector3 DevGymPickupPosition = new(8.65f, 0f, 2.25f);
+        public static readonly Vector3 DevGymSlashTestRangePosition = new(15.5f, 0f, -2.5f);
 
         // Exact Miorine_Sample humanoid scale match (1.8092 m * 1.08 = 1.9539 m, CapsuleCollider 1.95 m / r 0.32 m)
         public const float DummyModelScale = 1.08f;
@@ -199,7 +224,7 @@ namespace EtherealStar.DevGym.Editor
         public const float DummyColliderRadius = 0.32f;
         public const float DummyLockOnFocusHeight = 1.24f;
 
-        private const string SessionVerifiedKey = "CombatDummySetupTool.VerifiedV6";
+        private const string SessionVerifiedKey = "CombatDummySetupTool.VerifiedV15";
 
         private static bool pendingAutoSetup;
         private static bool isRunning;
@@ -216,7 +241,16 @@ namespace EtherealStar.DevGym.Editor
                 !File.Exists(XiphosPrefabPath) ||
                 !File.Exists(RunedCleaverDefPath) ||
                 !File.Exists(DefaultParryConfigPath) ||
-                !File.Exists(RunedCleaverPickupPrefabPath))
+                !File.Exists(RunedCleaverPickupPrefabPath) ||
+                !File.Exists(SlashMainMaterialPath) ||
+                !File.Exists(SlashEdgeMaterialPath) ||
+                !File.Exists(SlashWindMaterialPath) ||
+                !File.Exists(SlashSparkMaterialPath) ||
+                !File.Exists(SlashImpactMaterialPath) ||
+                !File.Exists(HitSlashMainMaterialPath) ||
+                !File.Exists(HitSlashDefaultPresetPath) ||
+                !File.Exists(HitSlashCritGoldPresetPath) ||
+                !File.Exists(SwordSlashEnemySteelPresetPath))
             {
                 ScheduleAutoSetup();
             }
@@ -265,6 +299,14 @@ namespace EtherealStar.DevGym.Editor
                 File.Exists(RunedCleaverDefPath) &&
                 File.Exists(DefaultParryConfigPath) &&
                 File.Exists(RunedCleaverPickupPrefabPath) &&
+                File.Exists(SlashMainMaterialPath) &&
+                File.Exists(SlashEdgeMaterialPath) &&
+                File.Exists(SlashWindMaterialPath) &&
+                File.Exists(SlashSparkMaterialPath) &&
+                File.Exists(SlashImpactMaterialPath) &&
+                File.Exists(HitSlashMainMaterialPath) &&
+                File.Exists(HitSlashDefaultPresetPath) &&
+                File.Exists(HitSlashCritGoldPresetPath) &&
                 File.Exists(ControllerPath))
             {
                 return;
@@ -301,7 +343,7 @@ namespace EtherealStar.DevGym.Editor
                     return;
                 }
 
-                // 1. Ensure all 9 authored full-body combat clips are imported cleanly as Humanoid clips
+                // 1. Ensure all authored full-body combat clips are imported cleanly as Humanoid clips
                 EnsureCombatClipImportersConfigured(avatar);
 
                 // 2. Weapon prefabs with BladeBase, BladeTip, and SecondaryGrip pommel sockets
@@ -315,8 +357,38 @@ namespace EtherealStar.DevGym.Editor
                 Material pickupRingMat = EnsurePickupGroundRingMaterial();
                 EnsureRunedCleaverPickupPrefab(runedCleaverDef, pickupRingMat);
 
-                // 3. Default Soulslike NPC Combat Config wired with all 6 authored full-body attack clips + deflectability tiers
-                HumanoidNpcCombatConfig npcConfig = EnsureDefaultNpcConfigAsset();
+                // 2c. Locked Main Swing Slash Materials & Presets (Steps 1-7 baseline — untouched)
+                EnsureSwordSlashTexturesImported(out Texture2D texMain, out Texture2D texEdge, out Texture2D texNoise);
+                EnsureSwordSlashMaterialAssets(
+                    texMain,
+                    texEdge,
+                    texNoise,
+                    out Material slashMainMat,
+                    out Material slashEdgeMat,
+                    out Material slashWindMat,
+                    out Material slashSparkMat,
+                    out Material slashImpactMat);
+                SwordSlashVfxPreset enemySteelSlash = EnsureSwordSlashPresetAsset(SwordSlashEnemySteelPresetPath, SwordSlashStyleKind.EnemySteel, texMain, texEdge, texNoise);
+                EnsureSwordSlashPresetAsset(SwordSlashPlayerAzurePresetPath, SwordSlashStyleKind.PlayerAzure, texMain, texEdge, texNoise);
+                EnsureSwordSlashPresetAsset(SwordSlashHeavyGoldPresetPath, SwordSlashStyleKind.HeavyGold, texMain, texEdge, texNoise);
+                EnsureSwordSlashPresetAsset(SwordSlashDeflectCounterPresetPath, SwordSlashStyleKind.DeflectCounter, texMain, texEdge, texNoise);
+                EnsureSwordSlashPresetAsset(SwordSlashPerilousCrimsonPresetPath, SwordSlashStyleKind.PerilousCrimson, texMain, texEdge, texNoise);
+
+                // 2d. Isolated Hit Slash Material & Preset Copies (separate from Main Swing Slash!)
+                EnsureHitSlashMaterialAssets(
+                    texMain,
+                    texEdge,
+                    texNoise,
+                    out Material hitMainMat,
+                    out Material hitEdgeMat,
+                    out Material hitWindMat,
+                    out Material hitSparkMat,
+                    out Material hitImpactMat);
+                SwordSlashVfxPreset hitDefaultPreset = EnsureSwordSlashPresetAsset(HitSlashDefaultPresetPath, SwordSlashStyleKind.EnemySteel, texMain, texEdge, texNoise);
+                SwordSlashVfxPreset hitCritGoldPreset = EnsureSwordSlashPresetAsset(HitSlashCritGoldPresetPath, SwordSlashStyleKind.HeavyGold, texMain, texEdge, texNoise);
+
+                // 3. Default Soulslike NPC Combat Config wired with our stylized AnimeInwardSlash clip + EnemySteel slash preset
+                HumanoidNpcCombatConfig npcConfig = EnsureDefaultNpcConfigAsset(enemySteelSlash);
 
                 // 4. X Bot cel materials & 2-layer Humanoid AnimatorController (8-way loco + 1H/2H/DW stances + full-body attacks)
                 Material surfaceMat = EnsureDummyMaterial(SurfaceMatPath, new Color(0.84f, 0.86f, 0.90f, 1f), outlinePx: 0.95f);
@@ -333,16 +405,29 @@ namespace EtherealStar.DevGym.Editor
                         if (npcConfig.attacks[i].overrideClip != null) boundAttacks++;
                     }
                 }
-                if (boundAttacks < 6)
+                if (boundAttacks < 1)
                 {
-                    Debug.LogError($"[CombatDummySetupTool] Only {boundAttacks}/6 full-body attack clips bound! Re-run Tools/generate-combat-dummy-attacks.py or check FBX rig import.");
+                    Debug.LogError($"[CombatDummySetupTool] Only {boundAttacks}/1 full-body attack clips bound! Re-run Tools/generate-combat-dummy-attacks.py or check FBX rig import.");
                 }
 
-                // 5. X Bot Sparring Dummy prefab matched to Miorine_Sample scale + modular NPC stack
+                // 5. X Bot Sparring Dummy prefab matched to Miorine_Sample scale + modular NPC stack + separate Main/Hit Slash
                 GameObject dummyPrefab = EnsureDummyPrefab(
                     avatar,
                     controller,
                     npcConfig,
+                    enemySteelSlash,
+                    slashMainMat,
+                    slashEdgeMat,
+                    slashWindMat,
+                    slashSparkMat,
+                    slashImpactMat,
+                    hitDefaultPreset,
+                    hitCritGoldPreset,
+                    hitMainMat,
+                    hitEdgeMat,
+                    hitWindMat,
+                    hitSparkMat,
+                    hitImpactMat,
                     surfaceMat,
                     jointsMat,
                     runedCleaverPrefab,
@@ -354,7 +439,7 @@ namespace EtherealStar.DevGym.Editor
                     EnsureDummyInMovementGymAsset();
                     SessionState.SetBool(SessionVerifiedKey, true);
                     AssetDatabase.SaveAssets();
-                    Debug.Log($"[CombatDummySetupTool] Built {DummyPrefabPath} (Miorine-matched 1.95 m, 6 weighted attacks + deflected recoil), {RunedCleaverPickupPrefabPath}, {DefaultParryConfigPath}, and wired MovementGym player equipment/parry stack.");
+                    Debug.Log($"[CombatDummySetupTool] Built {DummyPrefabPath} (Miorine-matched 1.95 m, stylized AnimeInwardSlash + deflected recoil), {RunedCleaverPickupPrefabPath}, {DefaultParryConfigPath}, and wired MovementGym player equipment/parry stack.");
                 }
             }
             finally
@@ -375,8 +460,7 @@ namespace EtherealStar.DevGym.Editor
             string[] clipPaths =
             {
                 ClipStance1HPath, ClipStance2HPath, ClipStanceDWPath,
-                Clip1HHeavyWideSlashPath, Clip1HChainedCrossComboPath, Clip1HLungingPiercerPath,
-                Clip2HOverheadBreakerPath, Clip2HWhirlwindCleavePath, ClipDWTwinCrossFlurryPath,
+                Clip1HAnimeInwardSlashPath,
                 ClipDeflectedRecoilPath
             };
 
@@ -433,7 +517,7 @@ namespace EtherealStar.DevGym.Editor
             importer.clipAnimations = clips;
         }
 
-        public static HumanoidNpcCombatConfig EnsureDefaultNpcConfigAsset()
+        public static HumanoidNpcCombatConfig EnsureDefaultNpcConfigAsset(SwordSlashVfxPreset defaultEnemySlashPreset = null)
         {
             EnsureFolder(NpcSettingsDir);
             HumanoidNpcCombatConfig cfg = AssetDatabase.LoadAssetAtPath<HumanoidNpcCombatConfig>(DefaultNpcConfigPath);
@@ -446,35 +530,49 @@ namespace EtherealStar.DevGym.Editor
                 AssetDatabase.CreateAsset(cfg, DefaultNpcConfigPath);
                 createdOrUpgraded = true;
             }
-            else if (cfg.attacks == null || cfg.attacks.Count < 6 || cfg.attacks.Find(a => a.attackId == "TwoHandedOverheadBreaker") == null)
+            else
             {
-                // Upgrade earlier 4-move placeholder config to the full 6-move 1H/2H/DW weighted moveset
-                cfg.PopulateDefaultSparringMoveset();
-                createdOrUpgraded = true;
+                bool hasAnimeInward = cfg.attacks != null && cfg.attacks.Exists(a => a != null && a.attackId == "AnimeInwardSlash");
+                bool hasLegacyAttacks = cfg.attacks != null && cfg.attacks.Exists(a => a != null &&
+                    (a.attackId == "HeavyWideSlash" ||
+                     a.attackId == "AnimeBackhandSlash" ||
+                     a.attackId == "ChainedCrossCombo" ||
+                     a.attackId == "LungingPiercer" ||
+                     a.attackId == "TwoHandedOverheadBreaker" ||
+                     a.attackId == "Special_WhirlwindCleave" ||
+                     a.attackId == "DualWieldTwinCrossFlurry"));
+
+                if (!hasAnimeInward || hasLegacyAttacks)
+                {
+                    cfg.PopulateDefaultSparringMoveset();
+                    createdOrUpgraded = true;
+                }
             }
 
-            // Wire authored full-body Humanoid clips whenever not manually overridden
-            bool boundAny = false;
-            boundAny |= TryBindAttackClip(cfg, "HeavyWideSlash", Clip1HHeavyWideSlashPath);
-            boundAny |= TryBindAttackClip(cfg, "ChainedCrossCombo", Clip1HChainedCrossComboPath);
-            boundAny |= TryBindAttackClip(cfg, "LungingPiercer", Clip1HLungingPiercerPath);
-            boundAny |= TryBindAttackClip(cfg, "TwoHandedOverheadBreaker", Clip2HOverheadBreakerPath);
-            boundAny |= TryBindAttackClip(cfg, "Special_WhirlwindCleave", Clip2HWhirlwindCleavePath);
-            boundAny |= TryBindAttackClip(cfg, "DualWieldTwinCrossFlurry", ClipDWTwinCrossFlurryPath);
+            // Wire authored full-body Humanoid clip & sword slash preset whenever not manually overridden
+            bool boundAny = TryBindAttackClip(cfg, "AnimeInwardSlash", Clip1HAnimeInwardSlashPath);
 
-            // Ensure Sekiro deflection tiers are configured cleanly across moveset (normal / heavy / perilous)
-            NpcAttackDefinition overhead = cfg.attacks.Find(a => a != null && a.attackId == "TwoHandedOverheadBreaker");
-            if (overhead != null && overhead.deflectability == IncomingAttackDeflectability.Deflectable)
+            if (defaultEnemySlashPreset == null)
             {
-                overhead.deflectability = IncomingAttackDeflectability.HeavyDeflectable;
-                boundAny = true;
+                defaultEnemySlashPreset = AssetDatabase.LoadAssetAtPath<SwordSlashVfxPreset>(SwordSlashEnemySteelPresetPath);
             }
-
-            NpcAttackDefinition whirlwind = cfg.attacks.Find(a => a != null && a.attackId == "Special_WhirlwindCleave");
-            if (whirlwind != null && whirlwind.deflectability == IncomingAttackDeflectability.Deflectable)
+            if (defaultEnemySlashPreset != null && cfg.attacks != null)
             {
-                whirlwind.deflectability = IncomingAttackDeflectability.PerilousUndeflectable;
-                boundAny = true;
+                NpcAttackDefinition animeSlash = cfg.attacks.Find(a => a != null && a.attackId == "AnimeInwardSlash");
+                if (animeSlash != null)
+                {
+                    if (animeSlash.slashVfxPreset == null)
+                    {
+                        animeSlash.slashVfxPreset = defaultEnemySlashPreset;
+                        boundAny = true;
+                    }
+                    if (animeSlash.slashDurationSec > 0.45f || animeSlash.slashRadius > 1.78f)
+                    {
+                        animeSlash.slashDurationSec = 0.40f;
+                        animeSlash.slashRadius = 1.65f;
+                        boundAny = true;
+                    }
+                }
             }
 
             if (createdOrUpgraded || boundAny)
@@ -482,6 +580,249 @@ namespace EtherealStar.DevGym.Editor
                 EditorUtility.SetDirty(cfg);
             }
             return cfg;
+        }
+
+        public static void EnsureSwordSlashTexturesImported(out Texture2D texMain, out Texture2D texEdge, out Texture2D texNoise)
+        {
+            ConfigureSlashTextureImporter(TexMainPath, TextureWrapMode.Clamp, keepAlphaFromInput: true);
+            ConfigureSlashTextureImporter(TexEdgePath, TextureWrapMode.Clamp, keepAlphaFromInput: true);
+            ConfigureSlashTextureImporter(TexNoisePath, TextureWrapMode.Repeat, keepAlphaFromInput: false);
+            texMain = AssetDatabase.LoadAssetAtPath<Texture2D>(TexMainPath);
+            texEdge = AssetDatabase.LoadAssetAtPath<Texture2D>(TexEdgePath);
+            texNoise = AssetDatabase.LoadAssetAtPath<Texture2D>(TexNoisePath);
+        }
+
+        private static void ConfigureSlashTextureImporter(string assetPath, TextureWrapMode wrapMode, bool keepAlphaFromInput)
+        {
+            if (!File.Exists(assetPath)) return;
+            TextureImporter ti = AssetImporter.GetAtPath(assetPath) as TextureImporter;
+            if (ti == null) return;
+
+            TextureImporterAlphaSource expectedAlpha = keepAlphaFromInput
+                ? TextureImporterAlphaSource.FromInput
+                : TextureImporterAlphaSource.None;
+
+            bool dirty =
+                ti.textureType != TextureImporterType.Default ||
+                ti.sRGBTexture ||
+                ti.alphaSource != expectedAlpha ||
+                ti.alphaIsTransparency ||
+                ti.mipmapEnabled ||
+                ti.wrapMode != wrapMode ||
+                ti.filterMode != FilterMode.Bilinear ||
+                ti.textureCompression != TextureImporterCompression.Uncompressed;
+
+            if (dirty)
+            {
+                ti.textureType = TextureImporterType.Default;
+                ti.sRGBTexture = false;
+                ti.alphaSource = expectedAlpha;
+                ti.alphaIsTransparency = false;
+                ti.mipmapEnabled = false;
+                ti.wrapMode = wrapMode;
+                ti.filterMode = FilterMode.Bilinear;
+                ti.textureCompression = TextureImporterCompression.Uncompressed;
+                ti.SaveAndReimport();
+            }
+        }
+
+        public static void EnsureSwordSlashMaterialAssets(
+            Texture2D texMain,
+            Texture2D texEdge,
+            Texture2D texNoise,
+            out Material mainMat,
+            out Material edgeMat,
+            out Material windMat,
+            out Material sparkMat,
+            out Material impactMat)
+        {
+            EnsureFolder(StylizedMaterialsDir);
+
+            mainMat = EnsureSingleSlashMaterial(SlashMainMaterialPath, SwordSlashVfx.ShaderMainName, 3010);
+            if (mainMat != null)
+            {
+                if (texMain != null) mainMat.SetTexture("_MainTex", texMain);
+                if (texNoise != null) mainMat.SetTexture("_NoiseTex", texNoise);
+                mainMat.SetColor("_Color", Color.white);
+                mainMat.SetFloat("_Offset", 0f);
+                mainMat.SetFloat("_Erosion", 0.30f);
+                EditorUtility.SetDirty(mainMat);
+            }
+
+            edgeMat = EnsureSingleSlashMaterial(SlashEdgeMaterialPath, SwordSlashVfx.ShaderEdgeName, 3020);
+            if (edgeMat != null)
+            {
+                if (texEdge != null) edgeMat.SetTexture("_EdgeTex", texEdge);
+                if (texNoise != null) edgeMat.SetTexture("_NoiseTex", texNoise);
+                edgeMat.SetColor("_Color", Color.white);
+                edgeMat.SetFloat("_HDRIntensity", 3.0f);
+                edgeMat.SetFloat("_Offset", 0f);
+                edgeMat.SetFloat("_Erosion", 0.30f);
+                edgeMat.SetFloat("_EdgeFade", 1.0f);
+                EditorUtility.SetDirty(edgeMat);
+            }
+
+            windMat = EnsureSingleSlashMaterial(SlashWindMaterialPath, SwordSlashVfx.ShaderWindName, 3000);
+            if (windMat != null)
+            {
+                if (texNoise != null) windMat.SetTexture("_NoiseTex", texNoise);
+                windMat.SetColor("_WindColor", new Color(0.85f, 0.82f, 0.78f, 1f));
+                windMat.SetFloat("_OffsetWind", 0f);
+                windMat.SetFloat("_ErosionWind", 0.05f);
+                windMat.SetFloat("_WindAlpha", 0.35f);
+                EditorUtility.SetDirty(windMat);
+            }
+
+            sparkMat = EnsureSingleSlashMaterial(SlashSparkMaterialPath, SwordSlashVfx.ShaderSparkName, 3030);
+            if (sparkMat != null)
+            {
+                sparkMat.SetColor("_Color", Color.white);
+                sparkMat.SetFloat("_SparkIntensity", 2.0f);
+                EditorUtility.SetDirty(sparkMat);
+            }
+
+            impactMat = EnsureSingleSlashMaterial(SlashImpactMaterialPath, SwordSlashVfx.ShaderImpactName, 3040);
+            if (impactMat != null)
+            {
+                impactMat.SetColor("_Color", Color.white);
+                impactMat.SetFloat("_HDRIntensity", SwordSlashSettings.DefaultImpactHDRIntensity);
+                impactMat.SetFloat("_ImpactAlpha", 1.0f);
+                EditorUtility.SetDirty(impactMat);
+            }
+        }
+
+        public static void EnsureHitSlashMaterialAssets(
+            Texture2D texMain,
+            Texture2D texEdge,
+            Texture2D texNoise,
+            out Material hitMainMat,
+            out Material hitEdgeMat,
+            out Material hitWindMat,
+            out Material hitSparkMat,
+            out Material hitImpactMat)
+        {
+            EnsureFolder(StylizedMaterialsDir);
+
+            hitMainMat = EnsureSingleSlashMaterial(HitSlashMainMaterialPath, SwordSlashVfx.ShaderMainName, 3010);
+            if (hitMainMat != null)
+            {
+                if (texMain != null) hitMainMat.SetTexture("_MainTex", texMain);
+                if (texNoise != null) hitMainMat.SetTexture("_NoiseTex", texNoise);
+                hitMainMat.SetColor("_Color", Color.white);
+                hitMainMat.SetFloat("_Offset", 0f);
+                hitMainMat.SetFloat("_Erosion", 0.30f);
+                EditorUtility.SetDirty(hitMainMat);
+            }
+
+            hitEdgeMat = EnsureSingleSlashMaterial(HitSlashEdgeMaterialPath, SwordSlashVfx.ShaderEdgeName, 3020);
+            if (hitEdgeMat != null)
+            {
+                if (texEdge != null) hitEdgeMat.SetTexture("_EdgeTex", texEdge);
+                if (texNoise != null) hitEdgeMat.SetTexture("_NoiseTex", texNoise);
+                hitEdgeMat.SetColor("_Color", Color.white);
+                hitEdgeMat.SetFloat("_HDRIntensity", 3.0f);
+                hitEdgeMat.SetFloat("_Offset", 0f);
+                hitEdgeMat.SetFloat("_Erosion", 0.30f);
+                hitEdgeMat.SetFloat("_EdgeFade", 1.0f);
+                EditorUtility.SetDirty(hitEdgeMat);
+            }
+
+            hitWindMat = EnsureSingleSlashMaterial(HitSlashWindMaterialPath, SwordSlashVfx.ShaderWindName, 3000);
+            if (hitWindMat != null)
+            {
+                if (texNoise != null) hitWindMat.SetTexture("_NoiseTex", texNoise);
+                hitWindMat.SetColor("_WindColor", new Color(0.85f, 0.82f, 0.78f, 1f));
+                hitWindMat.SetFloat("_OffsetWind", 0f);
+                hitWindMat.SetFloat("_ErosionWind", 0.05f);
+                hitWindMat.SetFloat("_WindAlpha", 0.35f);
+                EditorUtility.SetDirty(hitWindMat);
+            }
+
+            hitSparkMat = EnsureSingleSlashMaterial(HitSlashSparkMaterialPath, SwordSlashVfx.ShaderSparkName, 3030);
+            if (hitSparkMat != null)
+            {
+                hitSparkMat.SetColor("_Color", Color.white);
+                hitSparkMat.SetFloat("_SparkIntensity", 2.0f);
+                EditorUtility.SetDirty(hitSparkMat);
+            }
+
+            hitImpactMat = EnsureSingleSlashMaterial(HitSlashImpactMaterialPath, SwordSlashVfx.ShaderImpactName, 3040);
+            if (hitImpactMat != null)
+            {
+                hitImpactMat.SetColor("_Color", Color.white);
+                hitImpactMat.SetFloat("_HDRIntensity", SwordSlashSettings.DefaultImpactHDRIntensity);
+                hitImpactMat.SetFloat("_ImpactAlpha", 1.0f);
+                EditorUtility.SetDirty(hitImpactMat);
+            }
+        }
+
+        private static Material EnsureSingleSlashMaterial(string assetPath, string shaderName, int renderQueue)
+        {
+            Shader sh = Shader.Find(shaderName);
+            if (sh == null) return null;
+
+            Material mat = AssetDatabase.LoadAssetAtPath<Material>(assetPath);
+            if (mat == null)
+            {
+                mat = new Material(sh);
+                AssetDatabase.CreateAsset(mat, assetPath);
+            }
+            else if (mat.shader != sh)
+            {
+                mat.shader = sh;
+            }
+            mat.renderQueue = renderQueue;
+            return mat;
+        }
+
+        public static SwordSlashVfxPreset EnsureSwordSlashPresetAsset(
+            string assetPath,
+            SwordSlashStyleKind style,
+            Texture2D texMain = null,
+            Texture2D texEdge = null,
+            Texture2D texNoise = null)
+        {
+            EnsureFolder(VfxSettingsDir);
+            SwordSlashVfxPreset preset = AssetDatabase.LoadAssetAtPath<SwordSlashVfxPreset>(assetPath);
+            bool dirty = false;
+            if (preset == null)
+            {
+                preset = ScriptableObject.CreateInstance<SwordSlashVfxPreset>();
+                preset.ApplyBuiltInStyle(style);
+                AssetDatabase.CreateAsset(preset, assetPath);
+                dirty = true;
+            }
+            else if (preset.texMain == null || preset.texEdge == null || preset.texNoise == null)
+            {
+                // Upgrade earlier slash preset assets cleanly to exact Steps 1-7 spec defaults
+                preset.ApplyBuiltInStyle(style);
+                dirty = true;
+            }
+            else if (preset.impactLength <= 0.01f || preset.impactEndAge <= 0.01f)
+            {
+                // Initialize Step 7 fields only without modifying locked Steps 1-6 parameters
+                preset.ApplyDefaultStep7Impact();
+                dirty = true;
+            }
+
+            if (texMain != null && preset.texMain != texMain)
+            {
+                preset.texMain = texMain;
+                dirty = true;
+            }
+            if (texEdge != null && preset.texEdge != texEdge)
+            {
+                preset.texEdge = texEdge;
+                dirty = true;
+            }
+            if (texNoise != null && preset.texNoise != texNoise)
+            {
+                preset.texNoise = texNoise;
+                dirty = true;
+            }
+
+            if (dirty) EditorUtility.SetDirty(preset);
+            return preset;
         }
 
         private static bool TryBindAttackClip(HumanoidNpcCombatConfig cfg, string attackId, string fbxPath)
@@ -801,7 +1142,7 @@ namespace EtherealStar.DevGym.Editor
             {
                 name = "WeaponStyle",
                 type = AnimatorControllerParameterType.Int,
-                defaultInt = (int)NpcWeaponHandlingStyle.TwoHanded
+                defaultInt = (int)NpcWeaponHandlingStyle.OneHanded
             });
 
             AnimatorStateMachine sm = controller.layers[0].stateMachine;
@@ -875,13 +1216,8 @@ namespace EtherealStar.DevGym.Editor
             actionOverrideState.motion = slotClip;
 
             // Dedicated named full-body attack states (zero runtime AnimatorOverrideController rebind stutter!)
-            AddNamedAttackState(sm, "Attack_HeavyWideSlash", LoadFirstClip(Clip1HHeavyWideSlashPath), new Vector3(540f, 200f, 0f));
-            AddNamedAttackState(sm, "Attack_ChainedCrossCombo", LoadFirstClip(Clip1HChainedCrossComboPath), new Vector3(540f, 260f, 0f));
-            AddNamedAttackState(sm, "Attack_LungingPiercer", LoadFirstClip(Clip1HLungingPiercerPath), new Vector3(540f, 320f, 0f));
-            AddNamedAttackState(sm, "Attack_TwoHandedOverheadBreaker", LoadFirstClip(Clip2HOverheadBreakerPath), new Vector3(540f, 380f, 0f));
-            AddNamedAttackState(sm, "Attack_Special_WhirlwindCleave", LoadFirstClip(Clip2HWhirlwindCleavePath), new Vector3(540f, 440f, 0f));
-            AddNamedAttackState(sm, "Attack_DualWieldTwinCrossFlurry", LoadFirstClip(ClipDWTwinCrossFlurryPath), new Vector3(540f, 500f, 0f));
-            AddNamedAttackState(sm, "React_Deflected", LoadFirstClip(ClipDeflectedRecoilPath), new Vector3(540f, 580f, 0f));
+            AddNamedAttackState(sm, "Attack_AnimeInwardSlash", LoadFirstClip(Clip1HAnimeInwardSlashPath), new Vector3(540f, 200f, 0f));
+            AddNamedAttackState(sm, "React_Deflected", LoadFirstClip(ClipDeflectedRecoilPath), new Vector3(540f, 300f, 0f));
 
             // --- LAYER 1: Upper-Body Weapon Stance Guard Layer (1H / 2H / Dual-Wield) ---
             AnimatorStateMachine stanceSm = new()
@@ -897,10 +1233,10 @@ namespace EtherealStar.DevGym.Editor
 
             AnimatorState st1H = stanceSm.AddState("Stance_1H", new Vector3(240f, 60f, 0f));
             st1H.motion = stance1H;
+            stanceSm.defaultState = st1H;
 
             AnimatorState st2H = stanceSm.AddState("Stance_2H", new Vector3(240f, 160f, 0f));
             st2H.motion = stance2H;
-            stanceSm.defaultState = st2H;
 
             AnimatorState stDW = stanceSm.AddState("Stance_DW", new Vector3(240f, 260f, 0f));
             stDW.motion = stanceDW;
@@ -978,6 +1314,19 @@ namespace EtherealStar.DevGym.Editor
             Avatar avatar,
             AnimatorController controller,
             HumanoidNpcCombatConfig npcConfig,
+            SwordSlashVfxPreset defaultEnemySlashPreset,
+            Material slashMainMat,
+            Material slashEdgeMat,
+            Material slashWindMat,
+            Material slashSparkMat,
+            Material slashImpactMat,
+            SwordSlashVfxPreset hitDefaultPreset,
+            SwordSlashVfxPreset hitCritGoldPreset,
+            Material hitMainMat,
+            Material hitEdgeMat,
+            Material hitWindMat,
+            Material hitSparkMat,
+            Material hitImpactMat,
             Material surfaceMat,
             Material jointsMat,
             GameObject runedCleaverPrefab,
@@ -1051,12 +1400,18 @@ namespace EtherealStar.DevGym.Editor
                 HumanoidNpcAnimationDriver animDriver = root.AddComponent<HumanoidNpcAnimationDriver>();
                 animDriver.Configure(anim, npcMotor, npcConfig, weaponMount);
 
+                SwordSlashVfx slashVfx = root.AddComponent<SwordSlashVfx>();
+                slashVfx.ConfigureTemplates(defaultEnemySlashPreset, slashMainMat, slashEdgeMat, slashWindMat, slashSparkMat, slashImpactMat);
+
+                HitConfirmedSlashVfx hitSlashVfx = root.AddComponent<HitConfirmedSlashVfx>();
+                hitSlashVfx.ConfigureTemplates(hitDefaultPreset, hitCritGoldPreset, hitMainMat, hitEdgeMat, hitWindMat, hitSparkMat, hitImpactMat);
+
                 HumanoidNpcCombatExecutor combatExec = root.AddComponent<HumanoidNpcCombatExecutor>();
-                combatExec.Configure(npcConfig, npcMotor, animDriver, weaponMount);
+                combatExec.Configure(npcConfig, npcMotor, animDriver, weaponMount, slashVfx, hitSlashVfx);
 
                 HumanoidNpcBrain npcBrain = root.AddComponent<HumanoidNpcBrain>();
                 npcBrain.Configure(npcConfig, npcMotor, combatExec, animDriver, lockFocus.transform);
-                npcBrain.SetWeaponHandlingProfile(NpcWeaponHandlingStyle.TwoHanded, allowMixed1HAnd2H: true);
+                npcBrain.SetWeaponHandlingProfile(NpcWeaponHandlingStyle.OneHanded, allowMixed1HAnd2H: true);
 
                 // 4. Thin DevGym sparring harness (N cycles 1H/2H/Dual-Wield loadouts, F10 toggles AI vs passive dummy)
                 CombatSparringDummyController gymHarness = root.AddComponent<CombatSparringDummyController>();
@@ -1217,13 +1572,135 @@ namespace EtherealStar.DevGym.Editor
 
             GameObject inst = PlaceOrUpdateInstance(scene, prefab, actorsRoot);
             GameObject pickupInst = PlaceOrUpdatePickupInstance(scene, actorsRoot);
+            GameObject testRangeInst = PlaceOrUpdateSlashTestRange(scene, actorsRoot);
             bool playerWired = EnsurePlayerEquipmentAndParryInScene(scene);
 
-            if ((inst != null || pickupInst != null || playerWired) && saveScene)
+            if ((inst != null || pickupInst != null || testRangeInst != null || playerWired) && saveScene)
             {
                 EditorSceneManager.MarkSceneDirty(scene);
                 EditorSceneManager.SaveScene(scene);
             }
+        }
+
+        private static GameObject PlaceOrUpdateSlashTestRange(Scene scene, Transform parent)
+        {
+            GameObject existing = null;
+            GameObject[] roots = scene.GetRootGameObjects();
+            for (int i = 0; i < roots.Length && existing == null; i++)
+            {
+                if (roots[i].name == SlashTestRangeSceneObjectName)
+                {
+                    existing = roots[i];
+                    break;
+                }
+                Transform found = roots[i].transform.Find(SlashTestRangeSceneObjectName);
+                if (found != null)
+                {
+                    existing = found.gameObject;
+                    break;
+                }
+            }
+
+            if (existing != null)
+            {
+                Object.DestroyImmediate(existing);
+            }
+
+            GameObject rangeRoot = new(SlashTestRangeSceneObjectName);
+            if (parent != null) rangeRoot.transform.SetParent(parent, false);
+            rangeRoot.transform.SetPositionAndRotation(DevGymSlashTestRangePosition, Quaternion.identity);
+
+            Material hitMainMat = AssetDatabase.LoadAssetAtPath<Material>(HitSlashMainMaterialPath);
+            Material hitEdgeMat = AssetDatabase.LoadAssetAtPath<Material>(HitSlashEdgeMaterialPath);
+            Material hitWindMat = AssetDatabase.LoadAssetAtPath<Material>(HitSlashWindMaterialPath);
+            Material hitSparkMat = AssetDatabase.LoadAssetAtPath<Material>(HitSlashSparkMaterialPath);
+            Material hitImpactMat = AssetDatabase.LoadAssetAtPath<Material>(HitSlashImpactMaterialPath);
+            SwordSlashVfxPreset defaultPreset = AssetDatabase.LoadAssetAtPath<SwordSlashVfxPreset>(HitSlashDefaultPresetPath);
+            SwordSlashVfxPreset critPreset = AssetDatabase.LoadAssetAtPath<SwordSlashVfxPreset>(HitSlashCritGoldPresetPath);
+
+            HitConfirmedSlashVfx vfx = rangeRoot.AddComponent<HitConfirmedSlashVfx>();
+            vfx.ConfigureTemplates(defaultPreset, critPreset, hitMainMat, hitEdgeMat, hitWindMat, hitSparkMat, hitImpactMat);
+
+            Material matEnemy = AssetDatabase.LoadAssetAtPath<Material>("Assets/DevGym/Materials/Gym_Coral.mat");
+            Material matFriendly = AssetDatabase.LoadAssetAtPath<Material>("Assets/DevGym/Materials/Gym_Emerald.mat");
+            Material matInvuln = AssetDatabase.LoadAssetAtPath<Material>("Assets/DevGym/Materials/Gym_Cobalt.mat");
+            Material matKill = AssetDatabase.LoadAssetAtPath<Material>("Assets/DevGym/Materials/Gym_Amber.mat");
+            Material matDead = AssetDatabase.LoadAssetAtPath<Material>("Assets/DevGym/Materials/Gym_DarkBox.mat");
+            Material matWall = AssetDatabase.LoadAssetAtPath<Material>("Assets/DevGym/Materials/Gym_Wall.mat");
+
+            Collider validEnemy = CreateRangeTarget(rangeRoot.transform, "SlashTest_ValidEnemy", new Vector3(-3.0f, 0f, 0f), matEnemy, CombatFaction.Enemy, hp: 100f, invuln: false, dead: false, disableOnDeath: false);
+            Collider friendly = CreateRangeTarget(rangeRoot.transform, "SlashTest_FriendlyAlly", new Vector3(-1.2f, 0f, 0f), matFriendly, CombatFaction.Player, hp: 100f, invuln: false, dead: false, disableOnDeath: false);
+            Collider invuln = CreateRangeTarget(rangeRoot.transform, "SlashTest_Invulnerable", new Vector3(0.6f, 0f, 0f), matInvuln, CombatFaction.Enemy, hp: 100f, invuln: true, dead: false, disableOnDeath: false);
+            Collider dead = CreateRangeTarget(rangeRoot.transform, "SlashTest_DeadCorpse", new Vector3(2.4f, 0f, 0f), matDead, CombatFaction.Enemy, hp: 100f, invuln: false, dead: true, disableOnDeath: false);
+            Collider killEnemy = CreateRangeTarget(rangeRoot.transform, "SlashTest_KillingBlowEnemy", new Vector3(4.2f, 0f, 0f), matKill, CombatFaction.Enemy, hp: 15f, invuln: false, dead: false, disableOnDeath: true);
+
+            // Non-damageable environment wall block (plain collider, zero ICombatTarget / ICombatImpactReceiver)
+            GameObject wallGo = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            wallGo.name = "SlashTest_EnvironmentWall";
+            wallGo.transform.SetParent(rangeRoot.transform, false);
+            wallGo.transform.localPosition = new Vector3(6.2f, 1.0f, 0f);
+            wallGo.transform.localScale = new Vector3(1.1f, 2.0f, 1.4f);
+            if (matWall != null) wallGo.GetComponent<MeshRenderer>().sharedMaterial = matWall;
+            Collider wallCol = wallGo.GetComponent<Collider>();
+
+            // 3 clustered valid enemies for 1-swing multi-target testing
+            Collider[] multi =
+            {
+                CreateRangeTarget(rangeRoot.transform, "SlashTest_MultiA", new Vector3(-1.4f, 0f, -2.6f), matEnemy, CombatFaction.Enemy, hp: 100f, invuln: false, dead: false, disableOnDeath: false),
+                CreateRangeTarget(rangeRoot.transform, "SlashTest_MultiB", new Vector3(0.0f, 0f, -2.6f), matEnemy, CombatFaction.Enemy, hp: 100f, invuln: false, dead: false, disableOnDeath: false),
+                CreateRangeTarget(rangeRoot.transform, "SlashTest_MultiC", new Vector3(1.4f, 0f, -2.6f), matEnemy, CombatFaction.Enemy, hp: 100f, invuln: false, dead: false, disableOnDeath: false)
+            };
+
+            GameObject whiffPt = new("SlashTest_EmptyWhiffZone");
+            whiffPt.transform.SetParent(rangeRoot.transform, false);
+            whiffPt.transform.localPosition = new Vector3(-5.0f, 1.0f, 0f);
+
+            SlashVfxTestRangeController rangeCtrl = rangeRoot.AddComponent<SlashVfxTestRangeController>();
+            rangeCtrl.Configure(vfx, validEnemy, friendly, invuln, dead, wallCol, killEnemy, multi, whiffPt.transform);
+
+            EditorUtility.SetDirty(rangeRoot);
+            return rangeRoot;
+        }
+
+        private static Collider CreateRangeTarget(
+            Transform parent,
+            string targetName,
+            Vector3 localPos,
+            Material mat,
+            CombatFaction faction,
+            float hp,
+            bool invuln,
+            bool dead,
+            bool disableOnDeath)
+        {
+            GameObject go = new(targetName);
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = localPos;
+            if (dead) go.transform.localRotation = Quaternion.Euler(84f, 0f, 0f);
+
+            GameObject visual = GameObject.CreatePrimitive(PrimitiveType.Capsule);
+            visual.name = "Body";
+            visual.transform.SetParent(go.transform, false);
+            visual.transform.localPosition = new Vector3(0f, 0.95f, 0f);
+            visual.transform.localScale = new Vector3(0.64f, 0.95f, 0.64f);
+            if (mat != null) visual.GetComponent<MeshRenderer>().sharedMaterial = mat;
+            Collider col = visual.GetComponent<Collider>();
+
+            go.AddComponent<CombatImpactDummyResponder>();
+            CombatTargetEntity entity = go.AddComponent<CombatTargetEntity>();
+            entity.Configure(
+                targetFaction: faction,
+                health: hp,
+                shield: 0f,
+                isInvulnerable: invuln,
+                isStartDead: dead,
+                isBlocking: false,
+                isDodging: false,
+                disableWhenKilled: disableOnDeath,
+                aimOffset: new Vector3(0f, 1.05f, 0f),
+                radius: 0.55f);
+
+            return col;
         }
 
         private static GameObject PlaceOrUpdatePickupInstance(Scene scene, Transform parent)
@@ -1292,8 +1769,31 @@ namespace EtherealStar.DevGym.Editor
             CharacterParryController parryCtrl = playerGo.GetComponent<CharacterParryController>() ?? playerGo.AddComponent<CharacterParryController>();
             parryCtrl.Configure(parryConfig, equipment, feedbackVfx);
 
+            Material slashMainMat = AssetDatabase.LoadAssetAtPath<Material>(SlashMainMaterialPath);
+            Material slashEdgeMat = AssetDatabase.LoadAssetAtPath<Material>(SlashEdgeMaterialPath);
+            Material slashWindMat = AssetDatabase.LoadAssetAtPath<Material>(SlashWindMaterialPath);
+            Material slashSparkMat = AssetDatabase.LoadAssetAtPath<Material>(SlashSparkMaterialPath);
+            Material slashImpactMat = AssetDatabase.LoadAssetAtPath<Material>(SlashImpactMaterialPath);
+            SwordSlashVfxPreset playerAzurePreset = AssetDatabase.LoadAssetAtPath<SwordSlashVfxPreset>(SwordSlashPlayerAzurePresetPath);
+            SwordSlashVfxPreset heavyGoldPreset = AssetDatabase.LoadAssetAtPath<SwordSlashVfxPreset>(SwordSlashHeavyGoldPresetPath);
+            SwordSlashVfxPreset deflectCounterPreset = AssetDatabase.LoadAssetAtPath<SwordSlashVfxPreset>(SwordSlashDeflectCounterPresetPath);
+
+            SwordSlashVfx playerSlashVfx = playerGo.GetComponent<SwordSlashVfx>() ?? playerGo.AddComponent<SwordSlashVfx>();
+            playerSlashVfx.ConfigureTemplates(playerAzurePreset, slashMainMat, slashEdgeMat, slashWindMat, slashSparkMat, slashImpactMat);
+
+            Material hitMainMat = AssetDatabase.LoadAssetAtPath<Material>(HitSlashMainMaterialPath);
+            Material hitEdgeMat = AssetDatabase.LoadAssetAtPath<Material>(HitSlashEdgeMaterialPath);
+            Material hitWindMat = AssetDatabase.LoadAssetAtPath<Material>(HitSlashWindMaterialPath);
+            Material hitSparkMat = AssetDatabase.LoadAssetAtPath<Material>(HitSlashSparkMaterialPath);
+            Material hitImpactMat = AssetDatabase.LoadAssetAtPath<Material>(HitSlashImpactMaterialPath);
+            SwordSlashVfxPreset hitDefaultPreset = AssetDatabase.LoadAssetAtPath<SwordSlashVfxPreset>(HitSlashDefaultPresetPath);
+            SwordSlashVfxPreset hitCritPreset = AssetDatabase.LoadAssetAtPath<SwordSlashVfxPreset>(HitSlashCritGoldPresetPath);
+
+            HitConfirmedSlashVfx playerHitSlashVfx = playerGo.GetComponent<HitConfirmedSlashVfx>() ?? playerGo.AddComponent<HitConfirmedSlashVfx>();
+            playerHitSlashVfx.ConfigureTemplates(hitDefaultPreset, hitCritPreset, hitMainMat, hitEdgeMat, hitWindMat, hitSparkMat, hitImpactMat);
+
             CharacterWeaponCombatController weaponCombat = playerGo.GetComponent<CharacterWeaponCombatController>() ?? playerGo.AddComponent<CharacterWeaponCombatController>();
-            weaponCombat.Configure(equipment, parryCtrl, feedbackVfx);
+            weaponCombat.Configure(equipment, parryCtrl, feedbackVfx, playerSlashVfx, playerAzurePreset, heavyGoldPreset, deflectCounterPreset, playerHitSlashVfx);
 
             CharacterSwordPoseDriver swordPose = playerGo.GetComponent<CharacterSwordPoseDriver>() ?? playerGo.AddComponent<CharacterSwordPoseDriver>();
             swordPose.Configure(rig, equipment, parryCtrl, weaponCombat);
@@ -1301,6 +1801,8 @@ namespace EtherealStar.DevGym.Editor
             EditorUtility.SetDirty(mount);
             EditorUtility.SetDirty(equipment);
             EditorUtility.SetDirty(feedbackVfx);
+            EditorUtility.SetDirty(playerSlashVfx);
+            EditorUtility.SetDirty(playerHitSlashVfx);
             EditorUtility.SetDirty(parryCtrl);
             EditorUtility.SetDirty(weaponCombat);
             EditorUtility.SetDirty(swordPose);

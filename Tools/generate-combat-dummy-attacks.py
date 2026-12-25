@@ -1,27 +1,23 @@
 r"""
-Generates bespoke, full-body, stylized Soulslike / anime-inspired combat animations for
-`CombatDummy_XBot` (Mixamo 65-bone Humanoid rig) with real whole-body weight, pelvis-driven
-center-of-gravity shifts, grounded analytical 2-bone Foot IK (Z = 0.000 m plants), staggered
-hip -> torso -> shoulder -> arm kinetic overlap, clavicle-assisted 2-bone Arm IK, exact
-Two-Handed lower-hilt grip lock, and coordinated Dual-Wielding choreography.
+Generates bespoke, full-body, stylized anime combat animations for `CombatDummy_XBot`
+(Mixamo 65-bone Humanoid rig) with real whole-body weight, pelvis-driven center-of-gravity
+shifts, grounded analytical 2-bone Foot IK (Z = 0.000 m plants), staggered hip -> torso ->
+shoulder -> arm kinetic overlap, clavicle-assisted 2-bone Arm IK, and pose-to-pose anime
+timing curves (fast snap into held wind-up -> razor-fast whip -> locked hero follow-through).
 
 Outputs (Unity Humanoid animation FBXs on CombatDummy_XBot's exact 65-bone skeleton):
   Assets/Characters/CombatDummy/Animations/Clips/
-    - Npc_Stance_1H_Guard.fbx        (60f  1.00s looping 1H combat guard)
-    - Npc_Stance_2H_Guard.fbx        (60f  1.00s looping 2H greatsword guard)
-    - Npc_Stance_DW_Guard.fbx        (60f  1.00s looping Dual-Wield crouch guard)
-    - Npc_1H_HeavyWideSlash.fbx      (78f  1.30s wide dragging full-body horizontal cut)
-    - Npc_1H_ChainedCrossCombo.fbx   (90f  1.50s aggressive 2-hit diagonal + rising backhand combo)
-    - Npc_1H_LungingPiercer.fbx      (80f  1.33s crouched gap-closing full-body lunge thrust)
-    - Npc_2H_OverheadBreaker.fbx     (96f  1.60s weighty two-handed hoist, drop-slam, recoil & heave)
-    - Npc_2H_WhirlwindCleave.fbx     (112f 1.87s Special: coiled 360-deg full-body rotational cleave)
-    - Npc_DW_TwinCrossFlurry.fbx     (104f 1.73s 3-beat Dual-Wield left hook -> right chop -> dual X-rend)
+    - Npc_Stance_1H_Guard.fbx        (60f 1.00s looping 1H combat guard)
+    - Npc_Stance_2H_Guard.fbx        (60f 1.00s looping 2H greatsword guard)
+    - Npc_Stance_DW_Guard.fbx        (60f 1.00s looping Dual-Wield crouch guard)
+    - Npc_1H_AnimeInwardSlash.fbx    (78f 1.30s flagship anime inward-to-outward horizontal cleave)
+    - Npc_DeflectedRecoil.fbx        (54f 0.90s Sekiro deflected attacker recoil)
 
-Optional visual verification renders (gameplay 45.71 deg ORTHO + level side view with real swords mounted):
+Optional visual verification renders (3 rows: Gameplay 45.71 deg ORTHO + Front + Level Side):
   --render-dir <folder>
 
 Run from repo root:
-  "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" --background --python Tools/generate-combat-dummy-attacks.py -- --render-dir <scratch_dir>
+  "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" --background --python Tools/generate-combat-dummy-attacks.py -- --only Npc_1H_AnimeInwardSlash --render-dir <scratch_dir>
 """
 
 import math
@@ -78,6 +74,36 @@ def lerp_vec(a, b, t):
     return a.lerp(b, t)
 
 
+def cubic_bezier(x1, y1, x2, y2, x):
+    """Exact CSS/anime cubic-bezier(x1, y1, x2, y2) evaluator (joker_ace pose-to-pose timing)."""
+    x = clamp(x, 0.0, 1.0)
+    if x <= 0.0:
+        return 0.0
+    if x >= 1.0:
+        return 1.0
+    # Newton-Raphson with bisection fallback for parameter u where Bx(u) == x
+    u = x
+    lo, hi = 0.0, 1.0
+    for _ in range(10):
+        iu = 1.0 - u
+        bx = 3.0 * iu * iu * u * x1 + 3.0 * iu * u * u * x2 + u * u * u
+        err = bx - x
+        if abs(err) < 1e-6:
+            break
+        if err < 0.0:
+            lo = u
+        else:
+            hi = u
+        dbx = 3.0 * iu * iu * x1 + 6.0 * iu * u * (x2 - x1) + 3.0 * u * u * (1.0 - x2)
+        if abs(dbx) > 1e-5:
+            cand = u - err / dbx
+            u = cand if lo < cand < hi else 0.5 * (lo + hi)
+        else:
+            u = 0.5 * (lo + hi)
+    iu = 1.0 - u
+    return 3.0 * iu * iu * u * y1 + 3.0 * iu * u * u * y2 + u * u * u
+
+
 def ease_curve(t, mode="smooth"):
     t = clamp(t, 0.0, 1.0)
     if mode == "linear":
@@ -86,26 +112,33 @@ def ease_curve(t, mode="smooth"):
         return t * t * (3.0 - 2.0 * t)
     if mode == "smoother":
         return t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
+    if mode == "snap_out":
+        # Fast anime snap INTO held wind-up / clean arrival lock (joker_ace snapOut)
+        return cubic_bezier(0.10, 0.88, 0.24, 1.00, t)
+    if mode == "snap_in":
+        # Heavy compressed coil tension, violent late launch (joker_ace snapIn)
+        return cubic_bezier(0.68, 0.00, 0.90, 0.16, t)
+    if mode == "anime_whip":
+        # Explosive razor-fast anime strike snap across the arc (joker_ace whip)
+        return cubic_bezier(0.14, 0.00, 0.18, 1.00, t)
+    if mode == "sharp_lock":
+        # Ultra-snappy arrival into slammed-lock finish silhouette (joker_ace sharp)
+        return cubic_bezier(0.08, 0.92, 0.20, 1.00, t)
     if mode == "heavy_in":
-        # Slow weighty start, builds momentum late (lifting heavy steel / deep crouch coil)
         return t * t * t
     if mode == "heavy_out":
-        # Fast burst decelerating into heavy catch/recovery
         u = 1.0 - t
         return 1.0 - u * u * u
     if mode == "whip":
-        # Explosive anime strike acceleration (rapid snap across middle, crisp arrival)
         if t < 0.22:
             s = t / 0.22
             return 0.08 * s * s
         u = (t - 0.22) / 0.78
         return 0.08 + 0.92 * (1.0 - (1.0 - u) ** 3.2)
     if mode == "overshoot":
-        # Carries momentum slightly past target then settles back (subtle 7% elastic recoil)
         u = 1.0 - t
         return 1.0 - (u * u * u) * math.cos(t * math.pi * 1.15)
     if mode == "hold_breath":
-        # Compact living compression during anticipation hold
         return 0.5 - 0.5 * math.cos(t * math.pi)
     return t * t * (3.0 - 2.0 * t)
 
@@ -159,7 +192,6 @@ def solve_two_bone_ik(root_pos, target_pos, l1, l2, pole_dir):
     dir_n = to_t.normalized() if dist > 1e-5 else Vector((0.0, -1.0, 0.0))
     end_pos = root_pos + dir_n * clamped_d
 
-    # Law of cosines: angle at root between dir_n and upper bone
     cos_a = clamp((l1 * l1 + clamped_d * clamped_d - l2 * l2) / (2.0 * l1 * clamped_d), -1.0, 1.0)
     sin_a = math.sqrt(max(0.0, 1.0 - cos_a * cos_a))
 
@@ -183,21 +215,18 @@ class XBotRigSolver:
         self.bones = arm.data.bones
         self.pbones = arm.pose.bones
 
-        # Cache rest world matrices (Armature is unit identity in CombatDummy_XBot.fbx)
         self.rest_mat = {b.name: b.matrix_local.to_3x3().copy() for b in self.bones}
         self.rest_head = {b.name: b.head_local.copy() for b in self.bones}
         self.rest_tail = {b.name: b.tail_local.copy() for b in self.bones}
         self.rest_dir = {b.name: (b.tail_local - b.head_local).normalized() for b in self.bones}
         self.rest_len = {b.name: (b.tail_local - b.head_local).length for b in self.bones}
 
-        # Exact anatomical sword-grip rest basis matching HumanoidWeaponMount.cs (35 deg dip)
         self.hand_grip_basis = {}
         self.hand_grip_local_pos = {}
         self.hand_finger_axes = {}
         for side in ("Right", "Left"):
             self._compute_hand_grip_rest(side)
 
-        # Previous frame quaternions for hemisphere continuity (prevents 360-deg spin unwind)
         self.prev_quats = {}
 
     def _compute_hand_grip_rest(self, side):
@@ -221,17 +250,14 @@ class XBotRigSolver:
         edge = palm.cross(blade).normalized()
         palm = blade.cross(edge).normalized()
 
-        # Columns: (edge, blade, palm) in Blender rest world space
         self.hand_grip_basis[side] = Matrix((
             (edge.x, blade.x, palm.x),
             (edge.y, blade.y, palm.y),
             (edge.z, blade.z, palm.z),
         ))
-        # Exact palm grip seat offset from wrist head (matches HumanoidWeaponMount.cs)
         mid_off = m1.head_local - h.head_local
         self.hand_grip_local_pos[side] = mid_off * 0.72 + pm * 0.028
 
-        # Finger curl axis in rest world space (from finger direction toward palm)
         curl_axis = fg.cross(pm).normalized()
         thumb_across = (-kn).normalized()
         thumb_target = (pm * 0.65 + thumb_across * 0.75).normalized()
@@ -242,10 +268,6 @@ class XBotRigSolver:
         self.prev_quats.clear()
 
     def set_bone_world_rot(self, bone_name, target_world_rot3, parent_world_mats):
-        """
-        Sets pose bone rotation_quaternion so its world orientation equals target_world_rot3,
-        updating parent_world_mats[bone_name] for downstream children.
-        """
         pb = self.pbones[bone_name]
         b = self.bones[bone_name]
         parent = b.parent
@@ -253,9 +275,6 @@ class XBotRigSolver:
         if parent is not None:
             p_world = parent_world_mats[parent.name]
             p_rest = self.rest_mat[parent.name]
-            # Local rest relative to parent rest: M_local_rest = p_rest^T @ b_rest
-            # World rot = p_world @ M_local_rest @ R_pose
-            # => R_pose = (p_world @ p_rest^T @ b_rest)^T @ target_world_rot3
             base_rot = p_world @ p_rest.transposed() @ self.rest_mat[bone_name]
         else:
             base_rot = self.rest_mat[bone_name]
@@ -273,11 +292,9 @@ class XBotRigSolver:
         parent_world_mats[bone_name] = target_world_rot3.copy()
 
     def set_bone_world_dir(self, bone_name, desired_dir, twist_ref_world_axis, twist_ref_rest_axis, parent_world_mats):
-        """Points bone's rest axis along desired_dir while aligning a secondary reference vector cleanly."""
         r_dir = self.rest_dir[bone_name]
         d_new = desired_dir.normalized()
 
-        # Construct rest and target orthonormal frames using bone Y axis + reference axis
         m_rest = ortho_basis_from_y_z(r_dir, twist_ref_rest_axis)
         m_targ = ortho_basis_from_y_z(d_new, twist_ref_world_axis)
         delta_world = m_targ @ m_rest.transposed()
@@ -286,12 +303,10 @@ class XBotRigSolver:
         return target_world
 
     def apply_finger_grip(self, side, curl_weight, parent_world_mats):
-        """Curls fingers cleanly around sword hilt or into a tight martial fist."""
         curl_axis_rest, thumb_axis_rest = self.hand_finger_axes[side]
         hand_name = f"mixamorig:{side}Hand"
         hand_delta = parent_world_mats[hand_name] @ self.rest_mat[hand_name].transposed()
 
-        # Thumb
         t_axis = (hand_delta @ thumb_axis_rest).normalized()
         t_angles = (28.0, 34.0, 26.0)
         for idx, deg in enumerate(t_angles, start=1):
@@ -304,7 +319,6 @@ class XBotRigSolver:
             rot_w = Matrix.Rotation(math.radians(deg * curl_weight), 3, t_axis) @ cur_world
             self.set_bone_world_rot(bname, rot_w, parent_world_mats)
 
-        # Index, Middle, Ring, Pinky
         c_axis = (hand_delta @ curl_axis_rest).normalized()
         finger_names = ("Index", "Middle", "Ring", "Pinky")
         base_angles = (64.0, 76.0, 48.0)
@@ -321,54 +335,28 @@ class XBotRigSolver:
                 self.set_bone_world_rot(bname, rot_w, parent_world_mats)
 
     def apply_pose_state(self, state):
-        """
-        Solves a full-body biomechanically grounded pose from high-level character-space targets:
-          state dict keys:
-            hips_pos:       Vector (right, fwd, z_height)
-            hips_rot:       (yaw_r, pitch_f, roll_r) deg
-            spine_rot:      (yaw_r, pitch_f, roll_r) deg  (cumulative torso twist/lean on top of hips)
-            head_look_yaw:  deg (world-char yaw head aims at, typically 0 = straight toward opponent!)
-            head_pitch:     deg
-            rf_pos:         Vector (right, fwd, lift)     (right ankle plant target)
-            rf_yaw:         deg, rf_heel_lift: deg
-            lf_pos:         Vector (right, fwd, lift)     (left ankle plant target)
-            lf_yaw:         deg, lf_heel_lift: deg
-            r_hand_pos:     Vector (right, fwd, z)        (right wrist/grip center in char space)
-            r_blade_dir:    Vector (right, fwd, z)        (desired right sword blade direction)
-            r_blade_palm:   Vector (right, fwd, z)        (desired right palm normal / edge plane)
-            r_elbow_pole:   Vector (right, fwd, z)        (elbow bend pole direction)
-            r_grip_curl:    float [0..1]
-            two_handed:     bool (if True, Left Hand locks automatically onto right sword lower hilt!)
-            l_hand_pos:     Vector (right, fwd, z)        (used when two_handed == False)
-            l_blade_dir:    Vector (right, fwd, z)        (used when dual-wielding or fist orientation)
-            l_blade_palm:   Vector (right, fwd, z)
-            l_elbow_pole:   Vector (right, fwd, z)
-            l_grip_curl:    float [0..1]
-        """
         w_mats = {}
         w_pos = {}
 
-        # 1. HIPS (Pelvis Position & Orientation — true Center of Gravity driver!)
+        # 1. HIPS
         hips_name = "mixamorig:Hips"
         hips_target_world = cvec(*state["hips_pos"])
         hips_delta_rot = crot(*state["hips_rot"])
         hips_world_rot = hips_delta_rot @ self.rest_mat[hips_name]
 
         pb_hips = self.pbones[hips_name]
-        # Convert world location delta into Hips rest-local space
         world_loc_delta = hips_target_world - self.rest_head[hips_name]
         pb_hips.location = self.rest_mat[hips_name].transposed() @ world_loc_delta
         self.set_bone_world_rot(hips_name, hips_world_rot, w_mats)
         w_pos[hips_name] = hips_target_world
 
-        # Helper to compute world head position of any child bone from its posed parent
         def child_head(bname):
             p = self.bones[bname].parent.name
             p_delta = w_mats[p] @ self.rest_mat[p].transposed()
             rel = self.rest_head[bname] - self.rest_head[p]
             return w_pos[p] + p_delta @ rel
 
-        # 2. SPINE -> SPINE1 -> SPINE2 -> NECK -> HEAD Kinetic Chain
+        # 2. SPINE -> SPINE1 -> SPINE2 -> NECK -> HEAD
         sy, sp, sr = state["spine_rot"]
         spine_chain = [
             ("mixamorig:Spine", 0.30),
@@ -382,14 +370,12 @@ class XBotRigSolver:
             accum_rot = accum_rot @ seg_rot
             self.set_bone_world_rot(bname, accum_rot @ self.rest_mat[bname], w_mats)
 
-        # Head & Neck counter-track target smoothly so fighter spots opponent cleanly
         torso_yaw_deg = state["hips_rot"][0] + sy
         torso_pitch_deg = state["hips_rot"][1] + sp
         torso_roll_deg = state["hips_rot"][2] + sr
 
         desired_head_yaw = state.get("head_look_yaw", 0.0)
         desired_head_pitch = state.get("head_pitch", 4.0)
-        # Shortest signed yaw diff so head tracks across 360-deg spin without snapping
         dyaw = ((desired_head_yaw - torso_yaw_deg + 180.0) % 360.0) - 180.0
         dyaw = clamp(dyaw, -68.0, 68.0)
         dpitch = clamp(desired_head_pitch - torso_pitch_deg * 0.65, -35.0, 35.0)
@@ -401,7 +387,7 @@ class XBotRigSolver:
             head_accum = head_accum @ crot(dyaw * frac, dpitch * frac, droll * frac)
             self.set_bone_world_rot(bname, head_accum @ self.rest_mat[bname], w_mats)
 
-        # 3. GROUNDED ANALYTICAL 2-BONE LEG IK (Left & Right)
+        # 3. GROUNDED ANALYTICAL 2-BONE LEG IK
         for side, prefix in (("Right", "rf"), ("Left", "lf")):
             up_name = f"mixamorig:{side}UpLeg"
             lo_name = f"mixamorig:{side}Leg"
@@ -418,7 +404,6 @@ class XBotRigSolver:
             ankle_z = ANKLE_HEIGHT + max(0.0, f_lift) + math.sin(math.radians(max(0.0, f_heel))) * 0.095
             ankle_target = cvec(f_r, f_f, ankle_z)
 
-            # Knee bends naturally forward along the foot's facing direction (slight outward flare)
             out_flare = 10.0 if side == "Right" else -10.0
             knee_pole = rot_about_z_right(f_yaw + out_flare) @ cvec(0.0, 1.0, 0.0)
 
@@ -429,24 +414,20 @@ class XBotRigSolver:
             thigh_dir = (knee_pt - hip_pt).normalized()
             shin_dir = (ankle_pt - knee_pt).normalized()
 
-            # Rest reference axis for legs: forward (-Y)
             rest_fwd = Vector((0.0, -1.0, 0.0))
             self.set_bone_world_dir(up_name, thigh_dir, knee_pole, rest_fwd, w_mats)
             w_pos[lo_name] = knee_pt
             self.set_bone_world_dir(lo_name, shin_dir, knee_pole, rest_fwd, w_mats)
 
-            # Foot planted flat on floor (or lifted cleanly by heel_lift when pushing off toe!)
             w_pos[ft_name] = ankle_pt
             foot_rot_delta = rot_about_z_right(f_yaw) @ Matrix.Rotation(math.radians(-f_heel), 3, "X")
             self.set_bone_world_rot(ft_name, foot_rot_delta @ self.rest_mat[ft_name], w_mats)
 
             w_pos[tb_name] = child_head(tb_name)
-            # Keep toes flat on floor when heel lifts so push-off foot bends cleanly at ball of foot!
             toe_rot_delta = rot_about_z_right(f_yaw) @ Matrix.Rotation(math.radians(min(0.0, -f_heel * 0.15)), 3, "X")
             self.set_bone_world_rot(tb_name, toe_rot_delta @ self.rest_mat[tb_name], w_mats)
 
         # 4. CLAVICLE-ASSISTED ANALYTICAL 2-BONE ARM IK + ANATOMICAL WEAPON HAND SOLVER
-        # Solve Right Arm first (so Two-Handed Left Arm can lock onto Right Sword's lower hilt!)
         r_blade_dir_w = cvec(*state["r_blade_dir"]).normalized()
         r_palm_dir_w = cvec(*state["r_blade_palm"]).normalized()
         r_hand_target_w = cvec(*state["r_hand_pos"])
@@ -464,11 +445,8 @@ class XBotRigSolver:
             child_head_fn=child_head,
         )
 
-        # Solve Left Arm: either LOCKED onto Right Sword lower hilt (Two-Handed) or independent (1H Hikite / Dual-Wield)!
         if state.get("two_handed", False):
-            # Left hand physically holds the lower leather hilt / pommel neck of the Right-hand sword!
             sec_grip_w = r_grip_world - r_blade_dir_w * SECONDARY_GRIP_OFFSET
-            # Left hand's blade axis matches Right sword's +blade direction; left palm wraps opposite/aligned with right palm
             l_pole_w = cvec(*state.get("l_elbow_pole", (-0.65, -0.35, -0.55))).normalized()
             self._solve_arm_and_hand(
                 side="Left",
@@ -506,7 +484,6 @@ class XBotRigSolver:
         lo_name = f"mixamorig:{side}ForeArm"
         ha_name = f"mixamorig:{side}Hand"
 
-        # 1. Clavicle subtle follow toward reach target (prevents stiff boxy shoulders during overhead hoists & wide cuts!)
         w_pos[sh_name] = child_head_fn(sh_name)
         p_name = self.bones[sh_name].parent.name
         p_delta = w_mats[p_name] @ self.rest_mat[p_name].transposed()
@@ -514,7 +491,6 @@ class XBotRigSolver:
         to_hand = (hand_grip_target_w - w_pos[sh_name])
         if to_hand.length > 1e-4:
             to_hand_n = to_hand.normalized()
-            # Blend clavicle ~26% toward target direction, clamped naturally
             clav_rot = rot_between(sh_default_dir, to_hand_n)
             clav_axis, clav_ang = clav_rot.to_quaternion().to_axis_angle()
             clav_ang = clamp(clav_ang * 0.28, -math.radians(24.0), math.radians(24.0))
@@ -523,7 +499,6 @@ class XBotRigSolver:
             sh_world = p_delta @ self.rest_mat[sh_name]
         self.set_bone_world_rot(sh_name, sh_world, w_mats)
 
-        # 2. Compute exact desired Hand world rotation from desired (blade_dir, palm_dir)
         b_dir = blade_dir_w.normalized()
         p_dir = palm_dir_w - b_dir * palm_dir_w.dot(b_dir)
         if p_dir.length < 1e-5:
@@ -542,11 +517,9 @@ class XBotRigSolver:
         hand_delta = m_target_grip @ m_rest_grip.transposed()
         hand_world_rot = hand_delta @ self.rest_mat[ha_name]
 
-        # Offset wrist head back from palm grip center so the actual sword handle sits at hand_grip_target_w!
         grip_offset_world = hand_delta @ self.hand_grip_local_pos[side]
         wrist_target_w = hand_grip_target_w - grip_offset_world
 
-        # 3. Analytical 2-bone Arm IK (Shoulder socket -> Elbow -> Wrist)
         shoulder_pt = child_head_fn(up_name)
         w_pos[up_name] = shoulder_pt
         elbow_pt, wrist_pt = solve_two_bone_ik(
@@ -556,18 +529,15 @@ class XBotRigSolver:
         upper_dir = (elbow_pt - shoulder_pt).normalized()
         fore_dir = (wrist_pt - elbow_pt).normalized()
 
-        # Rest pole for Mixamo arms: elbow bends forward (-Y), so back of elbow points +Y
         rest_elbow_back = Vector((0.0, 1.0, 0.0))
         self.set_bone_world_dir(up_name, upper_dir, elbow_pole_w, rest_elbow_back, w_mats)
         w_pos[lo_name] = elbow_pt
         self.set_bone_world_dir(lo_name, fore_dir, elbow_pole_w, rest_elbow_back, w_mats)
 
-        # 4. Hand & curled combat grip fingers
         w_pos[ha_name] = wrist_pt
         self.set_bone_world_rot(ha_name, hand_world_rot, w_mats)
         self.apply_finger_grip(side, grip_curl, w_mats)
 
-        # Return realized world grip center (for Two-Handed Left Hand lock!)
         return wrist_pt + grip_offset_world
 
 
@@ -575,10 +545,6 @@ class XBotRigSolver:
 # Keyframe Track Interpolation (With Staggered Kinetic Overlap!)
 # ---------------------------------------------------------------------------
 def sample_track(keyframes, frame):
-    """
-    keyframes: list of (frame_idx, value, ease_mode_to_this_key)
-    Supports floats, tuples of floats, and 3-tuples representing vectors.
-    """
     if frame <= keyframes[0][0]:
         return keyframes[0][1]
     if frame >= keyframes[-1][0]:
@@ -649,7 +615,6 @@ def guard_2h():
         "lf_pos": (-0.19, 0.26, 0.0),
         "lf_yaw": -8.0,
         "lf_heel_lift": 0.0,
-        # Right hand near right hip/chest, blade held diagonally up-left across centerline (classic Soulslike 2H!)
         "r_hand_pos": (0.14, 0.30, 1.10),
         "r_blade_dir": (-0.42, 0.56, 0.71),
         "r_blade_palm": (-0.62, -0.55, 0.52),
@@ -673,7 +638,6 @@ def guard_dw():
         "lf_pos": (-0.23, 0.25, 0.0),
         "lf_yaw": -16.0,
         "lf_heel_lift": 0.0,
-        # Right Cleaver poised back-right high; Left Xiphos low forward guard!
         "r_hand_pos": (0.36, -0.02, 1.16),
         "r_blade_dir": (0.35, -0.55, 0.76),
         "r_blade_palm": (-0.75, 0.45, 0.40),
@@ -689,7 +653,6 @@ def guard_dw():
 
 
 def build_breathing_stance(base_pose, breath_amp=0.024, sway_r=0.014):
-    """Creates a living, grounded 60-frame (1.0s) seamless loop for a combat stance."""
     def mod(scale):
         p = dict(base_pose)
         hr, hf, hz = base_pose["hips_pos"]
@@ -715,779 +678,253 @@ def build_breathing_stance(base_pose, breath_amp=0.024, sway_r=0.014):
 
 
 # ---------------------------------------------------------------------------
-# Clip Definitions: Choreographed with Staggered Kinetic Chains & Weight!
+# Flagship Stylized Anime Attack & Sekiro Deflection Recoil
 # ---------------------------------------------------------------------------
-def build_1h_heavy_wide_slash():
+def build_1h_anime_inward_slash():
     """
-    78f (1.30s): Wide Dragging Anime Horizontal Cut
-      - Anticipation (f0..f28): Drops hips low (0.81 m), steps back-right, drags blade low behind right hip
-        with massive hip (+48) + spine (+46 -> 94 deg total!) coil while left arm sights forward.
-      - Explosive Active Whip (f28..f39): Hips fire FIRST (f27->f34), chest whips +2f later (f29->f37),
-        blade rips through a massive 215-deg sweeping horizontal slash across chest/waist height while left
-        hand snaps into tight martial hikite pull!
-      - Overshoot & Recoil (f39..f52): Carries full body weight onto deeply bent lead leg, torso twisted
-        hard left (-76 deg total), blade overshoots wide left then recoils slightly.
-      - Weighted Recovery (f52..f78): Plants rear foot, shifts CoM back cleanly into 1H Guard.
+    78f (1.30s @ 60fps): Flagship Stylized Anime Inward-to-Outward Horizontal Cleave
+    Inspired by Stable Sword Inward Slash f30-45 upper-body biomechanics + joker_ace
+    pose-to-pose anime timing curves (fast snap into held wind-up -> explosive 8-frame
+    whip -> locked open hero finish silhouette -> weighted recovery).
+
+      Beat 1 - Snap Into Coiled Reverse Chamber (f0..f15, snap_out):
+        - Fast snap into deep grounded crouch (hips Z=0.81 m), hips coiled -42 deg LEFT,
+          proud slightly arched chest twisted -60 deg further LEFT (-102 deg total, zero
+          nose-down hunch!).
+        - Right arm wraps across chest at shoulder/chest height (-0.40, -0.10, 1.24) laying
+          the blade HORIZONTALLY back-left over/past the left shoulder in crisp silhouette.
+        - Left arm drops cleanly down-back behind left hip clearing the torso completely.
+
+      Beat 2 - Coiled Tension Hold & Living Compression (f15..f32, 0.28s):
+        - Iconic readable anime telegraph hold: hips compress -4 cm (0.77 m), torso winds
+          another -6 deg (-108 deg total), subtle charged micro-tremble right before release.
+        - Paired at runtime with solid-bodied Wind-Up Squash in HumanoidNpcAnimationDriver.
+
+      Beat 3 - Explosive 8-Frame Hard Swing Snap (f32..f40, 0.133s, anime_whip):
+        - Pelvis whips FIRST (+90 deg RIGHT, f32->f37), proud chest uncoils +2f later
+          (-108 deg -> +88 deg = ~196 deg total horizontal uncoil!) shifting from proud
+          back-arch (-6 deg) to committed forward drive (+14 deg).
+        - Right foot lunges aggressively forward-right planting flat (Z=0.000 m) at f40.
+        - Right sword hand sweeps on a rock-steady chest-height horizontal plane (Z=1.18..1.24 m),
+          snapping through peak full-length horizontal contact at f37 (+0.26, +0.72, 1.20)
+          with zero vertical foreshortening under the 45.71 deg orthographic gameplay camera.
+        - Left arm counter-whips smoothly forward-low (-0.28, +0.52, 0.96) as counterweight.
+
+      Beat 4 - Catch Overshoot & Locked Hero Finish Hold (f40..f56, sharp_lock):
+        - Blade whips all the way open back-right (+0.48, -0.26, 1.16) with crisp elastic
+          catch-settle bounce (f44->f48), holding the proud wide-open anime finish silhouette
+          until f56 so the player reads the power & punishable opening clearly.
+
+      Beat 5 - Weighted Recovery (f56..f78):
+        - Steps feet cleanly back to exact guard_1h() on frame 78 (< 0.1 deg handoff).
     """
     g = guard_1h()
     tracks = {
         "two_handed": False,
-        "head_look_yaw": [(0, 0.0, "smooth"), (28, 8.0, "smooth"), (42, -10.0, "whip"), (78, 0.0, "smooth")],
-        "head_pitch": [(0, 4.0, "smooth"), (28, 12.0, "heavy_in"), (40, 16.0, "whip"), (78, 4.0, "smooth")],
+        "head_look_yaw": [
+            (0,  0.0, "smooth"),
+            (15, -6.0, "snap_out"),
+            (32, -8.0, "hold_breath"),
+            (40, 14.0, "anime_whip"),
+            (56, 12.0, "sharp_lock"),
+            (78, 0.0, "smooth"),
+        ],
+        "head_pitch": [
+            (0,  4.0, "smooth"),
+            (15, 0.0, "snap_out"),
+            (32, 2.0, "hold_breath"),
+            (40, 12.0, "anime_whip"),
+            (56, 10.0, "sharp_lock"),
+            (78, 4.0, "smooth"),
+        ],
         "r_grip_curl": 0.96,
         "l_grip_curl": 0.92,
 
-        # Pelvis leads the drop, step-in lunge, and snap rotation (2-3 frames ahead of torso!)
+        # Pelvis leads the aggressive low anime crouch, coiled compression, and explosive low lunge!
         "hips_pos": [
             (0,  g["hips_pos"], "smooth"),
-            (16, (0.14, -0.10, 0.84), "heavy_in"),
-            (26, (0.16, -0.12, 0.81), "hold_breath"),
-            (35, (-0.06, 0.30, 0.82), "whip"),
-            (46, (-0.09, 0.34, 0.84), "overshoot"),
-            (62, (0.00, 0.14, 0.92), "heavy_out"),
+            (15, (-0.11, -0.10, 0.74), "snap_out"),     # Fast anime snap into DEEP coiled crouch!
+            (25, (-0.12, -0.12, 0.71), "hold_breath"),  # Living spring compression during telegraph hold
+            (32, (-0.13, -0.13, 0.69), "snap_in"),      # Maximum coiled crouch right before explosive snap!
+            (37, (0.08,  0.28,  0.75), "anime_whip"),   # Low ferocious forward lunge through peak contact!
+            (44, (0.14,  0.38,  0.74), "sharp_lock"),   # Heavy catch sink on dramatic anime finish!
+            (48, (0.13,  0.35,  0.77), "smooth"),       # Crisp elastic settle into hero hold
+            (56, (0.12,  0.34,  0.77), "hold_breath"),  # Held wide-open anime finish silhouette
+            (68, (0.06,  0.14,  0.90), "snap_out"),
             (78, g["hips_pos"], "smooth"),
         ],
+        # Pelvis fires 2-3 frames AHEAD of chest for authentic kinetic whip + bold diagonal line-of-action!
         "hips_rot": [
             (0,  g["hips_rot"], "smooth"),
-            (25, (52.0, 18.0, 8.0), "heavy_in"),
-            (34, (-36.0, 22.0, -8.0), "whip"),
-            (45, (-42.0, 20.0, -9.0), "overshoot"),
-            (62, (6.0, 12.0, 0.0), "smooth"),
+            (15, (-44.0, 14.0, -11.0), "snap_out"),     # Dynamic anime left coil & lean!
+            (31, (-48.0, 16.0, -13.0), "hold_breath"),  # Tightens coil through telegraph hold
+            (37, (40.0,  18.0,  8.0),  "anime_whip"),   # +88 deg violent hip whip!
+            (43, (50.0,  16.0,  10.0), "sharp_lock"),   # Deep committed finish hips
+            (56, (47.0,  16.0,  9.0),  "hold_breath"),
+            (69, (28.0,  11.0,  3.0),  "snap_out"),
             (78, g["hips_rot"], "smooth"),
         ],
-        # Spine lags behind hips by 3 frames to create elastic kinetic whip!
+        # Proud lifted chest during coiled wind-up (-14 deg relative -> upright-proud chest on tilted hips!),
+        # lagging +2f behind pelvis to whip violently into wide-open +94 deg hero finish!
         "spine_rot": [
             (0,  g["spine_rot"], "smooth"),
-            (28, (46.0, 18.0, 10.0), "heavy_in"),
-            (38, (-40.0, 20.0, -10.0), "whip"),
-            (49, (-46.0, 18.0, -11.0), "overshoot"),
-            (65, (8.0, 10.0, 0.0), "smooth"),
+            (16, (-62.0, -14.0, -9.0),  "snap_out"),    # Total -106 deg coil, proud diagonal anime chest!
+            (23, (-65.0, -15.0, -10.0), "hold_breath"),
+            (27, (-67.0, -16.0, -10.5), "linear"),      # Living high-tension wind-up pull
+            (32, (-66.0, -15.0, -10.0), "linear"),      # Charged spring tremble compression
+            (34, (-54.0, -6.0,  -4.0),  "snap_in"),     # Hips already snapping -> chest drags 2f!
+            (39, (36.0,   7.0,   7.0),  "anime_whip"),  # Explosive horizontal uncoil across target!
+            (44, (46.0,   5.0,   8.0),  "sharp_lock"),  # Overshoot proud open anime chest (+96 deg total!)
+            (48, (42.0,   6.0,   7.0),  "smooth"),      # Crisp elastic catch recoil settle
+            (56, (41.0,   6.0,   7.0),  "hold_breath"), # Held hero finish pose!
+            (69, (22.0,   7.0,   3.0),  "snap_out"),
             (78, g["spine_rot"], "smooth"),
         ],
-        # Grounded Footwork: Left foot plants forward aggressively on lunge; right heel lifts on follow-through
+
+        # Grounded Wide Martial Footwork (Z = 0.000 m plants, low skimming drive — zero dainty foot lift!):
         "rf_pos": [
             (0,  g["rf_pos"], "smooth"),
-            (18, (0.34, -0.34, 0.0), "smooth"),
-            (36, (0.28, -0.18, 0.0), "whip"),
-            (52, (0.26, -0.16, 0.0), "smooth"),
-            (64, (0.24, -0.22, 0.08), "smooth"),
+            (14, (0.32, -0.34, 0.00), "snap_out"),      # Wide grounded rear power anchor
+            (32, (0.32, -0.34, 0.00), "linear"),        # Rock-solid coiled plant
+            (36, (0.34,  0.10, 0.035), "anime_whip"),   # Low ferocious skimming lunge step!
+            (40, (0.36,  0.48, 0.00), "sharp_lock"),    # Slams flat & wide on floor at full cleave!
+            (56, (0.36,  0.48, 0.00), "linear"),        # Anchored through hero finish hold
+            (67, (0.28,  0.10, 0.05), "snap_out"),      # Clean recovery step back
             (78, g["rf_pos"], "smooth"),
         ],
-        "rf_yaw": [(0, 34.0, "smooth"), (26, 62.0, "heavy_in"), (38, 12.0, "whip"), (78, 34.0, "smooth")],
-        "rf_heel_lift": [(0, 0.0, "smooth"), (28, 0.0, "smooth"), (38, 34.0, "whip"), (50, 28.0, "smooth"), (66, 0.0, "smooth"), (78, 0.0, "smooth")],
+        "rf_yaw": [
+            (0,  34.0, "smooth"),
+            (15, -14.0, "snap_out"),
+            (32, -16.0, "linear"),
+            (40,  48.0, "anime_whip"),
+            (56,  48.0, "linear"),
+            (78,  34.0, "smooth"),
+        ],
+        "rf_heel_lift": [
+            (0,  0.0, "smooth"),
+            (32, 0.0, "linear"),
+            (35, 16.0, "anime_whip"),
+            (40, 0.0, "sharp_lock"),
+            (78, 0.0, "smooth"),
+        ],
 
         "lf_pos": [
             (0,  g["lf_pos"], "smooth"),
-            (14, (-0.18, 0.28, 0.07), "smooth"),
-            (24, (-0.22, 0.44, 0.0), "heavy_out"),
-            (54, (-0.22, 0.44, 0.0), "linear"),
-            (66, (-0.20, 0.34, 0.07), "smooth"),
+            (13, (-0.28, 0.34, 0.00), "snap_out"),      # Wide bold forward left brace during coil!
+            (32, (-0.28, 0.34, 0.00), "linear"),
+            (38, (-0.24, 0.04, 0.03), "anime_whip"),    # Low driving pivot-drag trailing right lunge
+            (42, (-0.24, -0.06, 0.00), "sharp_lock"),   # Anchored rear pivot foot
+            (56, (-0.24, -0.06, 0.00), "linear"),
+            (67, (-0.20, 0.12, 0.05), "snap_out"),
             (78, g["lf_pos"], "smooth"),
         ],
-        "lf_yaw": [(0, -10.0, "smooth"), (24, -22.0, "smooth"), (54, -22.0, "linear"), (78, -10.0, "smooth")],
-        "lf_heel_lift": [(0, 0.0, "smooth"), (78, 0.0, "smooth")],
+        "lf_yaw": [
+            (0,  -10.0, "smooth"),
+            (15, -44.0, "snap_out"),
+            (32, -46.0, "linear"),
+            (42,  22.0, "anime_whip"),
+            (56,  22.0, "linear"),
+            (78, -10.0, "smooth"),
+        ],
+        "lf_heel_lift": [
+            (0,  0.0, "smooth"),
+            (34, 0.0, "linear"),
+            (40, 14.0, "anime_whip"),
+            (48, 0.0, "smooth"),
+            (78, 0.0, "smooth"),
+        ],
 
-        # Right Sword Arm: drags low behind right hip -> explodes wide across front -> overshoots far left -> recovers
+        # RIGHT SWORD ARM:
+        # Clean chest-height reverse chamber CLEAR of neck/shoulder (bold diagonal anime draw!) ->
+        # charged tension hold -> razor-fast 3D U-arc inward-to-outward cleave (high-left -> slicing
+        # across chest/ribs -> exploding wide up-right!) -> iconic wide-open back-right finish hold!
         "r_hand_pos": [
             (0,  g["r_hand_pos"], "smooth"),
-            (20, (0.52, -0.28, 0.84), "heavy_in"),
-            (29, (0.56, -0.34, 0.80), "hold_breath"),
-            (33, (0.44, 0.38, 0.94), "whip"),
-            (37, (-0.06, 0.64, 1.02), "linear"),
-            (42, (-0.48, 0.32, 1.06), "heavy_out"),
-            (50, (-0.44, 0.24, 1.08), "overshoot"),
-            (64, (0.12, 0.26, 1.08), "smooth"),
+            (8,  (-0.08, 0.32, 1.16), "snap_out"),      # Arcs cleanly across front of chest
+            (16, (-0.36, 0.14, 1.12), "snap_out"),      # Forward-left chamber CLEAR of torso & neck!
+            (24, (-0.39, 0.11, 1.09), "hold_breath"),   # Compresses tighter into spring hold
+            (28, (-0.38, 0.12, 1.10), "linear"),        # Living charged tension pulse
+            (32, (-0.40, 0.10, 1.08), "linear"),        # Final coiled tension right before launch!
+            (34, (-0.26, 0.36, 1.06), "snap_in"),       # Whip launch — blade lagging back-left!
+            (36, (-0.04, 0.64, 1.02), "anime_whip"),    # Dipping slightly through explosive front-left cut
+            (37, (0.28,  0.74, 1.04), "linear"),        # PEAK CONTACT! Full-extension anime cleave!
+            (40, (0.62,  0.28, 1.12), "anime_whip"),    # Rising & ripping wide right across screen!
+            (44, (0.52, -0.26, 1.10), "sharp_lock"),    # Slammed wide-open back-right overshoot!
+            (48, (0.48, -0.20, 1.12), "smooth"),        # Crisp elastic catch recoil settle
+            (56, (0.48, -0.19, 1.12), "hold_breath"),   # Held hero anime finish silhouette!
+            (67, (0.44,  0.20, 1.10), "snap_out"),      # Smoothly returns around outside right to guard
             (78, g["r_hand_pos"], "smooth"),
         ],
         "r_blade_dir": [
             (0,  g["r_blade_dir"], "smooth"),
-            (28, (0.55, -0.80, -0.24), "heavy_in"),   # Blade drags low back-right!
-            (33, (0.84, 0.52, -0.05), "whip"),        # Whipping wide out right-forward
-            (37, (-0.08, 0.99, 0.06), "linear"),      # Peak contact slicing dead across front!
-            (42, (-0.94, 0.28, 0.20), "heavy_out"),   # Wide committed follow-through left
-            (50, (-0.86, 0.14, 0.42), "overshoot"),   # Weighty recoil bounce
-            (64, (-0.45, 0.68, 0.56), "smooth"),
+            (8,  (-0.78, 0.28, 0.56), "snap_out"),      # Crisp chamber draw
+            (16, (-0.78, -0.46, 0.42), "snap_out"),     # Bold diagonal-back-left blade CLEAR of shoulder/neck!
+            (26, (-0.80, -0.48, 0.36), "hold_breath"),  # Tighter coiled silhouette
+            (32, (-0.82, -0.46, 0.34), "linear"),
+            (34, (-0.88, -0.42, 0.22), "snap_in"),      # Dramatic blade drag/lag at launch!
+            (36, (-0.54,  0.82, -0.18), "anime_whip"),  # Slicing diagonal-horizontal arc across front-left!
+            (37, (0.24,   0.96, -0.14), "linear"),      # PEAK CONTACT: full-length dramatic slicing blade!
+            (40, (0.94,   0.26,  0.22), "anime_whip"),  # Explosive rising wide-right exit!
+            (44, (0.76,  -0.58,  0.30), "sharp_lock"),  # Iconic wide-open back-right diagonal finish!
+            (48, (0.80,  -0.52,  0.30), "smooth"),      # Crisp catch-recoil settle
+            (56, (0.80,  -0.52,  0.30), "hold_breath"), # Held hero silhouette!
+            (67, (0.54,   0.62,  0.56), "snap_out"),
             (78, g["r_blade_dir"], "smooth"),
         ],
         "r_blade_palm": [
             (0,  g["r_blade_palm"], "smooth"),
-            (28, (0.05, 0.12, -0.98), "smooth"),
-            (37, (0.05, 0.00, -0.99), "whip"),
-            (46, (0.10, -0.15, -0.98), "smooth"),
+            (16, (-0.28,  0.22, -0.93), "snap_out"),
+            (32, (-0.28,  0.22, -0.93), "linear"),
+            (37, (-0.16,  0.14, -0.98), "anime_whip"),
+            (44, (0.20,  -0.18, -0.96), "sharp_lock"),
+            (56, (0.20,  -0.18, -0.96), "linear"),
             (78, g["r_blade_palm"], "smooth"),
         ],
         "r_elbow_pole": [
             (0,  g["r_elbow_pole"], "smooth"),
-            (28, (0.60, -0.75, -0.25), "smooth"),
-            (38, (0.30, -0.50, -0.80), "whip"),
-            (50, (-0.40, -0.60, -0.68), "smooth"),
+            (16, (-0.54,  0.68, -0.50), "snap_out"),
+            (32, (-0.52,  0.70, -0.50), "linear"),
+            (37, (0.68,  -0.25, -0.68), "anime_whip"),
+            (44, (0.48,  -0.70, -0.52), "sharp_lock"),
+            (56, (0.48,  -0.70, -0.52), "linear"),
             (78, g["r_elbow_pole"], "smooth"),
         ],
 
-        # Left Arm: purposeful forward lead-sight in windup -> snapping hikite torque pull to ribcage on slash!
+        # LEFT COUNTERWEIGHT ARM:
+        # Drops cleanly behind coiled torso during wind-up, then counter-whips boldly forward-low
+        # forming a razor-sharp asymmetric anime counterweight on finish!
         "l_hand_pos": [
             (0,  g["l_hand_pos"], "smooth"),
-            (26, (-0.08, 0.48, 1.06), "heavy_in"),    # Lead sighting balance arm
-            (37, (-0.36, -0.10, 1.02), "whip"),       # Tight hikite torque pull driving hip whip!
-            (50, (-0.34, -0.12, 1.04), "overshoot"),
+            (16, (0.10,  -0.36, 0.80), "snap_out"),
+            (32, (0.11,  -0.38, 0.77), "hold_breath"),
+            (37, (-0.26,  0.36, 0.88), "anime_whip"),
+            (44, (-0.34,  0.54, 0.88), "sharp_lock"),
+            (56, (-0.32,  0.50, 0.90), "hold_breath"),
             (78, g["l_hand_pos"], "smooth"),
         ],
-        "l_blade_dir": [(0, g["l_blade_dir"], "smooth"), (26, (0.10, 0.95, 0.20), "smooth"), (38, (-0.50, -0.75, -0.35), "whip"), (78, g["l_blade_dir"], "smooth")],
-        "l_blade_palm": [(0, g["l_blade_palm"], "smooth"), (38, (0.65, 0.20, -0.70), "smooth"), (78, g["l_blade_palm"], "smooth")],
-        "l_elbow_pole": [(0, g["l_elbow_pole"], "smooth"), (38, (-0.85, -0.50, -0.20), "whip"), (78, g["l_elbow_pole"], "smooth")],
-    }
-    return 78, tracks
-
-
-def build_1h_chained_cross_combo():
-    """
-    90f (1.50s): Fast Aggressive 2-Hit Cross Combo
-      - Strike 1 (f0..f38, Active f19..f28): Crisp stepping downward right-to-left diagonal slash,
-        landing compressed on the left hip with coiled rebound energy.
-      - Strike 2 (f38..f90, Active f48..f57): Immediate explosive counter-pivot into a fierce rising
-        left-to-right backhand cleave carrying momentum high-right, weighty recoil, step back to guard.
-    """
-    g = guard_1h()
-    tracks = {
-        "two_handed": False,
-        "head_look_yaw": [(0, 0.0, "smooth"), (24, -6.0, "whip"), (54, 8.0, "whip"), (90, 0.0, "smooth")],
-        "head_pitch": [(0, 4.0, "smooth"), (26, 14.0, "whip"), (55, -2.0, "whip"), (90, 4.0, "smooth")],
-        "r_grip_curl": 0.96,
-        "l_grip_curl": 0.92,
-
-        "hips_pos": [
-            (0,  g["hips_pos"], "smooth"),
-            (15, (0.08, -0.04, 0.89), "heavy_in"),
-            (25, (-0.06, 0.26, 0.84), "whip"),      # Hit 1 forward weight drop
-            (37, (-0.10, 0.24, 0.81), "heavy_in"),  # Coiled low rebound gathering for Hit 2!
-            (52, (0.10, 0.44, 0.88), "whip"),       # Hit 2 explosive surge rising through!
-            (64, (0.12, 0.42, 0.90), "overshoot"),
-            (90, g["hips_pos"], "smooth"),
+        "l_blade_dir": [
+            (0,  g["l_blade_dir"], "smooth"),
+            (16, (0.28,  -0.62, -0.73), "snap_out"),
+            (32, (0.28,  -0.62, -0.73), "linear"),
+            (44, (-0.34,  0.88, -0.32), "anime_whip"),
+            (56, (-0.34,  0.88, -0.32), "linear"),
+            (78, g["l_blade_dir"], "smooth"),
         ],
-        "hips_rot": [
-            (0,  g["hips_rot"], "smooth"),
-            (15, (44.0, 12.0, 4.0), "heavy_in"),
-            (26, (-38.0, 20.0, -7.0), "whip"),
-            (38, (-46.0, 22.0, -10.0), "heavy_in"),
-            (51, (48.0, 12.0, 8.0), "whip"),
-            (63, (54.0, 10.0, 9.0), "overshoot"),
-            (90, g["hips_rot"], "smooth"),
-        ],
-        "spine_rot": [
-            (0,  g["spine_rot"], "smooth"),
-            (17, (38.0, 10.0, 6.0), "heavy_in"),
-            (29, (-38.0, 18.0, -8.0), "whip"),
-            (40, (-44.0, 20.0, -10.0), "heavy_in"),
-            (54, (46.0, 6.0, 10.0), "whip"),
-            (66, (50.0, 4.0, 10.0), "overshoot"),
-            (90, g["spine_rot"], "smooth"),
-        ],
-
-        "rf_pos": [
-            (0,  g["rf_pos"], "smooth"),
-            (26, (0.24, -0.18, 0.0), "smooth"),
-            (42, (0.28, 0.14, 0.11), "smooth"),     # Steps right foot aggressively forward for Hit 2!
-            (50, (0.30, 0.54, 0.0), "whip"),
-            (68, (0.30, 0.54, 0.0), "linear"),
-            (80, (0.24, 0.14, 0.08), "smooth"),
-            (90, g["rf_pos"], "smooth"),
-        ],
-        "rf_yaw": [(0, 34.0, "smooth"), (26, 10.0, "whip"), (50, 44.0, "whip"), (90, 34.0, "smooth")],
-        "rf_heel_lift": [(0, 0.0, "smooth"), (26, 26.0, "whip"), (40, 12.0, "smooth"), (50, 0.0, "smooth"), (90, 0.0, "smooth")],
-
-        "lf_pos": [
-            (0,  g["lf_pos"], "smooth"),
-            (16, (-0.20, 0.36, 0.0), "smooth"),
-            (52, (-0.20, 0.32, 0.0), "smooth"),
-            (72, (-0.18, 0.28, 0.05), "smooth"),
-            (90, g["lf_pos"], "smooth"),
-        ],
-        "lf_yaw": [(0, -10.0, "smooth"), (26, -24.0, "whip"), (54, 16.0, "whip"), (90, -10.0, "smooth")],
-        "lf_heel_lift": [(0, 0.0, "smooth"), (46, 0.0, "smooth"), (56, 30.0, "whip"), (68, 22.0, "smooth"), (82, 0.0, "smooth"), (90, 0.0, "smooth")],
-
-        "r_hand_pos": [
-            (0,  g["r_hand_pos"], "smooth"),
-            (16, (0.44, -0.08, 1.46), "heavy_in"),  # Hit 1 high right gather
-            (22, (0.14, 0.58, 1.18), "whip"),       # Hit 1 slashing diagonally down-center
-            (28, (-0.38, 0.34, 0.80), "heavy_out"), # Hit 1 deep low-left finish!
-            (39, (-0.44, 0.24, 0.74), "heavy_in"),  # Rebound coil low-left
-            (49, (0.04, 0.66, 1.06), "whip"),       # Hit 2 rising backhand surge across!
-            (56, (0.50, 0.36, 1.44), "heavy_out"),  # Hit 2 dramatic high-right finish!
-            (66, (0.48, 0.24, 1.42), "overshoot"),
-            (90, g["r_hand_pos"], "smooth"),
-        ],
-        "r_blade_dir": [
-            (0,  g["r_blade_dir"], "smooth"),
-            (16, (0.48, -0.42, 0.77), "heavy_in"),
-            (22, (-0.12, 0.96, 0.24), "whip"),
-            (29, (-0.78, 0.42, -0.46), "heavy_out"),
-            (39, (-0.82, 0.22, -0.52), "heavy_in"),
-            (49, (0.12, 0.96, 0.26), "whip"),
-            (57, (0.76, 0.28, 0.58), "heavy_out"),
-            (66, (0.68, 0.18, 0.70), "overshoot"),
-            (90, g["r_blade_dir"], "smooth"),
-        ],
-        "r_blade_palm": [
-            (0,  g["r_blade_palm"], "smooth"),
-            (16, (-0.55, 0.40, -0.72), "smooth"),
-            (28, (-0.42, -0.35, -0.82), "whip"),
-            (40, (0.50, -0.25, 0.82), "smooth"),    # Flip wrist cleanly for rising backhand edge!
-            (56, (0.45, 0.30, 0.84), "whip"),
-            (90, g["r_blade_palm"], "smooth"),
-        ],
-        "r_elbow_pole": [
-            (0,  g["r_elbow_pole"], "smooth"),
-            (16, (0.75, -0.45, -0.45), "smooth"),
-            (29, (-0.45, -0.60, -0.66), "whip"),
-            (56, (0.78, -0.55, -0.28), "whip"),
-            (90, g["r_elbow_pole"], "smooth"),
-        ],
-
-        # Left Arm alternates hikite pull <-> balance guard opposite each strike!
-        "l_hand_pos": [
-            (0,  g["l_hand_pos"], "smooth"),
-            (16, (-0.12, 0.44, 1.16), "smooth"),
-            (28, (-0.34, -0.10, 1.02), "whip"),     # Hikite pull on Hit 1
-            (40, (-0.28, 0.08, 1.00), "smooth"),
-            (56, (-0.24, 0.36, 1.12), "whip"),      # Counterbalance guard on Hit 2
-            (90, g["l_hand_pos"], "smooth"),
-        ],
-        "l_blade_dir": [(0, g["l_blade_dir"], "smooth"), (28, (-0.45, -0.72, -0.45), "whip"), (56, (0.15, 0.85, 0.45), "whip"), (90, g["l_blade_dir"], "smooth")],
-        "l_blade_palm": [(0, g["l_blade_palm"], "smooth"), (90, g["l_blade_palm"], "smooth")],
-        "l_elbow_pole": [(0, g["l_elbow_pole"], "smooth"), (28, (-0.85, -0.50, -0.20), "whip"), (90, g["l_elbow_pole"], "smooth")],
-    }
-    return 90, tracks
-
-
-def build_1h_lunging_piercer():
-    """
-    80f (1.33s): Committed Sprinter-Coil Gap-Closing Lunge Thrust
-      - Anticipation (f0..f28): Drops into deep low sprinter crouch (hips 0.77 m), draws sword hilt tight
-        back beside right hip with blade level pointing dead at opponent like a spear.
-      - Explosive Thrust (f28..f42): Launches entire body forward horizontally (front knee deeply bent,
-        rear leg fully driving off lifted heel), extending spine + shoulder + right arm into a razor-long
-        horizontal anime piercing silhouette!
-      - Hold/Recoil & Recovery (f42..f80): Absorbs lunge momentum, snaps blade back cleanly, steps upright.
-    """
-    g = guard_1h()
-    tracks = {
-        "two_handed": False,
-        "head_look_yaw": [(0, 0.0, "smooth"), (28, 4.0, "heavy_in"), (40, -6.0, "whip"), (80, 0.0, "smooth")],
-        "head_pitch": [(0, 4.0, "smooth"), (28, 16.0, "heavy_in"), (40, 22.0, "whip"), (80, 4.0, "smooth")],
-        "r_grip_curl": 0.96,
-        "l_grip_curl": 0.92,
-
-        "hips_pos": [
-            (0,  g["hips_pos"], "smooth"),
-            (18, (0.06, -0.20, 0.79), "heavy_in"),
-            (27, (0.08, -0.22, 0.76), "hold_breath"),
-            (37, (-0.02, 0.42, 0.78), "whip"),      # Deep long horizontal lunge!
-            (49, (-0.03, 0.46, 0.80), "overshoot"),
-            (66, (0.01, 0.16, 0.91), "heavy_out"),
-            (80, g["hips_pos"], "smooth"),
-        ],
-        "hips_rot": [
-            (0,  g["hips_rot"], "smooth"),
-            (26, (48.0, 24.0, 4.0), "heavy_in"),
-            (37, (-24.0, 32.0, -4.0), "whip"),
-            (49, (-28.0, 30.0, -4.0), "overshoot"),
-            (80, g["hips_rot"], "smooth"),
-        ],
-        "spine_rot": [
-            (0,  g["spine_rot"], "smooth"),
-            (28, (34.0, 22.0, 6.0), "heavy_in"),
-            (39, (-32.0, 24.0, -4.0), "whip"),      # Full forward inclination projecting huge from 45-deg ortho!
-            (51, (-34.0, 22.0, -4.0), "overshoot"),
-            (80, g["spine_rot"], "smooth"),
-        ],
-
-        "rf_pos": [
-            (0,  g["rf_pos"], "smooth"),
-            (26, (0.26, -0.44, 0.0), "heavy_in"),   # Rear drive foot loaded far back
-            (38, (0.24, -0.34, 0.0), "whip"),       # Pushes off toe, dragging slightly behind lunge
-            (54, (0.24, -0.32, 0.0), "smooth"),
-            (68, (0.22, -0.26, 0.08), "smooth"),
-            (80, g["rf_pos"], "smooth"),
-        ],
-        "rf_yaw": [(0, 34.0, "smooth"), (26, 48.0, "heavy_in"), (40, 22.0, "whip"), (80, 34.0, "smooth")],
-        "rf_heel_lift": [(0, 0.0, "smooth"), (27, 16.0, "heavy_in"), (39, 48.0, "whip"), (52, 42.0, "smooth"), (68, 0.0, "smooth"), (80, 0.0, "smooth")],
-
-        "lf_pos": [
-            (0,  g["lf_pos"], "smooth"),
-            (26, (-0.18, 0.16, 0.0), "heavy_in"),
-            (32, (-0.20, 0.44, 0.11), "whip"),      # Explosive front lunge step!
-            (38, (-0.20, 0.68, 0.0), "heavy_out"),
-            (54, (-0.20, 0.68, 0.0), "linear"),
-            (68, (-0.18, 0.44, 0.09), "smooth"),
-            (80, g["lf_pos"], "smooth"),
-        ],
-        "lf_yaw": [(0, -10.0, "smooth"), (38, -8.0, "smooth"), (80, -10.0, "smooth")],
-        "lf_heel_lift": [(0, 0.0, "smooth"), (80, 0.0, "smooth")],
-
-        "r_hand_pos": [
-            (0,  g["r_hand_pos"], "smooth"),
-            (22, (0.34, -0.30, 0.86), "heavy_in"),  # Pulled coiled right beside right hip!
-            (29, (0.36, -0.34, 0.84), "hold_breath"),
-            (38, (0.04, 0.96, 1.04), "whip"),       # Maximum straight-line piercing extension!
-            (50, (0.06, 0.92, 1.03), "overshoot"),
-            (66, (0.24, 0.36, 1.06), "heavy_out"),
-            (80, g["r_hand_pos"], "smooth"),
-        ],
-        "r_blade_dir": [
-            (0,  g["r_blade_dir"], "smooth"),
-            (28, (-0.06, 0.99, 0.08), "heavy_in"),  # Blade aimed dead level like a lance!
-            (39, (-0.02, 1.00, 0.02), "whip"),
-            (52, (-0.04, 0.99, 0.06), "smooth"),
-            (80, g["r_blade_dir"], "smooth"),
-        ],
-        "r_blade_palm": [(0, g["r_blade_palm"], "smooth"), (28, (-0.98, 0.0, -0.15), "smooth"), (40, (-0.96, 0.0, -0.25), "whip"), (80, g["r_blade_palm"], "smooth")],
-        "r_elbow_pole": [(0, g["r_elbow_pole"], "smooth"), (28, (0.45, -0.82, -0.34), "heavy_in"), (39, (0.45, -0.40, -0.78), "whip"), (80, g["r_elbow_pole"], "smooth")],
-
-        # Left Arm snaps tight into crisp bent-elbow hikite pull beside left ribcage (zero floating rear arm!)
-        "l_hand_pos": [
-            (0,  g["l_hand_pos"], "smooth"),
-            (26, (-0.12, 0.42, 0.94), "heavy_in"),  # Sighting target low
-            (39, (-0.28, -0.14, 0.86), "whip"),     # Tight bent-elbow hikite torque anchor at hip
-            (52, (-0.26, -0.12, 0.88), "overshoot"),
-            (80, g["l_hand_pos"], "smooth"),
-        ],
-        "l_blade_dir": [(0, g["l_blade_dir"], "smooth"), (39, (-0.25, -0.88, -0.35), "whip"), (80, g["l_blade_dir"], "smooth")],
-        "l_blade_palm": [(0, g["l_blade_palm"], "smooth"), (80, g["l_blade_palm"], "smooth")],
-        "l_elbow_pole": [(0, g["l_elbow_pole"], "smooth"), (39, (-0.75, -0.58, -0.32), "whip"), (80, g["l_elbow_pole"], "smooth")],
-    }
-    return 80, tracks
-
-
-def build_2h_overhead_breaker():
-    """
-    96f (1.60s): Heavy Two-Handed Overhead Slam (BOTH Hands Locked on Hilt!)
-      - Heavy Hoist Anticipation (f0..f36): Shifts entire body weight backward onto right heel,
-        arches chest back (-18 deg), lifts Runed Cleaver high overhead/behind shoulder with visible steel weight,
-        brief suspended apex hang (f30..f38).
-      - Violent Gravity Drop Slam (f38..f49): Drops hips down to 0.72 m stepping left foot hard forward,
-        whipping spine forward (+34 deg!) and chopping blade straight down to floor level!
-      - Ground Impact Bounce / Recoil (f49..f62): Subtle elastic rebound where heavy impact shakes arms & chest.
-      - Effortful Heavy Lift Recovery (f62..f96): Heaves heavy blade deliberately back up into 2H Guard.
-    """
-    g = guard_2h()
-    tracks = {
-        "two_handed": True,
-        "head_look_yaw": [(0, 0.0, "smooth"), (34, 6.0, "heavy_in"), (48, -4.0, "whip"), (96, 0.0, "smooth")],
-        "head_pitch": [(0, 5.0, "smooth"), (34, -10.0, "heavy_in"), (48, 26.0, "whip"), (62, 18.0, "smooth"), (96, 5.0, "smooth")],
-        "r_grip_curl": 0.96,
-        "l_grip_curl": 0.96,
-
-        "hips_pos": [
-            (0,  g["hips_pos"], "smooth"),
-            (24, (0.06, -0.18, 0.98), "heavy_in"),   # Weight shifts back onto rear heel during heavy lift!
-            (35, (0.05, -0.20, 1.00), "hold_breath"), # Suspended apex poise
-            (46, (-0.02, 0.34, 0.72), "whip"),        # Massive full-body weight drop into ground slam!
-            (54, (-0.02, 0.36, 0.76), "overshoot"),   # Impact recoil bounce up 4 cm
-            (64, (-0.01, 0.30, 0.75), "smooth"),
-            (82, (0.02, 0.12, 0.88), "heavy_in"),     # Effortful rise lifting heavy blade
-            (96, g["hips_pos"], "smooth"),
-        ],
-        "hips_rot": [
-            (0,  g["hips_rot"], "smooth"),
-            (34, (18.0, -8.0, 2.0), "heavy_in"),
-            (46, (-14.0, 30.0, -3.0), "whip"),
-            (56, (-16.0, 26.0, -3.0), "overshoot"),
-            (96, g["hips_rot"], "smooth"),
-        ],
-        "spine_rot": [
-            (0,  g["spine_rot"], "smooth"),
-            (36, (14.0, -18.0, 4.0), "heavy_in"),     # Chest arches back countering heavy hoisted steel!
-            (48, (-16.0, 34.0, -4.0), "whip"),        # Full forward slam crunch
-            (56, (-14.0, 26.0, -3.0), "overshoot"),   # Recoil snap
-            (72, (4.0, 20.0, 0.0), "heavy_in"),
-            (96, g["spine_rot"], "smooth"),
-        ],
-
-        "rf_pos": [
-            (0,  g["rf_pos"], "smooth"),
-            (34, (0.24, -0.34, 0.0), "heavy_in"),
-            (48, (0.24, -0.32, 0.0), "linear"),
-            (74, (0.24, -0.28, 0.06), "smooth"),
-            (96, g["rf_pos"], "smooth"),
-        ],
-        "rf_yaw": [(0, 38.0, "smooth"), (34, 42.0, "smooth"), (48, 22.0, "whip"), (96, 38.0, "smooth")],
-        "rf_heel_lift": [(0, 0.0, "smooth"), (36, 0.0, "smooth"), (48, 42.0, "whip"), (64, 34.0, "smooth"), (82, 0.0, "smooth"), (96, 0.0, "smooth")],
-
-        "lf_pos": [
-            (0,  g["lf_pos"], "smooth"),
-            (34, (-0.19, 0.22, 0.0), "heavy_in"),     # Stays heavily planted during overhead hoist (zero flamingo lift!)
-            (39, (-0.21, 0.40, 0.045), "whip"),       # Low skimming heavy driving step forward!
-            (44, (-0.22, 0.58, 0.0), "heavy_out"),    # Heavy stomping step forward powering the slam!
-            (68, (-0.22, 0.58, 0.0), "linear"),
-            (82, (-0.20, 0.38, 0.06), "smooth"),
-            (96, g["lf_pos"], "smooth"),
-        ],
-        "lf_yaw": [(0, -8.0, "smooth"), (44, -12.0, "smooth"), (96, -8.0, "smooth")],
-        "lf_heel_lift": [(0, 0.0, "smooth"), (96, 0.0, "smooth")],
-
-        # Right Hand (with Left Hand locked to lower hilt!) hoists high overhead -> slams straight down to floor!
-        "r_hand_pos": [
-            (0,  g["r_hand_pos"], "smooth"),
-            (22, (0.14, 0.06, 1.62), "heavy_in"),
-            (35, (0.10, -0.10, 1.76), "hold_breath"), # Dramatic high apex overhead!
-            (42, (0.04, 0.52, 1.44), "whip"),         # Peak overhead arc slicing down
-            (48, (0.00, 0.64, 0.56), "linear"),       # Ground-shattering low impact!
-            (55, (0.00, 0.58, 0.68), "overshoot"),    # Heavy impact recoil bounce!
-            (66, (0.02, 0.54, 0.62), "smooth"),       # Heavy weight settle before lifting
-            (82, (0.10, 0.38, 0.90), "heavy_in"),     # Effortful two-handed heave back up
-            (96, g["r_hand_pos"], "smooth"),
-        ],
-        "r_blade_dir": [
-            (0,  g["r_blade_dir"], "smooth"),
-            (22, (0.16, -0.45, 0.88), "heavy_in"),
-            (36, (0.12, -0.84, 0.52), "hold_breath"), # Heavy blade tips back behind head at apex!
-            (42, (0.02, 0.52, 0.85), "whip"),         # Vertical whip over top
-            (48, (-0.02, 0.86, -0.50), "linear"),     # Blade tip slams straight into ground!
-            (55, (-0.02, 0.94, -0.30), "overshoot"),  # Elastic steel bounce
-            (66, (-0.02, 0.88, -0.44), "smooth"),
-            (82, (-0.22, 0.72, 0.36), "heavy_in"),
-            (96, g["r_blade_dir"], "smooth"),
-        ],
-        "r_blade_palm": [
-            (0,  g["r_blade_palm"], "smooth"),
-            (35, (-0.98, 0.0, 0.14), "smooth"),       # Vertical cutting plane dead straight down!
-            (48, (-0.98, 0.0, -0.14), "whip"),
-            (72, (-0.88, -0.25, 0.25), "smooth"),
-            (96, g["r_blade_palm"], "smooth"),
-        ],
-        "r_elbow_pole": [
-            (0,  g["r_elbow_pole"], "smooth"),
-            (35, (0.55, 0.65, -0.50), "heavy_in"),
-            (48, (0.72, -0.38, -0.58), "whip"),
-            (96, g["r_elbow_pole"], "smooth"),
+        "l_blade_palm": [
+            (0,  g["l_blade_palm"], "smooth"),
+            (16, (-0.75, -0.50,  0.42), "snap_out"),
+            (44, (0.72,   0.25, -0.64), "anime_whip"),
+            (78, g["l_blade_palm"], "smooth"),
         ],
         "l_elbow_pole": [
             (0,  g["l_elbow_pole"], "smooth"),
-            (35, (-0.55, 0.65, -0.50), "heavy_in"),
-            (48, (-0.72, -0.38, -0.58), "whip"),
-            (96, g["l_elbow_pole"], "smooth"),
+            (16, (0.55,  -0.68, -0.48), "snap_out"),
+            (32, (0.55,  -0.68, -0.48), "linear"),
+            (44, (-0.68, -0.48, -0.55), "anime_whip"),
+            (78, g["l_elbow_pole"], "smooth"),
         ],
     }
-    return 96, tracks
-
-
-def build_2h_whirlwind_cleave():
-    """
-    112f (1.87s): Special Ability — Full-Body 360-Degree Rotational Momentum Cleave!
-      - Deep Coiled Charge (f0..f40): Drops into low coiled crouch (hips 0.79 m), winds hips (+54) and
-        spine (+52 -> +106 deg!) far right with heavy two-handed blade trailing low behind right flank.
-      - Explosive 360-Degree Spin Cleave (f40..f68): Pivots explosively CCW (-360 deg total!) around
-        planted foot while surging forward; hips lead spin by ~25 deg while chest & heavy blade drag
-        behind with true centrifugal sweep, slicing a dramatic wide 360-deg horizontal storm!
-      - Braced Skid-Stop Overshoot (f68..f84): Plants wide low braced stance absorbing rotational momentum,
-        blade sweeping past left flank with heavy follow-through recoil!
-      - Weighted Recovery (f84..f112): Unwinds back into poised 2H Guard.
-    """
-    g = guard_2h()
-
-    # Build continuous 360-deg CCW spin vectors cleanly in character space!
-    # At spin angle theta (deg CCW = negative yaw_right):
-    #   direction vector (right, fwd) = (-sin(theta), cos(theta)) -> wait:
-    #   +yaw_right turns fwd(0,1) toward right(1,0), so yaw_r = angle:
-    #     facing(yaw_r) = (sin(yaw_r), cos(yaw_r))
-    #     right_of(yaw_r) = (cos(yaw_r), -sin(yaw_r))
-    def spin_hand_and_blade(yaw_r_deg, radius=0.58, z_h=0.98, blade_lag_deg=32.0, blade_up=0.06):
-        # Sweeping CCW (decreasing yaw_r_deg): blade trails BEHIND (+yaw_r) due to heavy rotational inertia!
-        rad = math.radians(yaw_r_deg)
-        hr = math.sin(rad) * radius
-        hf = math.cos(rad) * radius
-        brad = math.radians(yaw_r_deg + blade_lag_deg)
-        br = math.sin(brad)
-        bf = math.cos(brad)
-        return (hr, hf, z_h), (br, bf, blade_up)
-
-    # Key spin milestones (wide athletic sweep radius + centrifugal lean!)
-    h40, b40 = spin_hand_and_blade(118.0, radius=0.54, z_h=0.80, blade_lag_deg=36.0, blade_up=-0.16)
-    h47, b47 = spin_hand_and_blade(15.0,  radius=0.64, z_h=0.92, blade_lag_deg=40.0, blade_up=-0.04)
-    h53, b53 = spin_hand_and_blade(-95.0, radius=0.66, z_h=0.96, blade_lag_deg=38.0, blade_up=0.04)
-    h59, b59 = spin_hand_and_blade(-205.0, radius=0.64, z_h=0.95, blade_lag_deg=34.0, blade_up=0.05)
-    h65, b65 = spin_hand_and_blade(-315.0, radius=0.66, z_h=0.92, blade_lag_deg=26.0, blade_up=0.02)
-    h72, b72 = spin_hand_and_blade(-418.0, radius=0.56, z_h=0.96, blade_lag_deg=12.0, blade_up=0.14)  # -58 deg left overshoot!
-    h82, b82 = spin_hand_and_blade(-410.0, radius=0.48, z_h=1.00, blade_lag_deg=8.0,  blade_up=0.26)
-
-    # Keep elbow poles smoothly oriented behind the spinning body
-    def spin_pole(yaw_r_deg, side_sign):
-        rad = math.radians(yaw_r_deg + side_sign * 70.0)
-        return (math.sin(rad) * 0.72, -math.cos(rad) * 0.55, -0.45)
-
-    tracks = {
-        "two_handed": True,
-        "head_look_yaw": [(0, 0.0, "smooth"), (40, 12.0, "heavy_in"), (68, -12.0, "smooth"), (112, 0.0, "smooth")],
-        "head_pitch": [(0, 5.0, "smooth"), (38, 16.0, "heavy_in"), (68, 18.0, "smooth"), (112, 5.0, "smooth")],
-        "r_grip_curl": 0.96,
-        "l_grip_curl": 0.96,
-
-        "hips_pos": [
-            (0,   g["hips_pos"], "smooth"),
-            (22,  (0.14, -0.14, 0.80), "heavy_in"),
-            (38,  (0.16, -0.16, 0.77), "hold_breath"),  # Tense low compressed coil!
-            (52,  (0.02, 0.14, 0.86), "whip"),          # Surging into 360 spin!
-            (66,  (-0.08, 0.34, 0.78), "linear"),       # Braced low catch at spin finish!
-            (80,  (-0.10, 0.38, 0.81), "overshoot"),    # Momentum skid settle
-            (96,  (0.00, 0.16, 0.89), "heavy_out"),
-            (112, g["hips_pos"], "smooth"),
-        ],
-        # Continuous CCW 360-deg rotation (-360 deg = full revolution, ending cleanly at +26 - 360 = -334 deg!)
-        "hips_rot": [
-            (0,   (26.0, 11.0, 0.0), "smooth"),
-            (36,  (58.0, 22.0, 8.0), "heavy_in"),
-            (46,  (-38.0, 18.0, -6.0), "whip"),         # Hips lead the 360 launch!
-            (55,  (-175.0, 16.0, -4.0), "linear"),
-            (64,  (-315.0, 22.0, -8.0), "linear"),
-            (72,  (-398.0, 24.0, -10.0), "heavy_out"),  # -38 deg left braced overshoot!
-            (82,  (-394.0, 20.0, -8.0), "overshoot"),
-            (112, (-334.0, 11.0, 0.0), "smooth"),       # Exact 26 - 360 = seamless return to 2H Guard!
-        ],
-        "spine_rot": [
-            (0,   g["spine_rot"], "smooth"),
-            (40,  (50.0, 18.0, 10.0), "heavy_in"),      # Extreme upper-body coil (+108 deg total!)
-            (50,  (24.0, 16.0, 6.0), "whip"),           # Torso lags behind hips during spin (elastic torque!)
-            (62,  (-18.0, 18.0, -6.0), "linear"),       # Torso whips ahead to complete cleave!
-            (74,  (-42.0, 18.0, -10.0), "heavy_out"),
-            (84,  (-36.0, 16.0, -8.0), "overshoot"),
-            (112, g["spine_rot"], "smooth"),
-        ],
-
-        # Wide circular pivot footwork: Left foot anchors cleanly on the ground while Right foot orbits wide around it (zero knee bunching!)
-        "rf_pos": [
-            (0,   g["rf_pos"], "smooth"),
-            (36,  (0.36, -0.36, 0.0), "heavy_in"),
-            (46,  (0.46, 0.14, 0.08), "whip"),          # Wide circular step outside-right!
-            (54,  (0.08, 0.56, 0.09), "linear"),        # Wide front-arc swing around pivot foot!
-            (61,  (-0.36, 0.12, 0.06), "linear"),       # Wide left-rear sweep!
-            (69,  (0.30, -0.28, 0.0), "heavy_out"),     # Heavy wide rear catch stance!
-            (86,  (0.30, -0.28, 0.0), "linear"),
-            (112, g["rf_pos"], "smooth"),
-        ],
-        "rf_yaw": [
-            (0, 38.0, "smooth"), (38, 66.0, "heavy_in"), (54, -140.0, "linear"),
-            (69, -322.0, "heavy_out"), (112, -322.0, "smooth"),
-        ],
-        "rf_heel_lift": [(0, 0.0, "smooth"), (44, 14.0, "whip"), (69, 28.0, "smooth"), (86, 18.0, "smooth"), (102, 0.0, "smooth"), (112, 0.0, "smooth")],
-
-        "lf_pos": [
-            (0,   g["lf_pos"], "smooth"),
-            (36,  (-0.22, 0.24, 0.0), "heavy_in"),
-            (54,  (-0.16, 0.22, 0.0), "linear"),        # Firm grounded ball-of-foot pivot anchor!
-            (62,  (-0.22, 0.42, 0.04), "whip"),
-            (68,  (-0.26, 0.58, 0.0), "heavy_out"),     # Deep wide front catch foot absorbing spin momentum!
-            (86,  (-0.26, 0.58, 0.0), "linear"),
-            (98,  (-0.22, 0.40, 0.06), "smooth"),
-            (112, g["lf_pos"], "smooth"),
-        ],
-        "lf_yaw": [
-            (0, -8.0, "smooth"), (38, -14.0, "smooth"), (54, -190.0, "linear"),
-            (68, -384.0, "heavy_out"), (112, -368.0, "smooth"),
-        ],
-        "lf_heel_lift": [(0, 0.0, "smooth"), (46, 16.0, "whip"), (60, 14.0, "linear"), (68, 0.0, "heavy_out"), (112, 0.0, "smooth")],
-
-        "r_hand_pos": [
-            (0,   g["r_hand_pos"], "smooth"),
-            (28,  (0.42, -0.26, 0.84), "heavy_in"),
-            (40,  h40, "hold_breath"),
-            (47,  h47, "whip"),
-            (53,  h53, "linear"),
-            (59,  h59, "linear"),
-            (65,  h65, "linear"),
-            (72,  h72, "heavy_out"),
-            (82,  h82, "overshoot"),
-            (98,  (0.06, 0.34, 1.06), "smooth"),
-            (112, g["r_hand_pos"], "smooth"),
-        ],
-        "r_blade_dir": [
-            (0,   g["r_blade_dir"], "smooth"),
-            (40,  b40, "heavy_in"),
-            (47,  b47, "whip"),
-            (53,  b53, "linear"),
-            (59,  b59, "linear"),
-            (65,  b65, "linear"),
-            (72,  b72, "heavy_out"),
-            (82,  b82, "overshoot"),
-            (98,  (-0.52, 0.54, 0.66), "smooth"),
-            (112, g["r_blade_dir"], "smooth"),
-        ],
-        "r_blade_palm": [
-            (0,   g["r_blade_palm"], "smooth"),
-            (40,  (0.0, 0.08, -0.99), "smooth"),
-            (72,  (0.08, -0.10, -0.99), "smooth"),
-            (112, g["r_blade_palm"], "smooth"),
-        ],
-        "r_elbow_pole": [
-            (0,   g["r_elbow_pole"], "smooth"),
-            (40,  spin_pole(108.0, 1.0), "heavy_in"),
-            (50,  spin_pole(-30.0, 1.0), "linear"),
-            (60,  spin_pole(-190.0, 1.0), "linear"),
-            (72,  spin_pole(-398.0, 1.0), "heavy_out"),
-            (112, g["r_elbow_pole"], "smooth"),
-        ],
-        "l_elbow_pole": [
-            (0,   g["l_elbow_pole"], "smooth"),
-            (40,  spin_pole(108.0, -1.0), "heavy_in"),
-            (50,  spin_pole(-30.0, -1.0), "linear"),
-            (60,  spin_pole(-190.0, -1.0), "linear"),
-            (72,  spin_pole(-398.0, -1.0), "heavy_out"),
-            (112, g["l_elbow_pole"], "smooth"),
-        ],
-    }
-    return 112, tracks
-
-
-def build_dw_twin_cross_flurry():
-    """
-    104f (1.73s): Coordinated 3-Beat Dual-Wielding Choreography (Right Cleaver + Left Xiphos!)
-      - Beat 1 (f0..f30, Active f15..f23): Left Xiphos leads with a fast snapping inward horizontal hook
-        as hips twist right (+42 deg); Right Cleaver simultaneously hoists high-right loading Beat 2!
-      - Beat 2 (f30..f54, Active f37..f45): Right Cleaver crashes down diagonally right-to-left as hips
-        whip hard left (-44 deg); Left Xiphos coils low-left preparing the twin finisher!
-      - Beat 3 (f54..f104, Active f68..f77): Dramatic anime Dual-Wield X-Gather — hips drop deep (0.76 m)
-        and BOTH arms spread wide back like twin scythes (f54..f66), then scissor-cross explosively forward
-        in a full-body lunging Twin X-Rend (f67..f78), wide rebound flare (f79..f88), snap back to DW guard!
-    """
-    g = guard_dw()
-    tracks = {
-        "two_handed": False,
-        "head_look_yaw": [(0, 0.0, "smooth"), (22, 6.0, "whip"), (44, -8.0, "whip"), (76, 0.0, "whip"), (104, 0.0, "smooth")],
-        "head_pitch": [(0, 4.0, "smooth"), (22, 10.0, "whip"), (44, 14.0, "whip"), (64, 18.0, "heavy_in"), (76, 22.0, "whip"), (104, 4.0, "smooth")],
-        "r_grip_curl": 0.96,
-        "l_grip_curl": 0.96,
-
-        "hips_pos": [
-            (0,   g["hips_pos"], "smooth"),
-            (14,  (-0.06, -0.02, 0.85), "heavy_in"),
-            (23,  (0.06, 0.16, 0.84), "whip"),       # Beat 1 left hook weight transfer
-            (43,  (-0.08, 0.26, 0.82), "whip"),      # Beat 2 right cleave drop
-            (63,  (0.00, 0.04, 0.76), "heavy_in"),   # Beat 3 deep coiled X-gather!
-            (75,  (0.00, 0.44, 0.79), "whip"),       # Beat 3 explosive lunging twin X-rend!
-            (86,  (0.00, 0.46, 0.82), "overshoot"),
-            (104, g["hips_pos"], "smooth"),
-        ],
-        "hips_rot": [
-            (0,   g["hips_rot"], "smooth"),
-            (13,  (-26.0, 14.0, -4.0), "heavy_in"),
-            (23,  (38.0, 18.0, 6.0), "whip"),        # Whip right powering Left Xiphos hook!
-            (43,  (-42.0, 22.0, -8.0), "whip"),      # Counter-whip left powering Right Cleaver chop!
-            (64,  (0.0, 24.0, 0.0), "heavy_in"),     # Squared low coil for twin scissor!
-            (75,  (0.0, 28.0, 0.0), "whip"),         # Explosive forward chest drive!
-            (86,  (2.0, 22.0, 0.0), "overshoot"),
-            (104, g["hips_rot"], "smooth"),
-        ],
-        "spine_rot": [
-            (0,   g["spine_rot"], "smooth"),
-            (15,  (-28.0, 10.0, -5.0), "heavy_in"),
-            (25,  (36.0, 14.0, 7.0), "whip"),
-            (45,  (-40.0, 18.0, -9.0), "whip"),
-            (65,  (0.0, -10.0, 0.0), "heavy_in"),    # Chest opens wide on X-gather!
-            (76,  (0.0, 32.0, 0.0), "whip"),         # Violent forward torso snap on twin cross!
-            (87,  (0.0, 22.0, 0.0), "overshoot"),
-            (104, g["spine_rot"], "smooth"),
-        ],
-
-        "rf_pos": [
-            (0,   g["rf_pos"], "smooth"),
-            (22,  (0.28, 0.12, 0.0), "whip"),
-            (44,  (0.26, 0.04, 0.0), "smooth"),
-            (64,  (0.32, -0.22, 0.0), "heavy_in"),
-            (76,  (0.28, -0.18, 0.0), "whip"),
-            (104, g["rf_pos"], "smooth"),
-        ],
-        "rf_yaw": [(0, 32.0, "smooth"), (22, 40.0, "whip"), (44, 14.0, "whip"), (66, 36.0, "smooth"), (104, 32.0, "smooth")],
-        "rf_heel_lift": [(0, 0.0, "smooth"), (44, 24.0, "whip"), (64, 0.0, "smooth"), (76, 38.0, "whip"), (90, 20.0, "smooth"), (104, 0.0, "smooth")],
-
-        "lf_pos": [
-            (0,   g["lf_pos"], "smooth"),
-            (22,  (-0.22, 0.22, 0.0), "smooth"),
-            (44,  (-0.24, 0.40, 0.0), "whip"),
-            (64,  (-0.26, 0.26, 0.0), "heavy_in"),
-            (70,  (-0.24, 0.48, 0.11), "whip"),
-            (75,  (-0.24, 0.64, 0.0), "heavy_out"),  # Heavy forward catch lunge on Twin X-Rend!
-            (90,  (-0.24, 0.64, 0.0), "linear"),
-            (98,  (-0.23, 0.42, 0.08), "smooth"),
-            (104, g["lf_pos"], "smooth"),
-        ],
-        "lf_yaw": [(0, -16.0, "smooth"), (44, -22.0, "whip"), (75, -14.0, "smooth"), (104, -16.0, "smooth")],
-        "lf_heel_lift": [(0, 0.0, "smooth"), (23, 22.0, "whip"), (36, 0.0, "smooth"), (104, 0.0, "smooth")],
-
-        # RIGHT CLEAVER: Coils high during Beat 1 -> heavy diagonal chop Beat 2 -> wide wing gather -> twin X-cross Beat 3!
-        "r_hand_pos": [
-            (0,   g["r_hand_pos"], "smooth"),
-            (24,  (0.46, -0.14, 1.48), "heavy_in"),  # Coiled high-right while Left strikes!
-            (38,  (0.18, 0.56, 1.18), "whip"),       # Beat 2 heavy diagonal cleave!
-            (46,  (-0.34, 0.36, 0.80), "heavy_out"),
-            (65,  (0.58, -0.14, 1.18), "heavy_in"),  # Beat 3 wide right gather!
-            (74,  (-0.24, 0.64, 0.94), "whip"),      # Beat 3 explosive forward scissor cross!
-            (84,  (-0.34, 0.54, 0.92), "overshoot"),
-            (104, g["r_hand_pos"], "smooth"),
-        ],
-        "r_blade_dir": [
-            (0,   g["r_blade_dir"], "smooth"),
-            (24,  (0.55, -0.45, 0.70), "heavy_in"),
-            (38,  (-0.10, 0.96, 0.24), "whip"),
-            (46,  (-0.76, 0.42, -0.48), "heavy_out"),
-            (65,  (0.82, -0.42, 0.38), "heavy_in"),  # Wide twin-scythe silhouette!
-            (74,  (-0.76, 0.62, -0.18), "whip"),     # Crisp X-cross slash!
-            (84,  (-0.72, 0.52, -0.28), "overshoot"),
-            (104, g["r_blade_dir"], "smooth"),
-        ],
-        "r_blade_palm": [
-            (0,   g["r_blade_palm"], "smooth"),
-            (38,  (-0.40, -0.25, -0.88), "whip"),
-            (65,  (-0.25, 0.15, -0.95), "smooth"),
-            (74,  (-0.15, -0.20, -0.96), "whip"),
-            (104, g["r_blade_palm"], "smooth"),
-        ],
-        "r_elbow_pole": [
-            (0,   g["r_elbow_pole"], "smooth"),
-            (24,  (0.75, -0.45, -0.45), "smooth"),
-            (46,  (-0.45, -0.55, -0.70), "whip"),
-            (65,  (0.65, -0.68, -0.32), "heavy_in"),
-            (74,  (0.20, -0.50, -0.84), "whip"),
-            (104, g["r_elbow_pole"], "smooth"),
-        ],
-
-        # LEFT XIPHOS: Fast snapping lead hook Beat 1 -> coils tight during Beat 2 -> wide gather -> twin X-cross Beat 3!
-        "l_hand_pos": [
-            (0,   g["l_hand_pos"], "smooth"),
-            (13,  (-0.48, -0.06, 1.00), "heavy_in"), # Fast windup left
-            (21,  (0.28, 0.52, 1.06), "whip"),       # Beat 1 snapping left-to-right hook!
-            (32,  (-0.22, 0.18, 0.98), "heavy_out"),
-            (46,  (-0.38, -0.14, 0.96), "smooth"),   # Compact torque tuck during Right chop
-            (65,  (-0.56, -0.14, 1.14), "heavy_in"), # Beat 3 wide left gather mirroring Right!
-            (74,  (0.24, 0.64, 1.04), "whip"),       # Beat 3 explosive forward scissor cross over Right Cleaver!
-            (84,  (0.32, 0.54, 1.06), "overshoot"),
-            (104, g["l_hand_pos"], "smooth"),
-        ],
-        "l_blade_dir": [
-            (0,   g["l_blade_dir"], "smooth"),
-            (13,  (-0.82, -0.45, 0.25), "heavy_in"),
-            (21,  (0.84, 0.52, 0.12), "whip"),       # Sharp slicing arc right!
-            (46,  (-0.58, -0.68, -0.42), "smooth"),
-            (65,  (-0.84, -0.40, 0.34), "heavy_in"), # Twin scythe wing!
-            (74,  (0.76, 0.62, 0.16), "whip"),       # Forms bold crisp X with Right Cleaver!
-            (84,  (0.70, 0.52, 0.26), "overshoot"),
-            (104, g["l_blade_dir"], "smooth"),
-        ],
-        "l_blade_palm": [
-            (0,   g["l_blade_palm"], "smooth"),
-            (21,  (0.15, -0.15, -0.96), "whip"),
-            (65,  (0.25, 0.15, -0.95), "smooth"),
-            (74,  (0.15, -0.20, -0.96), "whip"),
-            (104, g["l_blade_palm"], "smooth"),
-        ],
-        "l_elbow_pole": [
-            (0,   g["l_elbow_pole"], "smooth"),
-            (21,  (-0.20, -0.50, -0.84), "whip"),
-            (46,  (-0.82, -0.52, -0.24), "smooth"),
-            (65,  (-0.65, -0.68, -0.32), "heavy_in"),
-            (74,  (-0.20, -0.50, -0.84), "whip"),
-            (104, g["l_elbow_pole"], "smooth"),
-        ],
-    }
-    return 104, tracks
+    return 78, tracks
 
 
 def build_deflected_recoil():
@@ -1509,21 +946,21 @@ def build_deflected_recoil():
 
         "hips_pos": [
             (0,  (0.00, 0.14, 0.90), "smooth"),
-            (10, (0.06, -0.14, 0.92), "whip"),       # Knocked sharply backward off contact!
-            (22, (0.08, -0.24, 0.87), "overshoot"),  # Heavy off-balance catch drop
+            (10, (0.06, -0.14, 0.92), "whip"),
+            (22, (0.08, -0.24, 0.87), "overshoot"),
             (36, (0.06, -0.18, 0.90), "smooth"),
             (54, g["hips_pos"], "smooth"),
         ],
         "hips_rot": [
             (0,  (-10.0, 14.0, 0.0), "smooth"),
-            (10, (36.0, -10.0, 10.0), "whip"),       # Hips jar backward-right!
+            (10, (36.0, -10.0, 10.0), "whip"),
             (24, (42.0, -6.0, 8.0), "overshoot"),
             (38, (32.0, 4.0, 4.0), "smooth"),
             (54, g["hips_rot"], "smooth"),
         ],
         "spine_rot": [
             (0,  (-8.0, 12.0, 0.0), "smooth"),
-            (11, (44.0, -20.0, 12.0), "whip"),       # Upper chest blown wide open exposing front!
+            (11, (44.0, -20.0, 12.0), "whip"),
             (25, (38.0, -12.0, 10.0), "overshoot"),
             (38, (24.0, 2.0, 4.0), "smooth"),
             (54, g["spine_rot"], "smooth"),
@@ -1531,7 +968,7 @@ def build_deflected_recoil():
 
         "rf_pos": [
             (0,  (0.22, -0.10, 0.0), "smooth"),
-            (8,  (0.28, -0.26, 0.08), "whip"),       # Rear foot stumbles back to avoid falling!
+            (8,  (0.28, -0.26, 0.08), "whip"),
             (16, (0.32, -0.44, 0.0), "heavy_out"),
             (38, (0.32, -0.44, 0.0), "linear"),
             (47, (0.26, -0.32, 0.06), "smooth"),
@@ -1548,17 +985,16 @@ def build_deflected_recoil():
         "lf_yaw": [(0, -10.0, "smooth"), (18, 4.0, "whip"), (54, -10.0, "smooth")],
         "lf_heel_lift": [(0, 0.0, "smooth"), (10, 18.0, "whip"), (24, 0.0, "smooth"), (54, 0.0, "smooth")],
 
-        # Weapon bounces VIOLENTLY upward & wide right out of guard!
         "r_hand_pos": [
             (0,  (0.08, 0.42, 1.06), "smooth"),
-            (9,  (0.56, 0.04, 1.54), "whip"),        # Flung high and wide-right off the parry!
-            (22, (0.60, -0.06, 1.44), "overshoot"),  # Heavy sword wobble/settle wide open
+            (9,  (0.56, 0.04, 1.54), "whip"),
+            (22, (0.60, -0.06, 1.44), "overshoot"),
             (36, (0.48, 0.08, 1.28), "smooth"),
             (54, g["r_hand_pos"], "smooth"),
         ],
         "r_blade_dir": [
             (0,  (-0.15, 0.96, 0.22), "smooth"),
-            (9,  (0.76, -0.18, 0.62), "whip"),       # Blade deflected straight up-right!
+            (9,  (0.76, -0.18, 0.62), "whip"),
             (22, (0.82, -0.32, 0.48), "overshoot"),
             (36, (0.42, 0.36, 0.82), "smooth"),
             (54, g["r_blade_dir"], "smooth"),
@@ -1574,7 +1010,6 @@ def build_deflected_recoil():
             (54, g["r_elbow_pole"], "smooth"),
         ],
 
-        # Left arm flares outward briefly trying to recover balance!
         "l_hand_pos": [
             (0,  (-0.22, 0.26, 1.10), "smooth"),
             (11, (-0.52, 0.14, 1.18), "whip"),
@@ -1608,7 +1043,6 @@ def bake_clip_to_action(arm, solver, clip_name, end_frame, tracks):
     bpy.ops.object.mode_set(mode="POSE")
     solver.reset_continuity()
 
-    # Reset all pose bones once so untouched bones (e.g., unused toes) stay identity
     for pb in arm.pose.bones:
         pb.rotation_mode = "QUATERNION"
         pb.location = (0.0, 0.0, 0.0)
@@ -1634,9 +1068,6 @@ def bake_clip_to_action(arm, solver, clip_name, end_frame, tracks):
 def export_clip_fbx(arm, out_path, end_frame):
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
 
-    # Create a tiny sibling empty so Unity does NOT collapse the single-root 'Armature' node
-    # into the filename root (keeping exact 'Armature -> mixamorig:Hips' hierarchy parity with
-    # CombatDummy_XBot.fbx so CopyFromOther Avatar retargeting succeeds with 0 Rig Errors!).
     anchor = bpy.data.objects.new("RigHierarchyAnchor", None)
     bpy.context.scene.collection.objects.link(anchor)
     try:
@@ -1685,7 +1116,6 @@ def mount_preview_sword(arm, solver, fbx_path, side, name):
     if not added:
         return None
 
-    # Join weapon meshes if multiple
     bpy.ops.object.select_all(action="DESELECT")
     for o in added:
         o.select_set(True)
@@ -1695,11 +1125,9 @@ def mount_preview_sword(arm, solver, fbx_path, side, name):
     sw = bpy.context.view_layer.objects.active
     sw.name = name
 
-    # Apply imported FBX Y-up -> Z-up rotation cleanly onto vertices so local +Z is truly along the blade!
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
     bpy.context.view_layer.update()
 
-    # Style preview sword cleanly (metallic steel + dark hilt contrast)
     mat = bpy.data.materials.new(name=f"{name}_PreviewMat")
     mat.use_nodes = True
     bsdf = mat.node_tree.nodes.get("Principled BSDF")
@@ -1709,15 +1137,10 @@ def mount_preview_sword(arm, solver, fbx_path, side, name):
     sw.data.materials.clear()
     sw.data.materials.append(mat)
 
-    # Align weapon (+Z = blade, +Y = palm, -X = edge in Blender!) to exact anatomical hand socket
-    # hand_grip_basis columns = (edge, blade, palm). Weapon local +Z = blade, local +Y = palm, local +X = -edge ->
-    # Wait: in generate-runed-cleaver-sword.py, blade = +Z, cutting edge = -X, flat face = +/-Y.
-    # Match HumanoidWeaponMount.cs: blade -> +Z_w, palm -> +Y_w, edge -> -X_w!
-    m_grip = solver.hand_grip_basis[side]  # cols: (edge, blade, palm)
+    m_grip = solver.hand_grip_basis[side]
     edge_v = m_grip.col[0]
     blade_v = m_grip.col[1]
     palm_v = m_grip.col[2]
-    # Weapon local X = -edge (so -X_w = edge!), local Y = palm, local Z = blade -> check det = (-e x p) . b = +1!
     x_w = (-edge_v).normalized()
     y_w = palm_v.normalized()
     z_w = blade_v.normalized()
@@ -1733,12 +1156,10 @@ def mount_preview_sword(arm, solver, fbx_path, side, name):
     hand_head = solver.rest_head[hand_bone_name]
     grip_world = hand_head + solver.hand_grip_local_pos[side]
 
-    # Parent cleanly to hand bone using Bone parenting
     sw.matrix_world = Matrix.Translation(grip_world) @ rot_w.to_4x4()
     sw.parent = arm
     sw.parent_type = "BONE"
     sw.parent_bone = hand_bone_name
-    # Compute exact matrix_parent_inverse for Blender BONE parenting (relative to bone tail!)
     b = arm.data.bones[hand_bone_name]
     bone_tail_mat = Matrix.Translation(b.tail_local) @ b.matrix_local.to_3x3().to_4x4()
     sw.matrix_parent_inverse = bone_tail_mat.inverted()
@@ -1753,7 +1174,6 @@ def setup_preview_studio():
     scene.render.film_transparent = False
     scene.view_settings.view_transform = "Standard"
 
-    # Neutral light studio world
     world = bpy.data.worlds.new("PreviewWorld")
     scene.world = world
     world.use_nodes = True
@@ -1762,7 +1182,6 @@ def setup_preview_studio():
         bg.inputs["Color"].default_value = (0.14, 0.16, 0.21, 1.0)
         bg.inputs["Strength"].default_value = 1.0
 
-    # Ground grid disc at Z = 0.000 so foot plants & height read crisply!
     bpy.ops.mesh.primitive_plane_add(size=6.0, location=(0.0, 0.0, 0.0))
     floor = bpy.context.active_object
     floor.name = "PreviewFloor"
@@ -1774,7 +1193,6 @@ def setup_preview_studio():
         bsdf.inputs["Roughness"].default_value = 0.85
     floor.data.materials.append(fmat)
 
-    # Key + Rim lights
     bpy.ops.object.light_add(type="SUN", location=(3.0, -4.0, 6.0))
     sun = bpy.context.active_object
     sun.data.energy = 3.2
@@ -1785,12 +1203,13 @@ def setup_preview_studio():
     rim.data.energy = 120.0
     rim.data.size = 3.0
 
-    # Cameras: Gameplay 45.71 deg ORTHO (Front-Right 45) + Level Side
+    # Cameras: Gameplay 45.71 deg ORTHO (Front-Right 45) + Level Front + Level Side
     cams = {}
     anchor = Vector((0.0, -0.15, 0.95))
     cam_specs = [
-        ("game45", anchor + Vector((-7.90, -7.90, 11.45)), 3.25),
-        ("side",   anchor + Vector((-8.00,  0.00,  0.05)), 2.90),
+        ("game45", anchor + Vector((-7.90, -7.90, 11.45)), 3.35),
+        ("front",  anchor + Vector((0.00,  -8.00,  0.05)), 2.95),
+        ("side",   anchor + Vector((-8.00,  0.00,  0.05)), 2.95),
     ]
     for cname, loc, ortho_scale in cam_specs:
         cdata = bpy.data.cameras.new(cname)
@@ -1806,18 +1225,19 @@ def setup_preview_studio():
 
 
 def render_contact_sheet(cams, clip_name, sample_frames, out_png):
-    """Renders 2 rows (Row 0: Gameplay 45.71 deg ORTHO, Row 1: Level Side) x N keyframes into one crisp PNG."""
+    """Renders 3 rows (Top: Gameplay 45.71 deg ORTHO, Middle: Front, Bottom: Side) x N frames."""
     scene = bpy.context.scene
     w, h = scene.render.resolution_x, scene.render.resolution_y
     n = len(sample_frames)
+    rows = ("side", "front", "game45")  # bottom-to-top in Blender image pixel layout
     sheet_w = w * n
-    sheet_h = h * 2
+    sheet_h = h * len(rows)
 
     sheet = bpy.data.images.new(f"Sheet_{clip_name}", width=sheet_w, height=sheet_h, alpha=False)
     buf = [0.0] * (sheet_w * sheet_h * 4)
     tmp_path = os.path.join(os.path.dirname(out_png), f"_tmp_{clip_name}.png")
 
-    for row_idx, cam_key in enumerate(("side", "game45")):  # bottom row = side, top row = game45
+    for row_idx, cam_key in enumerate(rows):
         scene.camera = cams[cam_key]
         for col_idx, f in enumerate(sample_frames):
             scene.frame_set(f)
@@ -1843,7 +1263,7 @@ def render_contact_sheet(cams, clip_name, sample_frames, out_png):
     sheet.file_format = "PNG"
     sheet.save()
     bpy.data.images.remove(sheet)
-    print(f"  Rendered contact sheet: {out_png}")
+    print(f"  Rendered 3-view contact sheet: {out_png}")
 
 
 def main():
@@ -1864,7 +1284,6 @@ def main():
     arm = next((o for o in bpy.data.objects if o.type == "ARMATURE"), None)
     assert arm is not None, "No Armature found in CombatDummy_XBot.fbx"
 
-    # Style X Bot meshes cleanly for inspection renders
     for o in bpy.data.objects:
         if o.type == "MESH":
             mat = bpy.data.materials.new(name=f"{o.name}_Mat")
@@ -1879,7 +1298,6 @@ def main():
 
     solver = XBotRigSolver(arm)
 
-    # Mount preview swords only if rendering inspection sheets (never exported into animation-only FBXs!)
     r_sword = None
     l_sword = None
     cams = None
@@ -1889,16 +1307,11 @@ def main():
         cams = setup_preview_studio()
 
     specs = [
-        ("Npc_Stance_1H_Guard",      *build_breathing_stance(guard_1h()), False, [0, 30]),
-        ("Npc_Stance_2H_Guard",      *build_breathing_stance(guard_2h()), False, [0, 30]),
-        ("Npc_Stance_DW_Guard",      *build_breathing_stance(guard_dw()), True,  [0, 30]),
-        ("Npc_1H_HeavyWideSlash",    *build_1h_heavy_wide_slash(),        False, [0, 26, 33, 38, 46, 66]),
-        ("Npc_1H_ChainedCrossCombo", *build_1h_chained_cross_combo(),     False, [0, 16, 23, 39, 50, 62]),
-        ("Npc_1H_LungingPiercer",    *build_1h_lunging_piercer(),         False, [0, 26, 34, 40, 52, 68]),
-        ("Npc_2H_OverheadBreaker",   *build_2h_overhead_breaker(),        False, [0, 34, 42, 48, 56, 80]),
-        ("Npc_2H_WhirlwindCleave",   *build_2h_whirlwind_cleave(),        False, [0, 38, 47, 56, 65, 74]),
-        ("Npc_DW_TwinCrossFlurry",   *build_dw_twin_cross_flurry(),       True,  [0, 21, 42, 65, 74, 86]),
-        ("Npc_DeflectedRecoil",      *build_deflected_recoil(),           False, [0, 9, 18, 28, 40, 54]),
+        ("Npc_Stance_1H_Guard",     *build_breathing_stance(guard_1h()), False, [0, 30]),
+        ("Npc_Stance_2H_Guard",     *build_breathing_stance(guard_2h()), False, [0, 30]),
+        ("Npc_Stance_DW_Guard",     *build_breathing_stance(guard_dw()), True,  [0, 30]),
+        ("Npc_1H_AnimeInwardSlash", *build_1h_anime_inward_slash(),      False, [0, 16, 30, 35, 37, 40, 44, 56]),
+        ("Npc_DeflectedRecoil",     *build_deflected_recoil(),           False, [0, 9, 18, 28, 40, 54]),
     ]
 
     only_filter = None
@@ -1924,7 +1337,7 @@ def main():
 
         bpy.data.actions.remove(action)
 
-    print("=== ALL 9 FULL-BODY NPC COMBAT ANIMATIONS GENERATED SUCCESSFULLY ===")
+    print("=== NPC COMBAT ANIMATIONS GENERATED SUCCESSFULLY ===")
 
 
 if __name__ == "__main__":
