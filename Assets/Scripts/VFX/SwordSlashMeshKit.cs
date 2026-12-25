@@ -20,10 +20,22 @@ namespace EtherealStar.Vfx
         public const float MainStartAngleDeg = 205f;
         public const float MainEndAngleDeg = -25f;
 
+        // Stylized crescent endpoint taper: narrows inner/outer arc edges smoothly toward the outer cutting
+        // spine at both terminal tips (t -> 0 and t -> 1) while preserving full [0.58..1.00] width across center.
+        public const float MainTipTaperTailFraction = 0.24f;
+        public const float MainTipTaperHeadFraction = 0.28f;
+        public const float MainTipMinWidthFraction = 0.14f;
+        public const float MainTipSpineFraction = 0.76f;
+
         public const float WindInnerRadius = 0.50f;
         public const float WindOuterRadius = 1.12f;
         public const float WindStartAngleDeg = 210f;
         public const float WindEndAngleDeg = -30f;
+
+        public const float WindTipTaperTailFraction = 0.26f;
+        public const float WindTipTaperHeadFraction = 0.28f;
+        public const float WindTipMinWidthFraction = 0.20f;
+        public const float WindTipSpineFraction = 0.65f;
 
         public const int ArcSegments = 64;
         public const int RadialSegments = 4;
@@ -35,6 +47,10 @@ namespace EtherealStar.Vfx
         //   right end = -0.32 + 0.86 * 2.46 = +1.796 (extending +0.80 beyond outer radius R_out = 1.0)
         public const float ImpactPivotLeftFraction = 0.14f;
         public const float ImpactPivotRightFraction = 0.86f;
+
+        // Standalone Hit-Confirmed Slash quad: strictly midpoint-centered (x in [-0.5, +0.5]) so local (0,0,0)
+        // places the geometric midpoint of the straight impact line directly on the authoritative HitPoint.
+        public const float HitImpactPivotHalfFraction = 0.50f;
 
         private static Mesh cachedMainCw;
         private static Mesh cachedMainCcw;
@@ -62,7 +78,11 @@ namespace EtherealStar.Vfx
                         MainOuterRadius,
                         MainStartAngleDeg,
                         MainEndAngleDeg,
-                        clockwise: true);
+                        clockwise: true,
+                        MainTipTaperTailFraction,
+                        MainTipTaperHeadFraction,
+                        MainTipMinWidthFraction,
+                        MainTipSpineFraction);
                 }
                 return cachedMainCw;
             }
@@ -75,7 +95,11 @@ namespace EtherealStar.Vfx
                     MainOuterRadius,
                     MainStartAngleDeg,
                     MainEndAngleDeg,
-                    clockwise: false);
+                    clockwise: false,
+                    MainTipTaperTailFraction,
+                    MainTipTaperHeadFraction,
+                    MainTipMinWidthFraction,
+                    MainTipSpineFraction);
             }
             return cachedMainCcw;
         }
@@ -92,7 +116,11 @@ namespace EtherealStar.Vfx
                         WindOuterRadius,
                         WindStartAngleDeg,
                         WindEndAngleDeg,
-                        clockwise: true);
+                        clockwise: true,
+                        WindTipTaperTailFraction,
+                        WindTipTaperHeadFraction,
+                        WindTipMinWidthFraction,
+                        WindTipSpineFraction);
                 }
                 return cachedWindCw;
             }
@@ -105,7 +133,11 @@ namespace EtherealStar.Vfx
                     WindOuterRadius,
                     WindStartAngleDeg,
                     WindEndAngleDeg,
-                    clockwise: false);
+                    clockwise: false,
+                    WindTipTaperTailFraction,
+                    WindTipTaperHeadFraction,
+                    WindTipMinWidthFraction,
+                    WindTipSpineFraction);
             }
             return cachedWindCcw;
         }
@@ -169,7 +201,10 @@ namespace EtherealStar.Vfx
             {
                 if (cachedHitMainCw == null)
                 {
-                    cachedHitMainCw = BuildFlatArcMesh("HitSlashArcMesh_CW", MainInnerRadius, MainOuterRadius, MainStartAngleDeg, MainEndAngleDeg, clockwise: true);
+                    cachedHitMainCw = BuildFlatArcMesh(
+                        "HitSlashArcMesh_CW",
+                        MainInnerRadius, MainOuterRadius, MainStartAngleDeg, MainEndAngleDeg, clockwise: true,
+                        MainTipTaperTailFraction, MainTipTaperHeadFraction, MainTipMinWidthFraction, MainTipSpineFraction);
                     cachedHitMainCw.bounds = new Bounds(Vector3.zero, new Vector3(6.0f, 2.0f, 6.0f));
                 }
                 return cachedHitMainCw;
@@ -177,7 +212,10 @@ namespace EtherealStar.Vfx
 
             if (cachedHitMainCcw == null)
             {
-                cachedHitMainCcw = BuildFlatArcMesh("HitSlashArcMesh_CCW", MainInnerRadius, MainOuterRadius, MainStartAngleDeg, MainEndAngleDeg, clockwise: false);
+                cachedHitMainCcw = BuildFlatArcMesh(
+                    "HitSlashArcMesh_CCW",
+                    MainInnerRadius, MainOuterRadius, MainStartAngleDeg, MainEndAngleDeg, clockwise: false,
+                    MainTipTaperTailFraction, MainTipTaperHeadFraction, MainTipMinWidthFraction, MainTipSpineFraction);
                 cachedHitMainCcw.bounds = new Bounds(Vector3.zero, new Vector3(6.0f, 2.0f, 6.0f));
             }
             return cachedHitMainCcw;
@@ -189,7 +227,10 @@ namespace EtherealStar.Vfx
             {
                 if (cachedHitWindCw == null)
                 {
-                    cachedHitWindCw = BuildFlatArcMesh("HitSlashWindMesh_CW", WindInnerRadius, WindOuterRadius, WindStartAngleDeg, WindEndAngleDeg, clockwise: true);
+                    cachedHitWindCw = BuildFlatArcMesh(
+                        "HitSlashWindMesh_CW",
+                        WindInnerRadius, WindOuterRadius, WindStartAngleDeg, WindEndAngleDeg, clockwise: true,
+                        WindTipTaperTailFraction, WindTipTaperHeadFraction, WindTipMinWidthFraction, WindTipSpineFraction);
                     cachedHitWindCw.bounds = new Bounds(Vector3.zero, new Vector3(6.0f, 2.0f, 6.0f));
                 }
                 return cachedHitWindCw;
@@ -197,28 +238,95 @@ namespace EtherealStar.Vfx
 
             if (cachedHitWindCcw == null)
             {
-                cachedHitWindCcw = BuildFlatArcMesh("HitSlashWindMesh_CCW", WindInnerRadius, WindOuterRadius, WindStartAngleDeg, WindEndAngleDeg, clockwise: false);
+                cachedHitWindCcw = BuildFlatArcMesh(
+                    "HitSlashWindMesh_CCW",
+                    WindInnerRadius, WindOuterRadius, WindStartAngleDeg, WindEndAngleDeg, clockwise: false,
+                    WindTipTaperTailFraction, WindTipTaperHeadFraction, WindTipMinWidthFraction, WindTipSpineFraction);
                 cachedHitWindCcw.bounds = new Bounds(Vector3.zero, new Vector3(6.0f, 2.0f, 6.0f));
             }
             return cachedHitWindCcw;
         }
 
+        /// <summary>
+        /// Dedicated midpoint-centered unit quad for <see cref="HitConfirmedSlashVfx"/>:
+        /// spans x in [-0.5, +0.5], z in [-0.5, +0.5] so local (0, 0, 0) aligns the exact geometric
+        /// midpoint of the straight impact line directly onto the authoritative collision HitPoint.
+        /// </summary>
         public static Mesh GetOrCreateHitImpactLineQuadMesh()
         {
             if (cachedHitImpactQuad != null) return cachedHitImpactQuad;
-            Mesh src = GetOrCreateImpactLineQuadMesh();
+
+            const float x0 = -HitImpactPivotHalfFraction;
+            const float x1 = HitImpactPivotHalfFraction;
+            const float z0 = -0.5f;
+            const float z1 = 0.5f;
+
             cachedHitImpactQuad = new Mesh
             {
                 name = "HitSlashImpactLineQuad",
                 hideFlags = HideFlags.HideAndDontSave,
-                vertices = src.vertices,
-                normals = src.normals,
-                uv = src.uv,
-                colors = src.colors,
-                triangles = src.triangles
+                vertices = new[]
+                {
+                    new Vector3(x0, 0f, z0),
+                    new Vector3(x1, 0f, z0),
+                    new Vector3(x0, 0f, z1),
+                    new Vector3(x1, 0f, z1)
+                },
+                normals = new[]
+                {
+                    Vector3.up,
+                    Vector3.up,
+                    Vector3.up,
+                    Vector3.up
+                },
+                uv = new[]
+                {
+                    new Vector2(0f, 0f),
+                    new Vector2(1f, 0f),
+                    new Vector2(0f, 1f),
+                    new Vector2(1f, 1f)
+                },
+                colors = new[]
+                {
+                    Color.white,
+                    Color.white,
+                    Color.white,
+                    Color.white
+                },
+                triangles = new[] { 0, 2, 1, 1, 2, 3 }
             };
-            cachedHitImpactQuad.bounds = new Bounds(Vector3.zero, new Vector3(6.0f, 2.0f, 6.0f));
+            cachedHitImpactQuad.bounds = new Bounds(Vector3.zero, new Vector3(12.0f, 4.0f, 12.0f));
             return cachedHitImpactQuad;
+        }
+
+        /// <summary>
+        /// Evaluates the stylized crescent inner/outer radii at normalized arc parameter <paramref name="t"/> in [0..1].
+        /// Preserves exact [innerRadius..outerRadius] across the central sweep while smoothly narrowing both
+        /// terminal ends toward <paramref name="spineFraction"/> along the outer blade edge.
+        /// </summary>
+        public static void EvaluateArcRadialBounds(
+            float t,
+            float innerRadius,
+            float outerRadius,
+            float tailTaperFraction,
+            float headTaperFraction,
+            float minWidthFraction,
+            float spineFraction,
+            out float localInnerRadius,
+            out float localOuterRadius)
+        {
+            float clampedT = Mathf.Clamp01(t);
+            float tailFactor = tailTaperFraction > 1e-4f
+                ? SwordSlashTimelineSample.Smoothstep(0.0f, tailTaperFraction, clampedT)
+                : 1.0f;
+            float headFactor = headTaperFraction > 1e-4f
+                ? SwordSlashTimelineSample.Smoothstep(0.0f, headTaperFraction, 1.0f - clampedT)
+                : 1.0f;
+            float widthFactor = Mathf.Lerp(Mathf.Clamp(minWidthFraction, 0.05f, 1.0f), 1.0f, tailFactor * headFactor);
+            float spineRadius = Mathf.Lerp(innerRadius, outerRadius, Mathf.Clamp01(spineFraction));
+
+            localInnerRadius = Mathf.Lerp(spineRadius, innerRadius, widthFactor);
+            localOuterRadius = Mathf.Lerp(spineRadius, outerRadius, widthFactor);
         }
 
         /// <summary>
@@ -256,7 +364,11 @@ namespace EtherealStar.Vfx
             float outerRadius,
             float startDegCw,
             float endDegCw,
-            bool clockwise)
+            bool clockwise,
+            float tailTaperFraction = 0f,
+            float headTaperFraction = 0f,
+            float minWidthFraction = 1f,
+            float spineFraction = 0.76f)
         {
             int cols = ArcSegments + 1;
             int rows = RadialSegments + 1;
@@ -278,10 +390,21 @@ namespace EtherealStar.Vfx
                 float cosT = Mathf.Cos(rad);
                 float sinT = Mathf.Sin(rad);
 
+                EvaluateArcRadialBounds(
+                    t,
+                    innerRadius,
+                    outerRadius,
+                    tailTaperFraction,
+                    headTaperFraction,
+                    minWidthFraction,
+                    spineFraction,
+                    out float localInnerR,
+                    out float localOuterR);
+
                 for (int j = 0; j < rows; j++)
                 {
                     float v = j / (float)RadialSegments;
-                    float r = Mathf.Lerp(innerRadius, outerRadius, v);
+                    float r = Mathf.Lerp(localInnerR, localOuterR, v);
 
                     int idx = i * rows + j;
                     verts[idx] = new Vector3(cosT * r, 0f, sinT * r);

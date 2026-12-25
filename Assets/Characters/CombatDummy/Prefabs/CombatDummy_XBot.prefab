@@ -419,6 +419,7 @@ MonoBehaviour:
   allowImpactLineOnSwing: 0
   swingOpacityMultiplier: 1
   swingEdgeIntensityMultiplier: 1
+  smoothAppearDisappearFade: 1
   yieldVisibilityOnConfirmedHit: 0
   hitYieldOpacityFactor: 0.45
   hitYieldFadeSpeedMultiplier: 1.65
@@ -441,13 +442,15 @@ MonoBehaviour:
   hitWindMaterialTemplate: {fileID: 2100000, guid: c0bc768cd79d54d4b8a03393c4d268eb, type: 2}
   hitSparkMaterialTemplate: {fileID: 2100000, guid: 5f7922f049d640044b74ffaaf30026b5, type: 2}
   hitImpactMaterialTemplate: {fileID: 2100000, guid: 1baa69a579ad9d4419848cedab6ab8be, type: 2}
+  straightImpactLineOnly: 1
   overlayOnTopOfCharacter: 1
+  overlayHighlightStrength: 0.85
   anchorToTargetObjectSpace: 1
   hitPointBlend: 0
-  surfaceNormalOffset: 0.03
+  surfaceNormalOffset: 0
   verticalOffset: 0
   orientationMode: 4
-  randomAngleJitterDegrees: 16
+  randomAngleJitterDegrees: 0
   impactAngleOffsetDegrees: 0
   impactCrossPitchDegrees: 0
   maxEdgeOnReadabilityTiltDeg: 10
@@ -717,7 +720,7 @@ PrefabInstance:
     m_AddedComponents:
     - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: cb45189eb779b7c48921ae9c2a29ceb3, type: 3}
       insertIndex: -1
-      addedObject: {fileID: 5581010464702450126}
+      addedObject: {fileID: 3598146513983635800}
   m_SourcePrefab: {fileID: 100100000, guid: cb45189eb779b7c48921ae9c2a29ceb3, type: 3}
 --- !u!95 &3739709085828860070 stripped
 Animator:
@@ -744,7 +747,7 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 919132149155446097, guid: cb45189eb779b7c48921ae9c2a29ceb3, type: 3}
   m_PrefabInstance: {fileID: 7101200454140425527}
   m_PrefabAsset: {fileID: 0}
---- !u!114 &5581010464702450126
+--- !u!114 &3598146513983635800
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}

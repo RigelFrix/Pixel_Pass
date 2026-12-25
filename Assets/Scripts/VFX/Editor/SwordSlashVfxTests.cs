@@ -194,7 +194,7 @@ namespace EtherealStar.Vfx.Tests
                 Assert.AreEqual(1, mainSwingVfx.TotalSlashesPlayed);
                 Assert.AreEqual(0, mainSwingVfx.TotalImpactsPopped, "Case 1 (No Target): Main Swing Slash MUST NOT draw the Step 7 impact line on swings/whiffs.");
                 Assert.AreEqual(1.65f, case1MainRadius, 1e-3f, "Main Swing Slash radius must match locked 1.65 baseline.");
-                Assert.AreEqual(0.40f, case1MainLife, 1e-3f, "Main Swing Slash lifetime must match locked 0.40s baseline.");
+                Assert.AreEqual(0.22f, case1MainLife, 1e-3f, "Main Swing Slash lifetime must match snappy 0.22s appear/disappear baseline.");
                 Assert.IsTrue(case1MainCw, "Main Swing Slash sweep direction must match locked CW baseline.");
                 Assert.AreEqual(0, hitSlashVfx.TotalHitSlashesPlayed, "Case 1 (No Target): Hit Slash MUST NOT fire.");
 
@@ -787,10 +787,12 @@ namespace EtherealStar.Vfx.Tests
 
                 Object.DestroyImmediate(fragile);
                 fragile = null;
-                vfx.StepVfx(0.102f); // a = 0.30 (exact peak Step 7 impact line in 0.34s lifetime)
+                vfx.StepVfx(0.16f); // peak region in 0.58s crit lifetime
                 Assert.AreEqual(1, vfx.ActiveSlashCount);
                 Assert.AreEqual(1, vfx.ActiveImpactCount);
-                vfx.StepVfx(0.30f);
+                vfx.StepVfx(0.20f); // still visibly lingering at 0.36s for clear readability
+                Assert.AreEqual(1, vfx.ActiveSlashCount);
+                vfx.StepVfx(0.30f); // retired cleanly past 0.58s
                 Assert.AreEqual(0, vfx.ActiveSlashCount);
             }
             finally
@@ -917,8 +919,12 @@ namespace EtherealStar.Vfx.Tests
 
             try
             {
-                float maxYawJitter = vfx.RandomAngleJitterDegrees;
-                Assert.Greater(maxYawJitter, 8f, "Default random angle jitter must be active around hit slash angle.");
+                Assert.AreEqual(0f, vfx.RandomAngleJitterDegrees, 1e-5f,
+                    "Default random angle jitter must be 0 so Hit-Confirmed VFX matches Main Swing Slash deterministically.");
+
+                // Explicitly opt in to jitter to verify bounded anti-repeat behavior if ever configured manually
+                const float maxYawJitter = 16f;
+                vfx.RandomAngleJitterDegrees = maxYawJitter;
 
                 Vector3 hitNormal = new(0f, 0f, -1f);
                 Vector3 hitSlashDir = new Vector3(1f, 0.25f, 0f).normalized;
@@ -995,12 +1001,12 @@ namespace EtherealStar.Vfx.Tests
                     AttackDirection = Vector3.right, DamageDealt = 25f, Accepted = true, ViewCamera = cam
                 };
                 Assert.IsTrue(vfx.PlayAtHit(in leftCtx));
-                vfx.StepVfx(0.102f);
+                vfx.StepVfx(0.070f);
                 Assert.IsTrue(vfx.TryGetActiveSlashState(0, out _, out _, out _, out bool cwLeft, out _, out _, out _, out _, out _, out _));
                 Assert.IsTrue(vfx.TryGetActiveImpactState(0, out _, out _, out _, out _, out Vector3 tipRight, out _, out _));
                 Assert.IsTrue(cwLeft);
                 Assert.Greater(tipRight.x, 0.8f);
-                Assert.Greater(vfx.ActiveSparkCount, 0);
+                Assert.AreEqual(0, vfx.ActiveSparkCount, "Straight-line Hit-Confirmed VFX must not spawn circular ring sparks.");
                 vfx.ClearAll();
 
                 var rightCtx = new SwordSlashHitContext
@@ -1009,7 +1015,7 @@ namespace EtherealStar.Vfx.Tests
                     AttackDirection = Vector3.left, DamageDealt = 25f, Accepted = true, ViewCamera = cam
                 };
                 Assert.IsTrue(vfx.PlayAtHit(in rightCtx));
-                vfx.StepVfx(0.102f);
+                vfx.StepVfx(0.070f);
                 Assert.IsTrue(vfx.TryGetActiveSlashState(0, out _, out _, out _, out bool cwRight, out _, out _, out _, out _, out _, out _));
                 Assert.IsTrue(vfx.TryGetActiveImpactState(0, out _, out _, out Vector3 scaleRight, out _, out Vector3 tipLeft, out _, out _));
                 Assert.IsFalse(cwRight);
@@ -1551,8 +1557,8 @@ namespace EtherealStar.Vfx.Tests
                 Assert.Less(mainOpacityAfterHit, mainOpacityBeforeHit, "Opt-in Main Swing hit-yield must reduce opacity when hit confirms.");
                 Assert.Greater(hitOpacity, mainOpacityAfterHit, "Hit-Confirmed Slash must remain full opacity while Main Swing yields.");
                 Assert.Greater(hitHdr, 3.2f, "Hit-Confirmed Slash must keep crisp HDR leading edge punch.");
-                Assert.Less(hitScale.magnitude, mainScale.magnitude, "Hit-Confirmed Slash must stay tighter around the target than the sweeping Main Swing arc.");
-                Assert.LessOrEqual(hitLife, 0.36f, "Hit-Confirmed Slash must be a briefer impact punctuation than the 0.40s swing arc.");
+                Assert.Less(hitScale.magnitude, mainScale.magnitude, "Hit-Confirmed Slash base radius stays centered around contact point.");
+                Assert.GreaterOrEqual(hitLife, 0.48f, "Hit-Confirmed VFX must animate noticeably slower (~0.52s) than the snappy Main Swing Slash (~0.22s) so it reads clearly.");
                 Assert.IsTrue(hitSlash.OverlayOnTopOfCharacter, "Hit-Confirmed Slash must layer cleanly on top of the character.");
                 Assert.IsFalse(mainSlash.AllowImpactLineOnSwing, "Main Swing Slash must NOT draw the Step 7 impact line.");
 
@@ -1566,6 +1572,671 @@ namespace EtherealStar.Vfx.Tests
             finally
             {
                 Object.DestroyImmediate(attacker);
+            }
+        }
+
+        [Test]
+        public void HitConfirmedSlash_OverlayVisibilityRefinement_PreservesGeometryPositionDirectionAndHardensAllFiveMaterials()
+        {
+            GameObject attacker = new("TestOverlayAttacker");
+            GameObject target = new("TestOverlayStruckTarget");
+            GameObject camGo = new("TestOverlayGameplayCam");
+
+            target.transform.SetPositionAndRotation(new Vector3(4.0f, 0.0f, 2.5f), Quaternion.Euler(0f, 25f, 0f));
+            Camera cam = camGo.AddComponent<Camera>();
+            camGo.transform.SetPositionAndRotation(new Vector3(4.0f, 7.5f, -4.5f), Quaternion.LookRotation((target.transform.position + Vector3.up * 1.2f - new Vector3(4.0f, 7.5f, -4.5f)).normalized, Vector3.up));
+
+            HitConfirmedSlashVfx hitVfx = attacker.AddComponent<HitConfirmedSlashVfx>();
+            Material hitMainAsset = UnityEditor.AssetDatabase.LoadAssetAtPath<Material>("Assets/Materials/Stylized/HitSlashMain.mat");
+            Material hitEdgeAsset = UnityEditor.AssetDatabase.LoadAssetAtPath<Material>("Assets/Materials/Stylized/HitSlashEdge.mat");
+            Material hitWindAsset = UnityEditor.AssetDatabase.LoadAssetAtPath<Material>("Assets/Materials/Stylized/HitSlashWind.mat");
+            Material hitSparkAsset = UnityEditor.AssetDatabase.LoadAssetAtPath<Material>("Assets/Materials/Stylized/HitSlashSpark.mat");
+            Material hitImpactAsset = UnityEditor.AssetDatabase.LoadAssetAtPath<Material>("Assets/Materials/Stylized/HitSlashImpact.mat");
+            SwordSlashVfxPreset hitDefaultPreset = UnityEditor.AssetDatabase.LoadAssetAtPath<SwordSlashVfxPreset>("Assets/Settings/VFX/HitSlash_Default.asset");
+            SwordSlashVfxPreset hitCritPreset = UnityEditor.AssetDatabase.LoadAssetAtPath<SwordSlashVfxPreset>("Assets/Settings/VFX/HitSlash_CritGold.asset");
+
+            // Main Swing Slash material assets must stay strictly depth-tested & untouched (zero overlay contrast)
+            Material mainSwingAsset = UnityEditor.AssetDatabase.LoadAssetAtPath<Material>("Assets/Materials/Stylized/SlashMain.mat");
+            Material mainEdgeAsset = UnityEditor.AssetDatabase.LoadAssetAtPath<Material>("Assets/Materials/Stylized/SlashEdge.mat");
+            Material mainImpactAsset = UnityEditor.AssetDatabase.LoadAssetAtPath<Material>("Assets/Materials/Stylized/SlashImpact.mat");
+
+            try
+            {
+                Assert.IsNotNull(hitMainAsset);
+                Assert.IsNotNull(mainSwingAsset);
+                Assert.AreEqual(4, Mathf.RoundToInt(mainSwingAsset.GetFloat("_ZTest")), "Main Swing Slash must stay ZTest LEqual.");
+                Assert.AreEqual(0f, mainSwingAsset.GetFloat("_OverlayContrast"), 1e-4f, "Main Swing Slash must keep zero overlay contrast.");
+                Assert.AreEqual(0f, mainEdgeAsset.GetFloat("_OverlayContrast"), 1e-4f, "Main Swing Edge must stay pure additive.");
+                Assert.AreEqual(0f, mainImpactAsset.GetFloat("_OverlayContrast"), 1e-4f, "Main Swing Impact must stay pure additive.");
+
+                hitVfx.ConfigureTemplates(hitDefaultPreset, hitCritPreset, hitMainAsset, hitEdgeAsset, hitWindAsset, hitSparkAsset, hitImpactAsset);
+                hitVfx.RandomAngleJitterDegrees = 0f;
+                hitVfx.EnsurePoolBuilt();
+
+                // 1. Verify all 5 runtime-created pooled material instances retain ZTest Always, queues > 3200, and overlay contrast
+                Assert.IsTrue(hitVfx.TryGetPooledMaterialOverlayState(
+                    0,
+                    out UnityEngine.Rendering.CompareFunction windZ, out int windQ, out float windC,
+                    out UnityEngine.Rendering.CompareFunction mainZ, out int mainQ, out float mainC,
+                    out UnityEngine.Rendering.CompareFunction edgeZ, out int edgeQ, out float edgeC,
+                    out UnityEngine.Rendering.CompareFunction sparkZ, out int sparkQ, out float sparkC,
+                    out UnityEngine.Rendering.CompareFunction impactZ, out int impactQ, out float impactC));
+
+                Assert.AreEqual(UnityEngine.Rendering.CompareFunction.Always, windZ);
+                Assert.AreEqual(UnityEngine.Rendering.CompareFunction.Always, mainZ);
+                Assert.AreEqual(UnityEngine.Rendering.CompareFunction.Always, edgeZ);
+                Assert.AreEqual(UnityEngine.Rendering.CompareFunction.Always, sparkZ);
+                Assert.AreEqual(UnityEngine.Rendering.CompareFunction.Always, impactZ);
+
+                Assert.Greater(windQ, 3200, "Hit-Confirmed Slash overlay queues must draw strictly above Parry/Hit flashes (3200) and Main Swing Slash (3000..3040).");
+                Assert.Less(windQ, mainQ);
+                Assert.Less(mainQ, edgeQ);
+                Assert.Less(edgeQ, sparkQ);
+                Assert.Less(sparkQ, impactQ);
+
+                Assert.Greater(mainC, 0.5f, "Hit Main runtime material must apply target-overlay contrast framing.");
+                Assert.Greater(edgeC, 0.5f, "Hit Edge runtime material must apply target-overlay contrast framing.");
+                Assert.Greater(impactC, 0.5f, "Hit Impact runtime material must apply target-overlay contrast framing.");
+                Assert.Greater(sparkC, 0.4f, "Hit Spark runtime material must apply target-overlay contrast framing.");
+                Assert.Greater(windC, 0.1f, "Hit Wind runtime material must apply subtle overlay framing.");
+
+                // 2. Spawn at authoritative collision HitPoint (distinct from TargetAimPoint) in CameraOverlayDirectional mode
+                Vector3 hitPoint = target.transform.TransformPoint(new Vector3(0.24f, 1.32f, -0.20f));
+                Vector3 aimPoint = target.transform.position + Vector3.up * 1.15f;
+                Vector3 hitNormal = new Vector3(0.1f, 0.0f, -1.0f).normalized;
+
+                var ctx = new SwordSlashHitContext
+                {
+                    AttackerId = attacker.GetInstanceID(),
+                    SwingId = 501,
+                    TargetId = target.GetInstanceID(),
+                    TargetTransform = target.transform,
+                    HitPoint = hitPoint,
+                    TargetAimPoint = aimPoint,
+                    HitNormal = hitNormal,
+                    AttackDirection = new Vector3(0.85f, -0.35f, 0.2f).normalized,
+                    DamageDealt = 30f,
+                    Accepted = true,
+                    ViewCamera = cam
+                };
+                Assert.IsTrue(hitVfx.PlayAtHit(in ctx));
+                Assert.IsTrue(hitVfx.TryGetActiveSlashState(0, out Vector3 spawnPos, out Quaternion spawnRot, out float radius, out bool cw, out _, out _, out _, out _, out _, out _));
+
+                // 3. Position matches exact authoritative HitPoint with zero offsets, NOT shifted toward TargetAimPoint
+                Assert.AreEqual(0f, hitVfx.SurfaceNormalOffset, 1e-5f, "Default SurfaceNormalOffset must be 0.");
+                Assert.AreEqual(0f, hitVfx.VerticalOffset, 1e-5f, "Default VerticalOffset must be 0.");
+                Assert.AreEqual(0f, hitVfx.HitPointBlend, 1e-5f, "Default HitPointBlend must be 0.");
+                Assert.Less(Vector3.Distance(spawnPos, hitPoint), 1e-4f, "Hit Slash must originate at exact authoritative collision HitPoint.");
+                Assert.AreEqual(hitVfx.FixedWorldWidth * 0.5f, radius, 1e-4f, "Hit Slash must preserve exact approved proportions.");
+
+                // 4. Move target (recoil/knockback) AND rotate target sharply: position follows hit point cleanly, rotation stays locked!
+                Vector3 recoilDelta = new(0.65f, 0.05f, 0.90f);
+                target.transform.position += recoilDelta;
+                target.transform.rotation = Quaternion.Euler(0f, 145f, 0f);
+
+                // 5. Also orbit camera sharply mid-slash: established straight-line direction must NOT shift!
+                camGo.transform.SetPositionAndRotation(new Vector3(-6.0f, 9.0f, 10.0f), Quaternion.Euler(35f, 150f, 0f));
+
+                hitVfx.StepVfx(0.14f);
+                Assert.IsTrue(hitVfx.StraightImpactLineOnly, "Hit-Confirmed VFX must default to the original straight-line impact design.");
+                Assert.IsTrue(hitVfx.TryGetActiveSlashState(0, out Vector3 trackedPos, out Quaternion trackedRot, out _, out bool cwAfter, out _, out _, out _, out _, out _, out _));
+                Assert.IsTrue(hitVfx.TryGetActiveHitTargetSpaceState(0, out bool anchoredOS, out Transform anchorT, out Vector3 localOS, out _, out _, out _));
+                Assert.IsTrue(hitVfx.TryGetSlotRendererVisibility(0, out bool windOn, out bool mainOn, out bool edgeOn, out bool sparkOn, out bool impactOn));
+                Assert.IsTrue(hitVfx.TryGetActiveImpactState(0, out Vector3 impactAnchorWS, out Quaternion impactRotWS, out Vector3 impactScaleWS, out Vector3 leftEndWS, out Vector3 rightEndWS, out float impactAlpha, out Color impactCol));
+
+                Assert.IsFalse(windOn, "Hit-Confirmed VFX must NOT draw curved Wind arc.");
+                Assert.IsFalse(mainOn, "Hit-Confirmed VFX must NOT draw curved Main crescent slash.");
+                Assert.IsFalse(edgeOn, "Hit-Confirmed VFX must NOT draw curved Edge crescent slash.");
+                Assert.IsFalse(sparkOn, "Hit-Confirmed VFX must NOT draw circular ring sparks.");
+                Assert.IsTrue(impactOn, "Hit-Confirmed VFX must draw the original straight Impact Line over the target.");
+                Assert.Greater(impactAlpha, 0.5f);
+                Assert.AreEqual(Color.white, impactCol);
+
+                // Straight impact line pivot sits directly on the exact authoritative collision point (zero plane/normal/ring offsets!)
+                Assert.Less(Vector3.Distance(impactAnchorWS, trackedPos), 1e-4f,
+                    "Straight impact line must be centered directly at the exact authoritative target collision point.");
+                Assert.Greater(Vector3.Distance(leftEndWS, rightEndWS), 1.0f,
+                    "Straight impact line must preserve original elongated needle proportions.");
+                Assert.Less(impactScaleWS.z / Mathf.Max(0.001f, impactScaleWS.x), 0.05f,
+                    "Straight impact line must remain razor-thin and straight.");
+                Assert.Less(Vector3.Angle((rightEndWS - leftEndWS).normalized, impactRotWS * Vector3.right), 0.1f,
+                    "Straight impact line must stay strictly straight along its directional axis.");
+
+                Assert.IsTrue(anchoredOS);
+                Assert.AreSame(target.transform, anchorT);
+                Assert.Less(Vector3.Distance(trackedPos, target.transform.TransformPoint(localOS)), 1e-4f,
+                    "Hit-Confirmed VFX must track target-local contact point without drifting during recoil/movement.");
+                Assert.Less(Quaternion.Angle(spawnRot, trackedRot), 1e-4f,
+                    "Target rotation and camera movement must NEVER alter the established straight impact line direction.");
+                Assert.AreEqual(cw, cwAfter);
+
+                // 6. Toggling OverlayOnTopOfCharacter off/on updates all 5 live runtime materials cleanly
+                hitVfx.OverlayOnTopOfCharacter = false;
+                Assert.IsTrue(hitVfx.TryGetPooledMaterialOverlayState(
+                    0,
+                    out windZ, out windQ, out windC,
+                    out mainZ, out mainQ, out mainC,
+                    out edgeZ, out edgeQ, out edgeC,
+                    out sparkZ, out sparkQ, out sparkC,
+                    out impactZ, out impactQ, out impactC));
+                Assert.AreEqual(UnityEngine.Rendering.CompareFunction.LessEqual, mainZ);
+                Assert.AreEqual(UnityEngine.Rendering.CompareFunction.LessEqual, impactZ);
+                Assert.AreEqual(0f, mainC, 1e-4f);
+                Assert.AreEqual(3010, mainQ);
+
+                hitVfx.OverlayOnTopOfCharacter = true;
+                Assert.IsTrue(hitVfx.TryGetPooledMaterialOverlayState(
+                    0,
+                    out windZ, out windQ, out windC,
+                    out mainZ, out mainQ, out mainC,
+                    out edgeZ, out edgeQ, out edgeC,
+                    out sparkZ, out sparkQ, out sparkC,
+                    out impactZ, out impactQ, out impactC));
+                Assert.AreEqual(UnityEngine.Rendering.CompareFunction.Always, mainZ);
+                Assert.AreEqual(UnityEngine.Rendering.CompareFunction.Always, impactZ);
+                Assert.Greater(mainC, 0.5f);
+                Assert.AreEqual(3254, mainQ);
+            }
+            finally
+            {
+                Object.DestroyImmediate(attacker);
+                Object.DestroyImmediate(target);
+                Object.DestroyImmediate(camGo);
+            }
+        }
+
+        [Test]
+        public void HitConfirmedSlash_ExactHitPoint_MatchesMainSwingDirectionAndHandedness_ProportionallyLargerWithZeroJitter()
+        {
+            GameObject attacker = new("TestExactAttacker");
+            GameObject target = new("TestExactTarget");
+            GameObject camGo = new("TestGameplayIsoCam");
+
+            attacker.transform.SetPositionAndRotation(new Vector3(1.5f, 0f, -0.5f), Quaternion.Euler(0f, 62f, 0f));
+            target.transform.SetPositionAndRotation(new Vector3(3.2f, 0f, 0.8f), Quaternion.Euler(0f, -118f, 0f));
+            Camera cam = camGo.AddComponent<Camera>();
+            cam.orthographic = true;
+            cam.orthographicSize = 7.75f;
+            camGo.transform.SetPositionAndRotation(new Vector3(12.9f, 11.45f, 7.9f), Quaternion.Euler(45.7f, 225f, 0f));
+
+            SwordSlashVfx mainVfx = attacker.AddComponent<SwordSlashVfx>();
+            HitConfirmedSlashVfx hitVfx = attacker.AddComponent<HitConfirmedSlashVfx>();
+            SwordSlashVfxPreset hitDefaultPreset = UnityEditor.AssetDatabase.LoadAssetAtPath<SwordSlashVfxPreset>("Assets/Settings/VFX/HitSlash_Default.asset");
+            SwordSlashVfxPreset hitCritPreset = UnityEditor.AssetDatabase.LoadAssetAtPath<SwordSlashVfxPreset>("Assets/Settings/VFX/HitSlash_CritGold.asset");
+
+            try
+            {
+                // 1. Default configuration enforces exact HitPoint, zero offsets, zero random jitter, straight-line overlay
+                Assert.AreEqual(0f, hitVfx.HitPointBlend, 1e-5f);
+                Assert.AreEqual(0f, hitVfx.SurfaceNormalOffset, 1e-5f);
+                Assert.AreEqual(0f, hitVfx.VerticalOffset, 1e-5f);
+                Assert.AreEqual(0f, hitVfx.RandomAngleJitterDegrees, 1e-5f);
+                Assert.IsTrue(hitVfx.StraightImpactLineOnly);
+                Assert.IsTrue(hitVfx.OverlayOnTopOfCharacter);
+                Assert.IsTrue(hitVfx.AnchorToTargetObjectSpace);
+
+                Assert.IsNotNull(hitDefaultPreset, "HitSlash_Default.asset must exist.");
+                Assert.IsNotNull(hitCritPreset, "HitSlash_CritGold.asset must exist.");
+                Assert.AreEqual(2.65f, hitDefaultPreset.impactScale, 0.01f, "Normal Hit-Confirmed preset should be prominently scaled up (2.65x).");
+                Assert.AreEqual(2.95f, hitCritPreset.impactScale, 0.01f, "Crit Hit-Confirmed preset should be prominently scaled up (2.95x).");
+                Assert.AreEqual(0.52f, hitDefaultPreset.totalLifetimeSec, 0.01f, "Normal Hit-Confirmed preset should animate slower (0.52s) for clear readability.");
+                Assert.AreEqual(0.58f, hitCritPreset.totalLifetimeSec, 0.01f, "Crit Hit-Confirmed preset should animate slower (0.58s) for clear readability.");
+
+                // Main Slash snappy appear-and-disappear envelope verification
+                Assert.AreEqual(0.22f, SwordSlashSettings.CreateForStyle(SwordSlashStyleKind.PlayerAzure).TotalLifetimeSec, 0.01f);
+                Assert.AreEqual(0.0f, SwordSlashVfx.EvaluateAppearDisappearFade(0.00f), 1e-4f);
+                Assert.AreEqual(1.0f, SwordSlashVfx.EvaluateAppearDisappearFade(0.35f), 1e-4f);
+                Assert.Less(SwordSlashVfx.EvaluateAppearDisappearFade(0.88f), 0.35f);
+                Assert.AreEqual(0.0f, SwordSlashVfx.EvaluateAppearDisappearFade(1.00f), 1e-4f);
+
+                hitVfx.ConfigureTemplates(hitDefaultPreset, hitCritPreset);
+
+                // 2. Verify ALL attack directional profiles + mirrored CW/CCW variants match Main Swing Slash direction identically
+                var cases = new (SwordSlashDirectionProfile profile, bool mirror)[]
+                {
+                    (SwordSlashDirectionProfile.Horizontal, false),
+                    (SwordSlashDirectionProfile.Horizontal, true),
+                    (SwordSlashDirectionProfile.DiagonalAscending, false),
+                    (SwordSlashDirectionProfile.DiagonalAscending, true),
+                    (SwordSlashDirectionProfile.DiagonalDescending, false),
+                    (SwordSlashDirectionProfile.DiagonalDescending, true),
+                    (SwordSlashDirectionProfile.Vertical, false),
+                    (SwordSlashDirectionProfile.Vertical, true),
+                    (SwordSlashDirectionProfile.ForwardThrust, false)
+                };
+
+                Vector3 exactHitPoint = target.transform.TransformPoint(new Vector3(-0.26f, 1.48f, 0.19f));
+                Vector3 farAimPoint = target.transform.position + new Vector3(0.40f, 0.60f, -0.35f);
+
+                for (int i = 0; i < cases.Length; i++)
+                {
+                    mainVfx.ClearAll();
+                    hitVfx.ClearAll();
+
+                    int swingId = 900 + i;
+                    var swingReq = new SwordSlashRequest
+                    {
+                        AnchorTransform = attacker.transform,
+                        LocalOriginOffset = new Vector3(0f, 1.15f, 0.25f),
+                        DirectionProfile = cases[i].profile,
+                        MirrorDirection = cases[i].mirror,
+                        SwingId = swingId,
+                        Radius = 1.65f,
+                        DurationSec = 0.38f,
+                        Settings = SwordSlashSettings.CreateForStyle(SwordSlashStyleKind.PlayerAzure)
+                    };
+                    Assert.IsTrue(mainVfx.PlaySlash(in swingReq));
+                    Assert.IsTrue(mainVfx.TryGetSwingOrientation(swingId, out Quaternion mainRot, out bool mainCw, out SwordSlashDirectionProfile mainProf));
+                    Assert.AreEqual(cases[i].profile, mainProf);
+                    Assert.AreEqual(!cases[i].mirror, mainCw);
+
+                    // Intentionally pass an unrelated HitNormal & AttackDirection to prove HitConfirmedSlashVfx reuses Main Swing Slash directly
+                    var hitCtx = new SwordSlashHitContext
+                    {
+                        AttackerId = attacker.GetInstanceID(),
+                        SwingId = swingId,
+                        TargetId = target.GetInstanceID(),
+                        TargetTransform = target.transform,
+                        HitPoint = exactHitPoint,
+                        TargetAimPoint = farAimPoint,
+                        HitNormal = new Vector3(0.3f, 0.9f, -0.3f).normalized,
+                        AttackDirection = new Vector3(-0.2f, 0.95f, 0.2f).normalized,
+                        DamageDealt = 30f,
+                        Accepted = true,
+                        ViewCamera = cam,
+                        HasMainSwingOrientation = true,
+                        MainSwingWorldRot = mainRot,
+                        MainSwingClockwise = mainCw,
+                        MainSwingDirectionProfile = mainProf
+                    };
+
+                    Assert.IsTrue(hitVfx.PlayAtHit(in hitCtx));
+                    hitVfx.StepVfx(0.1456f); // exact peak age a = 0.28 of 0.52s
+
+                    Assert.IsTrue(hitVfx.TryGetActiveSlashState(0, out Vector3 spawnPos, out _, out _, out bool hitCw, out _, out _, out _, out _, out _, out _));
+                    Assert.IsTrue(hitVfx.TryGetActiveHitTargetSpaceState(0, out bool inTargetOS, out Transform anchorT, out Vector3 localOS, out _, out _, out float randDeg));
+                    Assert.IsTrue(hitVfx.TryGetActiveImpactState(0, out Vector3 impactAnchorWS, out _, out _, out Vector3 leftEndWS, out Vector3 rightEndWS, out float alpha, out Color impCol));
+
+                    Assert.IsTrue(inTargetOS);
+                    Assert.AreSame(target.transform, anchorT);
+                    Assert.AreEqual(0f, randDeg, 1e-5f, $"Case {i} ({cases[i].profile}, mirror={cases[i].mirror}): random rotation must be strictly 0.");
+                    Assert.AreEqual(mainCw, hitCw, $"Case {i}: CW/CCW handedness must match Main Swing Slash identically.");
+                    Assert.Less(Vector3.Distance(spawnPos, exactHitPoint), 1e-4f, $"Case {i}: spawnPos must equal exact authoritative HitPoint.");
+                    Assert.Less(Vector3.Distance(impactAnchorWS, exactHitPoint), 1e-4f, $"Case {i}: straight impact line pivot must sit on exact authoritative HitPoint (zero offset).");
+                    Assert.Greater(Vector3.Distance(impactAnchorWS, farAimPoint), 0.70f, $"Case {i}: must NOT shift toward TargetAimPoint.");
+                    Assert.Greater(alpha, 0.90f);
+                    Assert.AreEqual(Color.white, impCol);
+
+                    // Compute exact expected screen-projected direction of the Main Swing Slash
+                    Vector3 mainDirWS = mainProf == SwordSlashDirectionProfile.ForwardThrust
+                        ? (mainRot * Vector3.forward)
+                        : (mainCw ? (mainRot * Vector3.right) : (mainRot * Vector3.left));
+                    Vector3 expectedScreenDir = (cam.transform.right * Vector3.Dot(mainDirWS, cam.transform.right) +
+                                                 cam.transform.up * Vector3.Dot(mainDirWS, cam.transform.up)).normalized;
+                    Vector3 actualLineDir = (rightEndWS - leftEndWS).normalized;
+                    Assert.Less(Vector3.Angle(actualLineDir, expectedScreenDir), 0.5f,
+                        $"Case {i} ({cases[i].profile}, mirror={cases[i].mirror}): Hit-Confirmed straight line direction must match Main Swing Slash direction.");
+
+                    // Verify target-local contact tracking during recoil/movement on first case
+                    if (i == 0)
+                    {
+                        Vector3 recoilMove = new(1.15f, -0.08f, -0.75f);
+                        target.transform.position += recoilMove;
+                        hitVfx.StepVfx(0.02f);
+                        Assert.IsTrue(hitVfx.TryGetActiveImpactState(0, out Vector3 recoiledAnchorWS, out _, out _, out _, out _, out _, out _));
+                        Assert.Less(Vector3.Distance(recoiledAnchorWS, target.transform.TransformPoint(localOS)), 1e-4f,
+                            "Hit-Confirmed VFX must follow target recoil while staying pinned to the exact original contact point.");
+                        target.transform.position -= recoilMove;
+                    }
+                }
+
+                // 3. Repeated identical hits produce zero rotation variance (deterministic)
+                hitVfx.ClearAll();
+                Quaternion firstRot = Quaternion.identity;
+                var repeatReq = new SwordSlashRequest
+                {
+                    AnchorTransform = attacker.transform,
+                    DirectionProfile = SwordSlashDirectionProfile.DiagonalAscending,
+                    MirrorDirection = false,
+                    SwingId = 950,
+                    Radius = 1.65f,
+                    DurationSec = 0.38f,
+                    Settings = SwordSlashSettings.CreateForStyle(SwordSlashStyleKind.PlayerAzure)
+                };
+                Assert.IsTrue(mainVfx.PlaySlash(in repeatReq));
+                Assert.IsTrue(mainVfx.TryGetSwingOrientation(950, out Quaternion repMainRot, out bool repMainCw, out SwordSlashDirectionProfile repProf));
+
+                for (int r = 0; r < 6; r++)
+                {
+                    hitVfx.ClearAll();
+                    var repCtx = new SwordSlashHitContext
+                    {
+                        AttackerId = attacker.GetInstanceID(),
+                        SwingId = 950 + r,
+                        TargetId = target.GetInstanceID(),
+                        TargetTransform = target.transform,
+                        HitPoint = exactHitPoint,
+                        HitNormal = Vector3.back,
+                        AttackDirection = Vector3.right,
+                        DamageDealt = 25f,
+                        Accepted = true,
+                        ViewCamera = cam,
+                        HasMainSwingOrientation = true,
+                        MainSwingWorldRot = repMainRot,
+                        MainSwingClockwise = repMainCw,
+                        MainSwingDirectionProfile = repProf
+                    };
+                    Assert.IsTrue(hitVfx.PlayAtHit(in repCtx));
+                    Assert.IsTrue(hitVfx.TryGetActiveSlashState(0, out _, out Quaternion curRot, out _, out _, out _, out _, out _, out _, out _, out _));
+                    if (r == 0) firstRot = curRot;
+                    else Assert.Less(Quaternion.Angle(firstRot, curRot), 1e-4f, "Repeated identical hits must have zero random angle drift.");
+                }
+
+                // 4. Proportional scale increase preserves exact straight-line aspect ratio & geometry across 1.0x vs 1.65x vs 1.80x
+                SwordSlashVfxPreset baseline1x = ScriptableObject.CreateInstance<SwordSlashVfxPreset>();
+                try
+                {
+                    SwordSlashSettings def1x = HitConfirmedSlashVfx.CreateCompactHitImpactDefaults(false);
+                    baseline1x.impactEnabled = true;
+                    baseline1x.impactColor = def1x.ImpactColor;
+                    baseline1x.impactHDRIntensity = def1x.ImpactHDRIntensity;
+                    baseline1x.impactLength = def1x.ImpactLength;
+                    baseline1x.impactThickness = def1x.ImpactThickness;
+                    baseline1x.impactScale = 1.00f;
+                    baseline1x.impactAnchorOffset = Vector2.zero;
+                    baseline1x.impactStartAge = def1x.ImpactStartAge;
+                    baseline1x.impactPeakAge = def1x.ImpactPeakAge;
+                    baseline1x.impactEndAge = def1x.ImpactEndAge;
+                    baseline1x.totalLifetimeSec = def1x.TotalLifetimeSec;
+                    baseline1x.windAlpha = 0f;
+                    baseline1x.sparkCount = 0;
+
+                    Vector3 SampleScaleForPreset(SwordSlashVfxPreset preset, bool isCrit, int id, out float lineLen)
+                    {
+                        hitVfx.ClearAll();
+                        var scCtx = new SwordSlashHitContext
+                        {
+                            AttackerId = attacker.GetInstanceID(),
+                            SwingId = id,
+                            TargetId = target.GetInstanceID(),
+                            TargetTransform = target.transform,
+                            HitPoint = exactHitPoint,
+                            HitNormal = Vector3.back,
+                            AttackDirection = Vector3.right,
+                            IsCrit = isCrit,
+                            DamageDealt = 25f,
+                            Accepted = true,
+                            ViewCamera = cam,
+                            PresetOverride = preset,
+                            HasMainSwingOrientation = true,
+                            MainSwingWorldRot = repMainRot,
+                            MainSwingClockwise = repMainCw,
+                            MainSwingDirectionProfile = repProf
+                        };
+                        Assert.IsTrue(hitVfx.PlayAtHit(in scCtx));
+                        hitVfx.StepVfx(preset.totalLifetimeSec * preset.impactPeakAge); // exact peak age
+                        Assert.IsTrue(hitVfx.TryGetActiveImpactState(0, out _, out _, out Vector3 qScale, out Vector3 lEnd, out Vector3 rEnd, out _, out Color col));
+                        Assert.AreEqual(Color.white, col, "Straight impact line color must remain white.");
+                        lineLen = Vector3.Distance(lEnd, rEnd);
+                        return qScale;
+                    }
+
+                    Vector3 scale1x = SampleScaleForPreset(baseline1x, false, 980, out float len1x);
+                    Vector3 scaleNormal = SampleScaleForPreset(hitDefaultPreset, false, 981, out float lenNormal);
+                    Vector3 scaleCrit = SampleScaleForPreset(hitCritPreset, true, 982, out float lenCrit);
+
+                    Assert.AreEqual(2.65f, lenNormal / len1x, 0.01f, "Normal preset must scale straight-line length proportionally by 2.65x.");
+                    Assert.AreEqual(2.65f, scaleNormal.z / scale1x.z, 0.01f, "Normal preset must scale straight-line thickness proportionally by 2.65x.");
+                    Assert.AreEqual(2.95f, lenCrit / len1x, 0.01f, "Crit preset must scale straight-line length proportionally by 2.95x.");
+                    Assert.AreEqual(2.95f, scaleCrit.z / scale1x.z, 0.01f, "Crit preset must scale straight-line thickness proportionally by 2.95x.");
+
+                    float aspect1x = scale1x.x / scale1x.z;
+                    float aspectNormal = scaleNormal.x / scaleNormal.z;
+                    float aspectCrit = scaleCrit.x / scaleCrit.z;
+                    Assert.AreEqual(aspect1x, aspectNormal, 1e-3f, "Scaling Hit-Confirmed VFX up must preserve its exact straight-line aspect ratio.");
+                    Assert.AreEqual(aspect1x, aspectCrit, 1e-3f, "Crit Hit-Confirmed VFX must preserve its exact straight-line aspect ratio.");
+                }
+                finally
+                {
+                    Object.DestroyImmediate(baseline1x);
+                }
+            }
+            finally
+            {
+                Object.DestroyImmediate(attacker);
+                Object.DestroyImmediate(target);
+                Object.DestroyImmediate(camGo);
+            }
+        }
+
+        [Test]
+        public void MainSwingSlash_EndpointRefinement_TapersBothArcTipsAndConfiguresShaderParameters()
+        {
+            Mesh[] mainMeshes =
+            {
+                SwordSlashMeshKit.GetOrCreateMainArcMesh(clockwise: true),
+                SwordSlashMeshKit.GetOrCreateMainArcMesh(clockwise: false)
+            };
+
+            int rows = SwordSlashMeshKit.RadialSegments + 1;
+            int midCol = SwordSlashMeshKit.ArcSegments / 2;
+            int endCol = SwordSlashMeshKit.ArcSegments;
+
+            for (int m = 0; m < mainMeshes.Length; m++)
+            {
+                Vector3[] verts = mainMeshes[m].vertices;
+                float RadialWidthAtCol(int col)
+                {
+                    Vector3 inner = verts[col * rows + 0];
+                    Vector3 outer = verts[col * rows + (rows - 1)];
+                    return Mathf.Sqrt(outer.x * outer.x + outer.z * outer.z) - Mathf.Sqrt(inner.x * inner.x + inner.z * inner.z);
+                }
+
+                float tailWidth = RadialWidthAtCol(0);
+                float midWidth = RadialWidthAtCol(midCol);
+                float headWidth = RadialWidthAtCol(endCol);
+
+                Assert.AreEqual(SwordSlashMeshKit.MainOuterRadius - SwordSlashMeshKit.MainInnerRadius, midWidth, 1e-3f,
+                    "Central sweep width must remain full original [0.58..1.00] thickness.");
+                Assert.Greater(tailWidth, 0.02f, "Tail tip must avoid degenerate zero-area triangles.");
+                Assert.Greater(headWidth, 0.02f, "Head tip must avoid degenerate zero-area triangles.");
+                Assert.Less(tailWidth / midWidth, 0.20f, "Tail endpoint must physically taper into a sleek pointed tip.");
+                Assert.Less(headWidth / midWidth, 0.20f, "Head endpoint must physically taper into a sleek pointed tip.");
+            }
+
+            // Wind arc mesh also tapers both terminal tips while preserving central [0.50..1.12] width
+            Mesh windCw = SwordSlashMeshKit.GetOrCreateWindArcMesh(clockwise: true);
+            Vector3[] wVerts = windCw.vertices;
+            float wMid = Mathf.Sqrt(wVerts[midCol * rows + (rows - 1)].x * wVerts[midCol * rows + (rows - 1)].x + wVerts[midCol * rows + (rows - 1)].z * wVerts[midCol * rows + (rows - 1)].z)
+                       - Mathf.Sqrt(wVerts[midCol * rows].x * wVerts[midCol * rows].x + wVerts[midCol * rows].z * wVerts[midCol * rows].z);
+            float wTail = Mathf.Sqrt(wVerts[rows - 1].x * wVerts[rows - 1].x + wVerts[rows - 1].z * wVerts[rows - 1].z)
+                        - Mathf.Sqrt(wVerts[0].x * wVerts[0].x + wVerts[0].z * wVerts[0].z);
+            float wHead = Mathf.Sqrt(wVerts[endCol * rows + (rows - 1)].x * wVerts[endCol * rows + (rows - 1)].x + wVerts[endCol * rows + (rows - 1)].z * wVerts[endCol * rows + (rows - 1)].z)
+                        - Mathf.Sqrt(wVerts[endCol * rows].x * wVerts[endCol * rows].x + wVerts[endCol * rows].z * wVerts[endCol * rows].z);
+            Assert.AreEqual(SwordSlashMeshKit.WindOuterRadius - SwordSlashMeshKit.WindInnerRadius, wMid, 1e-3f);
+            Assert.Less(wTail / wMid, 0.26f);
+            Assert.Less(wHead / wMid, 0.26f);
+
+            // Verify configurable endpoint shader parameters exist on SlashMain, SlashEdge, SlashWind and all Main presets
+            string[] matPaths =
+            {
+                "Assets/Materials/Stylized/SlashMain.mat",
+                "Assets/Materials/Stylized/SlashEdge.mat",
+                "Assets/Materials/Stylized/SlashWind.mat"
+            };
+            for (int i = 0; i < matPaths.Length; i++)
+            {
+                Material mat = UnityEditor.AssetDatabase.LoadAssetAtPath<Material>(matPaths[i]);
+                Assert.IsNotNull(mat, $"Missing material {matPaths[i]}");
+                Assert.IsTrue(mat.HasProperty("_TipTaperLength"), $"{matPaths[i]} missing _TipTaperLength");
+                Assert.IsTrue(mat.HasProperty("_TipBreakupStrength"), $"{matPaths[i]} missing _TipBreakupStrength");
+                Assert.IsTrue(mat.HasProperty("_TipSoftness"), $"{matPaths[i]} missing _TipSoftness");
+                Assert.Greater(mat.GetFloat("_TipTaperLength"), 0.10f);
+                Assert.Greater(mat.GetFloat("_TipBreakupStrength"), 0.30f);
+                Assert.Greater(mat.GetFloat("_TipSoftness"), 0.03f);
+            }
+
+            string[] presetPaths =
+            {
+                "Assets/Settings/VFX/SwordSlash_EnemySteel.asset",
+                "Assets/Settings/VFX/SwordSlash_PlayerAzure.asset",
+                "Assets/Settings/VFX/SwordSlash_HeavyGold.asset",
+                "Assets/Settings/VFX/SwordSlash_DeflectCounter.asset",
+                "Assets/Settings/VFX/SwordSlash_PerilousCrimson.asset"
+            };
+            for (int i = 0; i < presetPaths.Length; i++)
+            {
+                SwordSlashVfxPreset p = UnityEditor.AssetDatabase.LoadAssetAtPath<SwordSlashVfxPreset>(presetPaths[i]);
+                Assert.IsNotNull(p, $"Missing preset {presetPaths[i]}");
+                Assert.AreEqual(SwordSlashSettings.DefaultTipTaperLength, p.tipTaperLength, 0.02f);
+                Assert.AreEqual(SwordSlashSettings.DefaultTipBreakupStrength, p.tipBreakupStrength, 0.02f);
+                Assert.AreEqual(SwordSlashSettings.DefaultTipSoftness, p.tipSoftness, 0.02f);
+            }
+        }
+
+        [Test]
+        public void HitConfirmedSlash_MidpointCenteredOnExactHitPoint_AcrossAnimationAndTargetRecoilAndAllAttackAngles()
+        {
+            // 1. Verify HitSlashImpactLineQuad is strictly midpoint-centered [-0.5, +0.5] and isolated from Step 7's [-0.14, +0.86]
+            Mesh hitQuad = SwordSlashMeshKit.GetOrCreateHitImpactLineQuadMesh();
+            Mesh step7Quad = SwordSlashMeshKit.GetOrCreateImpactLineQuadMesh();
+            Assert.AreNotSame(hitQuad, step7Quad);
+
+            float hitMinX = float.MaxValue, hitMaxX = float.MinValue;
+            foreach (Vector3 v in hitQuad.vertices)
+            {
+                if (v.x < hitMinX) hitMinX = v.x;
+                if (v.x > hitMaxX) hitMaxX = v.x;
+            }
+            Assert.AreEqual(-0.50f, hitMinX, 1e-4f, "Hit-Confirmed quad must extend -0.50 from midpoint.");
+            Assert.AreEqual(+0.50f, hitMaxX, 1e-4f, "Hit-Confirmed quad must extend +0.50 from midpoint.");
+            Assert.AreEqual(0.0f, (hitMinX + hitMaxX) * 0.5f, 1e-5f, "Hit-Confirmed quad geometric center must lie at local x = 0.");
+
+            Material hitImpactMat = UnityEditor.AssetDatabase.LoadAssetAtPath<Material>("Assets/Materials/Stylized/HitSlashImpact.mat");
+            Material step7ImpactMat = UnityEditor.AssetDatabase.LoadAssetAtPath<Material>("Assets/Materials/Stylized/SlashImpact.mat");
+            Assert.IsNotNull(hitImpactMat);
+            Assert.IsNotNull(step7ImpactMat);
+            Assert.AreEqual(1.0f, hitImpactMat.GetFloat("_CenteredProfile"), 1e-4f, "HitSlashImpact.mat must enable symmetric midpoint luminance profile.");
+            Assert.AreEqual(0.0f, step7ImpactMat.GetFloat("_CenteredProfile"), 1e-4f, "Step 7 SlashImpact.mat must preserve its asymmetric baseline.");
+
+            GameObject attacker = new("TestMidpointAttacker");
+            GameObject target = new("TestMidpointTarget");
+            GameObject camGo = new("TestMidpointCam");
+            attacker.transform.SetPositionAndRotation(new Vector3(0.5f, 0f, -0.5f), Quaternion.Euler(0f, 38f, 0f));
+            target.transform.SetPositionAndRotation(new Vector3(2.8f, 0f, 1.4f), Quaternion.Euler(0f, -142f, 0f));
+            Camera cam = camGo.AddComponent<Camera>();
+            cam.orthographic = true;
+            cam.orthographicSize = 7.75f;
+            camGo.transform.SetPositionAndRotation(new Vector3(12.9f, 11.45f, 7.9f), Quaternion.Euler(45.7f, 225f, 0f));
+
+            SwordSlashVfx mainVfx = attacker.AddComponent<SwordSlashVfx>();
+            HitConfirmedSlashVfx hitVfx = attacker.AddComponent<HitConfirmedSlashVfx>();
+            SwordSlashVfxPreset hitDefaultPreset = UnityEditor.AssetDatabase.LoadAssetAtPath<SwordSlashVfxPreset>("Assets/Settings/VFX/HitSlash_Default.asset");
+
+            try
+            {
+                hitVfx.ConfigureTemplates(hitDefaultPreset, null, null, null, null, null, hitImpactMat);
+
+                var profiles = new (SwordSlashDirectionProfile prof, bool mirror)[]
+                {
+                    (SwordSlashDirectionProfile.Horizontal, false),
+                    (SwordSlashDirectionProfile.Horizontal, true),
+                    (SwordSlashDirectionProfile.DiagonalAscending, false),
+                    (SwordSlashDirectionProfile.DiagonalDescending, true),
+                    (SwordSlashDirectionProfile.Vertical, false),
+                    (SwordSlashDirectionProfile.ForwardThrust, false)
+                };
+
+                Vector3 exactHitPoint = target.transform.TransformPoint(new Vector3(0.18f, 1.38f, -0.22f));
+                Vector3 targetLocalHit = target.transform.InverseTransformPoint(exactHitPoint);
+
+                for (int i = 0; i < profiles.Length; i++)
+                {
+                    mainVfx.ClearAll();
+                    hitVfx.ClearAll();
+                    int swingId = 1200 + i;
+
+                    var swingReq = new SwordSlashRequest
+                    {
+                        AnchorTransform = attacker.transform,
+                        LocalOriginOffset = new Vector3(0f, 1.15f, 0.25f),
+                        DirectionProfile = profiles[i].prof,
+                        MirrorDirection = profiles[i].mirror,
+                        SwingId = swingId,
+                        Radius = 1.65f,
+                        DurationSec = 0.22f,
+                        Settings = SwordSlashSettings.CreateForStyle(SwordSlashStyleKind.PlayerAzure)
+                    };
+                    Assert.IsTrue(mainVfx.PlaySlash(in swingReq));
+                    Assert.IsTrue(mainVfx.TryGetSwingOrientation(swingId, out Quaternion mainRot, out bool mainCw, out SwordSlashDirectionProfile mainProf));
+
+                    var hitCtx = new SwordSlashHitContext
+                    {
+                        AttackerId = attacker.GetInstanceID(),
+                        SwingId = swingId,
+                        TargetId = target.GetInstanceID(),
+                        TargetTransform = target.transform,
+                        HitPoint = exactHitPoint,
+                        TargetAimPoint = target.transform.position + Vector3.up * 0.90f,
+                        HitNormal = Vector3.back,
+                        AttackDirection = Vector3.right,
+                        DamageDealt = 25f,
+                        Accepted = true,
+                        ViewCamera = cam,
+                        HasMainSwingOrientation = true,
+                        MainSwingWorldRot = mainRot,
+                        MainSwingClockwise = mainCw,
+                        MainSwingDirectionProfile = mainProf
+                    };
+                    Assert.IsTrue(hitVfx.PlayAtHit(in hitCtx));
+
+                    Vector3 mainDirWS = mainProf == SwordSlashDirectionProfile.ForwardThrust
+                        ? (mainRot * Vector3.forward)
+                        : (mainCw ? (mainRot * Vector3.right) : (mainRot * Vector3.left));
+                    Vector3 expectedScreenDir = (cam.transform.right * Vector3.Dot(mainDirWS, cam.transform.right) +
+                                                 cam.transform.up * Vector3.Dot(mainDirWS, cam.transform.up)).normalized;
+
+                    // Sample across full lifecycle (strike-in, peak, linger, fade) + mid-flight target recoil
+                    float[] stepDts = { 0.05f, 0.0956f, 0.16f, 0.14f };
+                    for (int s = 0; s < stepDts.Length; s++)
+                    {
+                        if (s == 2)
+                        {
+                            // Simulate heavy target knockback/recoil displacement mid-effect
+                            target.transform.position += new Vector3(-0.85f, 0.04f, 0.65f);
+                        }
+                        hitVfx.StepVfx(stepDts[s]);
+
+                        Assert.IsTrue(hitVfx.TryGetActiveHitTargetSpaceState(0, out bool anchoredOS, out Transform anchorT, out Vector3 localOS, out _, out _, out float randDeg));
+                        Assert.IsTrue(hitVfx.TryGetActiveImpactState(0, out Vector3 anchorWS, out _, out _, out Vector3 leftEndWS, out Vector3 rightEndWS, out _, out _));
+
+                        Vector3 expectedCenterWS = target.transform.TransformPoint(targetLocalHit);
+                        Vector3 geometricMidpointWS = (leftEndWS + rightEndWS) * 0.5f;
+                        float leftHalfLen = Vector3.Distance(expectedCenterWS, leftEndWS);
+                        float rightHalfLen = Vector3.Distance(expectedCenterWS, rightEndWS);
+
+                        Assert.IsTrue(anchoredOS);
+                        Assert.AreSame(target.transform, anchorT);
+                        Assert.Less(Vector3.Distance(localOS, targetLocalHit), 1e-4f);
+                        Assert.AreEqual(0f, randDeg, 1e-5f, "Zero random angle jitter allowed.");
+                        Assert.Less(Vector3.Distance(anchorWS, expectedCenterWS), 1e-4f, $"Profile {i} step {s}: pivot must stay on exact target-local HitPoint.");
+                        Assert.Less(Vector3.Distance(geometricMidpointWS, expectedCenterWS), 1e-4f,
+                            $"Profile {i} step {s}: geometric midpoint of straight impact line must align directly with HitPoint (not offset from first endpoint).");
+                        Assert.AreEqual(leftHalfLen, rightHalfLen, 1e-4f,
+                            $"Profile {i} step {s}: left and right halves must extend symmetrically around HitPoint.");
+                        Assert.Less(Vector3.Angle((rightEndWS - leftEndWS).normalized, expectedScreenDir), 0.5f,
+                            $"Profile {i} step {s}: straight impact line angle must match Main Swing Slash direction.");
+                    }
+
+                    // Restore target position for next profile
+                    target.transform.position = new Vector3(2.8f, 0f, 1.4f);
+                }
+            }
+            finally
+            {
+                Object.DestroyImmediate(attacker);
+                Object.DestroyImmediate(target);
+                Object.DestroyImmediate(camGo);
             }
         }
     }

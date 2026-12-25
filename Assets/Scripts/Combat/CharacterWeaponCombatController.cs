@@ -578,7 +578,7 @@ namespace EtherealStar.Combat
                     localOffset = new Vector3(0f, 1.14f, 0.22f);
                     localEuler = Vector3.zero;
                     radius = 1.60f;
-                    dur = 0.38f;
+                    dur = 0.22f;
                     clockwise = false;
                     break;
                 case PlayerSwordAttackKind.SlashRisingBackhand:
@@ -589,7 +589,7 @@ namespace EtherealStar.Combat
                     localOffset = new Vector3(0f, 1.10f, 0.24f);
                     localEuler = Vector3.zero;
                     radius = 1.62f;
-                    dur = 0.38f;
+                    dur = 0.22f;
                     clockwise = true;
                     break;
                 case PlayerSwordAttackKind.HeavyOverheadFinisher:
@@ -600,7 +600,7 @@ namespace EtherealStar.Combat
                     localOffset = new Vector3(0.06f, 1.24f, 0.32f);
                     localEuler = Vector3.zero;
                     radius = 1.75f;
-                    dur = 0.44f;
+                    dur = 0.24f;
                     clockwise = true;
                     break;
                 default: // DeflectCounterSlash
@@ -611,7 +611,7 @@ namespace EtherealStar.Combat
                     localOffset = new Vector3(0f, 1.16f, 0.28f);
                     localEuler = Vector3.zero;
                     radius = 1.72f;
-                    dur = 0.36f;
+                    dur = 0.20f;
                     clockwise = true;
                     break;
             }
@@ -621,6 +621,17 @@ namespace EtherealStar.Combat
         {
             if (hitSlashVfx == null) hitSlashVfx = GetComponent<HitConfirmedSlashVfx>();
             if (hitSlashVfx == null) return;
+            if (swordSlashVfx == null) swordSlashVfx = GetComponent<SwordSlashVfx>();
+
+            Quaternion mainWorldRot = Quaternion.identity;
+            bool mainClockwise = true;
+            SwordSlashDirectionProfile mainProfile = SwordSlashDirectionProfile.Custom;
+            bool hasMainOrientation = swordSlashVfx != null &&
+                swordSlashVfx.TryGetSwingOrientation(
+                    hitResult.SwingId,
+                    out mainWorldRot,
+                    out mainClockwise,
+                    out mainProfile);
 
             var ctx = new SwordSlashHitContext
             {
@@ -641,7 +652,11 @@ namespace EtherealStar.Combat
                 SortingLayerId = hitResult.SortingLayerId,
                 SortingOrder = hitResult.SortingOrder,
                 ViewCamera = null,
-                PresetOverride = null
+                PresetOverride = null,
+                HasMainSwingOrientation = hasMainOrientation,
+                MainSwingWorldRot = mainWorldRot,
+                MainSwingClockwise = mainClockwise,
+                MainSwingDirectionProfile = mainProfile
             };
             hitSlashVfx.PlayAtHit(in ctx);
         }

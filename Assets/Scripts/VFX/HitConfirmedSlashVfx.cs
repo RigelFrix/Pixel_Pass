@@ -1,3 +1,4 @@
+using EtherealStar.CameraRig;
 using EtherealStar.Diagnostics;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -5,25 +6,21 @@ using UnityEngine.Rendering;
 namespace EtherealStar.Vfx
 {
     /// <summary>
-    /// Dedicated, isolated Hit-Confirmed Slash presenter — strictly separated from Main Swing Slash
-    /// (<see cref="SwordSlashVfx"/>, which renders Steps 1-6 only on swings/whiffs/dodges).
+    /// Dedicated, isolated Hit-Confirmed VFX presenter — strictly separated from Main Swing Slash
+    /// (<see cref="SwordSlashVfx"/>, which renders the curved Steps 1-6 weapon-motion arc on swings/whiffs).
     ///
     /// Visual &amp; spatial behavior:
-    ///   - Preserves the approved Candletales Hit-Confirmed Slash visual language:
-    ///       Layer C: Wind Arc        (queue 3100)
-    ///       Layer A: Main Brush Arc  (queue 3104)
-    ///       Layer B: HDR Leading Edge (queue 3108)
-    ///       Layer D: Tangent Sparks  (queue 3112)
-    ///       Layer E: Step 7 Impact Line (queue 3115, pale white on both normal &amp; crit hits)
-    ///   - Renders **layered on top of the struck character** as a crisp VFX visualizer
-    ///     (<c>_ZTest = Always</c>, <c>ZWrite Off</c>, queues 3100..3115) so limbs, torso, hair, and
-    ///     weapons never clip or occlude hit confirmation.
+    ///   - Renders ONLY the original **straight, sharp piercing impact line** (<c>HitSlashImpactLineQuad</c> +
+    ///     <c>Stylized/Slash Impact</c>, queue 3265) directly at the authoritative collision point on the
+    ///     struck target — NOT a second curved crescent slash or ring-spark trail.
+    ///   - Renders **layered on top of the struck character** (<c>_ZTest = Always</c>, <c>ZWrite Off</c>,
+    ///     queue 3265, premultiplied-alpha contrast framing) so torso, arms, legs, hair, and bright cel-lit
+    ///     surfaces never clip or wash out the hit confirmation line.
     ///   - Anchors position in the struck target's local/object space (<c>TargetAnchor.TransformPoint(LocalPosOS)</c>)
-    ///     so the hit slash rides smoothly with the target during recoil/knockback while freezing cleanly
-    ///     at its last world pose on killing blows or target disable/destroy.
-    ///   - Aligns direction cleanly across 360 deg from the actual incoming <c>AttackDirection</c> projected
-    ///     onto the camera visualizer plane (with controlled anti-repeat angle jitter) so every hit
-    ///     matches the sword's true travel direction without edge-on foreshortening or sideways 3D skew.
+    ///     so the straight impact line rides cleanly with target recoil/knockback while freezing at its last
+    ///     world pose on killing blows or target disable/destroy.
+    ///   - Aligns direction cleanly across 360 deg from incoming <c>AttackDirection</c> projected onto the
+    ///     camera visualizer plane (with anti-repeat angle variation) and stays locked even if target or camera rotates.
     /// </summary>
     [DisallowMultipleComponent]
     [DefaultExecutionOrder(166)]
@@ -36,11 +33,13 @@ namespace EtherealStar.Vfx
         private const int DedupRingCapacity = 64;
         private const float DedupExpirySec = 3.0f;
 
-        private const int OverlayQueueWind = 3100;
-        private const int OverlayQueueMain = 3104;
-        private const int OverlayQueueEdge = 3108;
-        private const int OverlayQueueSpark = 3112;
-        private const int OverlayQueueImpact = 3115;
+        // Elevated transparent overlay queues strictly above characters (2000), eyes (3000),
+        // Main Swing Slash (3000..3040), Atmosphere (3050), and Parry/Hit Flashes (3200).
+        private const int OverlayQueueWind = 3250;
+        private const int OverlayQueueMain = 3254;
+        private const int OverlayQueueEdge = 3258;
+        private const int OverlayQueueSpark = 3262;
+        private const int OverlayQueueImpact = 3265;
 
         private const int WorldQueueWind = 3000;
         private const int WorldQueueMain = 3010;
@@ -79,6 +78,9 @@ namespace EtherealStar.Vfx
         private static readonly int PropImpactAlpha = Shader.PropertyToID("_ImpactAlpha");
         private static readonly int PropSeed = Shader.PropertyToID("_Seed");
         private static readonly int PropZTest = Shader.PropertyToID("_ZTest");
+        private static readonly int PropOverlayContrast = Shader.PropertyToID("_OverlayContrast");
+        private static readonly int PropOverlayCoreBoost = Shader.PropertyToID("_OverlayCoreBoost");
+        private static readonly int PropCenteredProfile = Shader.PropertyToID("_CenteredProfile");
 
         private struct ScheduledSpark
         {
@@ -169,22 +171,26 @@ namespace EtherealStar.Vfx
         [SerializeField] private Material hitImpactMaterialTemplate;
 
         [Header("Character Overlay Visualizer & Target Space")]
-        [Tooltip("When true, Hit-Confirmed Slash renders cleanly ON TOP of the struck character (ZTest Always, queues 3100..3115) so body meshes never clip or hide the impact visualizer.")]
+        [Tooltip("When true (default), renders ONLY the original straight piercing impact line centered on the hit contact point (never draws curved crescent Wind/Main/Edge arcs or circular ring sparks).")]
+        [SerializeField] private bool straightImpactLineOnly = true;
+        [Tooltip("When true, Hit-Confirmed VFX renders cleanly ON TOP of the struck character (ZTest Always, queue 3265) so body meshes never clip or hide the impact line.")]
         [SerializeField] private bool overlayOnTopOfCharacter = true;
+        [Tooltip("Target-overlay contrast & crisp edge separation strength [0..1] when drawn over bright character surfaces (0 = raw baseline compositing; preserves exact shape, color, and direction).")]
+        [Range(0f, 1f)] [SerializeField] private float overlayHighlightStrength = 0.85f;
         [Tooltip("When true, anchors position in the struck target's local/object space around the hit contact point so the VFX rides with the target during recoil/movement (freezes safely on killing blow).")]
         [SerializeField] private bool anchorToTargetObjectSpace = true;
         [Tooltip("0 = authoritative collider/hurtbox HitPoint (default), 1 = TargetAimPoint.")]
         [Range(0f, 1f)] [SerializeField] private float hitPointBlend = 0.0f;
-        [Tooltip("Small outward standoff along HitNormal (used mainly when overlayOnTopOfCharacter is false).")]
-        [Range(0f, 0.25f)] [SerializeField] private float surfaceNormalOffset = 0.03f;
-        [Tooltip("Additional world-space vertical offset added to the hit contact point.")]
+        [Tooltip("Small outward standoff along HitNormal (0.0 by default so straight overlay line spawns at the exact collision HitPoint).")]
+        [Range(0f, 0.25f)] [SerializeField] private float surfaceNormalOffset = 0.0f;
+        [Tooltip("Additional world-space vertical offset added to the hit contact point (0.0 by default).")]
         [SerializeField] private float verticalOffset = 0.0f;
 
-        [Header("Attack-Direction Alignment & Angle Variation")]
-        [Tooltip("Default CameraOverlayDirectional faces the camera visualizer plane and rotates across 360 deg to follow the exact projected AttackDirection without edge-on skew.")]
+        [Header("Attack-Direction Alignment (Matches Main Swing Slash)")]
+        [Tooltip("Default CameraOverlayDirectional faces the camera visualizer plane and reuses the exact Main Swing Slash direction and CW/CCW handedness.")]
         [SerializeField] private SwordSlashOrientationMode orientationMode = SwordSlashOrientationMode.CameraOverlayDirectional;
-        [Tooltip("Subtle randomized angular spread (+/- deg) around the actual hit slash direction so consecutive hits feel lively without losing directional readability.")]
-        [Range(0f, 45f)] [SerializeField] private float randomAngleJitterDegrees = 16.0f;
+        [Tooltip("Optional randomized angular spread (+/- deg); default 0.0 so Hit-Confirmed VFX matches Main Swing Slash direction exactly without random jitter.")]
+        [Range(0f, 45f)] [SerializeField] private float randomAngleJitterDegrees = 0.0f;
         [Tooltip("Optional static angular offset (deg) added around the slash plane normal.")]
         [Range(-90f, 90f)] [SerializeField] private float impactAngleOffsetDegrees = 0.0f;
         [Tooltip("Optional static pitch tilt (deg) used only in ImpactPlaneWorldSpace mode.")]
@@ -227,6 +233,8 @@ namespace EtherealStar.Vfx
         private MeshRenderer sparkBatchRenderer;
         private Material sparkBatchMat;
         private bool initialized;
+        private bool appliedOverlayState;
+        private float appliedHighlightStrength = -1f;
         private uint rngState = 0x9E3779B9u;
         private int totalHitSlashesPlayed;
         private int totalSparksSpawned;
@@ -270,7 +278,40 @@ namespace EtherealStar.Vfx
         public int TotalImpactsPopped => totalImpactsPopped;
         public Transform PoolRootTransform => poolRoot != null ? poolRoot.transform : null;
 
-        public bool OverlayOnTopOfCharacter { get => overlayOnTopOfCharacter; set => overlayOnTopOfCharacter = value; }
+        public bool StraightImpactLineOnly
+        {
+            get => straightImpactLineOnly;
+            set
+            {
+                if (straightImpactLineOnly == value) return;
+                straightImpactLineOnly = value;
+                if (straightImpactLineOnly)
+                {
+                    DisableCurvedArcRenderers();
+                }
+            }
+        }
+        public bool OverlayOnTopOfCharacter
+        {
+            get => overlayOnTopOfCharacter;
+            set
+            {
+                if (overlayOnTopOfCharacter == value) return;
+                overlayOnTopOfCharacter = value;
+                SyncAllPooledOverlayStates();
+            }
+        }
+        public float OverlayHighlightStrength
+        {
+            get => overlayHighlightStrength;
+            set
+            {
+                float clamped = Mathf.Clamp01(value);
+                if (Mathf.Approximately(overlayHighlightStrength, clamped)) return;
+                overlayHighlightStrength = clamped;
+                SyncAllPooledOverlayStates();
+            }
+        }
         public bool AnchorToTargetObjectSpace { get => anchorToTargetObjectSpace; set => anchorToTargetObjectSpace = value; }
         public float HitPointBlend { get => hitPointBlend; set => hitPointBlend = Mathf.Clamp01(value); }
         public float SurfaceNormalOffset { get => surfaceNormalOffset; set => surfaceNormalOffset = Mathf.Clamp(value, 0f, 0.25f); }
@@ -439,7 +480,7 @@ namespace EtherealStar.Vfx
             Quaternion localRotOS = trackTargetRot ? Quaternion.Inverse(targetAnchor.rotation) * spawnWorldRot : Quaternion.identity;
 
             int slot = FindFreeSlashSlot();
-            float lifetime = Mathf.Clamp(settings.TotalLifetimeSec, 0.15f, 1.50f);
+            float lifetime = Mathf.Clamp(settings.TotalLifetimeSec, 0.12f, 2.00f);
             int sortingOrder = context.SortingOrder + sortingOrderOffset;
 
             Mesh mainMesh = SwordSlashMeshKit.GetOrCreateHitMainArcMesh(clockwise);
@@ -474,7 +515,7 @@ namespace EtherealStar.Vfx
             s.ImpactShownThisPlay = false;
             s.LastImpactSample = default;
 
-            int count = Mathf.Clamp(settings.SparkCount, 0, MaxSparksPerSlash);
+            int count = straightImpactLineOnly ? 0 : Mathf.Clamp(settings.SparkCount, 0, MaxSparksPerSlash);
             s.ScheduledSparkCount = count;
             for (int k = 0; k < count; k++)
             {
@@ -517,14 +558,15 @@ namespace EtherealStar.Vfx
             Texture texMain = ResolveTexMain(in settings);
             Texture texEdge = ResolveTexEdge(in settings);
             Texture texNoise = ResolveTexNoise(in settings);
-            int zTestVal = overlayOnTopOfCharacter ? (int)CompareFunction.Always : (int)CompareFunction.LessEqual;
+            float zTestVal = overlayOnTopOfCharacter ? (float)CompareFunction.Always : (float)CompareFunction.LessEqual;
+            float hi = overlayOnTopOfCharacter ? Mathf.Clamp01(overlayHighlightStrength) : 0f;
 
             if (s.WindMat != null)
             {
                 if (texNoise != null) s.WindMat.SetTexture(PropNoiseTex, texNoise);
                 s.WindMat.SetColor(PropWindColor, settings.WindColor);
                 s.WindMat.SetFloat(PropSeed, s.Seed);
-                ApplyOverlayRenderState(s.WindMat, zTestVal, overlayOnTopOfCharacter ? OverlayQueueWind : WorldQueueWind);
+                ApplyOverlayRenderState(s.WindMat, zTestVal, overlayOnTopOfCharacter ? OverlayQueueWind : WorldQueueWind, hi * 0.35f, 1.0f);
             }
             if (s.MainMat != null)
             {
@@ -532,7 +574,7 @@ namespace EtherealStar.Vfx
                 if (texNoise != null) s.MainMat.SetTexture(PropNoiseTex, texNoise);
                 s.MainMat.SetColor(PropColor, settings.Color);
                 s.MainMat.SetFloat(PropSeed, s.Seed);
-                ApplyOverlayRenderState(s.MainMat, zTestVal, overlayOnTopOfCharacter ? OverlayQueueMain : WorldQueueMain);
+                ApplyOverlayRenderState(s.MainMat, zTestVal, overlayOnTopOfCharacter ? OverlayQueueMain : WorldQueueMain, hi, Mathf.Lerp(1.0f, 1.32f, hi));
             }
             if (s.EdgeMat != null)
             {
@@ -541,23 +583,29 @@ namespace EtherealStar.Vfx
                 s.EdgeMat.SetColor(PropColor, settings.Color);
                 s.EdgeMat.SetFloat(PropHdrIntensity, settings.HdrIntensity);
                 s.EdgeMat.SetFloat(PropSeed, s.Seed);
-                ApplyOverlayRenderState(s.EdgeMat, zTestVal, overlayOnTopOfCharacter ? OverlayQueueEdge : WorldQueueEdge);
+                ApplyOverlayRenderState(s.EdgeMat, zTestVal, overlayOnTopOfCharacter ? OverlayQueueEdge : WorldQueueEdge, hi * 0.90f, 1.0f);
             }
             if (s.ImpactMat != null)
             {
                 s.ImpactMat.SetColor(PropColor, settings.ImpactColor);
                 s.ImpactMat.SetFloat(PropHdrIntensity, settings.ImpactHDRIntensity);
                 s.ImpactMat.SetFloat(PropImpactAlpha, 0f);
-                ApplyOverlayRenderState(s.ImpactMat, zTestVal, overlayOnTopOfCharacter ? OverlayQueueImpact : WorldQueueImpact);
+                if (s.ImpactMat.HasProperty(PropCenteredProfile))
+                {
+                    s.ImpactMat.SetFloat(PropCenteredProfile, straightImpactLineOnly ? 1.0f : 0.0f);
+                }
+                ApplyOverlayRenderState(s.ImpactMat, zTestVal, overlayOnTopOfCharacter ? OverlayQueueImpact : WorldQueueImpact, hi, 1.0f);
             }
             if (sparkBatchMat != null)
             {
-                ApplyOverlayRenderState(sparkBatchMat, zTestVal, overlayOnTopOfCharacter ? OverlayQueueSpark : WorldQueueSpark);
+                ApplyOverlayRenderState(sparkBatchMat, zTestVal, overlayOnTopOfCharacter ? OverlayQueueSpark : WorldQueueSpark, hi * 0.78f, 1.0f);
             }
+            appliedOverlayState = overlayOnTopOfCharacter;
+            appliedHighlightStrength = overlayHighlightStrength;
 
             totalHitSlashesPlayed++;
             DevLog.Action("HitSlash", "PlayAtHit",
-                $"host={name} swing={context.SwingId} target={context.TargetId} overlay={overlayOnTopOfCharacter} targetOS={attachedToTargetOS} mode={orientationMode} cw={clockwise} dirDeg={appliedDirAngleDeg:+0.0;-0.0} randDeg={appliedRandomAngleDeg:+0.0;-0.0} pos=({spawnWorldPos.x:F2},{spawnWorldPos.y:F2},{spawnWorldPos.z:F2}) r={worldRadius:F2}");
+                $"host={name} swing={context.SwingId} target={context.TargetId} straightLine={straightImpactLineOnly} overlay={overlayOnTopOfCharacter} targetOS={attachedToTargetOS} mode={orientationMode} cw={clockwise} dirDeg={appliedDirAngleDeg:+0.0;-0.0} randDeg={appliedRandomAngleDeg:+0.0;-0.0} pos=({spawnWorldPos.x:F2},{spawnWorldPos.y:F2},{spawnWorldPos.z:F2}) r={worldRadius:F2}");
             return true;
         }
 
@@ -726,8 +774,10 @@ namespace EtherealStar.Vfx
             if (!s.Settings.ImpactEnabled || !s.LastImpactSample.Visible) return false;
 
             ComputeImpactQuadPose(in s, in s.LastImpactSample, out anchorWorldPos, out quadWorldRot, out quadWorldScale);
-            leftEndWorldPos = anchorWorldPos + quadWorldRot * new Vector3(-SwordSlashMeshKit.ImpactPivotLeftFraction * quadWorldScale.x, 0f, 0f);
-            rightEndWorldPos = anchorWorldPos + quadWorldRot * new Vector3(SwordSlashMeshKit.ImpactPivotRightFraction * quadWorldScale.x, 0f, 0f);
+            float leftFrac = straightImpactLineOnly ? SwordSlashMeshKit.HitImpactPivotHalfFraction : SwordSlashMeshKit.ImpactPivotLeftFraction;
+            float rightFrac = straightImpactLineOnly ? SwordSlashMeshKit.HitImpactPivotHalfFraction : SwordSlashMeshKit.ImpactPivotRightFraction;
+            leftEndWorldPos = anchorWorldPos + quadWorldRot * new Vector3(-leftFrac * quadWorldScale.x, 0f, 0f);
+            rightEndWorldPos = anchorWorldPos + quadWorldRot * new Vector3(rightFrac * quadWorldScale.x, 0f, 0f);
             alpha = s.LastImpactSample.Alpha;
             impactColor = s.Settings.ImpactColor;
             return true;
@@ -842,7 +892,7 @@ namespace EtherealStar.Vfx
             appliedDirectionAngleDeg = 0f;
             appliedRandomAngleDeg = 0f;
 
-            Camera cam = context.ViewCamera != null ? context.ViewCamera : Camera.main;
+            Camera cam = ResolveActiveViewCamera(context.ViewCamera);
             Vector3 camForward = cam != null ? cam.transform.forward : Vector3.forward;
             Vector3 camUp = cam != null ? cam.transform.up : Vector3.up;
             Vector3 camRight = cam != null ? cam.transform.right : Vector3.right;
@@ -851,35 +901,71 @@ namespace EtherealStar.Vfx
             {
                 // Layered VFX visualizer plane facing the camera view:
                 //   local +X = +camRight, local +Y = -camForward (normal toward camera), local +Z = +camUp
-                // Project AttackDirection onto (camRight, camUp) so the slash sweep & Step 7 impact line
-                // ALWAYS travel along the exact on-screen blade swing direction with ZERO edge-on skew.
-                Vector3 atkDir = resolvedAttackDir;
-                float screenX = Vector3.Dot(atkDir, camRight);
-                float screenY = Vector3.Dot(atkDir, camUp);
+                Quaternion baseRot = Quaternion.LookRotation(camUp, -camForward);
 
-                // If blade travels nearly straight into/out of camera, derive clean lateral sweep from HitNormal
-                if (screenX * screenX + screenY * screenY < 0.04f)
+                if (context.HasMainSwingOrientation)
                 {
-                    Vector3 fallback = Vector3.Cross(resolvedNormal, camUp);
-                    if (fallback.sqrMagnitude < 1e-4f) fallback = camRight;
-                    fallback.Normalize();
-                    screenX = Vector3.Dot(fallback, camRight);
-                    screenY = Vector3.Dot(fallback, camUp);
+                    // Reuse the exact rendered Main Swing Slash sweep direction & CW/CCW handedness directly
+                    // instead of approximating from HitNormal or applying random jitter.
+                    Vector3 mainDirWS = context.MainSwingDirectionProfile == SwordSlashDirectionProfile.ForwardThrust
+                        ? (context.MainSwingWorldRot * Vector3.forward)
+                        : (context.MainSwingClockwise
+                            ? (context.MainSwingWorldRot * Vector3.right)
+                            : (context.MainSwingWorldRot * Vector3.left));
+
+                    float screenX = Vector3.Dot(mainDirWS, camRight);
+                    float screenY = Vector3.Dot(mainDirWS, camUp);
+
                     if (screenX * screenX + screenY * screenY < 0.01f)
                     {
-                        screenX = 1f;
-                        screenY = 0f;
+                        Vector3 fallbackAxis = context.MainSwingClockwise
+                            ? (context.MainSwingWorldRot * Vector3.right)
+                            : (context.MainSwingWorldRot * Vector3.left);
+                        screenX = Vector3.Dot(fallbackAxis, camRight);
+                        screenY = Vector3.Dot(fallbackAxis, camUp);
+                        if (screenX * screenX + screenY * screenY < 0.01f)
+                        {
+                            screenX = context.MainSwingClockwise ? 1f : -1f;
+                            screenY = 0f;
+                        }
                     }
+
+                    clockwise = context.MainSwingClockwise;
+                    // Unity left-handed AngleAxis(roll, +Y):
+                    //   +X points at screen angle (-roll); -X points at screen angle (180 - roll).
+                    // Match exact 360 deg Main Swing screen angle phi = atan2(screenY, screenX):
+                    //   CW (+X travel): roll = -phi
+                    //   CCW (-X travel, flipped 180 in ComputeImpactQuadPose): roll = 180 - phi
+                    float phiDeg = Mathf.Atan2(screenY, screenX) * Mathf.Rad2Deg;
+                    appliedDirectionAngleDeg = Mathf.DeltaAngle(0f, clockwise ? -phiDeg : (180f - phiDeg));
+                }
+                else
+                {
+                    Vector3 atkDir = resolvedAttackDir;
+                    float screenX = Vector3.Dot(atkDir, camRight);
+                    float screenY = Vector3.Dot(atkDir, camUp);
+
+                    if (screenX * screenX + screenY * screenY < 0.04f)
+                    {
+                        Vector3 fallback = Vector3.Cross(resolvedNormal, camUp);
+                        if (fallback.sqrMagnitude < 1e-4f) fallback = camRight;
+                        fallback.Normalize();
+                        screenX = Vector3.Dot(fallback, camRight);
+                        screenY = Vector3.Dot(fallback, camUp);
+                        if (screenX * screenX + screenY * screenY < 0.01f)
+                        {
+                            screenX = 1f;
+                            screenY = 0f;
+                        }
+                    }
+
+                    clockwise = screenX >= -1e-4f;
+                    float angleDeg = Mathf.Atan2(screenY, Mathf.Abs(screenX)) * Mathf.Rad2Deg;
+                    appliedDirectionAngleDeg = clockwise ? -angleDeg : +angleDeg;
                 }
 
-                clockwise = screenX >= -1e-4f;
-                // Unity left-handed AngleAxis(+theta, +Y) rotates +X toward -Z (-camUp) and -X toward +Z (+camUp).
-                // Therefore: CW (+X travel) needs roll = -angleDeg; CCW (-X travel) needs roll = +angleDeg!
-                float angleDeg = Mathf.Atan2(screenY, Mathf.Abs(screenX)) * Mathf.Rad2Deg;
-                appliedDirectionAngleDeg = clockwise ? -angleDeg : +angleDeg;
                 appliedRandomAngleDeg = RollAntiRepeatRandomAngle();
 
-                Quaternion baseRot = Quaternion.LookRotation(camUp, -camForward);
                 float totalRoll = appliedDirectionAngleDeg + appliedRandomAngleDeg + impactAngleOffsetDegrees + rollOffsetDegrees;
                 worldRot = Mathf.Abs(totalRoll) > 0.01f
                     ? baseRot * Quaternion.AngleAxis(totalRoll, Vector3.up)
@@ -1014,10 +1100,10 @@ namespace EtherealStar.Vfx
                 color: mainColor,
                 hdrIntensity: isCrit ? 4.0f : 3.4f,
                 windColor: new Color(0.85f, 0.82f, 0.78f, 1f),
-                windAlpha: 0.30f,
-                totalLifetimeSec: 0.34f,
+                windAlpha: 0.0f,
+                totalLifetimeSec: isCrit ? 0.58f : 0.52f,
                 anchorFollowFraction: 1.0f,
-                sparkCount: isCrit ? 24 : 20,
+                sparkCount: 0,
                 sparkIntensity: isCrit ? 2.6f : 2.2f,
                 sparkSpeedMin: 1.6f,
                 sparkSpeedMax: 3.2f,
@@ -1032,13 +1118,14 @@ namespace EtherealStar.Vfx
                 impactHDRIntensity: isCrit ? 2.6f : 2.2f,
                 impactLength: SwordSlashSettings.DefaultImpactLength,
                 impactThickness: 0.038f,
-                impactAnchorOffset: SwordSlashSettings.DefaultImpactAnchorOffset,
-                impactStartAge: 0.08f,
-                impactPeakAge: 0.30f,
-                impactEndAge: 0.50f);
+                impactAnchorOffset: Vector2.zero,
+                impactStartAge: 0.00f,
+                impactPeakAge: 0.28f,
+                impactEndAge: 1.00f,
+                impactScale: isCrit ? 2.95f : 2.65f);
         }
 
-        private static void ComputeImpactQuadPose(
+        private void ComputeImpactQuadPose(
             in ActiveHitSlash s,
             in SwordSlashImpactSample imp,
             out Vector3 worldPos,
@@ -1047,13 +1134,17 @@ namespace EtherealStar.Vfx
         {
             float flipSign = s.Clockwise ? 1f : -1f;
             Vector3 planeUpWS = s.WorldRot * Vector3.up;
-            Vector3 anchorLocal = new Vector3(flipSign * s.Settings.ImpactAnchorOffset.x, 0f, s.Settings.ImpactAnchorOffset.y) * s.Radius;
-            worldPos = s.WorldPos + s.WorldRot * anchorLocal + planeUpWS * ImpactPlaneOffset;
+            Vector3 anchorLocal = straightImpactLineOnly
+                ? Vector3.zero
+                : new Vector3(flipSign * s.Settings.ImpactAnchorOffset.x, 0f, s.Settings.ImpactAnchorOffset.y) * s.Radius;
+            float planeOffset = (straightImpactLineOnly && overlayOnTopOfCharacter) ? 0f : ImpactPlaneOffset;
+            worldPos = s.WorldPos + s.WorldRot * anchorLocal + planeUpWS * planeOffset;
             worldRot = s.Clockwise ? s.WorldRot : s.WorldRot * Quaternion.Euler(0f, 180f, 0f);
+            float uniformScale = Mathf.Max(0.25f, s.Settings.ImpactScale) * s.Radius;
             worldScale = new Vector3(
-                s.Settings.ImpactLength * imp.ScaleX * s.Radius,
-                s.Radius,
-                s.Settings.ImpactThickness * imp.ScaleY * s.Radius);
+                s.Settings.ImpactLength * imp.ScaleX * uniformScale,
+                uniformScale,
+                s.Settings.ImpactThickness * imp.ScaleY * uniformScale);
         }
 
         private void SpawnTangentSpark(in ActiveHitSlash slash, in ScheduledSpark spec)
@@ -1097,7 +1188,13 @@ namespace EtherealStar.Vfx
         {
             if (poolRoot == null) return;
 
-            Camera cam = Camera.main;
+            if (appliedOverlayState != overlayOnTopOfCharacter ||
+                !Mathf.Approximately(appliedHighlightStrength, overlayHighlightStrength))
+            {
+                SyncAllPooledOverlayStates();
+            }
+
+            Camera cam = ResolveActiveViewCamera(null);
             Vector3 camPos = cam != null ? cam.transform.position : transform.position + new Vector3(0f, 10f, -10f);
             bool camOrtho = cam != null && cam.orthographic;
             Vector3 camForward = cam != null ? cam.transform.forward : Vector3.down;
@@ -1123,44 +1220,54 @@ namespace EtherealStar.Vfx
                     Mathf.Max(0.25f, impactShapeScale.z));
                 Vector3 scaleVec = safeShape * s.Radius;
 
-                if (s.WindRenderer != null && s.WindMat != null)
+                if (straightImpactLineOnly)
                 {
-                    bool showWind = tl.WindAlpha > 0.003f;
-                    s.WindRenderer.enabled = showWind;
-                    if (showWind)
-                    {
-                        s.WindTransform.SetPositionAndRotation(s.WorldPos + planeUpWS * WindPlaneOffset, s.WorldRot);
-                        s.WindTransform.localScale = scaleVec;
-                        s.WindMat.SetFloat(PropOffsetWind, tl.OffsetWind);
-                        s.WindMat.SetFloat(PropErosionWind, tl.ErosionWind);
-                        s.WindMat.SetFloat(PropWindAlpha, tl.WindAlpha);
-                    }
+                    // Original straight-line Hit-Confirmed VFX: keep curved crescent arcs strictly hidden
+                    if (s.WindRenderer != null) s.WindRenderer.enabled = false;
+                    if (s.MainRenderer != null) s.MainRenderer.enabled = false;
+                    if (s.EdgeRenderer != null) s.EdgeRenderer.enabled = false;
                 }
-
-                if (s.MainRenderer != null && s.MainMat != null)
+                else
                 {
-                    bool showMain = a > 0.001f && tl.Erosion < 0.999f;
-                    s.MainRenderer.enabled = showMain;
-                    if (showMain)
+                    if (s.WindRenderer != null && s.WindMat != null)
                     {
-                        s.MainTransform.SetPositionAndRotation(s.WorldPos + planeUpWS * MainPlaneOffset, s.WorldRot);
-                        s.MainTransform.localScale = scaleVec;
-                        s.MainMat.SetFloat(PropOffset, tl.Offset);
-                        s.MainMat.SetFloat(PropErosion, tl.Erosion);
+                        bool showWind = tl.WindAlpha > 0.003f;
+                        s.WindRenderer.enabled = showWind;
+                        if (showWind)
+                        {
+                            s.WindTransform.SetPositionAndRotation(s.WorldPos + planeUpWS * WindPlaneOffset, s.WorldRot);
+                            s.WindTransform.localScale = scaleVec;
+                            s.WindMat.SetFloat(PropOffsetWind, tl.OffsetWind);
+                            s.WindMat.SetFloat(PropErosionWind, tl.ErosionWind);
+                            s.WindMat.SetFloat(PropWindAlpha, tl.WindAlpha);
+                        }
                     }
-                }
 
-                if (s.EdgeRenderer != null && s.EdgeMat != null)
-                {
-                    bool showEdge = tl.EdgeFade > 0.004f;
-                    s.EdgeRenderer.enabled = showEdge;
-                    if (showEdge)
+                    if (s.MainRenderer != null && s.MainMat != null)
                     {
-                        s.EdgeTransform.SetPositionAndRotation(s.WorldPos + planeUpWS * EdgePlaneOffset, s.WorldRot);
-                        s.EdgeTransform.localScale = scaleVec;
-                        s.EdgeMat.SetFloat(PropOffset, tl.Offset);
-                        s.EdgeMat.SetFloat(PropErosion, tl.Erosion);
-                        s.EdgeMat.SetFloat(PropEdgeFade, tl.EdgeFade);
+                        bool showMain = a > 0.001f && tl.Erosion < 0.999f;
+                        s.MainRenderer.enabled = showMain;
+                        if (showMain)
+                        {
+                            s.MainTransform.SetPositionAndRotation(s.WorldPos + planeUpWS * MainPlaneOffset, s.WorldRot);
+                            s.MainTransform.localScale = scaleVec;
+                            s.MainMat.SetFloat(PropOffset, tl.Offset);
+                            s.MainMat.SetFloat(PropErosion, tl.Erosion);
+                        }
+                    }
+
+                    if (s.EdgeRenderer != null && s.EdgeMat != null)
+                    {
+                        bool showEdge = tl.EdgeFade > 0.004f;
+                        s.EdgeRenderer.enabled = showEdge;
+                        if (showEdge)
+                        {
+                            s.EdgeTransform.SetPositionAndRotation(s.WorldPos + planeUpWS * EdgePlaneOffset, s.WorldRot);
+                            s.EdgeTransform.localScale = scaleVec;
+                            s.EdgeMat.SetFloat(PropOffset, tl.Offset);
+                            s.EdgeMat.SetFloat(PropErosion, tl.Erosion);
+                            s.EdgeMat.SetFloat(PropEdgeFade, tl.EdgeFade);
+                        }
                     }
                 }
 
@@ -1274,10 +1381,132 @@ namespace EtherealStar.Vfx
             }
         }
 
-        private static void ApplyOverlayRenderState(Material mat, int zTestValue, int renderQueue)
+        /// <summary>
+        /// Reports which pooled MeshRenderers are currently enabled for a slot so tests can verify
+        /// straight-line-only rendering (Impact enabled; curved Wind/Main/Edge &amp; ring Sparks disabled).
+        /// </summary>
+        public bool TryGetSlotRendererVisibility(
+            int slotIndex,
+            out bool windEnabled,
+            out bool mainEnabled,
+            out bool edgeEnabled,
+            out bool sparkBatchEnabled,
+            out bool impactEnabled)
+        {
+            windEnabled = mainEnabled = edgeEnabled = sparkBatchEnabled = impactEnabled = false;
+            if (poolRoot == null || slotIndex < 0 || slotIndex >= slashes.Length) return false;
+            ref readonly ActiveHitSlash s = ref slashes[slotIndex];
+            windEnabled = s.WindRenderer != null && s.WindRenderer.enabled;
+            mainEnabled = s.MainRenderer != null && s.MainRenderer.enabled;
+            edgeEnabled = s.EdgeRenderer != null && s.EdgeRenderer.enabled;
+            sparkBatchEnabled = sparkBatchRenderer != null && sparkBatchRenderer.enabled;
+            impactEnabled = s.ImpactRenderer != null && s.ImpactRenderer.enabled;
+            return true;
+        }
+
+        private void DisableCurvedArcRenderers()
+        {
+            for (int i = 0; i < slashes.Length; i++)
+            {
+                if (slashes[i].WindRenderer != null) slashes[i].WindRenderer.enabled = false;
+                if (slashes[i].MainRenderer != null) slashes[i].MainRenderer.enabled = false;
+                if (slashes[i].EdgeRenderer != null) slashes[i].EdgeRenderer.enabled = false;
+            }
+            for (int i = 0; i < sparks.Length; i++) sparks[i].Alive = false;
+            if (sparkBatchRenderer != null) sparkBatchRenderer.enabled = false;
+        }
+
+        /// <summary>
+        /// Builds the pooled runtime renderers/materials immediately (also callable in EditMode verification tests).
+        /// </summary>
+        public void EnsurePoolBuilt()
+        {
+            EnsureInitialized();
+            if (poolRoot == null)
+            {
+                BuildRendererPool();
+            }
+            SyncAllPooledOverlayStates();
+        }
+
+        /// <summary>
+        /// Reports the live GPU depth-test, render-queue, and overlay-contrast state on every runtime-created
+        /// material instance (Wind, Main, Edge, Spark, Impact) for diagnostics and EditMode regression tests.
+        /// </summary>
+        public bool TryGetPooledMaterialOverlayState(
+            int slotIndex,
+            out CompareFunction windZTest, out int windQueue, out float windContrast,
+            out CompareFunction mainZTest, out int mainQueue, out float mainContrast,
+            out CompareFunction edgeZTest, out int edgeQueue, out float edgeContrast,
+            out CompareFunction sparkZTest, out int sparkQueue, out float sparkContrast,
+            out CompareFunction impactZTest, out int impactQueue, out float impactContrast)
+        {
+            windZTest = mainZTest = edgeZTest = sparkZTest = impactZTest = CompareFunction.Disabled;
+            windQueue = mainQueue = edgeQueue = sparkQueue = impactQueue = -1;
+            windContrast = mainContrast = edgeContrast = sparkContrast = impactContrast = 0f;
+
+            if (poolRoot == null || slotIndex < 0 || slotIndex >= slashes.Length) return false;
+            ref readonly ActiveHitSlash s = ref slashes[slotIndex];
+            if (s.MainMat == null || s.EdgeMat == null || s.WindMat == null || s.ImpactMat == null || sparkBatchMat == null)
+                return false;
+
+            ReadOverlayState(s.WindMat, out windZTest, out windQueue, out windContrast);
+            ReadOverlayState(s.MainMat, out mainZTest, out mainQueue, out mainContrast);
+            ReadOverlayState(s.EdgeMat, out edgeZTest, out edgeQueue, out edgeContrast);
+            ReadOverlayState(sparkBatchMat, out sparkZTest, out sparkQueue, out sparkContrast);
+            ReadOverlayState(s.ImpactMat, out impactZTest, out impactQueue, out impactContrast);
+            return true;
+        }
+
+        private static void ReadOverlayState(Material mat, out CompareFunction zTest, out int queue, out float contrast)
+        {
+            zTest = mat != null && mat.HasProperty(PropZTest)
+                ? (CompareFunction)Mathf.RoundToInt(mat.GetFloat(PropZTest))
+                : CompareFunction.Disabled;
+            queue = mat != null ? mat.renderQueue : -1;
+            contrast = mat != null && mat.HasProperty(PropOverlayContrast) ? mat.GetFloat(PropOverlayContrast) : 0f;
+        }
+
+        private static Camera ResolveActiveViewCamera(Camera preferred)
+        {
+            if (preferred != null) return preferred;
+            if (GameCameraController.Active != null && GameCameraController.Active.DrivenCamera != null)
+            {
+                return GameCameraController.Active.DrivenCamera;
+            }
+            return Camera.main;
+        }
+
+        private void SyncAllPooledOverlayStates()
+        {
+            appliedOverlayState = overlayOnTopOfCharacter;
+            appliedHighlightStrength = overlayHighlightStrength;
+            if (poolRoot == null) return;
+
+            float zTestVal = overlayOnTopOfCharacter ? (float)CompareFunction.Always : (float)CompareFunction.LessEqual;
+            float hi = overlayOnTopOfCharacter ? Mathf.Clamp01(overlayHighlightStrength) : 0f;
+            float mainCoreBoost = Mathf.Lerp(1.0f, 1.32f, hi);
+
+            for (int i = 0; i < slashes.Length; i++)
+            {
+                ApplyOverlayRenderState(slashes[i].WindMat, zTestVal, overlayOnTopOfCharacter ? OverlayQueueWind : WorldQueueWind, hi * 0.35f, 1.0f);
+                ApplyOverlayRenderState(slashes[i].MainMat, zTestVal, overlayOnTopOfCharacter ? OverlayQueueMain : WorldQueueMain, hi, mainCoreBoost);
+                ApplyOverlayRenderState(slashes[i].EdgeMat, zTestVal, overlayOnTopOfCharacter ? OverlayQueueEdge : WorldQueueEdge, hi * 0.90f, 1.0f);
+                ApplyOverlayRenderState(slashes[i].ImpactMat, zTestVal, overlayOnTopOfCharacter ? OverlayQueueImpact : WorldQueueImpact, hi, 1.0f);
+                if (slashes[i].ImpactMat != null && slashes[i].ImpactMat.HasProperty(PropCenteredProfile))
+                {
+                    slashes[i].ImpactMat.SetFloat(PropCenteredProfile, straightImpactLineOnly ? 1.0f : 0.0f);
+                }
+            }
+            ApplyOverlayRenderState(sparkBatchMat, zTestVal, overlayOnTopOfCharacter ? OverlayQueueSpark : WorldQueueSpark, hi * 0.78f, 1.0f);
+        }
+
+        private static void ApplyOverlayRenderState(Material mat, float zTestValue, int renderQueue, float overlayContrast, float coreBoost)
         {
             if (mat == null) return;
-            if (mat.HasProperty(PropZTest)) mat.SetInt(PropZTest, zTestValue);
+            if (mat.HasProperty(PropZTest)) mat.SetFloat(PropZTest, zTestValue);
+            if (mat.HasProperty(PropOverlayContrast)) mat.SetFloat(PropOverlayContrast, overlayContrast);
+            if (mat.HasProperty(PropOverlayCoreBoost)) mat.SetFloat(PropOverlayCoreBoost, coreBoost);
             mat.renderQueue = renderQueue;
         }
 
@@ -1302,24 +1531,25 @@ namespace EtherealStar.Vfx
             poolRoot.transform.localScale = Vector3.one;
 
             int renderLayer = gameObject.layer;
-            int zTestVal = overlayOnTopOfCharacter ? (int)CompareFunction.Always : (int)CompareFunction.LessEqual;
+            float zTestVal = overlayOnTopOfCharacter ? (float)CompareFunction.Always : (float)CompareFunction.LessEqual;
+            float hi = overlayOnTopOfCharacter ? Mathf.Clamp01(overlayHighlightStrength) : 0f;
 
             for (int i = 0; i < MaxActiveSlashes; i++)
             {
                 CreatePooledRenderer($"HitWind_{i}", renderLayer, null, hitWindMaterialTemplate, shWind,
-                    overlayOnTopOfCharacter ? OverlayQueueWind : WorldQueueWind, zTestVal,
+                    overlayOnTopOfCharacter ? OverlayQueueWind : WorldQueueWind, zTestVal, hi * 0.35f, 1.0f,
                     out slashes[i].WindTransform, out slashes[i].WindFilter, out slashes[i].WindRenderer, out slashes[i].WindMat);
 
                 CreatePooledRenderer($"HitMain_{i}", renderLayer, null, hitMainMaterialTemplate, shMain,
-                    overlayOnTopOfCharacter ? OverlayQueueMain : WorldQueueMain, zTestVal,
+                    overlayOnTopOfCharacter ? OverlayQueueMain : WorldQueueMain, zTestVal, hi, Mathf.Lerp(1.0f, 1.32f, hi),
                     out slashes[i].MainTransform, out slashes[i].MainFilter, out slashes[i].MainRenderer, out slashes[i].MainMat);
 
                 CreatePooledRenderer($"HitEdge_{i}", renderLayer, null, hitEdgeMaterialTemplate, shEdge,
-                    overlayOnTopOfCharacter ? OverlayQueueEdge : WorldQueueEdge, zTestVal,
+                    overlayOnTopOfCharacter ? OverlayQueueEdge : WorldQueueEdge, zTestVal, hi * 0.90f, 1.0f,
                     out slashes[i].EdgeTransform, out slashes[i].EdgeFilter, out slashes[i].EdgeRenderer, out slashes[i].EdgeMat);
 
                 CreatePooledRenderer($"HitImpact_{i}", renderLayer, SwordSlashMeshKit.GetOrCreateHitImpactLineQuadMesh(), hitImpactMaterialTemplate, shImpact,
-                    overlayOnTopOfCharacter ? OverlayQueueImpact : WorldQueueImpact, zTestVal,
+                    overlayOnTopOfCharacter ? OverlayQueueImpact : WorldQueueImpact, zTestVal, hi, 1.0f,
                     out slashes[i].ImpactTransform, out slashes[i].ImpactFilter, out slashes[i].ImpactRenderer, out slashes[i].ImpactMat);
             }
 
@@ -1335,8 +1565,11 @@ namespace EtherealStar.Vfx
             sparkBatchMesh.triangles = sparkTris;
 
             CreatePooledRenderer("HitSparksBatch", renderLayer, sparkBatchMesh, hitSparkMaterialTemplate, shSpark,
-                overlayOnTopOfCharacter ? OverlayQueueSpark : WorldQueueSpark, zTestVal,
+                overlayOnTopOfCharacter ? OverlayQueueSpark : WorldQueueSpark, zTestVal, hi * 0.78f, 1.0f,
                 out _, out _, out sparkBatchRenderer, out sparkBatchMat);
+
+            appliedOverlayState = overlayOnTopOfCharacter;
+            appliedHighlightStrength = overlayHighlightStrength;
         }
 
         private void CreatePooledRenderer(
@@ -1346,7 +1579,9 @@ namespace EtherealStar.Vfx
             Material templateMat,
             Shader fallbackShader,
             int renderQueue,
-            int zTestVal,
+            float zTestVal,
+            float overlayContrast,
+            float coreBoost,
             out Transform tr,
             out MeshFilter mf,
             out MeshRenderer mr,
@@ -1377,7 +1612,7 @@ namespace EtherealStar.Vfx
             {
                 mat.name = $"RuntimeHitSlashMat_{childName}";
                 mat.hideFlags = HideFlags.HideAndDontSave;
-                ApplyOverlayRenderState(mat, zTestVal, renderQueue);
+                ApplyOverlayRenderState(mat, zTestVal, renderQueue, overlayContrast, coreBoost);
                 mr.sharedMaterial = mat;
             }
             tr = go.transform;

@@ -5,6 +5,7 @@ Shader "Stylized/Slash Spark"
         _Color("Spark Base Color", Color) = (1, 1, 1, 1)
         _SparkIntensity("Spark HDR Intensity (1.5 - 2.5)", Range(1.0, 4.0)) = 2.0
         [Enum(UnityEngine.Rendering.CompareFunction)] _ZTest("Depth Test (4=LEqual, 8=Always)", Float) = 4
+        _OverlayContrast("Overlay Target Contrast (0=Additive)", Range(0.0, 1.0)) = 0.0
     }
 
     SubShader
@@ -22,7 +23,7 @@ Shader "Stylized/Slash Spark"
             Name "SlashSparkAdditive"
             Tags { "LightMode" = "UniversalForward" }
 
-            Blend SrcAlpha One
+            Blend One OneMinusSrcAlpha
             ZWrite Off
             ZTest [_ZTest]
             Cull Off
@@ -37,6 +38,7 @@ Shader "Stylized/Slash Spark"
             CBUFFER_START(UnityPerMaterial)
                 half4 _Color;
                 float _SparkIntensity;
+                float _OverlayContrast;
             CBUFFER_END
 
             struct Attributes
@@ -71,7 +73,14 @@ Shader "Stylized/Slash Spark"
                 if (alpha < 0.005)
                     discard;
 
-                return half4(_Color.rgb * IN.color.rgb * _SparkIntensity, alpha);
+                if (_OverlayContrast <= 0.001)
+                {
+                    return half4(_Color.rgb * IN.color.rgb * (_SparkIntensity * alpha), 0.0);
+                }
+
+                float core = smoothstep(0.22, 0.78, shape) * IN.color.a;
+                float dstAtten = saturate(alpha * 0.78 * _OverlayContrast);
+                return half4(_Color.rgb * IN.color.rgb * (_SparkIntensity * core), dstAtten);
             }
             ENDHLSL
         }

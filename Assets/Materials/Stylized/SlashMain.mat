@@ -35,9 +35,15 @@ Material:
     m_Floats:
     - _Erosion: 0.3
     - _Offset: 0
+    - _OverlayContrast: 0
+    - _OverlayCoreBoost: 1
     - _Seed: 0
+    - _TipBreakupStrength: 0.72
+    - _TipSoftness: 0.1
+    - _TipTaperLength: 0.24
     - _ZTest: 4
     m_Colors:
     - _Color: {r: 1, g: 1, b: 1, a: 1}
+    - _OverlayEdgeTint: {r: 0.049999982, g: 0.06999998, b: 0.12999997, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

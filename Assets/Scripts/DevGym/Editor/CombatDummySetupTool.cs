@@ -223,7 +223,7 @@ namespace EtherealStar.DevGym.Editor
         public const float DummyColliderRadius = 0.32f;
         public const float DummyLockOnFocusHeight = 1.24f;
 
-        private const string SessionVerifiedKey = "CombatDummySetupTool.VerifiedV22";
+        private const string SessionVerifiedKey = "CombatDummySetupTool.VerifiedV27";
 
         private static bool pendingAutoSetup;
         private static bool isRunning;
@@ -565,9 +565,9 @@ namespace EtherealStar.DevGym.Editor
                         animeSlash.slashVfxPreset = defaultEnemySlashPreset;
                         boundAny = true;
                     }
-                    if (animeSlash.slashDurationSec > 0.45f || animeSlash.slashRadius > 1.78f)
+                    if (animeSlash.slashDurationSec > 0.28f || animeSlash.slashRadius > 1.78f)
                     {
-                        animeSlash.slashDurationSec = 0.40f;
+                        animeSlash.slashDurationSec = 0.22f;
                         animeSlash.slashRadius = 1.65f;
                         boundAny = true;
                     }
@@ -711,8 +711,10 @@ namespace EtherealStar.DevGym.Editor
             out Material hitImpactMat)
         {
             EnsureFolder(StylizedMaterialsDir);
+            const float defaultHighlight = 0.85f;
+            float alwaysZTest = (float)CompareFunction.Always;
 
-            hitWindMat = EnsureSingleSlashMaterial(HitSlashWindMaterialPath, SwordSlashVfx.ShaderWindName, 3100);
+            hitWindMat = EnsureSingleSlashMaterial(HitSlashWindMaterialPath, SwordSlashVfx.ShaderWindName, 3250);
             if (hitWindMat != null)
             {
                 if (texNoise != null) hitWindMat.SetTexture("_NoiseTex", texNoise);
@@ -720,11 +722,12 @@ namespace EtherealStar.DevGym.Editor
                 hitWindMat.SetFloat("_OffsetWind", 0f);
                 hitWindMat.SetFloat("_ErosionWind", 0.05f);
                 hitWindMat.SetFloat("_WindAlpha", 0.30f);
-                if (hitWindMat.HasProperty("_ZTest")) hitWindMat.SetInt("_ZTest", (int)CompareFunction.Always);
+                if (hitWindMat.HasProperty("_ZTest")) hitWindMat.SetFloat("_ZTest", alwaysZTest);
+                if (hitWindMat.HasProperty("_OverlayContrast")) hitWindMat.SetFloat("_OverlayContrast", defaultHighlight * 0.35f);
                 EditorUtility.SetDirty(hitWindMat);
             }
 
-            hitMainMat = EnsureSingleSlashMaterial(HitSlashMainMaterialPath, SwordSlashVfx.ShaderMainName, 3104);
+            hitMainMat = EnsureSingleSlashMaterial(HitSlashMainMaterialPath, SwordSlashVfx.ShaderMainName, 3254);
             if (hitMainMat != null)
             {
                 if (texMain != null) hitMainMat.SetTexture("_MainTex", texMain);
@@ -732,11 +735,13 @@ namespace EtherealStar.DevGym.Editor
                 hitMainMat.SetColor("_Color", Color.white);
                 hitMainMat.SetFloat("_Offset", 0f);
                 hitMainMat.SetFloat("_Erosion", 0.30f);
-                if (hitMainMat.HasProperty("_ZTest")) hitMainMat.SetInt("_ZTest", (int)CompareFunction.Always);
+                if (hitMainMat.HasProperty("_ZTest")) hitMainMat.SetFloat("_ZTest", alwaysZTest);
+                if (hitMainMat.HasProperty("_OverlayContrast")) hitMainMat.SetFloat("_OverlayContrast", defaultHighlight);
+                if (hitMainMat.HasProperty("_OverlayCoreBoost")) hitMainMat.SetFloat("_OverlayCoreBoost", Mathf.Lerp(1.0f, 1.32f, defaultHighlight));
                 EditorUtility.SetDirty(hitMainMat);
             }
 
-            hitEdgeMat = EnsureSingleSlashMaterial(HitSlashEdgeMaterialPath, SwordSlashVfx.ShaderEdgeName, 3108);
+            hitEdgeMat = EnsureSingleSlashMaterial(HitSlashEdgeMaterialPath, SwordSlashVfx.ShaderEdgeName, 3258);
             if (hitEdgeMat != null)
             {
                 if (texEdge != null) hitEdgeMat.SetTexture("_EdgeTex", texEdge);
@@ -746,26 +751,30 @@ namespace EtherealStar.DevGym.Editor
                 hitEdgeMat.SetFloat("_Offset", 0f);
                 hitEdgeMat.SetFloat("_Erosion", 0.30f);
                 hitEdgeMat.SetFloat("_EdgeFade", 1.0f);
-                if (hitEdgeMat.HasProperty("_ZTest")) hitEdgeMat.SetInt("_ZTest", (int)CompareFunction.Always);
+                if (hitEdgeMat.HasProperty("_ZTest")) hitEdgeMat.SetFloat("_ZTest", alwaysZTest);
+                if (hitEdgeMat.HasProperty("_OverlayContrast")) hitEdgeMat.SetFloat("_OverlayContrast", defaultHighlight * 0.90f);
                 EditorUtility.SetDirty(hitEdgeMat);
             }
 
-            hitSparkMat = EnsureSingleSlashMaterial(HitSlashSparkMaterialPath, SwordSlashVfx.ShaderSparkName, 3112);
+            hitSparkMat = EnsureSingleSlashMaterial(HitSlashSparkMaterialPath, SwordSlashVfx.ShaderSparkName, 3262);
             if (hitSparkMat != null)
             {
                 hitSparkMat.SetColor("_Color", Color.white);
                 hitSparkMat.SetFloat("_SparkIntensity", 2.2f);
-                if (hitSparkMat.HasProperty("_ZTest")) hitSparkMat.SetInt("_ZTest", (int)CompareFunction.Always);
+                if (hitSparkMat.HasProperty("_ZTest")) hitSparkMat.SetFloat("_ZTest", alwaysZTest);
+                if (hitSparkMat.HasProperty("_OverlayContrast")) hitSparkMat.SetFloat("_OverlayContrast", defaultHighlight * 0.78f);
                 EditorUtility.SetDirty(hitSparkMat);
             }
 
-            hitImpactMat = EnsureSingleSlashMaterial(HitSlashImpactMaterialPath, SwordSlashVfx.ShaderImpactName, 3115);
+            hitImpactMat = EnsureSingleSlashMaterial(HitSlashImpactMaterialPath, SwordSlashVfx.ShaderImpactName, 3265);
             if (hitImpactMat != null)
             {
                 hitImpactMat.SetColor("_Color", Color.white);
                 hitImpactMat.SetFloat("_HDRIntensity", 2.2f);
                 hitImpactMat.SetFloat("_ImpactAlpha", 1.0f);
-                if (hitImpactMat.HasProperty("_ZTest")) hitImpactMat.SetInt("_ZTest", (int)CompareFunction.Always);
+                if (hitImpactMat.HasProperty("_ZTest")) hitImpactMat.SetFloat("_ZTest", alwaysZTest);
+                if (hitImpactMat.HasProperty("_OverlayContrast")) hitImpactMat.SetFloat("_OverlayContrast", defaultHighlight);
+                if (hitImpactMat.HasProperty("_CenteredProfile")) hitImpactMat.SetFloat("_CenteredProfile", 1.0f);
                 EditorUtility.SetDirty(hitImpactMat);
             }
         }
@@ -820,6 +829,20 @@ namespace EtherealStar.DevGym.Editor
                 dirty = true;
             }
 
+            float targetLifetime = SwordSlashSettings.CreateForStyle(style).TotalLifetimeSec;
+            if (preset.totalLifetimeSec > 0.32f)
+            {
+                preset.totalLifetimeSec = targetLifetime;
+                dirty = true;
+            }
+            if (preset.tipTaperLength <= 0.001f && preset.tipBreakupStrength <= 0.001f && preset.tipSoftness <= 0.001f)
+            {
+                preset.tipTaperLength = SwordSlashSettings.DefaultTipTaperLength;
+                preset.tipBreakupStrength = SwordSlashSettings.DefaultTipBreakupStrength;
+                preset.tipSoftness = SwordSlashSettings.DefaultTipSoftness;
+                dirty = true;
+            }
+
             if (texMain != null && preset.texMain != texMain)
             {
                 preset.texMain = texMain;
@@ -858,7 +881,7 @@ namespace EtherealStar.DevGym.Editor
             }
 
             SwordSlashSettings compact = HitConfirmedSlashVfx.CreateCompactHitImpactDefaults(isCrit);
-            if (dirty || preset.windAlpha < 0.05f || preset.impactAnchorOffset.sqrMagnitude < 0.1f || preset.texMain == null)
+            if (dirty || preset.windAlpha > 0.01f || preset.sparkCount > 0 || preset.impactAnchorOffset.sqrMagnitude > 0.01f || preset.impactStartAge > 0.01f || preset.impactScale < 2.25f || preset.totalLifetimeSec < 0.42f || preset.texMain == null)
             {
                 preset.color = compact.Color;
                 preset.hdrIntensity = compact.HdrIntensity;
@@ -881,6 +904,7 @@ namespace EtherealStar.DevGym.Editor
                 preset.impactHDRIntensity = compact.ImpactHDRIntensity;
                 preset.impactLength = compact.ImpactLength;
                 preset.impactThickness = compact.ImpactThickness;
+                preset.impactScale = compact.ImpactScale;
                 preset.impactAnchorOffset = compact.ImpactAnchorOffset;
                 preset.impactStartAge = compact.ImpactStartAge;
                 preset.impactPeakAge = compact.ImpactPeakAge;
@@ -1764,14 +1788,19 @@ namespace EtherealStar.DevGym.Editor
 
             HitConfirmedSlashVfx playerHitSlashVfx = playerGo.GetComponent<HitConfirmedSlashVfx>() ?? playerGo.AddComponent<HitConfirmedSlashVfx>();
             playerHitSlashVfx.ConfigureTemplates(hitDefaultPreset, hitCritPreset, hitMainMat, hitEdgeMat, hitWindMat, hitSparkMat, hitImpactMat);
-            if (playerHitSlashVfx.OrientationMode != SwordSlashOrientationMode.CameraOverlayDirectional)
+            if (!playerHitSlashVfx.StraightImpactLineOnly ||
+                playerHitSlashVfx.OrientationMode != SwordSlashOrientationMode.CameraOverlayDirectional ||
+                playerHitSlashVfx.SurfaceNormalOffset > 0.001f ||
+                playerHitSlashVfx.RandomAngleJitterDegrees > 0.01f)
             {
+                playerHitSlashVfx.StraightImpactLineOnly = true;
                 playerHitSlashVfx.OverlayOnTopOfCharacter = true;
                 playerHitSlashVfx.AnchorToTargetObjectSpace = true;
                 playerHitSlashVfx.HitPointBlend = 0f;
-                playerHitSlashVfx.SurfaceNormalOffset = 0.03f;
+                playerHitSlashVfx.SurfaceNormalOffset = 0f;
+                playerHitSlashVfx.VerticalOffset = 0f;
                 playerHitSlashVfx.OrientationMode = SwordSlashOrientationMode.CameraOverlayDirectional;
-                playerHitSlashVfx.RandomAngleJitterDegrees = 16f;
+                playerHitSlashVfx.RandomAngleJitterDegrees = 0f;
                 playerHitSlashVfx.FixedWorldWidth = 1.65f;
                 playerHitSlashVfx.MinWidth = 1.05f;
                 playerHitSlashVfx.MaxWidth = 2.60f;

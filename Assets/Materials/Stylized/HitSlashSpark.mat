@@ -16,7 +16,7 @@ Material:
   m_LightmapFlags: 4
   m_EnableInstancingVariants: 0
   m_DoubleSidedGI: 0
-  m_CustomRenderQueue: 3112
+  m_CustomRenderQueue: 3262
   stringTagMap: {}
   disabledShaderPasses: []
   m_LockedProperties: 
@@ -25,6 +25,7 @@ Material:
     m_TexEnvs: []
     m_Ints: []
     m_Floats:
+    - _OverlayContrast: 0.663
     - _SparkIntensity: 2.2
     - _ZTest: 8
     m_Colors:

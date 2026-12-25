@@ -161,7 +161,7 @@ namespace EtherealStar.Npc
         [Tooltip("Mirrors sweep direction & tilt for opposite-handed or combo-reversed swings.")]
         public bool slashMirrorDirection = false;
         [Range(0.05f, 0.85f)] public float slashStartNorm01 = 0.415f;
-        [Range(0.15f, 1.50f)] public float slashDurationSec = 0.40f;
+        [Range(0.12f, 1.50f)] public float slashDurationSec = 0.22f;
         [Range(0.75f, 3.60f)] public float slashRadius = 1.65f;
         public bool slashSweepClockwise = true;
         public Vector3 slashLocalOriginOffset = new(0.06f, 1.16f, 0.26f);
@@ -283,7 +283,7 @@ namespace EtherealStar.Npc
                 slashDirectionProfile = SwordSlashDirectionProfile.Horizontal,
                 slashMirrorDirection = false,
                 slashStartNorm01 = 0.415f,
-                slashDurationSec = 0.40f,
+                slashDurationSec = 0.22f,
                 slashRadius = 1.65f,
                 slashSweepClockwise = true,
                 slashLocalOriginOffset = new Vector3(0.06f, 1.16f, 0.26f),

@@ -643,6 +643,17 @@ namespace EtherealStar.Npc
             if (attack == null || !attack.enableSwordSlashVfx) return;
             if (hitSlashVfx == null) hitSlashVfx = GetComponent<HitConfirmedSlashVfx>();
             if (hitSlashVfx == null) return;
+            if (swordSlashVfx == null) swordSlashVfx = GetComponent<SwordSlashVfx>();
+
+            Quaternion mainWorldRot = Quaternion.identity;
+            bool mainClockwise = true;
+            SwordSlashDirectionProfile mainProfile = SwordSlashDirectionProfile.Custom;
+            bool hasMainOrientation = swordSlashVfx != null &&
+                swordSlashVfx.TryGetSwingOrientation(
+                    hitResult.SwingId,
+                    out mainWorldRot,
+                    out mainClockwise,
+                    out mainProfile);
 
             var ctx = new SwordSlashHitContext
             {
@@ -663,7 +674,11 @@ namespace EtherealStar.Npc
                 SortingLayerId = hitResult.SortingLayerId,
                 SortingOrder = hitResult.SortingOrder,
                 ViewCamera = null,
-                PresetOverride = null
+                PresetOverride = null,
+                HasMainSwingOrientation = hasMainOrientation,
+                MainSwingWorldRot = mainWorldRot,
+                MainSwingClockwise = mainClockwise,
+                MainSwingDirectionProfile = mainProfile
             };
             hitSlashVfx.PlayAtHit(in ctx);
         }

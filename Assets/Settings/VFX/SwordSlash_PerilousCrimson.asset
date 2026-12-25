@@ -19,8 +19,11 @@ MonoBehaviour:
   hdrIntensity: 3
   windColor: {r: 0.85, g: 0.82, b: 0.78, a: 1}
   windAlpha: 0.35
-  totalLifetimeSec: 0.4
+  totalLifetimeSec: 0.24
   anchorFollowFraction: 0.45
+  tipTaperLength: 0.24
+  tipBreakupStrength: 0.72
+  tipSoftness: 0.1
   sparkCount: 24
   sparkIntensity: 2
   sparkSpeedMin: 1.5

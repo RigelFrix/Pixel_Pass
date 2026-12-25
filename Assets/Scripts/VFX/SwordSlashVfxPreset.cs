@@ -163,12 +163,22 @@ namespace EtherealStar.Vfx
         public readonly float SparkLifeMinSec;
         public readonly float SparkLifeMaxSec;
 
+        // Stylized endpoint refinement (tapered tips + organic bristle breakup + soft terminal edge)
+        public readonly float TipTaperLength;
+        public readonly float TipBreakupStrength;
+        public readonly float TipSoftness;
+
+        public const float DefaultTipTaperLength = 0.24f;
+        public const float DefaultTipBreakupStrength = 0.72f;
+        public const float DefaultTipSoftness = 0.10f;
+
         // Step 7 — Tangent Impact Line (video-audited defaults; pale white independent of arc/crit color)
         public readonly bool ImpactEnabled;
         public readonly Color ImpactColor;
         public readonly float ImpactHDRIntensity;
         public readonly float ImpactLength;
         public readonly float ImpactThickness;
+        public readonly float ImpactScale;
         public readonly Vector2 ImpactAnchorOffset;
         public readonly float ImpactStartAge;
         public readonly float ImpactPeakAge;
@@ -177,6 +187,7 @@ namespace EtherealStar.Vfx
         public const float DefaultImpactHDRIntensity = 1.8f;
         public const float DefaultImpactLength = 2.46f;
         public const float DefaultImpactThickness = 0.035f;
+        public const float DefaultImpactScale = 1.0f;
         public static readonly Vector2 DefaultImpactAnchorOffset = new(-0.32f, 0.995f);
         public const float DefaultImpactStartAge = 0.10f;
         public const float DefaultImpactPeakAge = 0.34f;
@@ -265,7 +276,11 @@ namespace EtherealStar.Vfx
             Vector2 impactAnchorOffset,
             float impactStartAge,
             float impactPeakAge,
-            float impactEndAge)
+            float impactEndAge,
+            float impactScale = DefaultImpactScale,
+            float tipTaperLength = DefaultTipTaperLength,
+            float tipBreakupStrength = DefaultTipBreakupStrength,
+            float tipSoftness = DefaultTipSoftness)
         {
             Enabled = enabled;
             TexMain = texMain;
@@ -276,8 +291,11 @@ namespace EtherealStar.Vfx
             HdrIntensity = Mathf.Clamp(hdrIntensity, 1.5f, 5.0f);
             WindColor = windColor;
             WindAlpha = Mathf.Clamp01(windAlpha);
-            TotalLifetimeSec = Mathf.Clamp(totalLifetimeSec, 0.15f, 1.50f);
+            TotalLifetimeSec = Mathf.Clamp(totalLifetimeSec, 0.12f, 2.00f);
             AnchorFollowFraction = Mathf.Clamp01(anchorFollowFraction);
+            TipTaperLength = Mathf.Clamp(tipTaperLength, 0.0f, 0.45f);
+            TipBreakupStrength = Mathf.Clamp01(tipBreakupStrength);
+            TipSoftness = Mathf.Clamp(tipSoftness, 0.0f, 0.25f);
 
             SparkCount = Mathf.Clamp(sparkCount, 0, 36);
             SparkIntensity = Mathf.Clamp(sparkIntensity, 1.0f, 3.5f);
@@ -295,6 +313,7 @@ namespace EtherealStar.Vfx
             ImpactHDRIntensity = Mathf.Clamp(impactHDRIntensity, 0.5f, 5.0f);
             ImpactLength = Mathf.Clamp(impactLength, 0.25f, 5.0f);
             ImpactThickness = Mathf.Clamp(impactThickness, 0.005f, 0.25f);
+            ImpactScale = Mathf.Clamp(impactScale, 0.25f, 6.0f);
             ImpactAnchorOffset = impactAnchorOffset;
             ImpactStartAge = Mathf.Clamp01(impactStartAge);
             ImpactPeakAge = Mathf.Clamp(impactPeakAge, ImpactStartAge + 0.01f, 0.98f);
@@ -312,7 +331,8 @@ namespace EtherealStar.Vfx
                 SparkLifeMinSec, SparkLifeMaxSec,
                 ImpactEnabled, ImpactColor, ImpactHDRIntensity,
                 ImpactLength, ImpactThickness, ImpactAnchorOffset,
-                ImpactStartAge, ImpactPeakAge, ImpactEndAge);
+                ImpactStartAge, ImpactPeakAge, ImpactEndAge, ImpactScale,
+                TipTaperLength, TipBreakupStrength, TipSoftness);
         }
 
         public SwordSlashSettings WithImpactEnabled(bool impactEnabled)
@@ -326,7 +346,8 @@ namespace EtherealStar.Vfx
                 SparkLifeMinSec, SparkLifeMaxSec,
                 impactEnabled, ImpactColor, ImpactHDRIntensity,
                 ImpactLength, ImpactThickness, ImpactAnchorOffset,
-                ImpactStartAge, ImpactPeakAge, ImpactEndAge);
+                ImpactStartAge, ImpactPeakAge, ImpactEndAge, ImpactScale,
+                TipTaperLength, TipBreakupStrength, TipSoftness);
         }
 
         public static SwordSlashSettings CreateForStyle(SwordSlashStyleKind style)
@@ -341,6 +362,13 @@ namespace EtherealStar.Vfx
             };
 
             float hdrIntensity = style == SwordSlashStyleKind.DeflectCounter ? 3.6f : 3.0f;
+            float lifetimeSec = style switch
+            {
+                SwordSlashStyleKind.DeflectCounter => 0.20f,
+                SwordSlashStyleKind.HeavyGold => 0.24f,
+                SwordSlashStyleKind.PerilousCrimson => 0.24f,
+                _ => 0.22f
+            };
 
             return new SwordSlashSettings(
                 enabled: true,
@@ -351,7 +379,7 @@ namespace EtherealStar.Vfx
                 hdrIntensity: hdrIntensity,
                 windColor: new Color(0.85f, 0.82f, 0.78f, 1f), // Spec default pale warm gray
                 windAlpha: 0.35f,                               // Spec default _WindAlpha = 0.35
-                totalLifetimeSec: 0.40f,                        // Spec default totalLifetime = 0.40s
+                totalLifetimeSec: lifetimeSec,                  // Snappy appear-and-disappear Main Slash lifetime
                 anchorFollowFraction: 0.45f,
                 sparkCount: 24,                                 // Spec default 24 sparks
                 sparkIntensity: 2.0f,                           // Spec range 1.5 - 2.5
@@ -392,9 +420,17 @@ namespace EtherealStar.Vfx
         public Color windColor = new(0.85f, 0.82f, 0.78f, 1f);
         [Tooltip("_WindAlpha: wind opacity multiplier (spec default 0.35).")]
         [Range(0f, 1f)] public float windAlpha = 0.35f;
-        [Tooltip("Total lifetime for one slash in seconds (spec default 0.40s).")]
-        [Range(0.15f, 1.50f)] public float totalLifetimeSec = 0.40f;
+        [Tooltip("Total lifetime for one slash in seconds (default 0.22s for snappy appear-and-disappear Main Slash).")]
+        [Range(0.12f, 2.00f)] public float totalLifetimeSec = 0.22f;
         [Range(0f, 1f)] public float anchorFollowFraction = 0.45f;
+
+        [Header("Stylized Endpoint Refinement")]
+        [Tooltip("Fraction of each arc end (tail & head) tapered into pointed, painterly brush tips.")]
+        [Range(0.0f, 0.45f)] public float tipTaperLength = SwordSlashSettings.DefaultTipTaperLength;
+        [Tooltip("Organic noise-driven bristle breakup intensity near both terminal tips.")]
+        [Range(0.0f, 1.0f)] public float tipBreakupStrength = SwordSlashSettings.DefaultTipBreakupStrength;
+        [Tooltip("Controlled tip-end softness gradient preventing hard polygon seams at uv.x = 0 and 1.")]
+        [Range(0.0f, 0.25f)] public float tipSoftness = SwordSlashSettings.DefaultTipSoftness;
 
         [Header("Step 6 — Tangent Sparks")]
         [Range(0, 36)] public int sparkCount = 24;
@@ -419,6 +455,8 @@ namespace EtherealStar.Vfx
         [Range(0.25f, 5.0f)] public float impactLength = SwordSlashSettings.DefaultImpactLength;
         [Tooltip("Normalized impact line peak thickness relative to R_out (default 0.035).")]
         [Range(0.005f, 0.25f)] public float impactThickness = SwordSlashSettings.DefaultImpactThickness;
+        [Tooltip("Uniform proportional scale multiplier applied equally to impact line length and thickness (preserves exact original aspect ratio).")]
+        [Range(0.25f, 6.0f)] public float impactScale = SwordSlashSettings.DefaultImpactScale;
         [Tooltip("Normalized (X, Y) scale-pivot anchor in arc space (video-audited default -0.32, 0.995 tangent to top rim).")]
         public Vector2 impactAnchorOffset = new(-0.32f, 0.995f);
         [Tooltip("Normalized age a when the impact line starts popping in (video-audited default 0.10).")]
@@ -435,6 +473,7 @@ namespace EtherealStar.Vfx
             impactHDRIntensity = SwordSlashSettings.DefaultImpactHDRIntensity;
             impactLength = SwordSlashSettings.DefaultImpactLength;
             impactThickness = SwordSlashSettings.DefaultImpactThickness;
+            impactScale = SwordSlashSettings.DefaultImpactScale;
             impactAnchorOffset = SwordSlashSettings.DefaultImpactAnchorOffset;
             impactStartAge = SwordSlashSettings.DefaultImpactStartAge;
             impactPeakAge = SwordSlashSettings.DefaultImpactPeakAge;
@@ -450,6 +489,9 @@ namespace EtherealStar.Vfx
             windAlpha = s.WindAlpha;
             totalLifetimeSec = s.TotalLifetimeSec;
             anchorFollowFraction = s.AnchorFollowFraction;
+            tipTaperLength = s.TipTaperLength;
+            tipBreakupStrength = s.TipBreakupStrength;
+            tipSoftness = s.TipSoftness;
             sparkCount = s.SparkCount;
             sparkIntensity = s.SparkIntensity;
             sparkSpeedMin = s.SparkSpeedMin;
@@ -494,7 +536,11 @@ namespace EtherealStar.Vfx
                 impactAnchorOffset: impactAnchorOffset,
                 impactStartAge: impactStartAge,
                 impactPeakAge: impactPeakAge,
-                impactEndAge: impactEndAge);
+                impactEndAge: impactEndAge,
+                impactScale: impactScale,
+                tipTaperLength: tipTaperLength,
+                tipBreakupStrength: tipBreakupStrength,
+                tipSoftness: tipSoftness);
         }
     }
 }

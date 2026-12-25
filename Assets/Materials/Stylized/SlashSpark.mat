@@ -25,6 +25,7 @@ Material:
     m_TexEnvs: []
     m_Ints: []
     m_Floats:
+    - _OverlayContrast: 0
     - _SparkIntensity: 2
     - _ZTest: 4
     m_Colors:

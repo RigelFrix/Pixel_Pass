@@ -159,7 +159,7 @@ MonoBehaviour:
     slashDirectionProfile: 1
     slashMirrorDirection: 0
     slashStartNorm01: 0.415
-    slashDurationSec: 0.4
+    slashDurationSec: 0.22
     slashRadius: 1.65
     slashSweepClockwise: 1
     slashLocalOriginOffset: {x: 0.06, y: 1.16, z: 0.26}

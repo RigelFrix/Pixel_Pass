@@ -136,5 +136,15 @@ namespace EtherealStar.Vfx
         public int SortingOrder;
         public Camera ViewCamera;
         public SwordSlashVfxPreset PresetOverride;
+
+        /// <summary>
+        /// When true, carries the exact rendered world rotation, sweep handedness (CW/CCW), and directional
+        /// profile of the active Main Swing Slash so the Hit-Confirmed VFX matches its direction identically
+        /// without recalculating from HitNormal or applying random jitter.
+        /// </summary>
+        public bool HasMainSwingOrientation;
+        public Quaternion MainSwingWorldRot;
+        public bool MainSwingClockwise;
+        public SwordSlashDirectionProfile MainSwingDirectionProfile;
     }
 }

@@ -16,7 +16,7 @@ Material:
   m_LightmapFlags: 4
   m_EnableInstancingVariants: 0
   m_DoubleSidedGI: 0
-  m_CustomRenderQueue: 3104
+  m_CustomRenderQueue: 3254
   stringTagMap: {}
   disabledShaderPasses: []
   m_LockedProperties: 
@@ -35,9 +35,15 @@ Material:
     m_Floats:
     - _Erosion: 0.3
     - _Offset: 0
+    - _OverlayContrast: 0.85
+    - _OverlayCoreBoost: 1.2720001
     - _Seed: 0
+    - _TipBreakupStrength: 0.72
+    - _TipSoftness: 0.1
+    - _TipTaperLength: 0.24
     - _ZTest: 8
     m_Colors:
     - _Color: {r: 1, g: 1, b: 1, a: 1}
+    - _OverlayEdgeTint: {r: 0.05, g: 0.07, b: 0.13, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

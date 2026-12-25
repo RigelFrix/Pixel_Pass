@@ -18,10 +18,10 @@ MonoBehaviour:
   color: {r: 1, g: 0.8, b: 0.24, a: 1}
   hdrIntensity: 4
   windColor: {r: 0.85, g: 0.82, b: 0.78, a: 1}
-  windAlpha: 0.3
-  totalLifetimeSec: 0.34
+  windAlpha: 0
+  totalLifetimeSec: 0.58
   anchorFollowFraction: 1
-  sparkCount: 24
+  sparkCount: 0
   sparkIntensity: 2.6
   sparkSpeedMin: 1.6
   sparkSpeedMax: 3.2
@@ -36,7 +36,8 @@ MonoBehaviour:
   impactHDRIntensity: 2.6
   impactLength: 2.46
   impactThickness: 0.038
-  impactAnchorOffset: {x: -0.32, y: 0.995}
-  impactStartAge: 0.08
-  impactPeakAge: 0.3
-  impactEndAge: 0.5
+  impactScale: 2.95
+  impactAnchorOffset: {x: 0, y: 0}
+  impactStartAge: 0
+  impactPeakAge: 0.28
+  impactEndAge: 1
