@@ -68,8 +68,10 @@ namespace EtherealStar.Locomotion
         [SerializeField] private Key testPunchKey = Key.J;
         [Tooltip("Temporary dev test mode: routes grounded Left Mouse Button (LMB) to DekuSmashPunch armed with the Anime Punch Impact VFX instead of the 3-hit kick combo. Disable to restore the original LMB 3-hit kick combo.")]
         [SerializeField] private bool testLmbAnimeImpactPunch = true;
-        [Tooltip("Key to trigger the 360 Backflip stunt animation test (backflip-360.json).")]
-        [SerializeField] private Key testBackflipKey = Key.B;
+        [Tooltip("Key to trigger the 360 Backflip stunt animation test (backflip-360.json). Moved from Key.B to Key.Y to avoid colliding with Dummy DoubleSpinSlash.")]
+        [SerializeField] private Key testBackflipKey = Key.Y;
+        [Tooltip("When true and no external MovementGymPlayerDebugController is active, locomotion polls the inline dev test hotkeys (U/J/Y) directly.")]
+        [SerializeField] private bool enableInlineDevTestKeys = false;
 
         private InputSystem_Actions inputActions;
         private CharacterController characterController;
@@ -82,6 +84,11 @@ namespace EtherealStar.Locomotion
         private CharacterCombatCoordinator combatCoordinator;
         private CharacterWeaponCombatController weaponCombat;
         private CharacterParryController parryController;
+        private bool externalDebugInputDriverActive;
+        private bool pendingDebugKickCombo;
+        private bool pendingDebugTornadoKick;
+        private bool pendingDebugPlainPunch;
+        private bool pendingDebugBackflip;
 
         private CharacterLocomotionState state;
         private CharacterAnimationDriver animDriver;
@@ -161,6 +168,13 @@ namespace EtherealStar.Locomotion
         public bool IsGrounded => state != null && !state.Airborne && !state.Falling && !state.JumpAirborne;
         public bool HasIncomingDodgeWindow => hasIncomingDodgeWindow;
         public Key KickComboKey => kickComboKey;
+        public Key TestBackflipKey => testBackflipKey;
+        public bool EnableInlineDevTestKeys { get => enableInlineDevTestKeys; set => enableInlineDevTestKeys = value; }
+        public void SetExternalDebugInputDriverActive(bool active) => externalDebugInputDriverActive = active;
+        public void TriggerKickComboInput() => pendingDebugKickCombo = true;
+        public void TriggerTornadoKickTestInput() => pendingDebugTornadoKick = true;
+        public void TriggerPlainSmashPunchTestInput() => pendingDebugPlainPunch = true;
+        public void TriggerBackflipStuntTestInput() => pendingDebugBackflip = true;
         public string RollKeyLabel => rollKey != Key.None ? rollKey.ToString().ToUpperInvariant() : "R";
         public string CounterLandRollKeyLabel => "Shift / Space";
         public bool CanBranchDiveToTwistFlip => rollLoco != null && rollLoco.CanBranchDiveToTwistFlip();
@@ -694,10 +708,16 @@ namespace EtherealStar.Locomotion
                                (Gamepad.current != null && Gamepad.current.buttonEast.wasPressedThisFrame);
             bool pointerOverUi = EventSystem.current?.IsPointerOverGameObject() ?? false;
             bool dropClimbPressed = Keyboard.current != null && dropClimbKey != Key.None && Keyboard.current[dropClimbKey].wasPressedThisFrame;
-            bool kickComboPressed = Keyboard.current != null && kickComboKey != Key.None && Keyboard.current[kickComboKey].wasPressedThisFrame;
-            bool attackPressed = Keyboard.current != null && testAttackKey != Key.None && Keyboard.current[testAttackKey].wasPressedThisFrame;
-            bool punchPressed = Keyboard.current != null && testPunchKey != Key.None && Keyboard.current[testPunchKey].wasPressedThisFrame;
-            bool backflipPressed = Keyboard.current != null && testBackflipKey != Key.None && Keyboard.current[testBackflipKey].wasPressedThisFrame;
+            bool pollInlineKick = !externalDebugInputDriverActive;
+            bool pollInlineDevTests = enableInlineDevTestKeys && !externalDebugInputDriverActive;
+            bool kickComboPressed = pendingDebugKickCombo || (pollInlineKick && Keyboard.current != null && kickComboKey != Key.None && Keyboard.current[kickComboKey].wasPressedThisFrame);
+            bool attackPressed = pendingDebugTornadoKick || (pollInlineDevTests && Keyboard.current != null && testAttackKey != Key.None && Keyboard.current[testAttackKey].wasPressedThisFrame);
+            bool punchPressed = pendingDebugPlainPunch || (pollInlineDevTests && Keyboard.current != null && testPunchKey != Key.None && Keyboard.current[testPunchKey].wasPressedThisFrame);
+            bool backflipPressed = pendingDebugBackflip || (pollInlineDevTests && Keyboard.current != null && testBackflipKey != Key.None && Keyboard.current[testBackflipKey].wasPressedThisFrame);
+            pendingDebugKickCombo = false;
+            pendingDebugTornadoKick = false;
+            pendingDebugPlainPunch = false;
+            pendingDebugBackflip = false;
             bool routerActive = inputRouter != null && inputRouter.isActiveAndEnabled;
             bool comboPressed = routerActive
                 ? inputRouter.ConsumePrimaryAttackPressed()
