@@ -172,7 +172,7 @@ namespace EtherealStar.Combat
         /// </summary>
         public bool TryHandleEquippedPrimaryAttack(Vector3 aimDirection, Transform lockedTarget = null)
         {
-            if (stanceController != null && !stanceController.IsArmed) return false;
+            if (stanceController != null && (!stanceController.IsArmed || !stanceController.ActiveCapabilities.canUseWeaponCombo)) return false;
             if (equipment == null || !equipment.HasEquippedWeapon) return false;
 
             // If mid-swing past early anticipation, buffer the next combo hit cleanly
@@ -186,7 +186,8 @@ namespace EtherealStar.Combat
             }
 
             // If right after a confirmed Sekiro Perfect Deflect, unleash an instant Deflect Counter Slash!
-            bool isDeflectCounter = parryController != null && parryController.CanCancelIntoCounterAttack;
+            bool canDeflectCounter = stanceController == null || stanceController.ActiveCapabilities.canDeflectCounter;
+            bool isDeflectCounter = canDeflectCounter && parryController != null && parryController.CanCancelIntoCounterAttack;
             PlayerSwordAttackKind kind;
 
             if (isDeflectCounter)

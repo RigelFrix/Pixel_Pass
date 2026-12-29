@@ -100,7 +100,7 @@ namespace EtherealStar.Locomotion
             bool fromFall,
             bool fromGround)
         {
-            if (!config.enableClimbing || state.IsInTraversal || state.ClimbCooldownT > 0f || probe == null || rootTransform == null)
+            if (!config.enableClimbing || !state.ActiveCapabilities.canClimb || state.IsInTraversal || state.ClimbCooldownT > 0f || probe == null || rootTransform == null)
             {
                 return false;
             }
@@ -161,7 +161,7 @@ namespace EtherealStar.Locomotion
             FootDustVfx dustVfx,
             in ClimbLedgeHit hit)
         {
-            if (!config.enableClimbing || rootTransform == null) return false;
+            if (!config.enableClimbing || !state.ActiveCapabilities.canClimb || rootTransform == null) return false;
 
             bool wasAirborne = state.Jumping || state.Falling || state.Airborne;
             poseInertia?.CaptureLive(rig);
@@ -208,7 +208,7 @@ namespace EtherealStar.Locomotion
             in ClimbLedgeHit hit,
             bool fromWall)
         {
-            if (!config.enableClimbing || rootTransform == null) return false;
+            if (!config.enableClimbing || !state.ActiveCapabilities.canClimb || rootTransform == null) return false;
 
             poseInertia?.CaptureLive(rig);
             if (!fromWall)
@@ -313,6 +313,7 @@ namespace EtherealStar.Locomotion
 
             if (hasInput && Vector3.Dot(flatIn, state.ClimbWallOut) > 0.55f)
             {
+                if (!state.ActiveCapabilities.canWallJump) return false;
                 Vector3 kickPos = rootTransform.position + state.ClimbWallOut * 0.24f;
                 setRootPos?.Invoke(kickPos);
 

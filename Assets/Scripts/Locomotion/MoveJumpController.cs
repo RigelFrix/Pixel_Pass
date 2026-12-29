@@ -149,6 +149,7 @@ namespace EtherealStar.Locomotion
 
         public string RejectReason(bool hasLockTarget, bool hasMoveInput = false)
         {
+            if (!state.ActiveCapabilities.canJump) return "stance-disabled";
             if (library.GetClip(CharacterClipId.Jump) == null) return "no-clip";
             if (state.Jumping) return "busy-jump";
             if (state.Attacking) return "busy-attack";

@@ -96,11 +96,15 @@ namespace EtherealStar.Combat
         {
             resolvedWeaponForwardDir = actorTransform != null ? actorTransform.forward : Vector3.forward;
 
-            bool isArmed = stanceController != null
-                ? stanceController.IsArmed
+            CombatStanceCapabilities caps = stanceController != null
+                ? stanceController.ActiveCapabilities
+                : CombatStanceCapabilities.CreateUnarmedDefault();
+
+            bool allowWeaponAttack = stanceController != null
+                ? caps.canUseWeaponCombo
                 : (weaponCombat != null && weaponCombat.isActiveAndEnabled);
 
-            if (isArmed && weaponCombat != null && weaponCombat.TryHandleEquippedPrimaryAttack(comboAim, lockTargetTransform))
+            if (allowWeaponAttack && weaponCombat != null && weaponCombat.TryHandleEquippedPrimaryAttack(comboAim, lockTargetTransform))
             {
                 cancelBeforeAttack?.Invoke();
                 meleeImpactVfx?.DisarmPendingImpact();
@@ -111,6 +115,11 @@ namespace EtherealStar.Combat
             if (parryController != null && parryController.IsInPerfectDeflectWindow)
             {
                 return CombatPrimaryAttackRoute.BlockedByParryWindow;
+            }
+
+            if (!caps.canUseUnarmedCombo)
+            {
+                return CombatPrimaryAttackRoute.None;
             }
 
             cancelBeforeAttack?.Invoke();
@@ -142,6 +151,7 @@ namespace EtherealStar.Combat
             bool useAnimeImpactPunchMode)
         {
             if (attackLoco == null) return false;
+            if (stanceController != null && !stanceController.ActiveCapabilities.canUseUnarmedCombo) return false;
             if (kickComboPressed || (comboPressed && !useAnimeImpactPunchMode))
             {
                 return attackLoco.RequestKickCombo(rigController, actorTransform, comboAim);
@@ -160,6 +170,7 @@ namespace EtherealStar.Combat
             Vector3 comboAim,
             Action cancelBeforeAttack)
         {
+            if (stanceController != null && !stanceController.ActiveCapabilities.canUseUnarmedCombo) return false;
             cancelBeforeAttack?.Invoke();
             meleeImpactVfx?.DisarmPendingImpact();
             return attackLoco != null && attackLoco.RequestKickCombo(rigController, actorTransform, comboAim);

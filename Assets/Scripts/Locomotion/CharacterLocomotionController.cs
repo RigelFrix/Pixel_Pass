@@ -21,7 +21,7 @@ namespace EtherealStar.Locomotion
     [DisallowMultipleComponent]
     [DefaultExecutionOrder(100)]
     [AddComponentMenu("Ethereal Star/Locomotion/Locomotion Controller")]
-    public sealed class CharacterLocomotionController : MonoBehaviour, ICharacterGroundStateProvider
+    public sealed class CharacterLocomotionController : MonoBehaviour, ICharacterGroundStateProvider, IStanceTransitionParticipant
     {
         [Header("Assets")]
         [SerializeField] private CharacterLocomotionConfig config;
@@ -167,6 +167,12 @@ namespace EtherealStar.Locomotion
         public bool IsBusyForAim => state != null && state.IsBusyForAim;
         public bool IsGrounded => state != null && !state.Airborne && !state.Falling && !state.JumpAirborne;
         public bool HasIncomingDodgeWindow => hasIncomingDodgeWindow;
+        public CombatStanceCapabilities ActiveCapabilities => stanceController != null
+            ? stanceController.ActiveCapabilities
+            : (state != null ? state.ActiveCapabilities : CombatStanceCapabilities.CreateUnarmedDefault());
+        public CharacterCombatStance CurrentCombatStance => stanceController != null
+            ? stanceController.CurrentStance
+            : CharacterCombatStance.Unarmed;
         public Key KickComboKey => kickComboKey;
         public Key TestBackflipKey => testBackflipKey;
         public bool EnableInlineDevTestKeys { get => enableInlineDevTestKeys; set => enableInlineDevTestKeys = value; }
@@ -267,15 +273,18 @@ namespace EtherealStar.Locomotion
         private void OnEnable()
         {
             inputActions?.Player.Enable();
+            stanceController?.RegisterTransitionParticipant(this);
         }
 
         private void OnDisable()
         {
             inputActions?.Player.Disable();
+            stanceController?.UnregisterTransitionParticipant(this);
         }
 
         private void OnDestroy()
         {
+            stanceController?.UnregisterTransitionParticipant(this);
             if (rollLoco != null) rollLoco.PerfectDodgeConfirmed -= HandlePerfectDodgeConfirmed;
             if (dodgeLoco != null) dodgeLoco.PerfectDodgeConfirmed -= HandlePerfectDodgeConfirmed;
             if (counterLoco != null) counterLoco.PerfectCounterConfirmed -= HandlePerfectDodgeConfirmed;
@@ -409,6 +418,10 @@ namespace EtherealStar.Locomotion
             {
                 stanceController = GetComponent<CharacterCombatStanceController>();
             }
+            if (stanceController != null && isActiveAndEnabled)
+            {
+                stanceController.RegisterTransitionParticipant(this);
+            }
 
             if (inputRouter == null)
             {
@@ -444,6 +457,203 @@ namespace EtherealStar.Locomotion
             if (state.Dodging) dodgeLoco?.CancelForAction(rigController);
         }
 
+        /// <summary>
+        /// Deterministic EditMode test seam allowing unit tests to validate stance transition safety
+        /// and state cleanup rules without booting a full PlayableGraph or Animator.
+        /// </summary>
+        public void ConfigureTestStateForUnitTest(
+            CharacterLocomotionState testState,
+            CharacterLocomotionConfig testConfig = null,
+            CharacterCombatStanceController testStance = null)
+        {
+            state = testState;
+            if (testConfig != null) config = testConfig;
+            if (testStance != null)
+            {
+                stanceController?.UnregisterTransitionParticipant(this);
+                stanceController = testStance;
+            }
+            if (state != null)
+            {
+                state.ActiveCapabilities = ActiveCapabilities;
+            }
+            stanceController?.RegisterTransitionParticipant(this);
+        }
+
+        public StanceTransitionValidation ValidateStanceTransition(
+            CharacterCombatStance currentStance,
+            CharacterCombatStance targetStance)
+        {
+            if (state == null)
+            {
+                return StanceTransitionValidation.Allow();
+            }
+
+            if (state.LedgeHanging) return StanceTransitionValidation.Reject("busy-ledge-hang");
+            if (state.Vaulting) return StanceTransitionValidation.Reject("busy-vault");
+            if (state.Climbing) return StanceTransitionValidation.Reject("busy-climb");
+            if (state.CounterAttacking || state.CounterLandingPending) return StanceTransitionValidation.Reject("busy-counterattack");
+            if (state.Attacking) return StanceTransitionValidation.Reject("busy-unarmed-attack");
+            if (state.StuntPlaying) return StanceTransitionValidation.Reject("busy-stunt");
+            if (state.Airborne || state.Jumping || state.Falling) return StanceTransitionValidation.Reject("airborne");
+
+            if (landingLoco != null)
+            {
+                if (landingLoco.IsActive && !landingLoco.CanCancel())
+                {
+                    return StanceTransitionValidation.Reject("busy-landing");
+                }
+            }
+            else if (state.HardLanding || state.MediumLanding)
+            {
+                return StanceTransitionValidation.Reject("busy-landing");
+            }
+
+            if (state.Rolling && (rollLoco == null || !rollLoco.CanCancelRecovery()))
+            {
+                return StanceTransitionValidation.Reject("busy-roll");
+            }
+
+            if (state.Dodging && (dodgeLoco == null || !dodgeLoco.CanCancelRecovery()))
+            {
+                return StanceTransitionValidation.Reject("busy-dodge");
+            }
+
+            if (state.Turning180 && (turnLoco == null || !turnLoco.CanCancel()))
+            {
+                return StanceTransitionValidation.Reject("busy-turn180");
+            }
+
+            return StanceTransitionValidation.Allow();
+        }
+
+        public void OnStanceTransitionApplied(
+            CharacterCombatStance previousStance,
+            CharacterCombatStance newStance,
+            in CombatStanceCapabilities newCapabilities)
+        {
+            if (state == null) return;
+            state.ActiveCapabilities = newCapabilities;
+
+            if (!newCapabilities.canEvolvedSprint)
+            {
+                SuppressEvolvedForLockOn();
+                if (config != null)
+                {
+                    float maxAllowedSpeed = newCapabilities.canRun
+                        ? config.runSpeed * newCapabilities.runSpeedMultiplier
+                        : config.jogSpeed * newCapabilities.walkSpeedMultiplier;
+                    state.SpeedMeter = Mathf.Min(state.SpeedMeter, maxAllowedSpeed);
+                }
+            }
+
+            if (!newCapabilities.canDodgeDrive)
+            {
+                ClearDodgeDriveState();
+            }
+
+            if (previousStance == newStance)
+            {
+                return;
+            }
+
+            shiftTapPending = false;
+            shiftTapElapsed = 0f;
+            shiftTapDir = Vector3.zero;
+            dodgeDriveSprintHoldElapsed = 0f;
+            state.ClimbLookWeight = 0f;
+            direction?.ClearCommit();
+            meleeImpactVfx?.DisarmPendingImpact();
+
+            if (state.Stopping)
+            {
+                stopLoco?.CancelToMove(rigController);
+                state.Stopping = false;
+                state.StopWeight = 0f;
+            }
+
+            if (state.Turning180 && (turnLoco == null || turnLoco.CanCancel()))
+            {
+                turnLoco?.CancelToAction(transform);
+                state.Turning180 = false;
+                state.Turn180Weight = 0f;
+            }
+
+            if (state.Dodging && (dodgeLoco == null || dodgeLoco.CanCancelRecovery()))
+            {
+                dodgeLoco?.CancelForAction(rigController);
+                state.Dodging = false;
+                state.DodgeWeight = 0f;
+            }
+
+            if (state.Rolling && (rollLoco == null || rollLoco.CanCancelRecovery()))
+            {
+                rollLoco?.CancelForAction(rigController);
+                state.Rolling = false;
+                state.RollWeight = 0f;
+            }
+
+            if (landingLoco != null && landingLoco.IsActive && landingLoco.CanCancel())
+            {
+                landingLoco.CancelToMove(rigController, Vector3.zero);
+            }
+
+            // Defense-in-depth cleanup if equipment is forced programmatically outside TrySwitchStance
+            if (!newCapabilities.canLedgeHang && state.LedgeHanging)
+            {
+                if (ledgeHangLoco != null)
+                {
+                    ledgeHangLoco.DropOff(rigController, transform, SampleFloor, SetRootPositionForClimb);
+                }
+                else
+                {
+                    state.LedgeHanging = false;
+                    state.LedgeHangWeight = 0f;
+                }
+            }
+
+            if (!newCapabilities.canClimb && state.Climbing)
+            {
+                if (climbLoco != null)
+                {
+                    climbLoco.DropOff(rigController, transform, SampleFloor, SetRootPositionForClimb);
+                }
+                else
+                {
+                    state.Climbing = false;
+                    state.ClimbWeight = 0f;
+                }
+            }
+
+            if (!newCapabilities.canUseUnarmedCombo && state.Attacking)
+            {
+                attackLoco?.Cancel(rigController, armSmear);
+                state.Attacking = false;
+                state.AttackWeight = 0f;
+            }
+
+            if (!newCapabilities.canUseAerialCounterattack && state.CounterAttacking)
+            {
+                counterLoco?.Cancel(rigController, armSmear);
+                state.CounterAttacking = false;
+                state.CounterWeight = 0f;
+            }
+        }
+
+        private void ClearDodgeDriveState()
+        {
+            if (state != null)
+            {
+                state.PerfectDodgeFollowUpT = 0f;
+                state.PerfectDodgeFollowUpSpentFlashT = 0f;
+                state.PerfectDodgeFollowUpLabel = string.Empty;
+                state.DodgeDriveSprintActive = false;
+            }
+            dodgeDriveTapArmed = false;
+            dodgeDriveTapElapsed = 0f;
+            dodgeDriveSprintHoldElapsed = 0f;
+        }
+
         private void HandleParryResolved(ParryResolutionResult result, IncomingAttackParryQuery query)
         {
             if (result.Outcome != ParryOutcome.PerfectDeflect && result.Outcome != ParryOutcome.LateImperfectGuard) return;
@@ -466,7 +676,11 @@ namespace EtherealStar.Locomotion
                 return false;
             }
 
-            state = new CharacterLocomotionState();
+            state = new CharacterLocomotionState
+            {
+                ActiveCapabilities = ActiveCapabilities
+            };
+            stanceController?.RegisterTransitionParticipant(this);
             Vector3 fwd = new Vector3(transform.forward.x, 0f, transform.forward.z);
             if (fwd.sqrMagnitude < 1e-4f) fwd = Vector3.forward;
             fwd.Normalize();
@@ -700,6 +914,18 @@ namespace EtherealStar.Locomotion
             if (cameraImpulse == null) cameraImpulse = CameraImpulseFeedback.Active;
             if (movementCamera == null && Camera.main != null) movementCamera = Camera.main.transform;
 
+            // Synchronize active combat discipline capabilities once per frame (single source of truth).
+            CombatStanceCapabilities caps = ActiveCapabilities;
+            state.ActiveCapabilities = caps;
+            if (!caps.canEvolvedSprint)
+            {
+                SuppressEvolvedForLockOn();
+            }
+            if (!caps.canDodgeDrive)
+            {
+                ClearDodgeDriveState();
+            }
+
             // Read live inputs. Only an active kick combo can accept follow-up clicks.
             Vector2 move2D = inputActions.Player.Move.ReadValue<Vector2>();
             Vector3 liveInput = GetCameraRelativeInput(move2D);
@@ -765,7 +991,7 @@ namespace EtherealStar.Locomotion
                 out IDodgeableThreat incomingThreatSource,
                 out DodgeThreatInfo incomingThreatInfo);
             IDodgeableThreat activeThreat = foundIncomingThreat ? incomingThreatSource : lockedThreat;
-            hasIncomingDodgeWindow = foundIncomingThreat;
+            hasIncomingDodgeWindow = foundIncomingThreat && caps.canPerfectDodge;
             if (hasLockTarget)
             {
                 SuppressEvolvedForLockOn();
@@ -783,7 +1009,8 @@ namespace EtherealStar.Locomotion
             // - Holding Shift past the tap window hands off silently to original hold-SHIFT so releasing Shift later slows down naturally.
             if (state.DodgeDriveSprintActive)
             {
-                if (hasLockTarget || state.Attacking || state.LedgeHanging || state.Vaulting || state.Climbing || state.StuntPlaying)
+                if (!caps.canEvolvedSprint || !caps.canDodgeDriveSprintEvolution ||
+                    hasLockTarget || state.Attacking || state.LedgeHanging || state.Vaulting || state.Climbing || state.StuntPlaying)
                 {
                     state.DodgeDriveSprintActive = false;
                     dodgeDriveSprintHoldElapsed = 0f;
@@ -809,7 +1036,10 @@ namespace EtherealStar.Locomotion
 
             // 1. Dodge Drive Double-Tap SHIFT Cancel -> immediate Evolved Sprint (strictly scoped to active Dodge Drive).
             bool busyBlockingShift = state.LedgeHanging || state.Vaulting || state.Climbing || state.Attacking || state.CounterAttacking || state.StuntPlaying || state.CounterLandingPending;
-            bool inActiveDodgeDrive = !hasLockTarget &&
+            bool inActiveDodgeDrive = caps.canDodgeDrive &&
+                                      caps.canDodgeDriveSprintEvolution &&
+                                      caps.canEvolvedSprint &&
+                                      !hasLockTarget &&
                                       state.Dodging &&
                                       state.HasPerfectDodgeFollowUp &&
                                       !state.Rolling &&
@@ -856,7 +1086,8 @@ namespace EtherealStar.Locomotion
                 // - Incoming threat window -> IMMEDIATE 0ms frame-0 Perfect Dodge (even mid-camera-transition or while sprinting).
                 // - Inside active Dodge Drive with no new distinct incoming threat, suppress tap-dodge on Tap #1 so a rapid double-tap
                 //   cleanly triggers the Dodge-Drive-to-Evolved-Sprint cancel instead of replaying a dodge.
-                bool hasDistinctIncomingThreat = hasIncomingDodgeWindow &&
+                bool hasDistinctIncomingThreat = caps.canPerfectDodge &&
+                                                 hasIncomingDodgeWindow &&
                                                  (!state.Dodging || incomingThreatInfo.AttackId != state.DodgeLastHitIndex);
                 bool suppressTapArmForDoubleTap = inActiveDodgeDrive && !hasDistinctIncomingThreat;
 
@@ -1003,6 +1234,7 @@ namespace EtherealStar.Locomotion
                 // Full-body stunt test clip owns Niko until completion.
             }
             else if (comboPressed &&
+                     caps.canUseAerialCounterattack &&
                      counterLoco != null &&
                      animationLibrary != null &&
                      animationLibrary.perfectCounterThrow != null &&
@@ -1147,8 +1379,10 @@ namespace EtherealStar.Locomotion
                 // with Target Lock-On AND lock-free (Free-Roam / Free-Aim) whenever:
                 //   1. Dodge Drive is active (open meter or cancelable Perfect Dodge recovery)
                 //   2. Space is pressed at perfect timing against an incoming threat window
-                bool jumpDodgesUnlocked = (state.IsPerfectDodging && dodgeLoco.CanCancelRecovery()) ||
-                                          state.HasPerfectDodgeFollowUp;
+                bool jumpDodgesUnlocked = caps.canAirDodge &&
+                                          caps.canDodgeDrive &&
+                                          ((state.IsPerfectDodging && dodgeLoco.CanCancelRecovery()) ||
+                                           state.HasPerfectDodgeFollowUp);
                 IDodgeableThreat spaceThreatSource = activeThreat ?? lockedThreat;
                 bool hasDirectionInput = new Vector2(liveInput.x, liveInput.z).sqrMagnitude > 0.04f;
                 SpacePerfectDodgeKind spacePerfectKind = ResolveSpacePerfectDodge(
@@ -1265,13 +1499,13 @@ namespace EtherealStar.Locomotion
                         TryAimToward(weaponForwardDir);
                     }
                 }
-                else if (weaponCombat != null && weaponCombat.TryHandleEquippedPrimaryAttack(comboAim, lockTargetTransform))
+                else if (weaponCombat != null && caps.canUseWeaponCombo && weaponCombat.TryHandleEquippedPrimaryAttack(comboAim, lockTargetTransform))
                 {
                     CancelLocomotionForCombatAction();
                     meleeImpactVfx?.DisarmPendingImpact();
                     TryAimToward(weaponCombat.LastSwingForwardDir);
                 }
-                else if (parryController == null || !parryController.IsInPerfectDeflectWindow)
+                else if (caps.canUseUnarmedCombo && (parryController == null || !parryController.IsInPerfectDeflectWindow))
                 {
                     CancelLocomotionForCombatAction();
                     if (testLmbAnimeImpactPunch)
@@ -1301,7 +1535,7 @@ namespace EtherealStar.Locomotion
                         comboAim,
                         CancelLocomotionForCombatAction);
                 }
-                else
+                else if (caps.canUseUnarmedCombo)
                 {
                     CancelLocomotionForCombatAction();
                     meleeImpactVfx?.DisarmPendingImpact();
@@ -1310,20 +1544,26 @@ namespace EtherealStar.Locomotion
             }
             else if (attackPressed)
             {
-                state.PerfectDodgeFollowUpT = 0f;
-                if (state.Rolling) rollLoco.CancelForAction(rigController);
-                if (state.Dodging) dodgeLoco.CancelForAction(rigController);
-                meleeImpactVfx?.DisarmPendingImpact();
-                attackLoco?.RequestFlipKick(rigController, transform, liveInput, hasLockTarget);
+                if (caps.canUseUnarmedCombo)
+                {
+                    state.PerfectDodgeFollowUpT = 0f;
+                    if (state.Rolling) rollLoco.CancelForAction(rigController);
+                    if (state.Dodging) dodgeLoco.CancelForAction(rigController);
+                    meleeImpactVfx?.DisarmPendingImpact();
+                    attackLoco?.RequestFlipKick(rigController, transform, liveInput, hasLockTarget);
+                }
             }
             else if (punchPressed)
             {
-                state.PerfectDodgeFollowUpT = 0f;
-                if (state.Rolling) rollLoco.CancelForAction(rigController);
-                if (state.Dodging) dodgeLoco.CancelForAction(rigController);
-                meleeImpactVfx?.DisarmPendingImpact();
-                Transform lockTargetTransform = hasLockTarget && targeting != null ? targeting.CurrentTarget : null;
-                attackLoco?.RequestSmashPunch(rigController, transform, liveInput, hasLockTarget, lockTargetTransform, targetFocus);
+                if (caps.canUseUnarmedCombo)
+                {
+                    state.PerfectDodgeFollowUpT = 0f;
+                    if (state.Rolling) rollLoco.CancelForAction(rigController);
+                    if (state.Dodging) dodgeLoco.CancelForAction(rigController);
+                    meleeImpactVfx?.DisarmPendingImpact();
+                    Transform lockTargetTransform = hasLockTarget && targeting != null ? targeting.CurrentTarget : null;
+                    attackLoco?.RequestSmashPunch(rigController, transform, liveInput, hasLockTarget, lockTargetTransform, targetFocus);
+                }
             }
 
             float stopNorm = state.Stopping
@@ -1375,7 +1615,7 @@ namespace EtherealStar.Locomotion
 
             Vector3 turnInput = rawInput;
             Vector3 input = (stopStagger && !state.Turning180) ? Vector3.zero : rawInput;
-            bool sprintIntent = state.SprintIntentActive;
+            bool sprintIntent = caps.canRun && state.SprintIntentActive;
             bool isSprint = sprintIntent && input.sqrMagnitude > 0.0001f;
 
             // 180 Stagger Turn detection (grounded only — never trigger while falling)
@@ -1796,7 +2036,9 @@ namespace EtherealStar.Locomotion
             // Approach ledge head-aim scan while moving, jumping, or falling toward a traversable ledge
             if (!state.IsInTraversal && !steppedTraversalThisFrame)
             {
-                bool anyTraversalEnabled = config.enableLedgeHang || config.enableLedgeVault || config.enableClimbing;
+                bool anyTraversalEnabled = (caps.canLedgeHang && config.enableLedgeHang) ||
+                                           (caps.canVault && config.enableLedgeVault) ||
+                                           (caps.canClimb && config.enableClimbing);
                 bool canScanApproach = anyTraversalEnabled &&
                                        !hasLockTarget &&
                                        !state.Attacking &&
@@ -1998,25 +2240,30 @@ namespace EtherealStar.Locomotion
             // Targeted lock-on mode NEVER evolves into Evolved Sprint.
             SuppressEvolvedForLockOn();
 
+            CombatStanceCapabilities caps = state.ActiveCapabilities;
+            bool allowLockRun = isSprint && caps.canRun;
+            float lockSpeedMul = caps.lockMoveSpeedMultiplier;
+            float lockAccelMul = caps.accelerationMultiplier;
+
             float inputMag = Mathf.Clamp01(input.magnitude);
             Vector3 desiredDir = input.sqrMagnitude > 1e-6f ? (input / Mathf.Max(1e-5f, input.magnitude)) : state.MoveDir;
             Vector3 localDir = transform.InverseTransformDirection(desiredDir);
-            float speedGoal = config.ComputeLockOnTargetSpeed(localDir.z, isSprint) * Mathf.Max(0.35f, inputMag);
+            float speedGoal = config.ComputeLockOnTargetSpeed(localDir.z, allowLockRun) * lockSpeedMul * Mathf.Max(0.35f, inputMag);
 
             if (state.SpeedMeter > speedGoal + 0.05f)
             {
-                state.SpeedMeter = CharacterLocomotionState.Damp(state.SpeedMeter, speedGoal, config.lockDecel, dt);
+                state.SpeedMeter = CharacterLocomotionState.Damp(state.SpeedMeter, speedGoal, config.lockDecel * lockAccelMul, dt);
             }
-            else if (isSprint)
+            else if (allowLockRun)
             {
-                state.SpeedMeter = CharacterLocomotionState.Damp(state.SpeedMeter, speedGoal, config.lockRunAccel, dt);
+                state.SpeedMeter = CharacterLocomotionState.Damp(state.SpeedMeter, speedGoal, config.lockRunAccel * lockAccelMul, dt);
             }
             else
             {
-                state.SpeedMeter = CharacterLocomotionState.Damp(state.SpeedMeter, speedGoal, 14.0f, dt);
+                state.SpeedMeter = CharacterLocomotionState.Damp(state.SpeedMeter, speedGoal, 14.0f * lockAccelMul, dt);
             }
 
-            float targetGaitLevel = isSprint ? 1f : 0f;
+            float targetGaitLevel = allowLockRun ? 1f : 0f;
             state.GaitLevel = CharacterLocomotionState.Damp(state.GaitLevel, targetGaitLevel, 10f, dt);
             state.GaitMix = Mathf.Clamp01(state.GaitLevel * 0.5f);
             state.GaitTier = state.GaitLevel >= 0.5f ? LocomotionGaitTier.Run : LocomotionGaitTier.Jog;
@@ -2069,9 +2316,16 @@ namespace EtherealStar.Locomotion
                 }
             }
 
-            if (!state.WasMoving && state.SpeedMeter < config.jogSpeed * 0.45f)
+            CombatStanceCapabilities caps = state.ActiveCapabilities;
+            float effJogSpeed = config.jogSpeed * caps.walkSpeedMultiplier;
+            float effRunSpeed = caps.canRun ? (config.runSpeed * caps.runSpeedMultiplier) : effJogSpeed;
+            float effSprintSpeed = caps.canEvolvedSprint ? config.sprintSpeed : effRunSpeed;
+            float accelMul = caps.accelerationMultiplier;
+            bool allowRun = isSprint && caps.canRun;
+
+            if (!state.WasMoving && state.SpeedMeter < effJogSpeed * 0.45f)
             {
-                state.SpeedMeter = config.jogSpeed * 0.45f;
+                state.SpeedMeter = effJogSpeed * 0.45f;
             }
 
             if (state.JumpLandGraceT > 0f)
@@ -2082,79 +2336,92 @@ namespace EtherealStar.Locomotion
             if (state.Turn180RecoveryT > 0f)
             {
                 state.Turn180RecoveryT = Mathf.Max(0f, state.Turn180RecoveryT - dt);
-                if (!isSprint || state.SpeedMeter >= config.runSpeed * 0.9f) state.Turn180RecoveryT = 0f;
+                if (!allowRun || state.SpeedMeter >= effRunSpeed * 0.9f) state.Turn180RecoveryT = 0f;
             }
 
             // Original gait evolution: Jog -> Run -> Evolved Sprint after 0.65s continuous hold-SHIFT near run top.
-            // Releasing SHIFT exits Run / Evolved Sprint naturally (unless riding a Dodge-Drive double-tap cancel).
-            bool atRunTop = state.SpeedMeter >= config.runSpeed * 0.95f;
-            if (isSprint && atRunTop)
-            {
-                state.RunEvolveT = Mathf.Min(config.sprintEvolveTime, state.RunEvolveT + dt);
-                if (state.RunEvolveT >= config.sprintEvolveTime)
-                {
-                    state.GaitEvolved = true;
-                    state.EvolvedGraceT = 0.22f;
-                }
-                else if (state.GaitEvolved)
-                {
-                    state.EvolvedGraceT = 0.22f;
-                }
-            }
-            else if (!isSprint)
+            // Strictly gated on ActiveCapabilities.canEvolvedSprint so Armed discipline remains grounded & deliberate.
+            if (!caps.canEvolvedSprint)
             {
                 state.RunEvolveT = 0f;
-                state.Turn180RecoveryT = 0f;
-                state.JumpLandGraceT = 0f;
-                if (state.GaitEvolved)
+                state.GaitEvolved = false;
+                state.EvolvedGraceT = 0f;
+                state.SprintHold = false;
+                state.DodgeDriveSprintActive = false;
+            }
+            else
+            {
+                bool atRunTop = state.SpeedMeter >= effRunSpeed * 0.95f;
+                if (allowRun && atRunTop)
                 {
-                    state.EvolvedGraceT = Mathf.Max(0f, state.EvolvedGraceT - dt);
-                    if (state.EvolvedGraceT <= 0f || state.SpeedMeter < config.stopThreshold)
+                    state.RunEvolveT = Mathf.Min(config.sprintEvolveTime, state.RunEvolveT + dt);
+                    if (state.RunEvolveT >= config.sprintEvolveTime)
+                    {
+                        state.GaitEvolved = true;
+                        state.EvolvedGraceT = 0.22f;
+                    }
+                    else if (state.GaitEvolved)
+                    {
+                        state.EvolvedGraceT = 0.22f;
+                    }
+                }
+                else if (!allowRun)
+                {
+                    state.RunEvolveT = 0f;
+                    state.Turn180RecoveryT = 0f;
+                    state.JumpLandGraceT = 0f;
+                    if (state.GaitEvolved)
+                    {
+                        state.EvolvedGraceT = Mathf.Max(0f, state.EvolvedGraceT - dt);
+                        if (state.EvolvedGraceT <= 0f || state.SpeedMeter < config.stopThreshold)
+                        {
+                            state.GaitEvolved = false;
+                            state.EvolvedGraceT = 0f;
+                        }
+                    }
+                }
+                else if (state.Turn180RecoveryT > 0f || state.SprintHold || state.JumpLandGraceT > 0f)
+                {
+                    if (state.GaitEvolved) state.EvolvedGraceT = 0.22f;
+                }
+                else
+                {
+                    state.RunEvolveT = Mathf.Max(0f, state.RunEvolveT - dt * 1.5f);
+                    if (state.SpeedMeter < effRunSpeed * 0.85f)
                     {
                         state.GaitEvolved = false;
                         state.EvolvedGraceT = 0f;
                     }
                 }
             }
-            else if (state.Turn180RecoveryT > 0f || state.SprintHold || state.JumpLandGraceT > 0f)
-            {
-                if (state.GaitEvolved) state.EvolvedGraceT = 0.22f;
-            }
-            else
-            {
-                state.RunEvolveT = Mathf.Max(0f, state.RunEvolveT - dt * 1.5f);
-                if (state.SpeedMeter < config.runSpeed * 0.85f)
-                {
-                    state.GaitEvolved = false;
-                    state.EvolvedGraceT = 0f;
-                }
-            }
 
-            float speedGoal = isSprint ? (state.GaitEvolved ? config.sprintSpeed : config.runSpeed) : config.jogSpeed;
-            if (isSprint)
+            float speedGoal = allowRun ? (state.GaitEvolved ? effSprintSpeed : effRunSpeed) : effJogSpeed;
+            if (allowRun)
             {
-                float accel = state.GaitEvolved ? config.sprintAccel : config.runAccel;
+                float accel = (state.GaitEvolved ? config.sprintAccel : config.runAccel) * accelMul;
                 state.SpeedMeter = CharacterLocomotionState.Damp(state.SpeedMeter, speedGoal, accel, dt);
             }
-            else if (state.SpeedMeter > config.jogSpeed)
+            else if (state.SpeedMeter > effJogSpeed)
             {
-                state.SpeedMeter = CharacterLocomotionState.Damp(state.SpeedMeter, config.jogSpeed, 4.2f, dt);
+                state.SpeedMeter = CharacterLocomotionState.Damp(state.SpeedMeter, effJogSpeed, 4.2f * accelMul, dt);
             }
             else
             {
-                state.SpeedMeter = CharacterLocomotionState.Damp(state.SpeedMeter, config.jogSpeed, 16.0f, dt);
+                state.SpeedMeter = CharacterLocomotionState.Damp(state.SpeedMeter, effJogSpeed, 16.0f * accelMul, dt);
             }
 
-            float sprintProgress = Mathf.Clamp01((state.SpeedMeter - config.jogSpeed) / Mathf.Max(0.001f, config.sprintSpeed - config.jogSpeed));
+            float sprintProgress = caps.canEvolvedSprint
+                ? Mathf.Clamp01((state.SpeedMeter - config.jogSpeed) / Mathf.Max(0.001f, config.sprintSpeed - config.jogSpeed))
+                : 0f;
             state.Sprint = sprintProgress;
             if (state.SprintHold)
             {
-                if (isSprint && state.GaitEvolved && sprintProgress < 0.95f) state.Sprint = 1f;
-                else if (!(isSprint && state.GaitEvolved)) state.SprintHold = false;
+                if (allowRun && state.GaitEvolved && sprintProgress < 0.95f) state.Sprint = 1f;
+                else if (!(allowRun && state.GaitEvolved)) state.SprintHold = false;
             }
 
-            state.SprintMul = Mathf.Max(1f, state.SpeedMeter / config.jogSpeed);
-            state.WasSprinting = state.GaitEvolved && state.SpeedMeter >= config.stopThreshold;
+            state.SprintMul = Mathf.Max(1f, state.SpeedMeter / Mathf.Max(0.1f, effJogSpeed));
+            state.WasSprinting = caps.canEvolvedSprint && state.GaitEvolved && state.SpeedMeter >= config.stopThreshold;
 
             float curFaceYaw = CharacterLocomotionState.WrapYawRad(transform.eulerAngles.y * Mathf.Deg2Rad);
             float travelYaw = direction.StepSteering(input, dt, recentMoveGap, dirIntent, curFaceYaw);
@@ -2228,7 +2495,7 @@ namespace EtherealStar.Locomotion
                     MoveRootHorizontal(state.MoveDir * (state.SpeedMeter * dt * carryScale));
                 }
 
-                state.Sprint = hasLockTarget
+                state.Sprint = (hasLockTarget || !state.ActiveCapabilities.canEvolvedSprint)
                     ? 0f
                     : Mathf.Clamp01((state.SpeedMeter - config.jogSpeed) / Mathf.Max(0.001f, config.sprintSpeed - config.jogSpeed));
                 state.SprintMul = 1f;
@@ -2244,17 +2511,21 @@ namespace EtherealStar.Locomotion
                 return false;
             }
 
-            if (ledgeVaultLoco.TryAttach(rigController, transform, footDustVfx, approachDir, fromJump, fromFall, fromGround))
+            CombatStanceCapabilities caps = state.ActiveCapabilities;
+            if (caps.canVault &&
+                ledgeVaultLoco.TryAttach(rigController, transform, footDustVfx, approachDir, fromJump, fromFall, fromGround))
             {
                 return true;
             }
 
-            if (ledgeHangLoco.TryAttach(rigController, transform, footDustVfx, approachDir, fromJump, fromFall, fromGround))
+            if (caps.canLedgeHang &&
+                ledgeHangLoco.TryAttach(rigController, transform, footDustVfx, approachDir, fromJump, fromFall, fromGround))
             {
                 return true;
             }
 
-            if (config.enableClimbing &&
+            if (caps.canClimb &&
+                config.enableClimbing &&
                 climbLoco.TryAttach(rigController, transform, footDustVfx, approachDir, fromJump, fromFall, fromGround))
             {
                 return true;
@@ -2366,7 +2637,7 @@ namespace EtherealStar.Locomotion
                         state.AirVel = Vector3.zero;
 
                         bool hasLive = liveInput.sqrMagnitude > 0.0001f;
-                        if (!hasLockTarget && hasLive && state.SprintIntentActive && state.FallFromGait >= 2)
+                        if (!hasLockTarget && hasLive && state.SprintIntentActive && state.FallFromGait >= 2 && state.ActiveCapabilities.canEvolvedSprint)
                         {
                             state.GaitEvolved = true;
                             state.EvolvedGraceT = 0.25f;
@@ -2378,7 +2649,7 @@ namespace EtherealStar.Locomotion
                             state.RunEvolveT = config.sprintEvolveTime;
                             state.SpeedMeter = Mathf.Max(state.SpeedMeter, state.FallEntrySpeed * 0.9f, config.runSpeed * 0.92f);
                         }
-                        else if (hasLive && state.SprintIntentActive && state.FallFromGait >= 1)
+                        else if (hasLive && state.SprintIntentActive && state.FallFromGait >= 1 && state.ActiveCapabilities.canRun)
                         {
                             state.GaitEvolved = false;
                             state.RunEvolveT = 0f;
@@ -2388,12 +2659,13 @@ namespace EtherealStar.Locomotion
                             state.GaitSprint = false;
                             state.GaitMix = 0.5f;
                             state.JumpLandGraceT = 0.2f;
-                            float minRunSpeed = hasLockTarget ? config.lockJogSpeed * 1.15f : config.jogSpeed * 1.15f;
-                            state.SpeedMeter = Mathf.Max(state.SpeedMeter, minRunSpeed);
-                            if (hasLockTarget)
-                            {
-                                state.SpeedMeter = Mathf.Min(state.SpeedMeter, config.lockRunSpeed);
-                            }
+                            float minRunSpeed = hasLockTarget
+                                ? config.lockJogSpeed * state.ActiveCapabilities.lockMoveSpeedMultiplier * 1.15f
+                                : config.jogSpeed * state.ActiveCapabilities.walkSpeedMultiplier * 1.15f;
+                            float maxRunSpeed = hasLockTarget
+                                ? config.lockRunSpeed * state.ActiveCapabilities.lockMoveSpeedMultiplier
+                                : config.runSpeed * state.ActiveCapabilities.runSpeedMultiplier;
+                            state.SpeedMeter = Mathf.Min(Mathf.Max(state.SpeedMeter, minRunSpeed), maxRunSpeed);
                         }
                         else if (!hasLive)
                         {
@@ -2486,7 +2758,7 @@ namespace EtherealStar.Locomotion
                     {
                         delta = (delta < 0f ? -1f : 1f) * (Mathf.PI - 0.001f);
                     }
-                    float turnStep = 720f * Mathf.Deg2Rad * dt;
+                    float turnStep = 720f * state.ActiveCapabilities.defensiveResponsivenessMultiplier * Mathf.Deg2Rad * dt;
                     curYaw = Mathf.Abs(delta) <= turnStep
                         ? targetYaw
                         : CharacterLocomotionState.WrapYawRad(curYaw + Mathf.Sign(delta) * turnStep);
@@ -2555,6 +2827,11 @@ namespace EtherealStar.Locomotion
                         float straight = Mathf.Lerp(19.0f, 15.0f, state.Sprint);
                         float plant = Mathf.Lerp(13.0f, 9.5f, state.Sprint);
                         faceRate = Mathf.Lerp(straight, plant, hard);
+                    }
+
+                    if (!state.IsInTraversal && !state.Jumping && !state.Falling)
+                    {
+                        faceRate *= state.ActiveCapabilities.turnResponsivenessMultiplier;
                     }
 
                     float nextYaw = CharacterLocomotionState.WrapYawRad(curYaw + turn * Mathf.Min(1f, dt * faceRate));
@@ -2635,23 +2912,24 @@ namespace EtherealStar.Locomotion
             else if (state.ClimbWeight > 0f) state.ClimbWeight = CharacterLocomotionState.Damp(state.ClimbWeight, 0f, 24f, dt);
             if (!state.Climbing && state.ClimbWeight < 0.005f) state.ClimbWeight = 0f;
 
+            bool allowEvolved = state.ActiveCapabilities.canEvolvedSprint;
             bool inSpecialMove = state.IsInSpecialMove;
             bool holdSprintInStop = state.Stopping && state.StopHoldSprint;
-            bool sprintKeyed = isSprint || state.SprintHold || (holdSprintInStop && state.SprintIntentActive);
+            bool sprintKeyed = state.ActiveCapabilities.canRun && (isSprint || state.SprintHold || (holdSprintInStop && state.SprintIntentActive));
 
             float wantLevel = 0f;
             if ((moving || holdSprintInStop) && (!state.Stopping || holdSprintInStop) && !inTurnBody && !inSpecialMove)
             {
                 if (sprintKeyed)
                 {
-                    if (state.GaitEvolved) wantLevel = 2f;
-                    else if (state.SpeedMeter >= config.RunGaitEnter || state.Turn180RecoveryT > 0f) wantLevel = 1f;
+                    if (allowEvolved && state.GaitEvolved) wantLevel = 2f;
+                    else if (state.SpeedMeter >= config.RunGaitEnter || (!allowEvolved && state.SpeedMeter >= config.jogSpeed * state.ActiveCapabilities.walkSpeedMultiplier * 1.08f) || state.Turn180RecoveryT > 0f) wantLevel = 1f;
                 }
-                else if (state.GaitLevel >= 1.5f && state.SpeedMeter > config.Turn180GaitExitSpeed)
+                else if (allowEvolved && state.GaitLevel >= 1.5f && state.SpeedMeter > config.Turn180GaitExitSpeed)
                 {
                     wantLevel = 2f;
                 }
-                else if (state.GaitLevel >= 0.85f && state.SpeedMeter > config.jogSpeed * 1.02f)
+                else if (state.GaitLevel >= 0.85f && state.SpeedMeter > config.jogSpeed * state.ActiveCapabilities.walkSpeedMultiplier * 1.02f)
                 {
                     wantLevel = 1f;
                 }
@@ -2660,13 +2938,19 @@ namespace EtherealStar.Locomotion
             {
                 wantLevel = state.Walk > 0.06f ? state.GaitLevel : 0f;
             }
-            if (!inSpecialMove && !sprintKeyed && !isSprint && state.EvolvedGraceT <= 0f)
+            if (!allowEvolved)
+            {
+                if (wantLevel > 1f) wantLevel = 1f;
+                state.GaitEvolved = false;
+                state.RunEvolveT = 0f;
+            }
+            else if (!inSpecialMove && !sprintKeyed && !isSprint && state.EvolvedGraceT <= 0f)
             {
                 state.GaitEvolved = false;
                 state.RunEvolveT = 0f;
             }
 
-            state.GaitSprint = inSpecialMove ? state.GaitSprint : (wantLevel >= 2f || state.GaitEvolved);
+            state.GaitSprint = inSpecialMove ? state.GaitSprint : (allowEvolved && (wantLevel >= 2f || state.GaitEvolved));
             float gaitTarget = (turnBridge || inSpecialMove) ? state.GaitLevel : wantLevel;
             float levelRate = 1f / Mathf.Max(0.05f, config.turn180GaitBlend);
             if (gaitTarget > state.GaitLevel) state.GaitLevel = Mathf.Min(gaitTarget, state.GaitLevel + dt * levelRate);

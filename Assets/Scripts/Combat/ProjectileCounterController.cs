@@ -570,6 +570,7 @@ namespace EtherealStar.Combat
             FootDustVfx footDust = null,
             Action cancelActiveAerialAction = null)
         {
+            if (!state.ActiveCapabilities.canUseAerialCounterattack) return false;
             if (root == null || library == null || library.perfectCounterThrow == null) return false;
             if (info.Projectile == null || !info.Projectile.CanBeCounterCaught) return false;
             if (state.CounterAttacking || state.IsInTraversal || state.StuntPlaying) return false;

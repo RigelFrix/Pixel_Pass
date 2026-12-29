@@ -67,7 +67,7 @@ namespace EtherealStar.Locomotion
             bool fromFall,
             bool fromGround)
         {
-            if (!config.enableLedgeVault || state.IsInTraversal || state.VaultCooldownT > 0f || probe == null || rootTransform == null)
+            if (!config.enableLedgeVault || !state.ActiveCapabilities.canVault || state.IsInTraversal || state.VaultCooldownT > 0f || probe == null || rootTransform == null)
             {
                 return false;
             }
@@ -120,6 +120,7 @@ namespace EtherealStar.Locomotion
             FootDustVfx dustVfx,
             in ClimbLedgeHit hit)
         {
+            if (!state.ActiveCapabilities.canVault) return false;
             bool wasAirborne = state.Jumping || state.Falling || state.Airborne;
             float entryDy = Mathf.Clamp(hit.TopY - rootTransform.position.y, 0.35f, 1.15f);
 

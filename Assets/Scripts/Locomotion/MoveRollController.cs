@@ -100,6 +100,7 @@ namespace EtherealStar.Locomotion
         /// </summary>
         public bool CanChainFlipToDiveRoll()
         {
+            if (!state.ActiveCapabilities.canAirDodge || !state.ActiveCapabilities.canUseHandstandDive) return false;
             if (!state.Rolling || !state.RollFromLock || !state.RollBranchedFlip || state.RollAirCorkscrew || state.RollAirEvade || state.RollPerfectJump)
             {
                 return false;
@@ -208,6 +209,7 @@ namespace EtherealStar.Locomotion
         /// </summary>
         public bool CanChainAirCorkscrew()
         {
+            if (!state.ActiveCapabilities.canAirDodge) return false;
             if (!state.Rolling || !state.RollFromLock || !state.RollBranchedFlip || state.RollAirCorkscrew || state.RollAirEvade || state.RollPerfectJump)
             {
                 return false;
@@ -546,6 +548,7 @@ namespace EtherealStar.Locomotion
         /// </summary>
         public bool CanChainAirEvade()
         {
+            if (!state.ActiveCapabilities.canAirDodge) return false;
             if (!state.Rolling || !state.RollAirCorkscrew || state.RollAirEvade || state.RollFlipLandFxFired)
             {
                 return false;
@@ -785,6 +788,7 @@ namespace EtherealStar.Locomotion
         /// </summary>
         public bool CanBranchDiveToTwistFlip()
         {
+            if (!state.ActiveCapabilities.canAirDodge) return false;
             if (!state.Rolling || !state.RollFromLock || !state.RollIsPerfectFollowUp || state.RollBranchedFlip || state.RollPerfectJump || state.RollAirCorkscrew || state.RollAirEvade) return false;
             if (library == null || library.lockDiveTwistFlip == null) return false;
             float norm = state.RollDur > 1e-4f ? Mathf.Clamp01(state.RollTimer / state.RollDur) : 1f;
@@ -900,6 +904,7 @@ namespace EtherealStar.Locomotion
             CameraImpulseFeedback cameraImpulse = null,
             FootDustVfx footDust = null)
         {
+            if (!state.ActiveCapabilities.canAirDodge || !state.ActiveCapabilities.canDodgeDrive) return false;
             if (library == null || library.lockDiveTwistFlip == null) return false;
             if (state.Rolling || state.Attacking || state.Jumping || state.Falling || state.Airborne || state.IsInTraversal) return false;
             if (state.Turning180 && !turnLoco.CanCancel()) return false;
@@ -1006,6 +1011,7 @@ namespace EtherealStar.Locomotion
             CameraImpulseFeedback cameraImpulse = null,
             FootDustVfx footDust = null)
         {
+            if (!state.ActiveCapabilities.canAirDodge || !state.ActiveCapabilities.canDodgeDrive) return false;
             if (library == null || library.lockPerfectJump == null) return false;
             if (state.Rolling || state.Attacking || state.Jumping || state.Falling || state.Airborne || state.IsInTraversal) return false;
             if (state.Turning180 && !turnLoco.CanCancel()) return false;
@@ -1143,6 +1149,10 @@ namespace EtherealStar.Locomotion
 
         public string RejectReason(bool hasLockTarget, bool isPerfectDodgeFollowUp = false)
         {
+            if (hasLockTarget && !state.ActiveCapabilities.canGroundDodge) return "stance-disabled";
+            if (!hasLockTarget && !state.ActiveCapabilities.canFreeRoamRoll) return "stance-disabled";
+            if (isPerfectDodgeFollowUp && (!state.ActiveCapabilities.canDodgeDrive || !state.ActiveCapabilities.canUseHandstandDive)) return "stance-disabled";
+
             bool hasClip = hasLockTarget && isPerfectDodgeFollowUp
                 ? (library.GetClip(CharacterClipId.DodgeMacaco) != null || library.GetClip(CharacterClipId.Roll) != null)
                 : library.GetClip(CharacterClipId.Roll) != null;
@@ -1255,8 +1265,11 @@ namespace EtherealStar.Locomotion
                     ? Mathf.Max(0.5f, cfg.dodgeAnimScale)
                     : Mathf.Max(0.90f, cfg.lockStandardRollAnimScale);
                 float baseDist = useDiveFollowUp ? 5.50f * cfg.dodgeMacacoDistScale : cfg.lockStandardRollDist;
+                float stanceDodgeScale = useDiveFollowUp
+                    ? 1f
+                    : Mathf.Clamp(state.ActiveCapabilities.groundDodgeDistanceMultiplier > 0.01f ? state.ActiveCapabilities.groundDodgeDistanceMultiplier : 1f, 0.35f, 1.4f);
                 state.RollDur = clipDur / scale;
-                state.RollDist = Mathf.Max(1.5f, baseDist * (useDiveFollowUp ? 1f : cfg.rollDistScale));
+                state.RollDist = Mathf.Max(1.1f, baseDist * (useDiveFollowUp ? 1f : cfg.rollDistScale * stanceDodgeScale));
                 state.RollEntrySpeed = Mathf.Max(state.SpeedMeter, cfg.lockJogSpeed);
                 state.RollFromGait = state.ShiftHeld ? 1 : 0;
                 state.RollInvulnerable = cfg.lockRollInvulnStart <= 0.001f;
@@ -1308,7 +1321,8 @@ namespace EtherealStar.Locomotion
             state.RollFromGait = (state.GaitEvolved || state.GaitLevel >= 1.5f)
                 ? 2
                 : ((state.GaitLevel >= 0.5f || state.SprintIntentActive) ? 1 : 0);
-            state.RollDist = Mathf.Max(1.2f, launchSpeed * state.RollDur * 0.95f * cfg.rollDistScale);
+            float freeRollDistScale = Mathf.Clamp(state.ActiveCapabilities.groundDodgeDistanceMultiplier > 0.01f ? state.ActiveCapabilities.groundDodgeDistanceMultiplier : 1f, 0.35f, 1.4f);
+            state.RollDist = Mathf.Max(1.1f, launchSpeed * state.RollDur * 0.95f * cfg.rollDistScale * freeRollDistScale);
 
             if (root != null) root.rotation = Quaternion.Euler(0f, state.YawRad * Mathf.Rad2Deg, 0f);
             poseInertia.CaptureLive(rig);

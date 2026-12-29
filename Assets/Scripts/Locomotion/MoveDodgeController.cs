@@ -327,6 +327,7 @@ namespace EtherealStar.Locomotion
             out DodgeMode plannedMode)
         {
             plannedMode = DodgeMode.None;
+            if (!state.ActiveCapabilities.canGroundDodge) return "stance-disabled";
             if (library == null) return "no-clip";
             if (state.Attacking) return "busy-attack";
             if (state.Jumping || state.Falling || state.Airborne) return "airborne";
@@ -334,10 +335,16 @@ namespace EtherealStar.Locomotion
             if (state.Rolling) return "busy-roll";
             if (landingLoco.IsActive && !landingLoco.CanCancel()) return "busy-hardland";
 
+            bool allowPerfectDodge = state.ActiveCapabilities.canPerfectDodge;
+            bool allowDodgeDrive = state.ActiveCapabilities.canDodgeDrive;
+            bool allowHandstandDive = state.ActiveCapabilities.canUseHandstandDive;
+            bool effectiveThreat = hasIncomingThreat && allowPerfectDodge;
+            bool effectiveDrive = state.HasPerfectDodgeFollowUp && allowDodgeDrive;
+
             bool hasSkid = library.GetClip(CharacterClipId.DodgeSkid) != null ||
                            library.GetClip(CharacterClipId.DodgeSkidAlt) != null ||
                            library.GetClip(CharacterClipId.DodgeSkidFwd) != null;
-            bool hasMacaco = library.GetClip(CharacterClipId.DodgeMacaco) != null;
+            bool hasMacaco = allowHandstandDive && library.GetClip(CharacterClipId.DodgeMacaco) != null;
             bool hasCorkscrew = library.GetClip(CharacterClipId.DodgeStepFwdDiag) != null;
             bool hasRoll = library.GetClip(CharacterClipId.Roll) != null;
             bool hasPerfect = library.GetClip(CharacterClipId.DodgeDuck) != null ||
@@ -346,14 +353,14 @@ namespace EtherealStar.Locomotion
             bool hasBlock = library.GetClip(CharacterClipId.BlockCenter) != null;
 
             bool nextIsPerfect = false;
-            if (wantDirectionalStep && hasIncomingThreat && (hasCorkscrew || hasSkid))
+            if (wantDirectionalStep && effectiveThreat && (hasCorkscrew || hasSkid))
             {
                 // Activating Dodge Drive (first directional Perfect Dodge, !HasPerfectDodgeFollowUp) ->
                 // Standing Corkscrew direction rotation (DodgeStepFwdDiag / Mirror) across all 360 deg directions.
                 // Subsequent directional Perfect Dodges while Dodge Drive is active -> PerfectSkid variants
                 // (with diagonal-forward keeping Corkscrew Evade).
                 nextIsPerfect = true;
-                if (state.HasPerfectDodgeFollowUp)
+                if (effectiveDrive)
                 {
                     plannedMode = hasSkid ? DodgeMode.PerfectSkid : DodgeMode.DirectionalStep;
                 }
@@ -362,18 +369,18 @@ namespace EtherealStar.Locomotion
                     plannedMode = hasCorkscrew ? DodgeMode.DirectionalStep : DodgeMode.PerfectSkid;
                 }
             }
-            else if (hasIncomingThreat && hasPerfect)
+            else if (effectiveThreat && hasPerfect)
             {
                 // Neutral Perfect Duck / Limbo against an incoming attack or projectile (no lock-on required).
                 nextIsPerfect = true;
                 plannedMode = DodgeMode.PerfectDuck;
             }
-            else if (wantDirectionalStep && !hasIncomingThreat)
+            else if (wantDirectionalStep && !effectiveThreat)
             {
                 // Directional dodge outside an incoming threat window (Free-Roam, Free-Aim, OR Lock-On):
-                // - While Dodge Drive is active -> upgraded Handstand Dive (DodgeMacaco) buff!
-                // - Without Dodge Drive -> standard Combat Roll (CharacterClipId.Roll), completely replacing Backstep!
-                if (state.HasPerfectDodgeFollowUp && hasMacaco)
+                // - While Dodge Drive is active and Handstand Dive is permitted -> upgraded Handstand Dive (DodgeMacaco)!
+                // - Otherwise -> standard grounded Combat Roll (CharacterClipId.Roll), scaled by stance groundDodgeDistanceMultiplier!
+                if (effectiveDrive && hasMacaco)
                 {
                     plannedMode = DodgeMode.PerfectMacaco;
                 }
@@ -409,7 +416,7 @@ namespace EtherealStar.Locomotion
             }
             else
             {
-                return hasIncomingThreat ? "no-clip" : "no-incoming-swing";
+                return effectiveThreat ? "no-clip" : "no-incoming-swing";
             }
 
             if (state.Dodging && !CanChainNextAction(plannedMode, incomingAttackId, nextIsPerfect))
@@ -804,7 +811,10 @@ namespace EtherealStar.Locomotion
             if (isPerfectDodge)
             {
                 state.DodgeFlashTimer = 0.65f;
+                if (state.ActiveCapabilities.canDodgeDrive)
+            {
                 state.OpenPerfectDodgeFollowUp(cfg.perfectDodgeFollowUpWindow);
+            }
                 threatSource?.NotifyAttackDodged(threat.AttackId);
             }
 
@@ -961,7 +971,10 @@ namespace EtherealStar.Locomotion
             state.DodgeInvulnerable = true;
             state.DodgeLastHitIndex = threat.AttackId;
             state.DodgeFlashTimer = 0.65f;
-            state.OpenPerfectDodgeFollowUp(cfg.perfectDodgeFollowUpWindow);
+            if (state.ActiveCapabilities.canDodgeDrive)
+            {
+                state.OpenPerfectDodgeFollowUp(cfg.perfectDodgeFollowUpWindow);
+            }
             state.RollCooldownT = 0f;
 
             threatSource?.NotifyAttackDodged(threat.AttackId);
@@ -1096,7 +1109,10 @@ namespace EtherealStar.Locomotion
             state.DodgeInvulnerable = true;
             state.DodgeLastHitIndex = threat.AttackId;
             state.DodgeFlashTimer = 0.65f;
-            state.OpenPerfectDodgeFollowUp(cfg.perfectDodgeFollowUpWindow);
+            if (state.ActiveCapabilities.canDodgeDrive)
+            {
+                state.OpenPerfectDodgeFollowUp(cfg.perfectDodgeFollowUpWindow);
+            }
             state.RollCooldownT = 0f;
 
             threatSource?.NotifyAttackDodged(threat.AttackId);
@@ -1215,7 +1231,8 @@ namespace EtherealStar.Locomotion
                     }
                 }
 
-                float rollDist = Mathf.Max(1.5f, cfg.lockStandardRollDist * cfg.rollDistScale);
+                float stanceDodgeScale = Mathf.Clamp(state.ActiveCapabilities.groundDodgeDistanceMultiplier > 0.01f ? state.ActiveCapabilities.groundDodgeDistanceMultiplier : 1f, 0.35f, 1.4f);
+                float rollDist = Mathf.Max(1.1f, cfg.lockStandardRollDist * cfg.rollDistScale * stanceDodgeScale);
                 float prevProg = EvalRollTravel01(prevNorm);
                 float curProg = EvalRollTravel01(norm);
                 delta = state.DodgeStepDir * ((curProg - prevProg) * rollDist);
@@ -1597,7 +1614,10 @@ namespace EtherealStar.Locomotion
             CameraImpulseFeedback cameraImpulse,
             FootDustVfx footDust)
         {
-            if (!state.Dodging || !state.HasPerfectDodgeFollowUp || state.LockTargetActive)
+            if (!state.ActiveCapabilities.canEvolvedSprint ||
+                !state.ActiveCapabilities.canDodgeDrive ||
+                !state.ActiveCapabilities.canDodgeDriveSprintEvolution ||
+                !state.Dodging || !state.HasPerfectDodgeFollowUp || state.LockTargetActive)
             {
                 return false;
             }

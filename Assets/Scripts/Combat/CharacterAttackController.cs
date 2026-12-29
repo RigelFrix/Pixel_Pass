@@ -203,6 +203,7 @@ namespace EtherealStar.Combat
 
         public string RejectReason(bool hasLockTarget)
         {
+            if (!state.ActiveCapabilities.canUseUnarmedCombo) return "stance-disabled";
             if (library == null) return "no-clip";
             if (state.Attacking) return "busy-attack";
             if (state.IsInTraversal) return "busy-traversal";
@@ -387,6 +388,7 @@ namespace EtherealStar.Combat
 
         public bool RequestKickCombo(CharacterRigController rig, Transform root, Vector3 aim)
         {
+            if (!state.ActiveCapabilities.canUseUnarmedCombo) return false;
             if (state.Attacking)
             {
                 // Only these two kicks accept follow-ups. The finisher and other attacks own their recovery.
@@ -808,6 +810,7 @@ namespace EtherealStar.Combat
 
         public string RejectPunchReason(bool hasLockTarget)
         {
+            if (!state.ActiveCapabilities.canUseUnarmedCombo) return "stance-disabled";
             if (library == null || library.GetClip(CharacterClipId.DekuSmashPunch) == null) return "no-clip";
             if (state.Attacking) return "busy-attack";
             if (state.IsInTraversal) return "busy-traversal";

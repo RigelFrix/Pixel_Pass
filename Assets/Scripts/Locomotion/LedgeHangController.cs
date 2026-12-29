@@ -191,7 +191,7 @@ namespace EtherealStar.Locomotion
             bool fromFall,
             bool fromGround)
         {
-            if (!config.enableLedgeHang || state.IsInTraversal || state.LedgeHangCooldownT > 0f || probe == null || rootTransform == null)
+            if (!config.enableLedgeHang || !state.ActiveCapabilities.canLedgeHang || state.IsInTraversal || state.LedgeHangCooldownT > 0f || probe == null || rootTransform == null)
             {
                 return false;
             }
@@ -252,6 +252,11 @@ namespace EtherealStar.Locomotion
             FootDustVfx dustVfx,
             in ClimbLedgeHit hit)
         {
+            if (!state.ActiveCapabilities.canLedgeHang)
+            {
+                return false;
+            }
+
             float lipY = LipY;
             if (hit.TopY - hit.BaseY < lipY + 0.02f)
             {
@@ -480,11 +485,15 @@ namespace EtherealStar.Locomotion
             LedgeHangIntent jumpAction = ClassifyJumpAction(cameraRelativeInput, wallIn, config);
             if (jumpAction == LedgeHangIntent.Away)
             {
+                if (!state.ActiveCapabilities.canLedgePushOff || !state.ActiveCapabilities.canWallJump)
+                {
+                    return false;
+                }
                 Vector3 flatIn = new Vector3(cameraRelativeInput.x, 0f, cameraRelativeInput.z).normalized;
                 return StartPushOff(rig, rootTransform, dustVfx, flatIn, wallOut);
             }
 
-            if (jumpAction == LedgeHangIntent.PullUp && config.enableLedgePullUp)
+            if (jumpAction == LedgeHangIntent.PullUp && config.enableLedgePullUp && state.ActiveCapabilities.canLedgePullUp)
             {
                 return StartPullUp(rig, rootTransform);
             }

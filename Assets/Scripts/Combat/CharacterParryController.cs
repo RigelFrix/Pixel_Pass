@@ -75,6 +75,7 @@ namespace EtherealStar.Combat
         public bool LastDeflectWasHeavy => lastDeflectWasHeavy;
         public float PhaseProgress01 => ComputePhaseProgress01();
         public bool CanCancelIntoCounterAttack =>
+            (stanceController == null || stanceController.ActiveCapabilities.canDeflectCounter) &&
             phase == ParryPhase.DeflectedSuccess &&
             phaseTimer >= (config != null ? config.deflectCancelableAfterSec : 0.12f);
         public bool CanCancelIntoReParry =>
@@ -231,7 +232,7 @@ namespace EtherealStar.Combat
         {
             EnsureInitialized();
 
-            if (stanceController != null && !stanceController.IsArmed)
+            if (stanceController != null && (!stanceController.IsArmed || !stanceController.ActiveCapabilities.canParry))
             {
                 return false;
             }
