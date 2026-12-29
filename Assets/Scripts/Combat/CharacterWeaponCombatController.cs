@@ -124,9 +124,9 @@ namespace EtherealStar.Combat
             if (equipment == null) equipment = GetComponent<CharacterEquipmentController>();
             if (stanceController == null) stanceController = GetComponent<CharacterCombatStanceController>();
             if (parryController == null) parryController = GetComponent<CharacterParryController>();
-            if (feedbackVfx == null) feedbackVfx = GetComponent<ParryDeflectionFeedbackVfx>();
-            if (swordSlashVfx == null) swordSlashVfx = GetComponent<SwordSlashVfx>();
-            if (hitSlashVfx == null) hitSlashVfx = GetComponent<HitConfirmedSlashVfx>();
+            if (feedbackVfx == null) feedbackVfx = GetComponent<ParryDeflectionFeedbackVfx>() ?? GetComponentInChildren<ParryDeflectionFeedbackVfx>(true);
+            if (swordSlashVfx == null) swordSlashVfx = GetComponent<SwordSlashVfx>() ?? GetComponentInChildren<SwordSlashVfx>(true);
+            if (hitSlashVfx == null) hitSlashVfx = GetComponent<HitConfirmedSlashVfx>() ?? GetComponentInChildren<HitConfirmedSlashVfx>(true);
         }
 
         private void Update()

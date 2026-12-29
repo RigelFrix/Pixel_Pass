@@ -1880,6 +1880,8 @@ namespace EtherealStar.DevGym.Editor
                 ? rig.GetComponentInChildren<Animator>(true)
                 : playerGo.GetComponentInChildren<Animator>(true);
 
+            GameObject vfxRig = PlayerArchitectureSetupTool.GetOrCreateCombatVfxRig(playerGo);
+
             HumanoidWeaponMount mount = playerGo.GetComponent<HumanoidWeaponMount>() ?? playerGo.AddComponent<HumanoidWeaponMount>();
             mount.ConfigureDefaults(null, null, playerAnim);
             mount.SetWeaponWorldScale(0.88f);
@@ -1888,11 +1890,15 @@ namespace EtherealStar.DevGym.Editor
             CharacterEquipmentController equipment = playerGo.GetComponent<CharacterEquipmentController>() ?? playerGo.AddComponent<CharacterEquipmentController>();
             equipment.Configure(mount);
 
-            ParryDeflectionFeedbackVfx feedbackVfx = playerGo.GetComponent<ParryDeflectionFeedbackVfx>() ?? playerGo.AddComponent<ParryDeflectionFeedbackVfx>();
+            CharacterCombatStanceController stance = playerGo.GetComponent<CharacterCombatStanceController>() ?? playerGo.AddComponent<CharacterCombatStanceController>();
+            PlayerInputRouter router = playerGo.GetComponent<PlayerInputRouter>() ?? playerGo.AddComponent<PlayerInputRouter>();
+            CharacterCombatCoordinator coordinator = playerGo.GetComponent<CharacterCombatCoordinator>() ?? playerGo.AddComponent<CharacterCombatCoordinator>();
+
+            ParryDeflectionFeedbackVfx feedbackVfx = playerGo.GetComponentInChildren<ParryDeflectionFeedbackVfx>(true) ?? vfxRig.AddComponent<ParryDeflectionFeedbackVfx>();
 
             ParryConfig parryConfig = AssetDatabase.LoadAssetAtPath<ParryConfig>(DefaultParryConfigPath);
             CharacterParryController parryCtrl = playerGo.GetComponent<CharacterParryController>() ?? playerGo.AddComponent<CharacterParryController>();
-            parryCtrl.Configure(parryConfig, equipment, feedbackVfx);
+            parryCtrl.Configure(parryConfig, equipment, feedbackVfx, router, stance);
 
             Material slashMainMat = AssetDatabase.LoadAssetAtPath<Material>(SlashMainMaterialPath);
             Material slashEdgeMat = AssetDatabase.LoadAssetAtPath<Material>(SlashEdgeMaterialPath);
@@ -1903,7 +1909,7 @@ namespace EtherealStar.DevGym.Editor
             SwordSlashVfxPreset heavyGoldPreset = AssetDatabase.LoadAssetAtPath<SwordSlashVfxPreset>(SwordSlashHeavyGoldPresetPath);
             SwordSlashVfxPreset deflectCounterPreset = AssetDatabase.LoadAssetAtPath<SwordSlashVfxPreset>(SwordSlashDeflectCounterPresetPath);
 
-            SwordSlashVfx playerSlashVfx = playerGo.GetComponent<SwordSlashVfx>() ?? playerGo.AddComponent<SwordSlashVfx>();
+            SwordSlashVfx playerSlashVfx = playerGo.GetComponentInChildren<SwordSlashVfx>(true) ?? vfxRig.AddComponent<SwordSlashVfx>();
             playerSlashVfx.ConfigureTemplates(playerAzurePreset, slashMainMat, slashEdgeMat, slashWindMat, slashSparkMat, slashImpactMat);
 
             Material hitMainMat = AssetDatabase.LoadAssetAtPath<Material>(HitSlashMainMaterialPath);
@@ -1914,7 +1920,7 @@ namespace EtherealStar.DevGym.Editor
             SwordSlashVfxPreset hitDefaultPreset = AssetDatabase.LoadAssetAtPath<SwordSlashVfxPreset>(HitSlashDefaultPresetPath);
             SwordSlashVfxPreset hitCritPreset = AssetDatabase.LoadAssetAtPath<SwordSlashVfxPreset>(HitSlashCritGoldPresetPath);
 
-            HitConfirmedSlashVfx playerHitSlashVfx = playerGo.GetComponent<HitConfirmedSlashVfx>() ?? playerGo.AddComponent<HitConfirmedSlashVfx>();
+            HitConfirmedSlashVfx playerHitSlashVfx = playerGo.GetComponentInChildren<HitConfirmedSlashVfx>(true) ?? vfxRig.AddComponent<HitConfirmedSlashVfx>();
             playerHitSlashVfx.ConfigureTemplates(hitDefaultPreset, hitCritPreset, hitMainMat, hitEdgeMat, hitWindMat, hitSparkMat, hitImpactMat);
             if (!playerHitSlashVfx.StraightImpactLineOnly ||
                 playerHitSlashVfx.OrientationMode != SwordSlashOrientationMode.CameraOverlayDirectional ||
@@ -1935,19 +1941,27 @@ namespace EtherealStar.DevGym.Editor
             }
 
             CharacterWeaponCombatController weaponCombat = playerGo.GetComponent<CharacterWeaponCombatController>() ?? playerGo.AddComponent<CharacterWeaponCombatController>();
-            weaponCombat.Configure(equipment, parryCtrl, feedbackVfx, playerSlashVfx, playerAzurePreset, heavyGoldPreset, deflectCounterPreset, playerHitSlashVfx);
+            weaponCombat.Configure(equipment, parryCtrl, feedbackVfx, playerSlashVfx, playerAzurePreset, heavyGoldPreset, deflectCounterPreset, playerHitSlashVfx, stance);
+
+            stance.Configure(equipment, parryCtrl, weaponCombat);
+            router.Configure(stance);
+            coordinator.Configure(stance, weaponCombat, parryCtrl, playerGo.GetComponentInChildren<MeleeImpactVfxDriver>(true));
 
             CharacterSwordPoseDriver swordPose = playerGo.GetComponent<CharacterSwordPoseDriver>() ?? playerGo.AddComponent<CharacterSwordPoseDriver>();
             swordPose.Configure(rig, equipment, parryCtrl, weaponCombat);
 
             EditorUtility.SetDirty(mount);
             EditorUtility.SetDirty(equipment);
+            EditorUtility.SetDirty(stance);
+            EditorUtility.SetDirty(router);
+            EditorUtility.SetDirty(coordinator);
             EditorUtility.SetDirty(feedbackVfx);
             EditorUtility.SetDirty(playerSlashVfx);
             EditorUtility.SetDirty(playerHitSlashVfx);
             EditorUtility.SetDirty(parryCtrl);
             EditorUtility.SetDirty(weaponCombat);
             EditorUtility.SetDirty(swordPose);
+            EditorUtility.SetDirty(vfxRig);
             EditorUtility.SetDirty(playerGo);
             return true;
         }

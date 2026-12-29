@@ -294,6 +294,19 @@ namespace EtherealStar.Locomotion
             initialized = false;
         }
 
+        public Transform GetOrCreateCombatVfxRigTransform()
+        {
+            Transform rig = transform.Find("CombatVfxRig");
+            if (rig != null) return rig;
+            GameObject rigGo = new("CombatVfxRig");
+            rig = rigGo.transform;
+            rig.SetParent(transform, false);
+            rig.localPosition = Vector3.zero;
+            rig.localRotation = Quaternion.identity;
+            rig.localScale = Vector3.one;
+            return rig;
+        }
+
         private void ResolveRuntimeReferences()
         {
             if (rigController == null)
@@ -333,7 +346,7 @@ namespace EtherealStar.Locomotion
                 footDustVfx = GetComponent<FootDustVfx>() ?? GetComponentInChildren<FootDustVfx>(true);
                 if (footDustVfx == null)
                 {
-                    footDustVfx = gameObject.AddComponent<FootDustVfx>();
+                    footDustVfx = GetOrCreateCombatVfxRigTransform().gameObject.AddComponent<FootDustVfx>();
                 }
             }
 
@@ -342,7 +355,7 @@ namespace EtherealStar.Locomotion
                 sprintWindTearVfx = GetComponent<SprintWindTearVfx>() ?? GetComponentInChildren<SprintWindTearVfx>(true);
                 if (sprintWindTearVfx == null)
                 {
-                    sprintWindTearVfx = gameObject.AddComponent<SprintWindTearVfx>();
+                    sprintWindTearVfx = GetOrCreateCombatVfxRigTransform().gameObject.AddComponent<SprintWindTearVfx>();
                 }
             }
 
@@ -351,7 +364,7 @@ namespace EtherealStar.Locomotion
                 perfectDodgeVfx = GetComponent<PerfectDodgeVfxDirector>() ?? GetComponentInChildren<PerfectDodgeVfxDirector>(true);
                 if (perfectDodgeVfx == null)
                 {
-                    perfectDodgeVfx = gameObject.AddComponent<PerfectDodgeVfxDirector>();
+                    perfectDodgeVfx = GetOrCreateCombatVfxRigTransform().gameObject.AddComponent<PerfectDodgeVfxDirector>();
                 }
             }
 
@@ -360,7 +373,7 @@ namespace EtherealStar.Locomotion
                 footSkidMarkVfx = GetComponent<FootSkidMarkVfx>() ?? GetComponentInChildren<FootSkidMarkVfx>(true);
                 if (footSkidMarkVfx == null)
                 {
-                    footSkidMarkVfx = gameObject.AddComponent<FootSkidMarkVfx>();
+                    footSkidMarkVfx = GetOrCreateCombatVfxRigTransform().gameObject.AddComponent<FootSkidMarkVfx>();
                 }
             }
 
@@ -378,7 +391,7 @@ namespace EtherealStar.Locomotion
                 }
                 if (mangaMotionDeform == null)
                 {
-                    mangaMotionDeform = gameObject.AddComponent<CharacterMangaMotionDeformController>();
+                    mangaMotionDeform = GetOrCreateCombatVfxRigTransform().gameObject.AddComponent<CharacterMangaMotionDeformController>();
                 }
             }
 

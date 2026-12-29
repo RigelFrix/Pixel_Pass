@@ -156,7 +156,16 @@ namespace EtherealStar.Combat
             if (equipment == null) equipment = GetComponent<CharacterEquipmentController>();
             if (stanceController == null) stanceController = GetComponent<CharacterCombatStanceController>();
             if (inputRouter == null) inputRouter = GetComponent<PlayerInputRouter>();
-            if (feedbackVfx == null) feedbackVfx = GetComponent<ParryDeflectionFeedbackVfx>() ?? gameObject.AddComponent<ParryDeflectionFeedbackVfx>();
+            if (feedbackVfx == null)
+            {
+                feedbackVfx = GetComponent<ParryDeflectionFeedbackVfx>() ?? GetComponentInChildren<ParryDeflectionFeedbackVfx>(true);
+                if (feedbackVfx == null)
+                {
+                    Transform rigChild = transform.Find("CombatVfxRig");
+                    GameObject vfxHost = rigChild != null ? rigChild.gameObject : gameObject;
+                    feedbackVfx = vfxHost.AddComponent<ParryDeflectionFeedbackVfx>();
+                }
+            }
             activePerfectWindowSec = config.perfectDeflectWindowSec;
             SubscribeEquipment();
             initialized = true;

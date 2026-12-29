@@ -779,7 +779,9 @@ namespace EtherealStar.Vfx
 
         private Renderer[] CollectAttackerRenderers()
         {
-            Transform searchRoot = rigController != null ? rigController.transform : transform;
+            Transform searchRoot = rigController != null
+                ? rigController.transform
+                : (locomotion != null ? locomotion.transform : transform);
             return CombatImpactTargetResolver.CollectActorRenderers(searchRoot, attackerRendererScratch);
         }
 
@@ -789,7 +791,10 @@ namespace EtherealStar.Vfx
             {
                 return spine.position;
             }
-            return attackerRoot != null ? attackerRoot.position + Vector3.up * 1.05f : transform.position + Vector3.up * 1.05f;
+            Vector3 fallbackRoot = attackerRoot != null
+                ? attackerRoot.position
+                : (locomotion != null ? locomotion.transform.position : transform.position);
+            return fallbackRoot + Vector3.up * 1.05f;
         }
 
         private static void ExtractReleasePalette(
@@ -829,6 +834,7 @@ namespace EtherealStar.Vfx
             {
                 rigController = GetComponent<CharacterRigController>();
                 if (rigController == null) rigController = GetComponentInChildren<CharacterRigController>(true);
+                if (rigController == null && locomotion != null) rigController = locomotion.GetComponentInChildren<CharacterRigController>(true);
             }
         }
 

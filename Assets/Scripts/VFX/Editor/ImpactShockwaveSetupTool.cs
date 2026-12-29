@@ -804,14 +804,25 @@ namespace EtherealStar.Vfx.Editor
             ImpactShockwavePreset mediumPreset,
             ImpactShockwavePreset heavyPreset)
         {
-            ImpactShockwaveRunner runner = actorGo.GetComponent<ImpactShockwaveRunner>();
-            if (runner == null) runner = actorGo.AddComponent<ImpactShockwaveRunner>();
+            Transform vfxRig = actorGo.transform.Find("CombatVfxRig");
+            if (vfxRig == null)
+            {
+                GameObject rigGo = new GameObject("CombatVfxRig");
+                vfxRig = rigGo.transform;
+                vfxRig.SetParent(actorGo.transform, false);
+                vfxRig.localPosition = Vector3.zero;
+                vfxRig.localRotation = Quaternion.identity;
+                vfxRig.localScale = Vector3.one;
+            }
+
+            ImpactShockwaveRunner runner = actorGo.GetComponentInChildren<ImpactShockwaveRunner>(true);
+            if (runner == null) runner = vfxRig.gameObject.AddComponent<ImpactShockwaveRunner>();
             runner.ShockwavePrefab = shockwavePrefab;
             runner.DefaultPreset = mediumPreset;
             EditorUtility.SetDirty(runner);
 
-            ImpactShockwaveHitDriver driver = actorGo.GetComponent<ImpactShockwaveHitDriver>();
-            if (driver == null) driver = actorGo.AddComponent<ImpactShockwaveHitDriver>();
+            ImpactShockwaveHitDriver driver = actorGo.GetComponentInChildren<ImpactShockwaveHitDriver>(true);
+            if (driver == null) driver = vfxRig.gameObject.AddComponent<ImpactShockwaveHitDriver>();
             driver.Configure(runner, lightPreset, mediumPreset, heavyPreset, loco);
             EditorUtility.SetDirty(driver);
         }

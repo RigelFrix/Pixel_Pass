@@ -106,10 +106,12 @@ namespace EtherealStar.ScreenImpact.Editor
                 return;
             }
 
+            GameObject vfxHost = loco.GetOrCreateCombatVfxRigTransform().gameObject;
+
             ScreenImpactDirector director = Object.FindAnyObjectByType<ScreenImpactDirector>();
             if (director == null)
             {
-                director = Undo.AddComponent<ScreenImpactDirector>(loco.gameObject);
+                director = Undo.AddComponent<ScreenImpactDirector>(vfxHost);
             }
 
             Camera mainCam = GameCameraController.Active != null && GameCameraController.Active.DrivenCamera != null
@@ -127,7 +129,7 @@ namespace EtherealStar.ScreenImpact.Editor
                 ?? loco.GetComponentInChildren<MeleeImpactVfxDriver>(true);
             if (driver == null)
             {
-                driver = Undo.AddComponent<MeleeImpactVfxDriver>(loco.gameObject);
+                driver = Undo.AddComponent<MeleeImpactVfxDriver>(vfxHost);
             }
 
             CharacterRigController rig = loco.GetComponent<CharacterRigController>()
@@ -143,7 +145,8 @@ namespace EtherealStar.ScreenImpact.Editor
             EditorUtility.SetDirty(driver);
 
             SerializedObject locoSo = new SerializedObject(loco);
-            locoSo.FindProperty("punchImpactVfx").objectReferenceValue = driver;
+            SerializedProperty meleeProp = locoSo.FindProperty("meleeImpactVfx") ?? locoSo.FindProperty("punchImpactVfx");
+            if (meleeProp != null) meleeProp.objectReferenceValue = driver;
             locoSo.FindProperty("testAttackKey").intValue = (int)Key.U;
             locoSo.FindProperty("testPunchKey").intValue = (int)Key.J;
             locoSo.FindProperty("testLmbAnimeImpactPunch").boolValue = true;

@@ -162,7 +162,10 @@ namespace EtherealStar.Vfx
             if (locomotion == null)
                 locomotion = GetComponent<CharacterLocomotionController>() ?? GetComponentInParent<CharacterLocomotionController>();
             if (shockwaveRunner == null)
-                shockwaveRunner = GetComponent<ImpactShockwaveRunner>() ?? GetComponentInChildren<ImpactShockwaveRunner>() ?? FindAnyObjectByType<ImpactShockwaveRunner>();
+                shockwaveRunner = GetComponent<ImpactShockwaveRunner>()
+                                  ?? GetComponentInChildren<ImpactShockwaveRunner>(true)
+                                  ?? (locomotion != null ? locomotion.GetComponentInChildren<ImpactShockwaveRunner>(true) : null)
+                                  ?? FindAnyObjectByType<ImpactShockwaveRunner>();
         }
 
         private void Subscribe()

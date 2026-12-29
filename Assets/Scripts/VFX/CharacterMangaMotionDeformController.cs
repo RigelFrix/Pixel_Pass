@@ -127,7 +127,7 @@ namespace EtherealStar.Vfx
             ResolveReferences();
             Subscribe();
             motionSampled = false;
-            prevWorldPos = transform.position;
+            prevWorldPos = ResolveActorRoot().position;
         }
 
         private void OnDisable()
@@ -688,8 +688,10 @@ namespace EtherealStar.Vfx
         {
             if (echoRenderer == null) return false;
             Vector3 pivot = ResolvePivotWorldPos();
-            return echoRenderer.CaptureEcho(transform, pivot, characterHeight, dirWS, profile, scale * Config.globalIntensityScale);
+            return echoRenderer.CaptureEcho(ResolveActorRoot(), pivot, characterHeight, dirWS, profile, scale * Config.globalIntensityScale);
         }
+
+        private Transform ResolveActorRoot() => locomotion != null ? locomotion.transform : transform;
 
         private Vector3 ResolvePivotWorldPos()
         {
@@ -697,7 +699,7 @@ namespace EtherealStar.Vfx
             {
                 return spine.position;
             }
-            return transform.position + Vector3.up * (characterHeight * 0.48f);
+            return ResolveActorRoot().position + Vector3.up * (characterHeight * 0.48f);
         }
 
         private void ApplyShaderProperties()
@@ -739,7 +741,8 @@ namespace EtherealStar.Vfx
 
         private void RefreshBoundRenderers(bool force)
         {
-            int childCount = transform.childCount;
+            Transform actorRoot = ResolveActorRoot();
+            int childCount = actorRoot.childCount;
             if (!force && childCount == lastHierarchyChildCount && boundRenderers.Count > 0)
             {
                 return;
@@ -747,7 +750,7 @@ namespace EtherealStar.Vfx
             lastHierarchyChildCount = childCount;
             boundRenderers.Clear();
 
-            Renderer[] all = GetComponentsInChildren<Renderer>(true);
+            Renderer[] all = actorRoot.GetComponentsInChildren<Renderer>(true);
             for (int i = 0; i < all.Length; i++)
             {
                 Renderer r = all[i];
@@ -811,8 +814,9 @@ namespace EtherealStar.Vfx
             }
             if (rigController == null)
             {
-                rigController = GetComponent<CharacterRigController>();
-                if (rigController == null) rigController = GetComponentInChildren<CharacterRigController>(true);
+                Transform actorRoot = ResolveActorRoot();
+                rigController = actorRoot.GetComponent<CharacterRigController>();
+                if (rigController == null) rigController = actorRoot.GetComponentInChildren<CharacterRigController>(true);
             }
         }
 
