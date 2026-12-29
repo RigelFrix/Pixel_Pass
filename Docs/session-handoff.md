@@ -1,63 +1,111 @@
 # Pixel_Pass Migration — Session Export & Machine Handoff
 
-- **Updated** 2026-12-29 (Merged handoff across threads `b287d30d-1c71-45e8-9bac-8580a380f739` & `f8cf58d2-a6af-44b9-b7b0-2b9203125d7d`)
+- **Updated** 2026-12-29 (Joint handoff merging Thread A `b287d30d-1c71-45e8-9bac-8580a380f739` *"Migrating RigelFrix Game Project"* & Thread B `f8cf58d2-a6af-44b9-b7b0-2b9203125d7d` *"Review Remote Conversations And Context"*)
 - **Repository:** `Pixel_Pass` (`https://github.com/RigelFrix/Pixel_Pass.git`), branch `main`
 - **Source Reference Repo:** sibling folder `../RigelFrix.github.io` (Three.js Niko game prototype)
+- **Local Sekiro Timing Reference (Read-Only):** `D:\Games\Sekiro - Shadows Die Twice` (strictly timing/pose/root-motion reference; all shipped `Pixel_Pass` clips are authored originally in Blender 5.2)
 - **Unity Version:** `6000.3.10f1` (URP `17.5.0`, Cinemachine `3.1.7`, Input System `1.20.0`, Test Framework `1.7.0`)
 - **Blender Version (Authoring & Audit Pipeline):** Blender `5.2.3 LTS` (`C:\Program Files\Blender Foundation\Blender 5.2\blender.exe`)
 
 ---
 
-## 0. Current Handoff (2026-12-29) — Two Parallel Threads + Next Architectural Step
+## 0. Current Joint Handoff (2026-12-29) — Exact Starting Point for Next Agent
 
-Read `AGENTS.md`, `.agents/rules/core-memory.md`, and `.agents/rules/anim-migration-memory.md` first. This commit builds on `50ba977` on `main` and integrates work from **two concurrent sessions**:
+Read `AGENTS.md`, `.agents/rules/core-memory.md`, and `.agents/rules/anim-migration-memory.md` first. This push merges the complete context and work of **both active conversation threads** so the next agent can pick up seamlessly as one unified session.
 
-### Thread A (`b287d30d-1c71-45e8-9bac-8580a380f739`) — Wind Move 1 v8, On-Screen Impact Shockwave Hit VFX, `[K]` 3-Hit Kick Combo, & Project Cleanup Audit
+### A. Where to Start Immediately (Next Agent Action Order)
+1. **Open / Focus Unity Editor (`6000.3.10f1`) on `MovementGym.unity`** so newly pushed scripts compile and `[InitializeOnLoad]` setup tools auto-apply:
+   - `PlayerArchitectureSetupTool` v2 (`.player-architecture-v2`): binds `CharacterEquipmentController.defaultToggleWeapon = Assets/Settings/Combat/WeaponDef_RunedCleaver.asset`, sets `enableWorldPickupInput = false`, `enableDropInput = false`, `showPickupHudPrompt = false`, configures `PlayerInputRouter.weaponToggleKey = Key.Tab`, and deactivates the `Pickup_RunedCleaverSword` scene object in `MovementGym.unity` (leaving `Pickup_RunedCleaverSword.prefab` & `WorldWeaponPickup` intact).
+   - `AnimePunchImpactSetupTool` v1 (`.anime-punch-impact-v1`): imports the 3 Blender meshes & 5 linear SDF/flow/brush PNGs under `Assets/VFX/AnimePunchImpact/`, creates the 8 layered materials (`3010–3055`), builds `Assets/VFX/AnimePunchImpact/Prefabs/VFX_AnimePunch_Impact.prefab` (`Simulation Space = World`), and wires standalone `AnimePunchImpactPreview` (`AnimePunchImpactRunner` + `AnimePunchImpactGymTrigger`) into `MovementGym.unity`.
+   - *(If `MovementGym.unity` has unsaved local edits when Unity focuses, run manually via `Tools → Ethereal Star → Architecture → Organize Player Stance, Input & CombatVfxRig` and `Tools → Ethereal Star → VFX → Setup Anime Punch Impact VFX`.)*
+2. **Run Unity EditMode Test Runner (`Window → General → Test Runner → EditMode`):**
+   - New suites: `DualCombatDisciplineTests` (`T01`–`T21`), `CombatStanceAndInputRoutingTests` (12 tests), `AnimePunchImpactVfxTests` (5 tests).
+   - Existing regression suites: `WeaponPickupAndParryTests`, `HumanoidNpcTests`, `CombatSparringDummyTests`, `ImpactShockwaveVfxTests`, `WindMove1VfxTests`, `MeleeImpactVfxTests`, `LocomotionSystemTests`, `CameraSystemTests`.
+3. **Play Mode Visual & Mechanical Verification in `MovementGym.unity`:**
+   - **Dual Combat Disciplines (`[Tab]`):** Verify Unarmed start (`[UNARMED]` on HUD, no pickup prompt) → `[Tab]` equips `RunedCleaver` (`[ARMED]`, controlled speed cap `5.78 m/s`, compact `Shift` defensive roll, disabled climb/vault/ledge/Evolved Sprint/Dodge Drive, `LMB` 3-hit sword combo, `RMB`/`C` parry, `Alt+RMB` orbit) → `[Tab]` during Evolved Sprint / Dodge Drive safely clears both → `[Tab]` mid-jump/ledge/climb/attack/parry-recoil is explicitly rejected with zero delayed queuing → `[Tab]` back to Unarmed cleanly unequips with zero world pickup spawned and restores full mobility/Perfect Dodge/Dodge Drive.
+   - **Anime Punch Impact VFX (`[2]` / `[G]` & `[Shift+2]` / `[Shift+G]`):** Verify full-res `_CameraOpaqueTexture` grid bending behind the punch with zero opaque fog artifacts, Type B 360° translucent air swirl letting the floor grid read through, 3 staggered asymmetric cel-outlined radial rings eroding into hair-thin broken ink arcs, pierce needles, raycast-aligned jagged cel ground dash wake, and Heavy Finisher black/HDR orange spikes (plus optional `Flash: ON/OFF` HUD button).
+   - **Combat Dummy 2H Odachi Moves (`[B]` & `[P]`):** Confirm `DoubleSpinSlash` (`[B]`) and `ChargedPierce` (`[P]`, readable grounded coil → airborne speed-blitz hop → 2H contact impale) with dual-polarity `CombatSpeedLinesVfx` + `BlitzGroundBreakVfx` (cast `[P]` multiple times from different positions to confirm zero stale skid-mark bridging).
+4. **Next Planned Development Milestones (After Verification Sign-Off):**
+   - **Armed Discipline Animation Milestone (next major gameplay milestone):** Keep Dual Combat Discipline code locked; author Armed-specific animations in Blender 5.2 (sword-ready idle, deliberate Armed walk/combat stride, short grounded defensive sidestep/evasion replacing Armed roll, and draw/sheathe upper-body transitions) using the `XBotRigSolver` / `animation-direction.md` / Sekiro timing-reference pipeline established in Thread B.
+   - **Anime Punch Impact VFX Combat Hookup & Tuning:** Once the standalone `[2/G]` preview look is approved and dialed in Play Mode, wire `AnimePunchImpactRunner` into confirmed combat hits (and optionally dash distortion wake) per user direction.
+   - **Optional Dummy / Enemy Moveset Expansion:** Thread B's decoded Sekiro `c5060` reference catalog (e.g., `3000`/`3001`/`3002` Kesa-giri combo, `Kengeki` deflection counters) is available as timing blueprints for future original Blender 5.2 anime moves.
 
-1. **Move 1 v8 — Volumetric White / Grey-White Wind Piercing Thrust (`Assets/VFX/WindMove1/`, `Assets/Scripts/VFX/WindMove1*`, `[1]` / `[Z]`):**
-   - Replaced code-only wind primitives with an asset-driven URP Shuriken + Blender 5.2 pipeline (`Tools/author-wind-move1-assets.py`, `Tools/author-wind-move1-textures.py`).
-   - Added 3 coherent 3D forward spline meshes (`SM_WindPath_BroadGust.fbx`, `SM_WindPath_Whitecap.fbx`, `SM_WindPath_Slipstream.fbx`, `z = -1.25 m → +9.5 m`) + `SM_WindGust_Cone.fbx`, `SM_VoronoiPlate_01..04.fbx`, and `1024×1024` flipbooks/masks.
-   - Upgraded `StylizedWindParticleMesh.shader` (Mode `5` `CoherentPathStroke` with `2 Hz` vertex flutter + `GetMainLight()` cel-stepped half-Lambert & Henyey-Greenstein volumetric light scattering) and `StylizedWind2DFlipbook.shader` so the **Volumetric White / Grey-White default palette** pops cleanly on bright floors (1-click Lime-Green reference toggle preserved in `Tools → Ethereal Star → VFX → Wind Move 1 Palette`).
-   - Enabled URP `DecalRendererFeature` on `Assets/Settings/PC_Renderer.asset` with `Ground Decal` Rendering Layer (`ProjectSettings/TagManager.asset`) + `_WRITE_RENDERING_LAYERS` `DepthNormals` on `StylizedCharacterLit`, `StylizedWorldLit`, and `StylizedGeoRockLit` so Voronoi corridor ground cracks project only onto floors and never paint onto characters.
-   - Cleaned obsolete `WindComboShowcase` missing-script GameObject in `MovementGym.unity`. Verified via `WindMove1VfxTests.cs` + `hlsl_check.py`.
+---
 
-2. **9-Layer On-Screen Anime Impact Shockwave Hit VFX v2 (`Assets/VFX/ImpactShockwave/`, `Assets/Scripts/VFX/ImpactShockwave*`):**
-   - Modeled after ParticleFX Studio's `Impact Shockwave` (`https://particlefx.studio/effects/impact-shockwave`): 9 staggered Shuriken layers (`PS_01_Flash`, `PS_02_HitCore`, dark `#0b0b10` `PS_03_InkEdge`, soft-tailed `PS_04_WhiteRing`, premultiplied HDR `PS_05_LeadingEdge` with built-in radial RGB spectral rim split, 28 white `PS_06_ImpactLines`, 14 dark `PS_07_InkLines`, 22 spinning `PS_08_WhiteChips`, 8 shrink-out `PS_09_Twinkles`).
-   - Driven by two new HLSL shaders (`Assets/Shaders/Stylized/StylizedShockwaveRing.shader` with `fwidth()` analytical SDF Modes 0/1/2 + `StylizedShockwaveSprite.shader`) and 4 authored `512×512` PNGs (`Tools/author-impact-shockwave-textures.py`).
-   - **v2 On-Screen Target-Contact Overlay:** Renders flat to the camera (`CameraBillboard`, `LateUpdate` order `260`), anchored in the struck target's local space at the exact contact point, with `_ZTest = Always`, `_DepthFade = 0`, and strictly monotonic overlay queues **`3268 → 3276`** (above characters, slashes, and `HitConfirmedSlashVfx` at `3265`) so zero torso/limb/floor clipping occurs.
-   - Includes zero-GC pooling + transient URP `ChromaticAberration` Volume pulse (`0 → peak @ 0.05 s → 0 @ 0.33 s`) + optional 2-frame B&W snap (`Assets/Scripts/ScreenImpact/Presets/HitImpact_ShockwaveSnap.asset` reusing existing `ScreenImpactDirector`, enabled on Hit 3 finisher).
-   - Presets under `Assets/Settings/VFX/`: `ImpactShockwave_LightHit.asset` (`0.66×`), `ImpactShockwave_MediumHit.asset` (`0.84×`), `ImpactShockwave_HeavyFinisher.asset` (`1.15×` + 2-frame B&W snap). Auto-built by `ImpactShockwaveSetupTool.cs` (`.impact-shockwave-v2`) and tested by `ImpactShockwaveVfxTests.cs`.
+### B. Thread A Summary (`b287d30d-1c71-45e8-9bac-8580a380f739` — "Migrating RigelFrix Game Project")
 
-3. **Keyboard 3-Hit Kick Combo (`[K]`) & Target Hit Confirmation:**
-   - Bound `kickComboKey = Key.K` in `CharacterLocomotionController.cs` (works and chains `LowKick → HighKick → ComboTornadoKick` even while `testLmbAnimeImpactPunch` routes `LMB` to `DekuSmashPunch`); added `[K] 3-Hit Kick` to `MovementGymHud.cs`.
-   - Added physical target hit confirmation (`TryResolveAndDispatchKickHit` in `CharacterAttackController.cs`, plus `ICombatImpactReceiver`/`ICombatTarget` fallbacks in `CombatImpactTargetResolver.cs`) across `LowKick`, `HighKick`, `ComboTornadoKick` (`downwardSweep = 0.95 m`), and Sprint Tornado Kicks. Confirmed hits emit `OnAttackConfirmedHit` (`IsSmashPunch = false`, so `MeleeImpactVfxDriver` ignores them), recoil struck targets, and trigger `ImpactShockwaveHitDriver`; open-air whiffs emit `OnAttackMissed` and never trigger hit VFX.
+#### 1. Comprehensive Architecture Cleanup, Combat Stance Refactor & Input Ownership (`bff05ba..e530c0e`)
+- **Single-Owner Stance & Centralized Input Arbitration:**
+  - Added `CharacterCombatStanceController` (`-530`, derives `Unarmed`/`Armed` strictly from `CharacterEquipmentController.HasEquippedWeapon`, clears parry & sword combat state on unequip/swap).
+  - Added `PlayerInputRouter` (`-540`) + `ICameraOrbitInputSource` / `CameraOrbitInputRegistry` eliminating competing `RMB` polling across `CameraInputHandler`, `CharacterParryController`, and `CharacterLocomotionController` (Unarmed: `RMB` = orbit; Armed: `RMB` = immediate frame-0 parry, `Alt+RMB` = orbit surviving Alt release mid-drag, `C` = secondary parry; UI hover blocks pointer actions).
+- **Controller Decomposition & Hotkey Hygiene:**
+  - Extracted `CharacterCombatCoordinator` (stance-aware LMB / `[K]` routing) and `CharacterAttackAnimeKinematics` (pure static kinematics helper).
+  - Extracted DevGym test hotkeys into `MovementGymPlayerDebugController` (`K`, `U`, `J`, and Backflip moved **`Key.B → Key.Y`** fixing the live collision with `CombatSparringDummyController` `DoubleSpinSlash` `[B]`).
+- **Player Hierarchy & Asset Cleanup:**
+  - Grouped player VFX drivers + `ScreenImpactDirector` under child `Player/CombatVfxRig` (keeping `StylizedSkinnedSmear` on Player root) via `PlayerArchitectureSetupTool`.
+  - Deleted verified unused assets (`Assets/_Recovery/`, `Assets/TutorialInfo/`, `Readme.asset`, orphaned `CombatTargetWindVfx.cs`, Kevin Iglesias demo scenes/models/scripts while keeping `Animations/`), retired superseded `GeoEarthAscend*` Boss fallback (`0` broken GUIDs; CS0649 warnings cut from ~55 to 19).
+  - Added `CombatStanceAndInputRoutingTests.cs` (12 EditMode tests).
 
-### Thread B (`f8cf58d2-a6af-44b9-b7b0-2b9203125d7d`) — Combat Dummy Odachi Greatsword, `DoubleSpinSlash`, `ChargedPierce` Speed-Blitz, & Furrow-Bridge Fix
+#### 2. Dual Combat Discipline System — Unarmed Mobility / Armed Defense (`b555bb1..f5e6d2e`, Mechanics-Only / Strict Animation Scope)
+- **Centralized Capability Profiles (`Assets/Scripts/Combat/CombatStanceCapabilityProfile.cs`):**
+  - `CombatStanceCapabilities` struct (`CreateUnarmedDefault()`, `CreateArmedDefault()`, `Sanitized()` invariants) + optional `CombatStanceCapabilityProfile` ScriptableObject + `IStanceTransitionParticipant` / `StanceTransitionValidation` (zero `Combat → Locomotion` circular dependency).
+  - **Unarmed Discipline (all multipliers `1.0x`):** Preserves 100% of walking/running, Evolved Sprint, Dodge Drive & double-tap sprint evolution, Perfect Dodge, Handstand Dive, aerial dodges (Twist Flip / Perfect Jump / Air Corkscrew / Air Evade), wall jumping, ledge hang/pull-up/push-off, vaulting, climbing, unarmed combos, and aerial projectile counterattack.
+  - **Armed Discipline:** Retains walking (`0.88x` = `4.05 m/s`), controlled combat footwork (`0.68x` = `5.78 m/s`, below `6.0 m/s` 180-stagger threshold), lock strafing (`0.90x`), snappy acceleration (`1.15x`) & turning (`1.25x` / `1.18x` lock), normal jump, compact grounded defensive evasions (`0.55x` roll distance = `2.09 m`, locked `CenterBlock`), 3-hit sword combo, Precision Parry, Perfect Deflect, Late Guard, anti-spam decay, and Deflect Counter-Slash. Enforces rejection at **every actual controller entry point** for Evolved Sprint, Dodge Drive, Perfect Dodge, Handstand Dive, aerial dodges, wall jumping, ledge hang/pull-up/push-off, vaulting, climbing, unarmed combos, and aerial projectile counterattack.
+- **Keyboard Weapon Toggle (`[Tab]`) & Safe Transitions:**
+  - `PlayerInputRouter` (`StepRoutingWithLiveStance`) invokes `CharacterCombatStanceController.TryToggleWeapon()` using explicit `CharacterEquipmentController.DefaultToggleWeapon` (`WeaponDef_RunedCleaver.asset`) **before** same-frame `RMB`/`LMB`/orbit arbitration (0-frame lag).
+  - Safe transitions execute immediately (clearing Evolved Sprint, clamping `SpeedMeter`, clearing Dodge Drive, resetting parry & active sword swings); unsafe states (`LedgeHanging`, `Vaulting`, `Climbing`, `Airborne`/`Jumping`/`Falling`, `Attacking`, `CounterAttacking`, `StuntPlaying`, non-cancelable `HardLanding`/`Rolling`/`Dodging`/`Turning180`, `ParryPhase.LateGuardRecoil`/hitstop) are rejected explicitly with `LastTransitionRejectReason` and **zero delayed queuing**.
+- **DevGym Pickup/Drop Decoupling & HUD:**
+  - Explicit flags on `CharacterEquipmentController` (`enableWorldPickupInput`, `enableDropInput`, `showPickupHudPrompt`, `ConfigureDevGymToggleMode`) disable DevGym `E`/`Q` and pickup prompts while keeping reusable `WorldWeaponPickup` & `WeaponPickupAndParryTests` intact.
+  - Updated `MovementGymHud` with `[ARMED]`/`[UNARMED]` tag, Armed speed-bar cap, and `[Tab] Armed / Unarmed` legend.
+  - Added `DualCombatDisciplineTests.cs` (21 EditMode tests covering all 20 required verification scenarios + profile overrides).
 
-1. **Dedicated Odachi Greatsword (`Tools/generate-odachi-greatsword.py`):**
-   - Generated `1.96 m` 2H `OdachiGreatsword.fbx`, `Weapon_OdachiGreatsword.prefab`, `OdachiGreatsword_Mat.mat`, `OdachiGreatsword_Albedo.png`, and `Assets/Settings/Combat/WeaponDef_OdachiGreatsword.asset`, wired onto `CombatDummy_XBot.prefab` (`CombatDummySetupTool.cs`, `DefaultSparringDummyConfig.asset`).
-2. **Two Anime-Stylized 2H Combat Dummy Moves (`Tools/generate-combat-dummy-attacks.py`, `Tools/build-combat-dummy-anim-blend.py`, editable `.blend` files under `Art/Characters/CombatDummy/`):**
-   - **`DoubleSpinSlash` (`Key.B`):** `Npc_2H_DoubleSpinSlash.fbx` with anime windup, mid-swing recharge, and multi-hit `NpcHitWindow` per-hit slash overrides.
-   - **`ChargedPierce` (`Key.P`):** `Npc_2H_ChargedPierce.fbx` — 2H side-bladed coiled back-step rail-lance charge (`allowSignedDisplacement = true`) → high-speed rocket comet dash pierce with extended contact pose → ultra-low tripod skid brake → diagonal chiburi recovery (`Npc_Stance_2H_Guard.fbx` synced).
-3. **Blitz VFX & Stale Skid-Mark Bug Fix:**
-   - Added **`CombatSpeedLinesVfx.cs`** (full-body speed-blitz corridor lines + blade-tangent sweep lines; fixed `CS0165` unassigned `out` local vars `rBase`/`rTip`/`lBase`/`lTip`), **`BlitzGroundBreakVfx.cs`** (broken ground trench along blitz dash), and **`NpcAttackMotionBlurVfx.cs`** + `StylizedSkinnedSmear.cs` continuous/blade-tip tail smear refinements, driven by `HumanoidNpcCombatExecutor.cs` / `HumanoidNpcAnimationDriver.cs` / `HumanoidNpcBrain.cs`.
-   - Fixed stale furrow-bridging bug in **`HeavyGroundSkidVfx.cs`** (`SealFurrow()` now clears `furrow.Primed = false` and `CubeDistanceAccum = 0f`, with spatial discontinuity guards `<= 2.2 * scaleFactor` / `> 4.5 * scaleFactor`) and reset `hasPrevPos` in `BlitzGroundBreakVfx.cs` so repeated casts never stretch a line back to the previous cast's skid mark. Covered by regression test in `HumanoidNpcTests.cs`.
+#### 3. Full Anime Punch Impact VFX — Transparent Wind Distortion & Radial Shockwave (`Assets/VFX/AnimePunchImpact/`)
+- **URP Full-Res Opaque Texture:** `PC_RPAsset.asset` has `m_RequireOpaqueTexture: 1`, `m_OpaqueDownsampling: 0` (sharp background grid bending).
+- **Authored Assets (`Tools/author-anime-punch-vfx-assets.py`):**
+  - 3 Blender 5.2 FBX meshes (`SM_AnimePunch_AirSwirl.fbx` 345° helical air veil, `SM_AnimePunch_RingDisc.fbx` cambered radial disc, `SM_AnimePunch_GroundWakeQuad.fbx` flat `XZ` wake strip).
+  - 5 linear uncompressed graphic PNGs (`T_AirDistortion_FlowNoise.png`, `T_AirSwirl_BrushStreaks.png`, `T_RadialRing_AsymBrush.png` asymmetric calligraphy SDF + breakup, `T_PierceNeedle_Mask.png`, `T_GroundWake_CelSweep.png` jagged wind-torn cel wake SDF).
+- **3 D3DCompile-Verified URP 17 HLSL Shaders (`Assets/VFX/AnimePunchImpact/Shaders/`):**
+  - `StylizedAirDistortion.shader` (`Queue = Transparent+10`, `DeclareOpaqueTexture.hlsl` `SampleSceneColor` + `GetNormalizedScreenSpaceUV`, Mode 0 radial shockwave ring warp + Mode 1 rising turbulent thermal haze).
+  - `StylizedAirSwirlRibbon.shader` (`Queue = Transparent+45`, Mode 0 Type B translucent 360° air swirl with Fresnel fade + Mode 1 velocity pierce needles & heavy HDR orange-white/ink spikes).
+  - `StylizedCelRingOutline.shader` (`Queue = Transparent+50`, `fwidth()` hard-stepped cel white fill + razor black ink outline, Mode 0 asymmetric radial rings eroding into hair-thin broken ink arcs + Mode 1 cel ground dash wake unzipping & dissolving tail-to-tip).
+- **Runtime, Preview Trigger & Tests:**
+  - `AnimePunchImpactRunner.cs` (pooled, World Space, floor raycast for ground wake `floorY + 0.03m`, 14° isometric ring cant, independent Inspector toggle per layer, optional `ScreenImpactDirector` flash hook).
+  - `AnimePunchImpactGymTrigger.cs` (standalone collision-free `[2 / G]` Standard Dash Punch, `[Shift+2 / Shift+G]` Heavy Finisher + bottom-right HUD card above `WindMove1GymTrigger`).
+  - `AnimePunchImpactSetupTool.cs` & `AnimePunchImpactVfxTests.cs` (5 EditMode tests).
 
-### Next Planned Milestone (Audited & Ready for Approval on Resume)
-1. **Project Cleanup (Phases 1 & 2):**
-   - Delete `Assets/_Recovery/`, `Assets/TutorialInfo/`, orphaned `CombatTargetWindVfx.cs` (690 lines, 0 refs), and superseded `GeoEarthAscendVfx*` fallback.
-   - Prune unused third-party demo scenes/scripts in `Assets/Kevin Iglesias/` (`HumanBasicMotionsDemo.cs` causes ~35 CS0649 warnings) and `Assets/Vefects/` while preserving referenced assets (~120+ MB savings).
-   - Audit `Assets/Characters/Niko/Animations/` (`639.8 MB`, 190 files) for uncompressed/duplicate clips; archive one-off scripts in `Tools/` (`40` files).
-   - Extract dev-test hotkeys (`testLmbAnimeImpactPunch`, `J`, `U`, `B`, `1`/`Z`) out of `CharacterLocomotionController` into a DevGym-only script (fixes the live **`Key.B` collision** between Niko `Backflip360` and Dummy `DoubleSpinSlash`), and group `Player`'s 8 VFX drivers under a child `Player/CombatVfxRig`.
-2. **Two-Mechanic Character State (`Unarmed` ↔ `Armed / Weapon Deflect`):**
-   - Introduce single-owner `CharacterCombatStanceController` driven by `CharacterEquipmentController` + centralized input router that resolves the live **`RMB` conflict** (`CameraInputHandler` orbit drag vs. `CharacterParryController` parry press).
-   - **`Unarmed` State:** `LMB` 3-hit kick combo (with on-screen `ImpactShockwave` hit VFX) + `Shift` Sprint/Dodge Drive; blade deflection dormant.
-   - **`Armed` State:** `LMB` 3-hit sword slash combo + post-deflect counter slash, dedicated Sekiro **Weapon Deflect** (`CharacterParryController` + `CharacterSwordPoseDriver` + `ParryDeflectionFeedbackVfx`), `Shift` sprint/emergency dodge.
+#### 4. Earlier Thread A Milestones Already on `main` (Pre-Cleanup Baseline)
+- **Move 1 v8 — Volumetric White / Grey-White Wind Piercing Thrust** (`Assets/VFX/WindMove1/`, `[1]` / `[Z]`, URP `Ground Decal` layer isolation on `PC_Renderer.asset`).
+- **9-Layer On-Screen Anime Impact Shockwave Hit VFX v2** (`Assets/VFX/ImpactShockwave/`, `ZTest Always` queues `3268–3276`, wired to confirmed `[K]` 3-hit kick hits via `ImpactShockwaveHitDriver`).
 
-### Verification Status (Before Push)
-- **`powershell -ExecutionPolicy Bypass -File Tools\compile-check.ps1`:** `Assembly-CSharp-check OK` (`165` files, 0 errors) and `Assembly-CSharp-Editor-check OK` (`43` files, 0 errors).
-- **HLSL (`D3DCompile` vs_5_0/ps_5_0):** `StylizedShockwaveRing.shader`, `StylizedShockwaveSprite.shader`, all 4 `WindMove1` shaders, and all 3 updated `DepthNormals` stylized shaders passed (`hr=0x00000000`, 0 warnings).
-- **Play Mode Eye-Checks Pending After Pull:** Focus Unity to run `ImpactShockwaveSetupTool` v2 + `WindMove1SetupTool` v8 auto-setup if needed, test **`[K]`** 3-hit kick on-screen hit shockwaves, **`[1]`/`[Z]`** Move 1 v8 volumetric white wind, and **`[B]`/`[P]`** Combat Dummy `DoubleSpinSlash` / `ChargedPierce` speed-blitz ground break (multiple casts to confirm zero skid bridging) in `MovementGym.unity`.
+---
+
+### C. Thread B Summary (`f8cf58d2-a6af-44b9-b7b0-2b9203125d7d` — "Review Remote Conversations And Context")
+
+1. **Sekiro Animation Reference Baseline (`D:\Games\Sekiro - Shadows Die Twice`):**
+   - Read-only decoded Owl (Father) / Inner Father `c5060` (`c5060.tae` 185 timelines, 156 Havok `.hkx` clips, `506300_battle.lua` 60 moves + `Kengeki01–24` deflection counters, `AtkParam_Npc`). Full catalog saved locally in Thread B scratch (`owl_father_full_moveset.json`).
+   - Strictly timing, pose, and root-motion study reference — every shipped `Pixel_Pass` animation is originally authored & stylized in Blender 5.2 for our `45.71°` orthographic gameplay camera.
+2. **Dedicated 1.96 m 2H Odachi Greatsword & Disabled Legacy 1H Swing:**
+   - Authored `Tools/generate-odachi-greatsword.py` → `OdachiGreatsword.fbx` (15-station curved shinogi blade), `OdachiGreatsword_Albedo.png`, `Weapon_OdachiGreatsword.prefab`, `WeaponDef_OdachiGreatsword.asset`.
+   - Disabled legacy 1H `AnimeInwardSlash` from `CombatDummy_XBot`'s active sparring moveset (`NpcWeaponHandlingStyle.TwoHanded`, `allowMixed1HAnd2H = false`).
+   - **Removed runtime 2H Left-Arm Hilt IK** (`useTwoHandedGripIk = false`, disabled `ApplyTwoHandedLeftArmHiltIk` in `HumanoidNpcAnimationDriver.LateUpdate`) so Blender-authored full-body `2H ↔ 1H` poses drive the skeleton directly without runtime arm overrides.
+3. **Blender 5.2 Rig Upgrade & Two Original Anime 2H Combat Dummy Moves (`Tools/generate-combat-dummy-attacks.py`, `Tools/build-combat-dummy-anim-blend.py`):**
+   - Upgraded `XBotRigSolver` with 85% anatomical forearm pronation/supination twist sharing, singularity-free elbow & knee hinge transport (eliminated `179.2°` shin gimbal jitter), anatomical thumb-wrap axis + hand presets (`katana_power`, `hikite_fist`, `sword_palm`, `open_claw`), and quaternion `2H ↔ 1H` hand blending.
+   - Exported ready-to-edit Blender files under `Art/Characters/CombatDummy/` (`CombatDummy_DoubleSpinSlash_Anim.blend`, etc.) with sparse editable Bezier actions, timeline markers, and exact `45.71°` orthographic reference cameras.
+   - **`Npc_2H_DoubleSpinSlash` (`[B]`, `144f / 2.40 s @ 60fps`):** Adapted from `c5060` ID `3048` into an anime signature move: held crouching wind-up (`f18–f31`) → supersonic 4f Hit 1 (`f32–f40`) → mid-air hover-brake bow coil (`f56–f72`) → explosive Hit 2 cleave (`f74–f82`) → *zanshin* finish (`f96–f108`) → exact `Npc_Stance_2H_Guard` seam.
+   - **`Npc_2H_ChargedPierce` (`[P]`, `102f / 1.70 s @ 60fps`):** Overhauled from `c5060` ID `3033` into an original 2H speed-blitz lance: readable grounded 2H rail-lance coil (`f0–f34`, feet locked at `0.00 m/s` during `f14–f34`) → distinct airborne speed-blitz hop (`f35–f50`, `>= 0.44 m` floor air gap, `~43 m/s`, `+8.60 m` airborne lunge) → drop-in 2H contact impale (`f50–f66`, `RH_F = +1.28 m`, `BladeTip = +2.85 m`) → 2H diagonal flourish recovery (`f66–f102`).
+4. **Combat Dummy VFX Direction & Stale Skid-Mark Bug Fix:**
+   - **Art Direction Locked:** Disabled 3D mesh smear on the Combat Dummy (`enableAttackMotionBlur = false`, removed `StylizedSkinnedSmear` / `NpcAttackMotionBlurVfx` from `CombatDummy_XBot.prefab` so the dummy & Odachi stay crisp; `NpcAttackMotionBlurVfx`'s 8-bone progressive tip-tail smear remains preserved in codebase for opt-in use on other actors).
+   - Wired **dual-polarity anime speed lines** (`CombatSpeedLinesVfx.cs` — blitz corridor needles on `ChargedPierce` `f35–f56`, weapon-tangent arc needles on `DoubleSpinSlash`) and **speed-blitz ground breaking** (`BlitzGroundBreakVfx.cs` driving `HeavyGroundSkidVfx`).
+   - Fixed stale furrow-bridging bug in `HeavyGroundSkidVfx.cs` (`SealFurrow()` clears `furrow.Primed = false`, `CubeDistanceAccum = 0f`, plus spatial discontinuity guards `<= 2.2x` / `> 4.5x`) and cleared `hasPrevPos` on finish/cancel in `BlitzGroundBreakVfx.cs`; covered by multi-cast regression test in `HumanoidNpcTests.cs`.
+
+---
+
+### D. Verification Status (Before Push)
+- **Verified Offline:**
+  - `powershell -ExecutionPolicy Bypass -File Tools\compile-check.ps1`: **`Assembly-CSharp-check OK`** (`168` files, `0` errors) and **`Assembly-CSharp-Editor-check OK`** (`46` files, `0` errors, `0` new warnings).
+  - **HLSL (`D3DCompile` `vs_5_0` / `ps_5_0`):** All 3 new `AnimePunchImpact` shaders (`StylizedAirDistortion`, `StylizedCelRingOutline`, `StylizedAirSwirlRibbon`), `StylizedShockwaveRing`, `StylizedShockwaveSprite`, all 4 `WindMove1` shaders, and all 3 `DepthNormals` stylized shaders passed (`hr=0x00000000`, `0` errors).
+- **Pending Inside Unity Editor / Play Mode (Not Yet Run — Editor Held Lock During Authoring):**
+  - Domain reload auto-setup (`PlayerArchitectureSetupTool` v2 + `AnimePunchImpactSetupTool` v1), EditMode Test Runner execution (`DualCombatDisciplineTests`, `CombatStanceAndInputRoutingTests`, `AnimePunchImpactVfxTests`, plus existing suites), and live Play Mode inspection in `MovementGym.unity`.
 
 ---
 
