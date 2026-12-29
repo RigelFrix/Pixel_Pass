@@ -866,6 +866,7 @@ Shader "Stylized/Character Lit"
             #pragma shader_feature_local_fragment _ALPHATEST_ON
             #pragma multi_compile_fragment _ _GBUFFER_NORMALS_OCT
             #pragma multi_compile_instancing
+            #include_with_pragmas "Packages/com.unity.render-pipelines.universal/ShaderLibrary/RenderingLayers.hlsl"
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/SurfaceInput.hlsl"
@@ -928,7 +929,13 @@ Shader "Stylized/Character Lit"
                 return output;
             }
 
-            half4 DepthNormalsFrag(DN_Varyings input) : SV_Target
+            void DepthNormalsFrag(
+                DN_Varyings input
+                , out half4 outNormalWS : SV_Target0
+            #ifdef _WRITE_RENDERING_LAYERS
+                , out uint outRenderingLayers : SV_Target1
+            #endif
+            )
             {
                 UNITY_SETUP_INSTANCE_ID(input);
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
@@ -937,7 +944,10 @@ Shader "Stylized/Character Lit"
                 clip(alpha - _Cutoff);
             #endif
                 float3 normalWS = NormalizeNormalPerPixel(input.normalWS);
-                return half4(NormalizeNormalPerPixel(normalWS), 0.0h);
+                outNormalWS = half4(normalWS, 0.0h);
+            #ifdef _WRITE_RENDERING_LAYERS
+                outRenderingLayers = EncodeMeshRenderingLayer();
+            #endif
             }
             ENDHLSL
         }

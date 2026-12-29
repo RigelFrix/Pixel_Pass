@@ -627,16 +627,29 @@ namespace EtherealStar.Combat
             if (impact)
             {
                 bool isHigh = clipId == CharacterClipId.HighKick;
+                float hitstop = isHigh ? HighKickHitstopSec : LowKickHitstopSec;
                 state.AttackImpactFired = true;
-                state.AttackHitstopT = isHigh ? HighKickHitstopSec : LowKickHitstopSec;
+                state.AttackHitstopT = hitstop;
                 if (root != null) pos = root.position;
                 Vector3 contact = pos + rotation * kick.contactLocalOffset;
+                Vector3 resolvedContact = TryResolveAndDispatchKickHit(
+                    rig,
+                    root,
+                    contact,
+                    clipId,
+                    hitstop,
+                    strikeRadius: isHigh ? 0.62f : 0.58f,
+                    forwardReach: isHigh ? 0.82f : 0.78f,
+                    downwardSweep: isHigh ? 0.16f : 0.14f,
+                    impulseScale: isHigh ? 0.88f : 0.68f,
+                    forceHeavyStagger: false);
+
                 cameraImpulse?.AddShake(isHigh ? 0.22f : 0.14f);
                 cameraImpulse?.AddVerticalImpact(isHigh ? 0.065f : 0.035f);
                 rig?.CloakPhysics?.AddCloakGust(isHigh ? 0.95f : 0.65f);
                 dustVfx?.SpawnBurst(new Vector3(pos.x, floorY, pos.z), DustBurstKind.Takeoff, state.AttackDir, isHigh ? 0.95f : 0.72f);
-                OnAttackImpact?.Invoke(contact, state.AttackDir);
-                DevLog.Event("Attack", "Impact", $"clip={clipId} t={kick.contactTime:F2}s pos={contact}");
+                OnAttackImpact?.Invoke(resolvedContact, state.AttackDir);
+                DevLog.Event("Attack", "Impact", $"clip={clipId} t={kick.contactTime:F2}s hit={state.AttackConfirmedHit} pos={resolvedContact}");
                 return true;
             }
 
@@ -683,6 +696,112 @@ namespace EtherealStar.Combat
 
             FinishComboKick(rig, clipId, reachedEnd: true);
             return false;
+        }
+
+        private Vector3 TryResolveAndDispatchKickHit(
+            CharacterRigController rig,
+            Transform root,
+            Vector3 impactWorld,
+            CharacterClipId clipId,
+            float hitstopSec,
+            float strikeRadius,
+            float forwardReach,
+            float downwardSweep,
+            float impulseScale,
+            bool forceHeavyStagger)
+        {
+            Vector3? liveFootPos = null;
+            if (rig != null)
+            {
+                if (rig.TryGetBone("RightFoot", out Transform rightFoot) && rightFoot != null)
+                    liveFootPos = rightFoot.position;
+                else if (rig.TryGetBone("RightToeBase", out Transform rightToe) && rightToe != null)
+                    liveFootPos = rightToe.position;
+                else if (rig.TryGetBone("RightLeg", out Transform rightLeg) && rightLeg != null)
+                    liveFootPos = rightLeg.position;
+            }
+
+            float attackerSpeed = Mathf.Max(state.SpeedMeter, launchHorizSpeed, 5.5f);
+            bool hitTarget = CombatImpactTargetResolver.TryResolveStrikeTarget(
+                root,
+                impactWorld,
+                state.AttackDir,
+                liveFootPos,
+                attackerSpeed,
+                strikeRadius,
+                forwardReach,
+                downwardSweep,
+                ~0,
+                confirmedHitRendererScratch,
+                out ResolvedCombatImpactTarget target);
+
+            if (!hitTarget)
+            {
+                state.AttackConfirmedHit = false;
+                OnAttackMissed?.Invoke(clipId);
+                return impactWorld;
+            }
+
+            state.AttackConfirmedHit = true;
+
+            Vector3 attackerCenter = root != null ? root.position + Vector3.up * 1.05f : impactWorld;
+            if (rig != null && rig.TryGetBone("Spine1", out Transform spine) && spine != null)
+            {
+                attackerCenter = spine.position;
+            }
+
+            float scaledIntensity = Mathf.Clamp(target.Intensity * impulseScale, 0.55f, 1.50f);
+            CombatImpactReactionReport reactionReport = default;
+            if (target.ImpactReceiver != null)
+            {
+                var impactHit = new CombatImpactHit
+                {
+                    ContactWorldPos = target.ContactWorldPos,
+                    SurfaceNormal = target.SurfaceNormal,
+                    ImpactDirection = state.AttackDir,
+                    AttackerWorldPos = attackerCenter,
+                    ImpulseStrength = scaledIntensity,
+                    HitstopSec = hitstopSec,
+                    AttackerRoot = root,
+                    ForceHeavyStaggerOverride = forceHeavyStagger,
+                };
+                reactionReport = target.ImpactReceiver.ReceiveCombatImpact(in impactHit);
+                if (reactionReport.Accepted)
+                {
+                    scaledIntensity = Mathf.Clamp(scaledIntensity * Mathf.Lerp(0.95f, 1.08f, reactionReport.RecoilWeight01), 0.55f, 1.52f);
+                }
+            }
+
+            var confirmedHit = new ConfirmedCombatHit
+            {
+                HitId = ++nextConfirmedHitId,
+                AttackClipId = (int)clipId,
+                IsSmashPunch = false,
+                AttackerRoot = root,
+                TargetRoot = target.TargetRoot,
+                HitCollider = target.HitCollider,
+                ImpactReceiver = target.ImpactReceiver,
+                AttackerWorldPos = attackerCenter,
+                ContactWorldPos = target.ContactWorldPos,
+                SurfaceNormal = target.SurfaceNormal,
+                ImpactDirection = state.AttackDir,
+                TargetCenterWorld = target.TargetCenterWorld,
+                TargetForward = target.TargetForward,
+                TargetWorldRadius = target.TargetWorldRadius,
+                Intensity = scaledIntensity,
+                HitstopSec = hitstopSec,
+                IsBoss = target.IsBoss,
+                TargetWasAttacking = target.TargetWasAttacking,
+                ForceHeavyStaggerOverride = forceHeavyStagger,
+                TargetRenderers = target.TargetRenderers,
+                ReactionReport = reactionReport,
+            };
+
+            OnAttackConfirmedHit?.Invoke(confirmedHit);
+            DevLog.Event("Attack", "ConfirmedKickHit",
+                $"id={confirmedHit.HitId} clip={clipId} target={(target.TargetRoot != null ? target.TargetRoot.name : "none")} " +
+                $"pos=({target.ContactWorldPos.x:F2},{target.ContactWorldPos.y:F2},{target.ContactWorldPos.z:F2})");
+            return target.ContactWorldPos;
         }
 
         private void FinishComboKick(CharacterRigController rig, CharacterClipId clipId, bool reachedEnd)
@@ -1094,12 +1213,24 @@ namespace EtherealStar.Combat
                 state.AttackHitstopT = ImpactHitstopSec;
 
                 Vector3 impactWorld = rootPos + rootRot * contactLocalOffset;
+                Vector3 resolvedContact = TryResolveAndDispatchKickHit(
+                    rig,
+                    root,
+                    impactWorld,
+                    state.AttackClip,
+                    ImpactHitstopSec,
+                    strikeRadius: 0.72f,
+                    forwardReach: 0.92f,
+                    downwardSweep: 0.95f,
+                    impulseScale: 1.12f,
+                    forceHeavyStagger: true);
+
                 cameraImpulse?.AddShake(0.28f);
                 cameraImpulse?.AddVerticalImpact(0.095f);
                 rig?.CloakPhysics?.AddCloakGust(1.15f);
 
-                OnAttackImpact?.Invoke(impactWorld, state.AttackDir);
-                DevLog.Event("Attack", "Impact", $"clip={state.AttackClip} frame={contactF} pos=({impactWorld.x:F2},{impactWorld.y:F2},{impactWorld.z:F2})");
+                OnAttackImpact?.Invoke(resolvedContact, state.AttackDir);
+                DevLog.Event("Attack", "Impact", $"clip={state.AttackClip} frame={contactF} hit={state.AttackConfirmedHit} pos=({resolvedContact.x:F2},{resolvedContact.y:F2},{resolvedContact.z:F2})");
             }
 
             state.YawRad = Mathf.Atan2(state.AttackDir.x, state.AttackDir.z);
@@ -2941,12 +3072,24 @@ namespace EtherealStar.Combat
                 state.AttackHitstopT = ComboTornadoHitstopSec;
 
                 Vector3 impactWorld = rootPos + rootRot * contactLocalOffset;
+                Vector3 resolvedContact = TryResolveAndDispatchKickHit(
+                    rig,
+                    root,
+                    impactWorld,
+                    state.AttackClip,
+                    ComboTornadoHitstopSec,
+                    strikeRadius: 0.72f,
+                    forwardReach: 0.92f,
+                    downwardSweep: 0.95f,
+                    impulseScale: 1.18f,
+                    forceHeavyStagger: true);
+
                 cameraImpulse?.AddShake(0.38f);
                 cameraImpulse?.AddVerticalImpact(0.12f);
                 rig?.CloakPhysics?.AddCloakGust(1.45f);
 
-                OnAttackImpact?.Invoke(impactWorld, state.AttackDir);
-                DevLog.Event("Attack", "Impact", $"clip=ComboTornadoKick frame={contactF} pos=({impactWorld.x:F2},{impactWorld.y:F2},{impactWorld.z:F2})");
+                OnAttackImpact?.Invoke(resolvedContact, state.AttackDir);
+                DevLog.Event("Attack", "Impact", $"clip=ComboTornadoKick frame={contactF} hit={state.AttackConfirmedHit} pos=({resolvedContact.x:F2},{resolvedContact.y:F2},{resolvedContact.z:F2})");
             }
 
             state.YawRad = Mathf.Atan2(state.AttackDir.x, state.AttackDir.z);

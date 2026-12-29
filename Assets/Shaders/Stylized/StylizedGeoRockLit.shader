@@ -412,6 +412,7 @@ Shader "Stylized/Geo Rock Lit"
             #pragma fragment DepthNormFrag
             #pragma multi_compile_fragment _ _GBUFFER_NORMALS_OCT
             #pragma multi_compile_instancing
+            #include_with_pragmas "Packages/com.unity.render-pipelines.universal/ShaderLibrary/RenderingLayers.hlsl"
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
@@ -441,7 +442,13 @@ Shader "Stylized/Geo Rock Lit"
                 return output;
             }
 
-            half4 DepthNormFrag(DepthNormVaryings input) : SV_Target
+            void DepthNormFrag(
+                DepthNormVaryings input
+                , out half4 outNormalWS : SV_Target0
+            #ifdef _WRITE_RENDERING_LAYERS
+                , out uint outRenderingLayers : SV_Target1
+            #endif
+            )
             {
                 UNITY_SETUP_INSTANCE_ID(input);
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
@@ -450,9 +457,12 @@ Shader "Stylized/Geo Rock Lit"
                 float2 octNormalWS = PackNormalOctQuadEncode(normalWS);
                 float2 remappedOctNormalWS = saturate(octNormalWS * 0.5 + 0.5);
                 half3 packedNormalWS = PackFloat2To888(remappedOctNormalWS);
-                return half4(packedNormalWS, 0.0h);
+                outNormalWS = half4(packedNormalWS, 0.0h);
             #else
-                return half4(normalWS, 0.0h);
+                outNormalWS = half4(normalWS, 0.0h);
+            #endif
+            #ifdef _WRITE_RENDERING_LAYERS
+                outRenderingLayers = EncodeMeshRenderingLayer();
             #endif
             }
             ENDHLSL

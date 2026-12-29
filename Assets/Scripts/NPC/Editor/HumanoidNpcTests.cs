@@ -121,8 +121,10 @@ namespace EtherealStar.Npc.Tests
             {
                 brain.SetTarget(player.transform);
 
-                NpcAttackDefinition slash = cfg.attacks.Find(a => a.attackId == "AnimeInwardSlash");
-                Assert.IsNotNull(slash, "Default config must include the flagship AnimeInwardSlash definition.");
+                // Exercise the anime Squash & Stretch guardrail directly via CreateAnimeInwardSlashDefinition()
+                // (disabled from active default roster in favor of dedicated 2H Odachi DoubleSpinSlash)
+                NpcAttackDefinition slash = HumanoidNpcCombatConfig.CreateAnimeInwardSlashDefinition();
+                Assert.IsNotNull(slash);
                 Assert.IsTrue(slash.enableAnimeSquashStretch);
 
                 Assert.IsTrue(exec.TryStartAttack(slash, player.transform));
@@ -385,7 +387,7 @@ namespace EtherealStar.Npc.Tests
 
             try
             {
-                NpcAttackDefinition slash = cfg.attacks[0];
+                NpcAttackDefinition slash = HumanoidNpcCombatConfig.CreateAnimeInwardSlashDefinition();
                 Assert.IsFalse(exec.AllowDevProximityFallback, "Dev proximity fallback MUST be OFF by default.");
                 Assert.IsFalse(exec.DebugCollisionVisualization, "Collision debug visualization MUST be OFF by default.");
 
@@ -433,6 +435,313 @@ namespace EtherealStar.Npc.Tests
                 Object.DestroyImmediate(dodgingTarget);
                 Object.DestroyImmediate(hurtboxTarget);
                 Object.DestroyImmediate(swordPrefab);
+                Object.DestroyImmediate(npcGo);
+                Object.DestroyImmediate(cfg);
+            }
+        }
+
+        [Test]
+        public void Npc_ExecutesDoubleSpinSlash_WithTwoHitWindows_PerHitSlashVfx_TwoStageLunge_AndCleanRecovery()
+        {
+            var (npcGo, brain, motor, exec, anim, cfg) = CreateTestNpc(Vector3.zero, Quaternion.identity);
+            SwordSlashVfx slashVfx = npcGo.AddComponent<SwordSlashVfx>();
+            exec.Configure(cfg, motor, anim, null, slashVfx, null);
+
+            GameObject player = new("TestPlayer");
+            player.transform.position = new Vector3(0f, 0f, 4.5f);
+
+            try
+            {
+                brain.SetTarget(player.transform);
+
+                NpcAttackDefinition spin = cfg.attacks.Find(a => a != null && a.attackId == "DoubleSpinSlash");
+                Assert.IsNotNull(spin, "Default config must include the 2H DoubleSpinSlash definition.");
+                Assert.AreEqual(NpcWeaponHandlingStyle.TwoHanded, spin.handlingStyle);
+                Assert.IsFalse(spin.useTwoHandedGripIk);
+                Assert.AreEqual(2, spin.hitWindows.Count);
+
+                Assert.IsTrue(exec.TryStartAttack(spin, player.transform));
+                Assert.AreEqual(NpcCombatPhase.Anticipation, exec.Phase);
+
+                bool sawHit1Active = false;
+                bool sawBetweenHitAnticipation = false;
+                bool sawHit2Active = false;
+                bool sawRecovery = false;
+                float zAfterHit1 = 0f;
+                int peakSlashActiveCount = 0;
+
+                for (int i = 0; i < 180; i++)
+                {
+                    brain.StepNpc(1f / 60f);
+
+                    Vector3 bodyScale = anim.CurrentAnimeBodyScaleMultiplier;
+                    float armStretch = anim.CurrentAnimeArmStretchMultiplier;
+                    Assert.GreaterOrEqual(bodyScale.y, 0.90f - 0.001f);
+                    Assert.LessOrEqual(bodyScale.y, 1.08f + 0.001f);
+                    Assert.LessOrEqual(armStretch, 1.13f + 0.001f);
+
+                    if (slashVfx.ActiveSlashCount > peakSlashActiveCount)
+                    {
+                        peakSlashActiveCount = slashVfx.ActiveSlashCount;
+                    }
+
+                    if (exec.Phase == NpcCombatPhase.Active && exec.ActiveHitWindowIndex == 0)
+                    {
+                        sawHit1Active = true;
+                        zAfterHit1 = npcGo.transform.position.z;
+                    }
+                    else if (sawHit1Active && !sawHit2Active && exec.Phase == NpcCombatPhase.Anticipation)
+                    {
+                        sawBetweenHitAnticipation = true;
+                    }
+                    else if (exec.Phase == NpcCombatPhase.Active && exec.ActiveHitWindowIndex == 1)
+                    {
+                        sawHit2Active = true;
+                    }
+                    else if (exec.Phase == NpcCombatPhase.Recovery)
+                    {
+                        sawRecovery = true;
+                    }
+
+                    if (!exec.IsBusy && sawRecovery) break;
+                }
+
+                brain.StepNpc(1f / 60f);
+
+                Assert.IsTrue(sawHit1Active, "DoubleSpinSlash must enter Active window 0 (Hit 1).");
+                Assert.IsTrue(sawBetweenHitAnticipation, "DoubleSpinSlash must re-enter transitional wind-up/re-tracking between Hit 1 and Hit 2.");
+                Assert.IsTrue(sawHit2Active, "DoubleSpinSlash must enter Active window 1 (Hit 2).");
+                Assert.IsTrue(sawRecovery, "DoubleSpinSlash must enter punishable Recovery phase.");
+                Assert.IsFalse(exec.IsBusy, "DoubleSpinSlash must settle cleanly back to idle/spacing.");
+                Assert.Greater(peakSlashActiveCount, 0, "Per-hit Main Swing Slash VFX must trigger during DoubleSpinSlash.");
+                Assert.Greater(zAfterHit1, 1.0f, "First spin surge must advance NPC forward.");
+                Assert.Greater(npcGo.transform.position.z, zAfterHit1 + 1.0f, "Second spin surge must add distinct forward travel beyond Hit 1.");
+                Assert.AreEqual(1f, anim.CurrentAnimeBodyScaleMultiplier.y, 0.001f);
+                Assert.AreEqual(1f, anim.CurrentAnimeArmStretchMultiplier, 0.001f);
+            }
+            finally
+            {
+                Object.DestroyImmediate(player);
+                Object.DestroyImmediate(npcGo);
+                Object.DestroyImmediate(cfg);
+            }
+        }
+
+        [Test]
+        public void Npc_AttackSpeedLinesAndSmearEnvelope_IsZeroDuringWindupsAndPeaksDuringSwings()
+        {
+            NpcAttackDefinition spin = HumanoidNpcCombatConfig.CreateDoubleSpinSlashDefinition();
+            Assert.IsFalse(spin.enableAttackMotionBlur, "CombatDummy DoubleSpinSlash disables mesh smear in favor of speed lines.");
+            Assert.IsTrue(spin.enableAttackSpeedLines, "DoubleSpinSlash must enable anime speed lines by default.");
+            Assert.AreEqual(2, spin.hitWindows.Count);
+
+            float EvalSpinBurst(float norm01)
+            {
+                float env = 0f;
+                for (int i = 0; i < spin.hitWindows.Count; i++)
+                {
+                    NpcHitWindow w = spin.hitWindows[i];
+                    float e = NpcAttackMotionBlurVfx.EvaluateBurstEnvelope01(
+                        norm01, w.startNorm01, w.endNorm01, spin.speedLinesLeadNorm01, spin.speedLinesTailNorm01);
+                    if (e > env) env = e;
+                }
+                return env;
+            }
+
+            // Strictly crisp (0 emission) during Hit 1 anime wind-up hold (f0..f28), mid-air wind-up coil (f52..f70), and zanshin finish (f92..f144)
+            Assert.AreEqual(0f, EvalSpinBurst(0.00f), 1e-4f, "Guard start must have zero speed-line emission.");
+            Assert.AreEqual(0f, EvalSpinBurst(25f / 144f), 1e-4f, "Anime wind-up hold must stay 100% sharp for deflect readability.");
+            Assert.AreEqual(0f, EvalSpinBurst(62f / 144f), 1e-4f, "Mid-air wind-up coil must stay 100% sharp.");
+            Assert.AreEqual(0f, EvalSpinBurst(69f / 144f), 1e-4f, "Mid-air cocked peak must stay 100% sharp.");
+            Assert.AreEqual(0f, EvalSpinBurst(96f / 144f), 1e-4f, "Zanshin hero finish hold must stay 100% sharp.");
+
+            // Peaks strongly during both active swing bursts (Hit 1 ~f36, Hit 2 ~f79)
+            Assert.Greater(EvalSpinBurst(36f / 144f), 0.85f, "Hit 1 fast swing must drive peak anime speed lines.");
+            Assert.Greater(EvalSpinBurst(79f / 144f), 0.85f, "Hit 2 horizon cleave must drive peak anime speed lines.");
+
+            // Verify BuildWeaponSmearMesh welds split normals & assigns 8 progressive virtual blade bones (0=hilt..7=tip)
+            Mesh dummyBlade = new()
+            {
+                vertices = new[]
+                {
+                    new Vector3(-0.02f, -0.35f, 0f),
+                    new Vector3(0.02f, -0.35f, 0f),
+                    new Vector3(0.00f, 1.50f, 0f)
+                },
+                normals = new[] { Vector3.left, Vector3.right, Vector3.forward },
+                triangles = new[] { 0, 1, 2 }
+            };
+            Mesh smearBlade = NpcAttackMotionBlurVfx.BuildWeaponSmearMesh(dummyBlade);
+            try
+            {
+                var uv1 = new System.Collections.Generic.List<Vector4>();
+                var uv2 = new System.Collections.Generic.List<Vector4>();
+                var uv3 = new System.Collections.Generic.List<Vector4>();
+                smearBlade.GetUVs(1, uv1);
+                smearBlade.GetUVs(2, uv2);
+                smearBlade.GetUVs(3, uv3);
+                Assert.AreEqual(3, uv1.Count);
+                Assert.AreEqual(1f, uv1[0].w, 1e-4f, "Smear activation flag must be 1.0.");
+                Assert.AreEqual(0f, uv2[0].x, 1e-4f, "Hilt vertex must map to Bone 0.");
+                Assert.AreEqual(NpcAttackMotionBlurVfx.SwordVirtualBoneCount - 1, uv2[2].y, 1e-4f, "Kissaki tip vertex must reach the final virtual blade bone.");
+                Assert.AreEqual(1f, uv3[0].x + uv3[0].y, 1e-4f, "Hilt virtual bone weights must sum to 1.0.");
+                Assert.AreEqual(1f, uv3[2].x + uv3[2].y, 1e-4f, "Tip virtual bone weights must sum to 1.0.");
+                Assert.AreEqual(1f, uv3[2].y, 1e-4f, "Blade tip vertex must carry full weight on the final tip bone.");
+            }
+            finally
+            {
+                Object.DestroyImmediate(smearBlade);
+                Object.DestroyImmediate(dummyBlade);
+            }
+
+            // Verify ComputeClampedArcLagDurationSec gives the blade tip a longer tail than the hilt while preventing twist bow-ties
+            var fastSpinHist = new System.Collections.Generic.List<NpcAttackMotionBlurVfx.PoseSample>();
+            for (int i = 0; i < 6; i++)
+            {
+                fastSpinHist.Add(new NpcAttackMotionBlurVfx.PoseSample
+                {
+                    Pos = Vector3.zero,
+                    Rot = Quaternion.Euler(0f, 0f, i * 25f), // 125 deg planar sweep in XY plane over 5 frames
+                    Scale = Vector3.one,
+                    TimeSec = i * (1f / 60f)
+                });
+            }
+            float hiltLagSec = NpcAttackMotionBlurVfx.ComputeClampedArcLagDurationSec(fastSpinHist, fastSpinHist.Count, 0.060f, 46f, 68f);
+            float tipLagSec = NpcAttackMotionBlurVfx.ComputeClampedArcLagDurationSec(fastSpinHist, fastSpinHist.Count, 0.108f, 98f, 68f);
+            Assert.AreEqual((46f / 25f) * (1f / 60f), hiltLagSec, 0.002f, "Hilt/hand must clamp tightly to 46 deg.");
+            Assert.Greater(tipLagSec, hiltLagSec * 1.4f, "Blade tip must sweep a significantly longer anime tail than the hilt.");
+            Assert.LessOrEqual(tipLagSec, (68.5f / 25f) * (1f / 60f), "Anti-twist guard must cap transverse twist cleanly at <= 68 deg.");
+        }
+
+        [Test]
+        public void Npc_ExecutesChargedPierce_WithCoiledBackStep_SpeedLines_AndBlitzGroundBreak()
+        {
+            var (npcGo, brain, motor, exec, _, cfg) = CreateTestNpc(Vector3.zero, Quaternion.identity);
+            CombatSpeedLinesVfx speedLines = npcGo.AddComponent<CombatSpeedLinesVfx>();
+            BlitzGroundBreakVfx groundBreak = npcGo.AddComponent<BlitzGroundBreakVfx>();
+            speedLines.Configure();
+            groundBreak.Configure(~0, 1.08f);
+            exec.Configure(cfg, motor, null, null, null, null, null, speedLines, groundBreak);
+
+            GameObject floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            floor.name = "TestBlitzFloor";
+            floor.transform.position = new Vector3(0f, -0.5f, 5f);
+            floor.transform.localScale = new Vector3(30f, 1f, 30f);
+
+            GameObject player = new("TestPlayer");
+            player.transform.position = new Vector3(0f, 0f, 11.0f);
+
+            try
+            {
+                brain.SetTarget(player.transform);
+
+                NpcAttackDefinition pierce = cfg.attacks.Find(a => a != null && a.attackId == "ChargedPierce");
+                Assert.IsNotNull(pierce, "Default config must include the 2H ChargedPierce definition.");
+                Assert.AreEqual(NpcWeaponHandlingStyle.TwoHanded, pierce.handlingStyle);
+                Assert.AreEqual(NpcAttackArchetype.LungingThrust, pierce.archetype);
+                Assert.IsTrue(pierce.isSpecialAbility);
+                Assert.IsTrue(pierce.allowSignedDisplacement);
+                Assert.IsFalse(pierce.useTwoHandedGripIk);
+                Assert.IsFalse(pierce.enableSwordSlashVfx);
+                Assert.IsTrue(pierce.enableHitConfirmedSlashVfx);
+                Assert.IsFalse(pierce.enableAttackMotionBlur, "ChargedPierce must disable mesh smear in favor of speed lines.");
+                Assert.IsTrue(pierce.enableAttackSpeedLines && pierce.speedLinesIsBlitzRush, "ChargedPierce must enable full-body blitz speed lines.");
+                Assert.IsTrue(pierce.enableBlitzGroundBreak, "ChargedPierce must enable speed-blitz ground break.");
+                Assert.AreEqual(IncomingAttackDeflectability.HeavyDeflectable, pierce.deflectability);
+                Assert.AreEqual(1, pierce.hitWindows.Count);
+
+                // Verify speed-line envelope stays 100% sharp during readable wind-up & held contact impale, peaking on airborne blitz dash
+                NpcHitWindow w = pierce.hitWindows[0];
+                Assert.AreEqual(NpcHitHand.BothHands, w.hitHand);
+                Assert.AreEqual(0f, NpcAttackMotionBlurVfx.EvaluateBurstEnvelope01(14f / 102f, w.startNorm01, w.endNorm01, pierce.speedLinesLeadNorm01, pierce.speedLinesTailNorm01), 1e-4f);
+                Assert.AreEqual(0f, NpcAttackMotionBlurVfx.EvaluateBurstEnvelope01(30f / 102f, w.startNorm01, w.endNorm01, pierce.speedLinesLeadNorm01, pierce.speedLinesTailNorm01), 1e-4f);
+                Assert.Greater(NpcAttackMotionBlurVfx.EvaluateBurstEnvelope01(44f / 102f, w.startNorm01, w.endNorm01, pierce.speedLinesLeadNorm01, pierce.speedLinesTailNorm01), 0.90f);
+                Assert.AreEqual(0f, NpcAttackMotionBlurVfx.EvaluateBurstEnvelope01(64f / 102f, w.startNorm01, w.endNorm01, pierce.speedLinesLeadNorm01, pierce.speedLinesTailNorm01), 1e-4f);
+
+                Assert.IsTrue(exec.TryStartAttack(pierce, player.transform));
+                Assert.AreEqual(NpcCombatPhase.Anticipation, exec.Phase);
+
+                float minZ = 0f;
+                bool sawActive = false;
+                bool sawRecovery = false;
+                bool sawDisplacementDodge = false;
+                bool brokeGroundDuringEarlyWindup = false;
+
+                for (int i = 0; i < 210; i++)
+                {
+                    brain.StepNpc(1f / 60f);
+                    exec.StepAttackPresentationVfx(1f / 60f);
+
+                    float z = npcGo.transform.position.z;
+                    if (z < minZ) minZ = z;
+
+                    if (i < 30 && (groundBreak.TotalGougeStripsCreated > 0 || speedLines.TotalSpawnedCount > 0))
+                    {
+                        brokeGroundDuringEarlyWindup = true;
+                    }
+
+                    if (exec.Phase == NpcCombatPhase.Active)
+                    {
+                        sawActive = true;
+                        Assert.AreEqual(NpcMovementAuthority.ActionDriven, motor.Authority);
+                    }
+                    else if (exec.Phase == NpcCombatPhase.Recovery)
+                    {
+                        sawRecovery = true;
+                    }
+
+                    if (!sawDisplacementDodge && brain.TryQueryPerfectDodgeWindow(player.transform.position, 15f, out DodgeThreatInfo threat))
+                    {
+                        sawDisplacementDodge = threat.RequiresDisplacement;
+                    }
+
+                    if (!exec.IsBusy && sawRecovery) break;
+                }
+
+                Assert.IsFalse(brokeGroundDuringEarlyWindup, "Wind-up frames must stay 100% crisp with zero early speed lines or ground fractures.");
+                Assert.Less(minZ, -0.40f, "ChargedPierce must step backward during the coiled 2H rail-lance anticipation.");
+                Assert.IsTrue(sawActive, "ChargedPierce must enter Active rocket pierce window.");
+                Assert.IsTrue(sawRecovery, "ChargedPierce must enter punishable Recovery phase.");
+                Assert.IsTrue(sawDisplacementDodge, "ChargedPierce must expose a displacement-requiring Perfect Dodge window.");
+                Assert.IsFalse(exec.IsBusy, "ChargedPierce must finish cleanly back into non-busy state.");
+                Assert.Greater(npcGo.transform.position.z, 7.5f, "ChargedPierce rocket surge + drift-brake must cover long-range distance.");
+                Assert.Greater(speedLines.TotalBlitzSpawnedCount, 10, "ChargedPierce speed blitz must stream anime blitz speed lines.");
+                Assert.Greater(speedLines.TotalInkSpawnedCount, 0, "Speed lines must include #0b0b10 dark ink contrast needles.");
+                Assert.GreaterOrEqual(groundBreak.TotalGougeStripsCreated, 1, "ChargedPierce speed blitz must rip open a ground fracture furrow.");
+                Assert.Greater(groundBreak.TotalLiftedCubesSpawned, 6, "ChargedPierce speed blitz must erupt 3D lifted broken floor slabs.");
+                Assert.Greater(groundBreak.TotalRocksSpawned, 6, "ChargedPierce speed blitz must eject chiseled 3D ground rocks.");
+
+                // Regression: reusing ChargedPierce at a separated world position must start an independent furrow
+                // and NEVER bridge/connect back to the previous skill's skid mark!
+                for (int c = 0; c < 185; c++)
+                {
+                    exec.StepCombat(1f / 60f, player.transform);
+                    exec.StepAttackPresentationVfx(1f / 60f);
+                }
+
+                Vector3 secondOrigin = new(10f, 0f, -4f);
+                npcGo.transform.SetPositionAndRotation(secondOrigin, Quaternion.identity);
+                player.transform.position = secondOrigin + new Vector3(0f, 0f, 11f);
+                Assert.IsTrue(exec.TryStartAttack(pierce, player.transform), "Second ChargedPierce must start cleanly after cooldown.");
+
+                for (int i = 0; i < 210; i++)
+                {
+                    brain.StepNpc(1f / 60f);
+                    exec.StepAttackPresentationVfx(1f / 60f);
+                    if (!exec.IsBusy && i > 60) break;
+                }
+
+                Assert.GreaterOrEqual(groundBreak.TotalGougeStripsCreated, 2, "Second ChargedPierce must allocate a separate gouge strip.");
+                Assert.IsTrue(groundBreak.UnderlyingSkidVfx.TryGetLatestStripBounds(out Vector3 strip2Start, out Vector3 strip2End, out float strip2Len));
+                Assert.Less(Vector3.Distance(new Vector3(strip2Start.x, 0f, strip2Start.z), new Vector3(secondOrigin.x, 0f, secondOrigin.z)), 2.2f,
+                    $"Second skill's skid mark must start near the new launch origin {secondOrigin}, not bridged from the previous skill's skid mark (got start={strip2Start}).");
+                Assert.Less(strip2Len, 13.5f, $"Second skill's furrow length must stay local to its own blitz (~9-10 m), not span across the arena (got {strip2Len:F2} m).");
+                Assert.Greater(strip2End.z - strip2Start.z, 6.0f, "Second skill's furrow must still carve cleanly along the new blitz direction.");
+            }
+            finally
+            {
+                Object.DestroyImmediate(floor);
+                Object.DestroyImmediate(player);
                 Object.DestroyImmediate(npcGo);
                 Object.DestroyImmediate(cfg);
             }

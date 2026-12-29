@@ -45,6 +45,15 @@ namespace EtherealStar.Npc
         [Range(0f, 0.2f)] public float cameraHitShake = 0.048f;
         public bool requiresDodgeDisplacement;
         public bool preferMirrorDodge;
+
+        [Header("Optional Per-Hit Slash VFX Override (Multi-Hit Attacks)")]
+        [Tooltip("When >= 0, triggers an independent Main Swing Slash synced to this strike window.")]
+        [Range(-1f, 0.95f)] public float slashStartNorm01 = -1f;
+        public bool overrideSlashSweepDirection;
+        public bool slashSweepClockwise = true;
+        [Min(0.5f)] public float slashRadiusScale = 1.0f;
+        public Vector3 slashLocalOriginOffset;
+        public Vector3 slashLocalPlaneEuler;
     }
 
     [Serializable]
@@ -122,8 +131,10 @@ namespace EtherealStar.Npc
 
         [Header("Controlled Displacement & Tracking")]
         [Min(0f)] public float lungeDistance = 1.05f;
-        [Tooltip("Cumulative normalized [0..1] lunge displacement over normalized action time [0..1].")]
+        [Tooltip("Cumulative normalized lunge displacement over normalized action time [0..1].")]
         public AnimationCurve displacementCurve = CreateDefaultLungeCurve();
+        [Tooltip("Allows negative displacementCurve deltas (e.g. a coiled back-step wind-up before a rocket lunge).")]
+        public bool allowSignedDisplacement;
         [Tooltip("Degrees/sec target tracking allowed during early windup (locks direction before release).")]
         [Min(0f)] public float windupTurnTrackingDeg = 220f;
         [Range(0.2f, 0.95f)] public float trackingCutoffNormOfAnticipation = 0.72f;
@@ -155,6 +166,8 @@ namespace EtherealStar.Npc
         [Header("Sword Slash Arc VFX")]
         [Tooltip("Triggers the character-local Main Swing Slash synchronized to the explosive swing beat.")]
         public bool enableSwordSlashVfx = true;
+        [Tooltip("Triggers the isolated straight Hit-Confirmed impact line when the blade genuinely lands a hit.")]
+        public bool enableHitConfirmedSlashVfx = true;
         public SwordSlashVfxPreset slashVfxPreset;
         [Tooltip("Character-local directional motion profile matching the authored attack swing trajectory.")]
         public SwordSlashDirectionProfile slashDirectionProfile = SwordSlashDirectionProfile.Horizontal;
@@ -166,6 +179,32 @@ namespace EtherealStar.Npc
         public bool slashSweepClockwise = true;
         public Vector3 slashLocalOriginOffset = new(0.06f, 1.16f, 0.26f);
         public Vector3 slashLocalPlaneEuler = new(2f, 4f, 4f);
+
+        [Header("Stylized Swing Smear (Optional — Disabled on CombatDummy in Favor of Speed Lines)")]
+        [Tooltip("Enables Pixel_Pass stylized swing smear strictly on the swinging arm/hand and equipped sword during active swing bursts; body/head/legs stay 100% sharp and smear resets to 0 during wind-ups & zanshin holds.")]
+        public bool enableAttackMotionBlur = false;
+        [Range(0.25f, 1.75f)] public float motionBlurIntensity = 0.95f;
+        [Range(0.005f, 0.08f)] public float motionBlurLeadNorm01 = 0.015f;
+        [Range(0.01f, 0.12f)] public float motionBlurTailNorm01 = 0.045f;
+        public bool motionBlurEnableArmSmear = true;
+        public bool motionBlurEnableSwordSmear = true;
+
+        [Header("Anime Speed Lines VFX (Sharp Mesh + Dual-Polarity Speed Needles)")]
+        [Tooltip("Streams crisp white & #0b0b10 dark ink anime speed lines along fast weapon sweeps and body blitz corridors without warping the 3D character or sword mesh.")]
+        public bool enableAttackSpeedLines = false;
+        [Range(0.25f, 2.20f)] public float speedLinesIntensity = 1.15f;
+        [Range(0.005f, 0.08f)] public float speedLinesLeadNorm01 = 0.015f;
+        [Range(0.01f, 0.12f)] public float speedLinesTailNorm01 = 0.035f;
+        [Tooltip("When true, streams dense full-body linear speed-blitz corridor needles in addition to blade-tip streaks.")]
+        public bool speedLinesIsBlitzRush = false;
+
+        [Header("Speed-Blitz Ground Break VFX (Excavated Furrow + 3D Lifted Floor Slabs)")]
+        [Tooltip("Rips open an excavated ground furrow, paired opaque 3D lifted ground slabs, and flying chiseled rock chunks along high-speed blitz dashes.")]
+        public bool enableBlitzGroundBreak = false;
+        [Range(0f, 1f)] public float blitzGroundBreakStartNorm01 = 35f / 102f;
+        [Range(0f, 1f)] public float blitzGroundBreakEndNorm01 = 53f / 102f;
+        [Range(0.5f, 3.5f)] public float blitzGroundBreakWidth = 1.52f;
+        [Range(0.10f, 0.65f)] public float blitzGroundBreakSlabHeight = 0.28f;
 
         public float TotalDuration => overrideClip != null && overrideClip.length > 0.15f
             ? overrideClip.length
@@ -218,11 +257,13 @@ namespace EtherealStar.Npc
             attacks ??= new List<NpcAttackDefinition>();
             attacks.Clear();
 
-            // Flagship stylized anime inward-to-outward slash (78f = 1.30s):
-            // fast snap into deep coiled reverse chamber (f0..f16) -> charged tension hold (f16..f32) ->
-            // explosive 8-frame horizontal cleave with solid-bodied Squash & Stretch (f34..f42) ->
-            // locked wide-open anime finish hold (f44..f56) -> weighted recovery (f56..f78).
-            attacks.Add(CreateAnimeInwardSlashDefinition());
+            // Dedicated 2H Odachi Greatsword sparring moveset:
+            //   1. DoubleSpinSlash (144f = 2.40s @ 60fps): close-to-mid soaring 720-degree double cleave.
+            //   2. ChargedPierce   (102f = 1.70s @ 60fps): readable grounded 2H rail-lance coil (zero slide)
+            //      -> airborne speed-blitz jousting dash -> drop-in full-extension contact impale -> 2H flourish.
+            // Previous 1H AnimeInwardSlash remains intentionally disabled from the active sparring roster.
+            attacks.Add(CreateDoubleSpinSlashDefinition());
+            attacks.Add(CreateChargedPierceDefinition());
         }
 
         public static NpcAttackDefinition CreateAnimeInwardSlashDefinition()
@@ -288,6 +329,194 @@ namespace EtherealStar.Npc
                 slashSweepClockwise = true,
                 slashLocalOriginOffset = new Vector3(0.06f, 1.16f, 0.26f),
                 slashLocalPlaneEuler = new Vector3(2f, 4f, 4f)
+            };
+        }
+
+        public static NpcAttackDefinition CreateDoubleSpinSlashDefinition()
+        {
+            return new NpcAttackDefinition
+            {
+                attackId = "DoubleSpinSlash",
+                archetype = NpcAttackArchetype.ChargedSpinCleave,
+                handlingStyle = NpcWeaponHandlingStyle.TwoHanded,
+                isSpecialAbility = false,
+                useTwoHandedGripIk = false,
+                minRange = 1.40f,
+                maxRange = 6.20f,
+                idealRange = 3.60f,
+                cooldownSec = 2.40f,
+                selectionWeight = 1.50f,
+                anticipationSec = 0.533f,
+                activeSec = 0.834f,
+                recoverySec = 1.033f,
+                dodgeWindowLeadSec = 0.24f,
+                hitWindows = new List<NpcHitWindow>
+                {
+                    new()
+                    {
+                        startNorm01 = 0.222f,
+                        endNorm01 = 0.278f,
+                        dodgeLeadNorm01 = 0.11f,
+                        hitHand = NpcHitHand.RightHand,
+                        hitRadiusScale = 1.05f,
+                        cameraHitShake = 0.058f,
+                        requiresDodgeDisplacement = false,
+                        preferMirrorDodge = true,
+                        slashStartNorm01 = 0.215f,
+                        overrideSlashSweepDirection = true,
+                        slashSweepClockwise = true,
+                        slashRadiusScale = 1.04f,
+                        slashLocalOriginOffset = new Vector3(0.00f, 1.32f, 0.35f),
+                        slashLocalPlaneEuler = new Vector3(-12f, 0f, 14f)
+                    },
+                    new()
+                    {
+                        startNorm01 = 0.514f,
+                        endNorm01 = 0.569f,
+                        dodgeLeadNorm01 = 0.12f,
+                        hitHand = NpcHitHand.RightHand,
+                        hitRadiusScale = 1.10f,
+                        cameraHitShake = 0.088f,
+                        requiresDodgeDisplacement = false,
+                        preferMirrorDodge = true,
+                        slashStartNorm01 = 0.507f,
+                        overrideSlashSweepDirection = true,
+                        slashSweepClockwise = true,
+                        slashRadiusScale = 1.15f,
+                        slashLocalOriginOffset = new Vector3(0.00f, 0.78f, 0.44f),
+                        slashLocalPlaneEuler = new Vector3(4f, 0f, -5f)
+                    }
+                },
+                lungeDistance = 4.20f,
+                displacementCurve = new AnimationCurve(
+                    new Keyframe(0.00f, 0.00f),
+                    new Keyframe(0.21f, 0.28f),
+                    new Keyframe(0.28f, 0.48f),
+                    new Keyframe(0.49f, 0.74f),
+                    new Keyframe(0.57f, 0.96f),
+                    new Keyframe(0.68f, 1.00f),
+                    new Keyframe(1.00f, 1.00f)),
+                windupTurnTrackingDeg = 300f,
+                trackingCutoffNormOfAnticipation = 0.94f,
+                deflectability = IncomingAttackDeflectability.Deflectable,
+                bladeHitRadius = 0.115f,
+                fallbackMeleeReach = 3.25f,
+                requiresDodgeDisplacement = false,
+                preferMirrorDodge = true,
+                cameraHitShake = 0.088f,
+                enableAnimeSquashStretch = false,
+                windupSquashY = 1.00f,
+                windupTrembleDeg = 0.00f,
+                swingStretchBodyY = 1.00f,
+                swingStretchArmLength = 1.00f,
+                catchSquashY = 1.00f,
+                enableSwordSlashVfx = true,
+                slashDirectionProfile = SwordSlashDirectionProfile.Horizontal,
+                slashMirrorDirection = false,
+                slashStartNorm01 = 0.215f,
+                slashDurationSec = 0.24f,
+                slashRadius = 2.25f,
+                slashSweepClockwise = true,
+                slashLocalOriginOffset = new Vector3(0.00f, 1.24f, 0.36f),
+                slashLocalPlaneEuler = new Vector3(-8f, 0f, 8f),
+                enableAttackMotionBlur = false,
+                motionBlurIntensity = 0.98f,
+                motionBlurLeadNorm01 = 0.014f,
+                motionBlurTailNorm01 = 0.042f,
+                motionBlurEnableArmSmear = false,
+                motionBlurEnableSwordSmear = false,
+                enableAttackSpeedLines = true,
+                speedLinesIntensity = 1.15f,
+                speedLinesLeadNorm01 = 0.014f,
+                speedLinesTailNorm01 = 0.040f,
+                speedLinesIsBlitzRush = false,
+                enableBlitzGroundBreak = false
+            };
+        }
+
+        public static NpcAttackDefinition CreateChargedPierceDefinition()
+        {
+            // 102f (1.700s @ 60fps) stylized 2H speed-blitz pierce — ZERO floor sliding:
+            //   - f0..f12  : crisp back-step recoil (-0.56 m) while Right boot actually lifts & steps back
+            //   - f12..f34 : 0.00 m/s ROCK-SOLID locked feet through the entire readable 0.37s wind-up coil!
+            //   - f37..f49 : ~43 m/s blinding airborne blitz (+8.60 m strictly while visibly mid-air in dash pose!)
+            //   - f49..f54 : crisp 0.42 m landing dig-in stop as lead boot stomps flat & arms blast into contact impale
+            //   - f54..f102: 0.00 m/s DEAD-ZERO movement through impale hold & grounded 2H flourish reset!
+            AnimationCurve surgeCurve = new(
+                new Keyframe(0.000f,  0.000f, 0f,    0f),
+                new Keyframe(0.118f, -0.060f, 0f,    0f),    // f12: crisp back-step recoil (-0.56 m) while Right foot steps
+                new Keyframe(0.333f, -0.060f, 0f,    0f),    // f34: ZERO sliding during readable wind-up coil hold!
+                new Keyframe(0.363f,  0.040f, 5.2f,  9.2f),  // f37: explosive takeoff push-off into airborne dash!
+                new Keyframe(0.480f,  0.955f, 7.6f,  1.8f),  // f49: +8.60 m blazing airborne blitz STRICTLY while mid-air!
+                new Keyframe(0.529f,  1.000f, 0.25f, 0f),    // f54: crisp 0.42 m boot-dig stop on contact slam (+9.40 m net)
+                new Keyframe(1.000f,  1.000f, 0f,    0f));   // f102: ZERO sliding during impale hold & 2H flourish reset!
+
+            return new NpcAttackDefinition
+            {
+                attackId = "ChargedPierce",
+                archetype = NpcAttackArchetype.LungingThrust,
+                handlingStyle = NpcWeaponHandlingStyle.TwoHanded,
+                isSpecialAbility = true,
+                useTwoHandedGripIk = false,
+                minRange = 3.80f,
+                maxRange = 13.00f,
+                idealRange = 8.20f,
+                cooldownSec = 2.90f,
+                selectionWeight = 1.65f,
+                anticipationSec = 0.583f,  // f0..f35 @ 60fps (clear, readable 0.58s coiled rail-lance telegraph!)
+                activeSec = 0.350f,        // f35..f56 @ 60fps (21f active across ENTIRE airborne blitz dash + contact impale punch!)
+                recoverySec = 0.767f,      // f56..f102 @ 60fps (held impale lock + grounded diagonal flourish)
+                dodgeWindowLeadSec = 0.26f,
+                hitWindows = new List<NpcHitWindow>
+                {
+                    new()
+                    {
+                        startNorm01 = 35f / 102f,
+                        endNorm01 = 56f / 102f,
+                        dodgeLeadNorm01 = 0.16f,
+                        hitHand = NpcHitHand.BothHands,
+                        hitRadiusScale = 1.18f,
+                        cameraHitShake = 0.120f,
+                        requiresDodgeDisplacement = true,
+                        preferMirrorDodge = false,
+                        slashStartNorm01 = -1f
+                    }
+                },
+                lungeDistance = 9.40f,
+                displacementCurve = surgeCurve,
+                allowSignedDisplacement = true,
+                windupTurnTrackingDeg = 360f,
+                trackingCutoffNormOfAnticipation = 0.88f,
+                deflectability = IncomingAttackDeflectability.HeavyDeflectable,
+                bladeHitRadius = 0.130f,
+                fallbackMeleeReach = 3.75f,
+                requiresDodgeDisplacement = true,
+                preferMirrorDodge = false,
+                cameraHitShake = 0.120f,
+                enableAnimeSquashStretch = false,
+                windupSquashY = 1.00f,
+                windupTrembleDeg = 0.00f,
+                swingStretchBodyY = 1.00f,
+                swingStretchArmLength = 1.00f,
+                catchSquashY = 1.00f,
+                enableSwordSlashVfx = false,
+                enableHitConfirmedSlashVfx = true,
+                enableAttackMotionBlur = false,
+                motionBlurIntensity = 0.95f,
+                motionBlurLeadNorm01 = 0.020f,
+                motionBlurTailNorm01 = 0.015f,
+                motionBlurEnableArmSmear = false,
+                motionBlurEnableSwordSmear = false,
+                enableAttackSpeedLines = true,
+                speedLinesIntensity = 1.38f,
+                speedLinesLeadNorm01 = 0.015f,
+                speedLinesTailNorm01 = 0.025f,
+                speedLinesIsBlitzRush = true,
+                enableBlitzGroundBreak = true,
+                blitzGroundBreakStartNorm01 = 35f / 102f,
+                blitzGroundBreakEndNorm01 = 53f / 102f,
+                blitzGroundBreakWidth = 1.54f,
+                blitzGroundBreakSlabHeight = 0.28f
             };
         }
 

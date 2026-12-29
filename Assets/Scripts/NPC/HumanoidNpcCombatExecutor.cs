@@ -37,6 +37,9 @@ namespace EtherealStar.Npc
         [SerializeField] private HumanoidWeaponMount weaponMount;
         [SerializeField] private SwordSlashVfx swordSlashVfx;
         [SerializeField] private HitConfirmedSlashVfx hitSlashVfx;
+        [SerializeField] private NpcAttackMotionBlurVfx motionBlurVfx;
+        [SerializeField] private CombatSpeedLinesVfx speedLinesVfx;
+        [SerializeField] private BlitzGroundBreakVfx blitzGroundBreakVfx;
 
         [Header("Collision Validation & Debug")]
         [Tooltip("Development-only fallback when no equipped blade or target hurtbox/collider is present. OFF by default so production combat fails closed.")]
@@ -47,6 +50,7 @@ namespace EtherealStar.Npc
         private readonly Dictionary<string, float> cooldownRemainingByAttack = new(12);
         private readonly List<NpcHitWindow> runtimeWindows = new(4);
         private readonly bool[] windowResolvedFlags = new bool[8];
+        private readonly bool[] windowSlashFiredFlags = new bool[8];
         private readonly int[] windowAttackIds = new int[8];
         private readonly HashSet<int> hitTargetIdsThisWindow = new();
         private readonly BladeCollisionDebugTrace debugTrace = new();
@@ -127,7 +131,10 @@ namespace EtherealStar.Npc
             HumanoidNpcAnimationDriver animDriver,
             HumanoidWeaponMount mount,
             SwordSlashVfx slashVfx = null,
-            HitConfirmedSlashVfx confirmedHitSlashVfx = null)
+            HitConfirmedSlashVfx confirmedHitSlashVfx = null,
+            NpcAttackMotionBlurVfx attackMotionBlurVfx = null,
+            CombatSpeedLinesVfx attackSpeedLinesVfx = null,
+            BlitzGroundBreakVfx groundBreakVfx = null)
         {
             if (combatConfig != null) config = combatConfig;
             if (npcMotor != null) motor = npcMotor;
@@ -135,6 +142,9 @@ namespace EtherealStar.Npc
             if (mount != null) weaponMount = mount;
             if (slashVfx != null) swordSlashVfx = slashVfx;
             if (confirmedHitSlashVfx != null) hitSlashVfx = confirmedHitSlashVfx;
+            if (attackMotionBlurVfx != null) motionBlurVfx = attackMotionBlurVfx;
+            if (attackSpeedLinesVfx != null) speedLinesVfx = attackSpeedLinesVfx;
+            if (groundBreakVfx != null) blitzGroundBreakVfx = groundBreakVfx;
             ResetPoise();
         }
 
@@ -145,6 +155,9 @@ namespace EtherealStar.Npc
             if (weaponMount == null) weaponMount = GetComponent<HumanoidWeaponMount>();
             if (swordSlashVfx == null) swordSlashVfx = GetComponent<SwordSlashVfx>();
             if (hitSlashVfx == null) hitSlashVfx = GetComponent<HitConfirmedSlashVfx>();
+            if (motionBlurVfx == null) motionBlurVfx = GetComponent<NpcAttackMotionBlurVfx>();
+            if (speedLinesVfx == null) speedLinesVfx = GetComponent<CombatSpeedLinesVfx>();
+            if (blitzGroundBreakVfx == null) blitzGroundBreakVfx = GetComponent<BlitzGroundBreakVfx>();
             ResetPoise();
         }
 
@@ -168,6 +181,8 @@ namespace EtherealStar.Npc
                     EvaluateActiveWindowHit(winIdx, runtimeWindows[winIdx], target);
                 }
             }
+
+            StepAttackPresentationVfx(Time.deltaTime);
 
             if (debugCollisionVisualization || SweptBladeCollisionUtility.GlobalDebugDrawEnabled)
             {
@@ -235,6 +250,9 @@ namespace EtherealStar.Npc
 
             motor?.SetAuthority(NpcMovementAuthority.ActionDriven);
             motor?.ClearPendingRootMotion();
+            motionBlurVfx?.ResetMotionBlur(clearActiveGhosts: false);
+            speedLinesVfx?.ResetEmission(clearActiveLines: false);
+            blitzGroundBreakVfx?.EndActiveBlitz();
             animationDriver?.SetCombatActionPresentation(phase, activeAttack, 0f, 0f);
 
             DevLog.Action("NpcCombat", "AttackStart",
@@ -415,6 +433,7 @@ namespace EtherealStar.Npc
                 {
                     runtimeWindows.Add(attack.hitWindows[i]);
                     windowResolvedFlags[i] = false;
+                    windowSlashFiredFlags[i] = false;
                     windowAttackIds[i] = nextAttackInstanceId++;
                 }
             }
@@ -436,6 +455,7 @@ namespace EtherealStar.Npc
                     preferMirrorDodge = attack.preferMirrorDodge
                 });
                 windowResolvedFlags[0] = false;
+                windowSlashFiredFlags[0] = false;
                 windowAttackIds[0] = nextAttackInstanceId++;
             }
         }
@@ -456,6 +476,9 @@ namespace EtherealStar.Npc
             hitTargetIdsThisWindow.Clear();
 
             motor?.ApplyKnockbackVelocity(knockbackVel);
+            motionBlurVfx?.ResetMotionBlur(clearActiveGhosts: true);
+            speedLinesVfx?.ResetEmission(clearActiveLines: false);
+            blitzGroundBreakVfx?.EndActiveBlitz();
             animationDriver?.SetCombatActionPresentation(phase, null, 0f, 0f);
         }
 
@@ -569,7 +592,8 @@ namespace EtherealStar.Npc
                 float sample = activeAttack.displacementCurve != null
                     ? activeAttack.displacementCurve.Evaluate(norm)
                     : norm;
-                float deltaNorm = Mathf.Max(0f, sample - prevCurveSample);
+                float rawDeltaNorm = sample - prevCurveSample;
+                float deltaNorm = activeAttack.allowSignedDisplacement ? rawDeltaNorm : Mathf.Max(0f, rawDeltaNorm);
                 prevCurveSample = sample;
 
                 Vector3 moveDir = transform.forward;
@@ -582,11 +606,28 @@ namespace EtherealStar.Npc
             motor?.StepActionDisplacement(worldDelta, desiredFaceDir, turnRate, target, dt);
             animationDriver?.SetCombatActionPresentation(phase, activeAttack, norm, actionElapsedSec);
 
-            // Locked Main Swing Slash (Steps 1-7 baseline): triggers on every swing at slashStartNorm01
-            if (!slashVfxFiredThisAttack && activeAttack.enableSwordSlashVfx && norm >= activeAttack.slashStartNorm01)
+            // Locked Main Swing Slash: supports per-hit-window multi-hit slashes or single attack-level slash
+            if (activeAttack.enableSwordSlashVfx)
             {
-                slashVfxFiredThisAttack = true;
-                FireMainSwingSlashVfx(activeAttack);
+                bool usesPerWindowSlashes = false;
+                for (int i = 0; i < runtimeWindows.Count; i++)
+                {
+                    if (runtimeWindows[i] != null && runtimeWindows[i].slashStartNorm01 >= 0f)
+                    {
+                        usesPerWindowSlashes = true;
+                        if (!windowSlashFiredFlags[i] && norm >= runtimeWindows[i].slashStartNorm01)
+                        {
+                            windowSlashFiredFlags[i] = true;
+                            FireMainSwingSlashVfx(activeAttack, i, runtimeWindows[i]);
+                        }
+                    }
+                }
+
+                if (!usesPerWindowSlashes && !slashVfxFiredThisAttack && norm >= activeAttack.slashStartNorm01)
+                {
+                    slashVfxFiredThisAttack = true;
+                    FireMainSwingSlashVfx(activeAttack, 0, null);
+                }
             }
 
             // Live blade hit window: isolated Hit Slash (HitConfirmedSlashVfx) fires ONLY on confirmed valid hits
@@ -605,7 +646,7 @@ namespace EtherealStar.Npc
             }
         }
 
-        private void FireMainSwingSlashVfx(NpcAttackDefinition attack)
+        private void FireMainSwingSlashVfx(NpcAttackDefinition attack, int windowIndex, NpcHitWindow windowOverride)
         {
             if (attack == null) return;
             if (swordSlashVfx == null) swordSlashVfx = GetComponent<SwordSlashVfx>();
@@ -619,20 +660,30 @@ namespace EtherealStar.Npc
             };
 
             SwordSlashSettings settings = swordSlashVfx.ResolveSettings(attack.slashVfxPreset, fallbackStyle);
-            int swingId = runtimeWindows.Count > 0 ? windowAttackIds[0] : 0;
+            int swingId = (windowIndex >= 0 && windowIndex < runtimeWindows.Count)
+                ? windowAttackIds[windowIndex]
+                : (runtimeWindows.Count > 0 ? windowAttackIds[0] : 0);
+
+            bool hasWindowOffset = windowOverride != null && windowOverride.slashLocalOriginOffset.sqrMagnitude > 1e-5f;
+            bool hasWindowEuler = windowOverride != null && windowOverride.slashLocalPlaneEuler.sqrMagnitude > 1e-5f;
+            float radiusScale = windowOverride != null && windowOverride.slashRadiusScale > 0.01f ? windowOverride.slashRadiusScale : 1f;
+            bool clockwise = windowOverride != null && windowOverride.overrideSlashSweepDirection
+                ? windowOverride.slashSweepClockwise
+                : attack.slashSweepClockwise;
+
             var req = new SwordSlashRequest
             {
                 AnchorTransform = transform,
                 WorldOriginFallback = transform.position,
                 WorldRotationFallback = transform.rotation,
-                LocalOriginOffset = attack.slashLocalOriginOffset,
-                LocalPlaneEuler = attack.slashLocalPlaneEuler,
+                LocalOriginOffset = hasWindowOffset ? windowOverride.slashLocalOriginOffset : attack.slashLocalOriginOffset,
+                LocalPlaneEuler = hasWindowEuler ? windowOverride.slashLocalPlaneEuler : attack.slashLocalPlaneEuler,
                 DirectionProfile = attack.slashDirectionProfile,
                 MirrorDirection = attack.slashMirrorDirection,
                 SwingId = swingId,
-                Radius = attack.slashRadius,
+                Radius = attack.slashRadius * radiusScale,
                 DurationSec = attack.slashDurationSec,
-                Clockwise = attack.slashSweepClockwise,
+                Clockwise = clockwise,
                 Settings = settings
             };
             swordSlashVfx.PlaySlash(in req);
@@ -640,7 +691,7 @@ namespace EtherealStar.Npc
 
         private void PresentNpcHitConfirmedSlash(NpcAttackDefinition attack, in CombatHitResult hitResult)
         {
-            if (attack == null || !attack.enableSwordSlashVfx) return;
+            if (attack == null || (!attack.enableSwordSlashVfx && !attack.enableHitConfirmedSlashVfx)) return;
             if (hitSlashVfx == null) hitSlashVfx = GetComponent<HitConfirmedSlashVfx>();
             if (hitSlashVfx == null) return;
             if (swordSlashVfx == null) swordSlashVfx = GetComponent<SwordSlashVfx>();
@@ -1067,7 +1118,130 @@ namespace EtherealStar.Npc
             hitTargetIdsThisWindow.Clear();
             motor?.ClearKnockback();
             motor?.SetAuthority(NpcMovementAuthority.MotorDriven);
+            motionBlurVfx?.ResetMotionBlur(clearActiveGhosts: false);
+            speedLinesVfx?.ResetEmission(clearActiveLines: false);
+            blitzGroundBreakVfx?.EndActiveBlitz();
             animationDriver?.SetCombatActionPresentation(NpcCombatPhase.None, null, 0f, 0f);
+        }
+
+        /// <summary>
+        /// Steps attack presentation VFX (optional smear, anime speed lines, and speed-blitz ground break).
+        /// Called automatically in LateUpdate and directly callable from EditMode verification tests.
+        /// </summary>
+        public void StepAttackPresentationVfx(float dt, Camera activeCamera = null)
+        {
+            StepAttackMotionBlurVfx(dt);
+            StepAttackSpeedLinesVfx(dt, activeCamera);
+            StepBlitzGroundBreakVfx(dt, activeCamera);
+        }
+
+        private void StepAttackSpeedLinesVfx(float dt, Camera activeCamera)
+        {
+            if (speedLinesVfx == null) speedLinesVfx = GetComponent<CombatSpeedLinesVfx>();
+            if (speedLinesVfx == null) return;
+
+            float envelope01 = 0f;
+            float intensity = 1f;
+            bool isBlitz = false;
+
+            if (activeAttack != null &&
+                activeAttack.enableAttackSpeedLines &&
+                (phase == NpcCombatPhase.Anticipation || phase == NpcCombatPhase.Active || phase == NpcCombatPhase.Recovery))
+            {
+                float norm = NormalizedActionProgress01;
+                float lead = activeAttack.speedLinesLeadNorm01;
+                float tail = activeAttack.speedLinesTailNorm01;
+
+                for (int i = 0; i < runtimeWindows.Count; i++)
+                {
+                    NpcHitWindow w = runtimeWindows[i];
+                    if (w == null) continue;
+                    float e = NpcAttackMotionBlurVfx.EvaluateBurstEnvelope01(norm, w.startNorm01, w.endNorm01, lead, tail);
+                    if (e > envelope01) envelope01 = e;
+                }
+
+                intensity = activeAttack.speedLinesIntensity;
+                isBlitz = activeAttack.speedLinesIsBlitzRush;
+            }
+
+            if (envelope01 > 0.001f || speedLinesVfx.HasActiveLines || IsAttacking)
+            {
+                Vector3 fwd = lockedAttackDir.sqrMagnitude > 1e-4f ? lockedAttackDir : transform.forward;
+                speedLinesVfx.StepAndRender(dt, envelope01, intensity, fwd, isBlitz, activeCamera);
+            }
+        }
+
+        private void StepBlitzGroundBreakVfx(float dt, Camera activeCamera)
+        {
+            if (blitzGroundBreakVfx == null) blitzGroundBreakVfx = GetComponent<BlitzGroundBreakVfx>();
+            if (blitzGroundBreakVfx == null) return;
+
+            bool activeBlitzNow = false;
+            float width = -1f;
+            float slabHeight = -1f;
+
+            if (activeAttack != null &&
+                activeAttack.enableBlitzGroundBreak &&
+                (phase == NpcCombatPhase.Anticipation || phase == NpcCombatPhase.Active || phase == NpcCombatPhase.Recovery))
+            {
+                float norm = NormalizedActionProgress01;
+                float sNorm = Mathf.Clamp01(activeAttack.blitzGroundBreakStartNorm01);
+                float eNorm = Mathf.Clamp(activeAttack.blitzGroundBreakEndNorm01, sNorm + 0.01f, 1f);
+                activeBlitzNow = norm >= sNorm && norm <= eNorm;
+                width = activeAttack.blitzGroundBreakWidth;
+                slabHeight = activeAttack.blitzGroundBreakSlabHeight;
+            }
+
+            if (activeBlitzNow || blitzGroundBreakVfx.IsBlitzBreaking || blitzGroundBreakVfx.HasActiveEffects)
+            {
+                Vector3 fwd = lockedAttackDir.sqrMagnitude > 1e-4f ? lockedAttackDir : transform.forward;
+                blitzGroundBreakVfx.StepAndRender(dt, activeBlitzNow, fwd, width, slabHeight, activeCamera);
+            }
+        }
+
+        private void StepAttackMotionBlurVfx(float dt)
+        {
+            if (motionBlurVfx == null) motionBlurVfx = GetComponent<NpcAttackMotionBlurVfx>();
+            if (motionBlurVfx == null) return;
+
+            float envelope01 = 0f;
+            float intensity = 0f;
+            bool allowArmSmear = false;
+            bool allowSwordSmear = false;
+            SmearArmSide side = SmearArmSide.Right;
+
+            if (activeAttack != null &&
+                activeAttack.enableAttackMotionBlur &&
+                (phase == NpcCombatPhase.Anticipation || phase == NpcCombatPhase.Active || phase == NpcCombatPhase.Recovery))
+            {
+                float norm = NormalizedActionProgress01;
+                float lead = activeAttack.motionBlurLeadNorm01;
+                float tail = activeAttack.motionBlurTailNorm01;
+
+                for (int i = 0; i < runtimeWindows.Count; i++)
+                {
+                    NpcHitWindow w = runtimeWindows[i];
+                    if (w == null) continue;
+                    float e = NpcAttackMotionBlurVfx.EvaluateBurstEnvelope01(norm, w.startNorm01, w.endNorm01, lead, tail);
+                    if (e > envelope01)
+                    {
+                        envelope01 = e;
+                        side = w.hitHand switch
+                        {
+                            NpcHitHand.LeftHand => SmearArmSide.Left,
+                            NpcHitHand.BothHands => SmearArmSide.Both,
+                            _ => SmearArmSide.Right
+                        };
+                    }
+                }
+
+                intensity = activeAttack.motionBlurIntensity;
+                allowArmSmear = activeAttack.motionBlurEnableArmSmear;
+                allowSwordSmear = activeAttack.motionBlurEnableSwordSmear;
+            }
+
+            bool isTwoHanded = activeAttack != null && activeAttack.handlingStyle == NpcWeaponHandlingStyle.TwoHanded;
+            motionBlurVfx.StepAndRender(dt, envelope01, intensity, allowArmSmear, allowSwordSmear, side, isTwoHanded);
         }
 
         private void TickCooldowns(float dt)

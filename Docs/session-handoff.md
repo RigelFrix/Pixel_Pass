@@ -1,6 +1,6 @@
 # Pixel_Pass Migration — Session Export & Machine Handoff
 
-- **Updated** 2026-12-29
+- **Updated** 2026-12-29 (Merged handoff across threads `b287d30d-1c71-45e8-9bac-8580a380f739` & `f8cf58d2-a6af-44b9-b7b0-2b9203125d7d`)
 - **Repository:** `Pixel_Pass` (`https://github.com/RigelFrix/Pixel_Pass.git`), branch `main`
 - **Source Reference Repo:** sibling folder `../RigelFrix.github.io` (Three.js Niko game prototype)
 - **Unity Version:** `6000.3.10f1` (URP `17.5.0`, Cinemachine `3.1.7`, Input System `1.20.0`, Test Framework `1.7.0`)
@@ -8,7 +8,60 @@
 
 ---
 
-## 1. Current handoff — Gilded Brush sword slashes
+## 0. Current Handoff (2026-12-29) — Two Parallel Threads + Next Architectural Step
+
+Read `AGENTS.md`, `.agents/rules/core-memory.md`, and `.agents/rules/anim-migration-memory.md` first. This commit builds on `50ba977` on `main` and integrates work from **two concurrent sessions**:
+
+### Thread A (`b287d30d-1c71-45e8-9bac-8580a380f739`) — Wind Move 1 v8, On-Screen Impact Shockwave Hit VFX, `[K]` 3-Hit Kick Combo, & Project Cleanup Audit
+
+1. **Move 1 v8 — Volumetric White / Grey-White Wind Piercing Thrust (`Assets/VFX/WindMove1/`, `Assets/Scripts/VFX/WindMove1*`, `[1]` / `[Z]`):**
+   - Replaced code-only wind primitives with an asset-driven URP Shuriken + Blender 5.2 pipeline (`Tools/author-wind-move1-assets.py`, `Tools/author-wind-move1-textures.py`).
+   - Added 3 coherent 3D forward spline meshes (`SM_WindPath_BroadGust.fbx`, `SM_WindPath_Whitecap.fbx`, `SM_WindPath_Slipstream.fbx`, `z = -1.25 m → +9.5 m`) + `SM_WindGust_Cone.fbx`, `SM_VoronoiPlate_01..04.fbx`, and `1024×1024` flipbooks/masks.
+   - Upgraded `StylizedWindParticleMesh.shader` (Mode `5` `CoherentPathStroke` with `2 Hz` vertex flutter + `GetMainLight()` cel-stepped half-Lambert & Henyey-Greenstein volumetric light scattering) and `StylizedWind2DFlipbook.shader` so the **Volumetric White / Grey-White default palette** pops cleanly on bright floors (1-click Lime-Green reference toggle preserved in `Tools → Ethereal Star → VFX → Wind Move 1 Palette`).
+   - Enabled URP `DecalRendererFeature` on `Assets/Settings/PC_Renderer.asset` with `Ground Decal` Rendering Layer (`ProjectSettings/TagManager.asset`) + `_WRITE_RENDERING_LAYERS` `DepthNormals` on `StylizedCharacterLit`, `StylizedWorldLit`, and `StylizedGeoRockLit` so Voronoi corridor ground cracks project only onto floors and never paint onto characters.
+   - Cleaned obsolete `WindComboShowcase` missing-script GameObject in `MovementGym.unity`. Verified via `WindMove1VfxTests.cs` + `hlsl_check.py`.
+
+2. **9-Layer On-Screen Anime Impact Shockwave Hit VFX v2 (`Assets/VFX/ImpactShockwave/`, `Assets/Scripts/VFX/ImpactShockwave*`):**
+   - Modeled after ParticleFX Studio's `Impact Shockwave` (`https://particlefx.studio/effects/impact-shockwave`): 9 staggered Shuriken layers (`PS_01_Flash`, `PS_02_HitCore`, dark `#0b0b10` `PS_03_InkEdge`, soft-tailed `PS_04_WhiteRing`, premultiplied HDR `PS_05_LeadingEdge` with built-in radial RGB spectral rim split, 28 white `PS_06_ImpactLines`, 14 dark `PS_07_InkLines`, 22 spinning `PS_08_WhiteChips`, 8 shrink-out `PS_09_Twinkles`).
+   - Driven by two new HLSL shaders (`Assets/Shaders/Stylized/StylizedShockwaveRing.shader` with `fwidth()` analytical SDF Modes 0/1/2 + `StylizedShockwaveSprite.shader`) and 4 authored `512×512` PNGs (`Tools/author-impact-shockwave-textures.py`).
+   - **v2 On-Screen Target-Contact Overlay:** Renders flat to the camera (`CameraBillboard`, `LateUpdate` order `260`), anchored in the struck target's local space at the exact contact point, with `_ZTest = Always`, `_DepthFade = 0`, and strictly monotonic overlay queues **`3268 → 3276`** (above characters, slashes, and `HitConfirmedSlashVfx` at `3265`) so zero torso/limb/floor clipping occurs.
+   - Includes zero-GC pooling + transient URP `ChromaticAberration` Volume pulse (`0 → peak @ 0.05 s → 0 @ 0.33 s`) + optional 2-frame B&W snap (`Assets/Scripts/ScreenImpact/Presets/HitImpact_ShockwaveSnap.asset` reusing existing `ScreenImpactDirector`, enabled on Hit 3 finisher).
+   - Presets under `Assets/Settings/VFX/`: `ImpactShockwave_LightHit.asset` (`0.66×`), `ImpactShockwave_MediumHit.asset` (`0.84×`), `ImpactShockwave_HeavyFinisher.asset` (`1.15×` + 2-frame B&W snap). Auto-built by `ImpactShockwaveSetupTool.cs` (`.impact-shockwave-v2`) and tested by `ImpactShockwaveVfxTests.cs`.
+
+3. **Keyboard 3-Hit Kick Combo (`[K]`) & Target Hit Confirmation:**
+   - Bound `kickComboKey = Key.K` in `CharacterLocomotionController.cs` (works and chains `LowKick → HighKick → ComboTornadoKick` even while `testLmbAnimeImpactPunch` routes `LMB` to `DekuSmashPunch`); added `[K] 3-Hit Kick` to `MovementGymHud.cs`.
+   - Added physical target hit confirmation (`TryResolveAndDispatchKickHit` in `CharacterAttackController.cs`, plus `ICombatImpactReceiver`/`ICombatTarget` fallbacks in `CombatImpactTargetResolver.cs`) across `LowKick`, `HighKick`, `ComboTornadoKick` (`downwardSweep = 0.95 m`), and Sprint Tornado Kicks. Confirmed hits emit `OnAttackConfirmedHit` (`IsSmashPunch = false`, so `MeleeImpactVfxDriver` ignores them), recoil struck targets, and trigger `ImpactShockwaveHitDriver`; open-air whiffs emit `OnAttackMissed` and never trigger hit VFX.
+
+### Thread B (`f8cf58d2-a6af-44b9-b7b0-2b9203125d7d`) — Combat Dummy Odachi Greatsword, `DoubleSpinSlash`, `ChargedPierce` Speed-Blitz, & Furrow-Bridge Fix
+
+1. **Dedicated Odachi Greatsword (`Tools/generate-odachi-greatsword.py`):**
+   - Generated `1.96 m` 2H `OdachiGreatsword.fbx`, `Weapon_OdachiGreatsword.prefab`, `OdachiGreatsword_Mat.mat`, `OdachiGreatsword_Albedo.png`, and `Assets/Settings/Combat/WeaponDef_OdachiGreatsword.asset`, wired onto `CombatDummy_XBot.prefab` (`CombatDummySetupTool.cs`, `DefaultSparringDummyConfig.asset`).
+2. **Two Anime-Stylized 2H Combat Dummy Moves (`Tools/generate-combat-dummy-attacks.py`, `Tools/build-combat-dummy-anim-blend.py`, editable `.blend` files under `Art/Characters/CombatDummy/`):**
+   - **`DoubleSpinSlash` (`Key.B`):** `Npc_2H_DoubleSpinSlash.fbx` with anime windup, mid-swing recharge, and multi-hit `NpcHitWindow` per-hit slash overrides.
+   - **`ChargedPierce` (`Key.P`):** `Npc_2H_ChargedPierce.fbx` — 2H side-bladed coiled back-step rail-lance charge (`allowSignedDisplacement = true`) → high-speed rocket comet dash pierce with extended contact pose → ultra-low tripod skid brake → diagonal chiburi recovery (`Npc_Stance_2H_Guard.fbx` synced).
+3. **Blitz VFX & Stale Skid-Mark Bug Fix:**
+   - Added **`CombatSpeedLinesVfx.cs`** (full-body speed-blitz corridor lines + blade-tangent sweep lines; fixed `CS0165` unassigned `out` local vars `rBase`/`rTip`/`lBase`/`lTip`), **`BlitzGroundBreakVfx.cs`** (broken ground trench along blitz dash), and **`NpcAttackMotionBlurVfx.cs`** + `StylizedSkinnedSmear.cs` continuous/blade-tip tail smear refinements, driven by `HumanoidNpcCombatExecutor.cs` / `HumanoidNpcAnimationDriver.cs` / `HumanoidNpcBrain.cs`.
+   - Fixed stale furrow-bridging bug in **`HeavyGroundSkidVfx.cs`** (`SealFurrow()` now clears `furrow.Primed = false` and `CubeDistanceAccum = 0f`, with spatial discontinuity guards `<= 2.2 * scaleFactor` / `> 4.5 * scaleFactor`) and reset `hasPrevPos` in `BlitzGroundBreakVfx.cs` so repeated casts never stretch a line back to the previous cast's skid mark. Covered by regression test in `HumanoidNpcTests.cs`.
+
+### Next Planned Milestone (Audited & Ready for Approval on Resume)
+1. **Project Cleanup (Phases 1 & 2):**
+   - Delete `Assets/_Recovery/`, `Assets/TutorialInfo/`, orphaned `CombatTargetWindVfx.cs` (690 lines, 0 refs), and superseded `GeoEarthAscendVfx*` fallback.
+   - Prune unused third-party demo scenes/scripts in `Assets/Kevin Iglesias/` (`HumanBasicMotionsDemo.cs` causes ~35 CS0649 warnings) and `Assets/Vefects/` while preserving referenced assets (~120+ MB savings).
+   - Audit `Assets/Characters/Niko/Animations/` (`639.8 MB`, 190 files) for uncompressed/duplicate clips; archive one-off scripts in `Tools/` (`40` files).
+   - Extract dev-test hotkeys (`testLmbAnimeImpactPunch`, `J`, `U`, `B`, `1`/`Z`) out of `CharacterLocomotionController` into a DevGym-only script (fixes the live **`Key.B` collision** between Niko `Backflip360` and Dummy `DoubleSpinSlash`), and group `Player`'s 8 VFX drivers under a child `Player/CombatVfxRig`.
+2. **Two-Mechanic Character State (`Unarmed` ↔ `Armed / Weapon Deflect`):**
+   - Introduce single-owner `CharacterCombatStanceController` driven by `CharacterEquipmentController` + centralized input router that resolves the live **`RMB` conflict** (`CameraInputHandler` orbit drag vs. `CharacterParryController` parry press).
+   - **`Unarmed` State:** `LMB` 3-hit kick combo (with on-screen `ImpactShockwave` hit VFX) + `Shift` Sprint/Dodge Drive; blade deflection dormant.
+   - **`Armed` State:** `LMB` 3-hit sword slash combo + post-deflect counter slash, dedicated Sekiro **Weapon Deflect** (`CharacterParryController` + `CharacterSwordPoseDriver` + `ParryDeflectionFeedbackVfx`), `Shift` sprint/emergency dodge.
+
+### Verification Status (Before Push)
+- **`powershell -ExecutionPolicy Bypass -File Tools\compile-check.ps1`:** `Assembly-CSharp-check OK` (`165` files, 0 errors) and `Assembly-CSharp-Editor-check OK` (`43` files, 0 errors).
+- **HLSL (`D3DCompile` vs_5_0/ps_5_0):** `StylizedShockwaveRing.shader`, `StylizedShockwaveSprite.shader`, all 4 `WindMove1` shaders, and all 3 updated `DepthNormals` stylized shaders passed (`hr=0x00000000`, 0 warnings).
+- **Play Mode Eye-Checks Pending After Pull:** Focus Unity to run `ImpactShockwaveSetupTool` v2 + `WindMove1SetupTool` v8 auto-setup if needed, test **`[K]`** 3-hit kick on-screen hit shockwaves, **`[1]`/`[Z]`** Move 1 v8 volumetric white wind, and **`[B]`/`[P]`** Combat Dummy `DoubleSpinSlash` / `ChargedPierce` speed-blitz ground break (multiple casts to confirm zero skid bridging) in `MovementGym.unity`.
+
+---
+
+## 1. Previous handoff — Gilded Brush sword slashes
 
 Read `AGENTS.md`, `.agents/rules/core-memory.md` and `.agents/rules/anim-migration-memory.md` first. This session started from `d82318a` on `main`. The latest work covers the player's armed combo and the sparring dummy's main swings in `Assets/Scenes/MovementGym.unity`.
 

@@ -342,6 +342,32 @@ namespace EtherealStar.Vfx
         public float MaxRockElevationObserved => maxRockElevationObserved;
         public bool HasActiveEffects => ActiveGougeStripCount > 0 || ActiveLiftedCubeCount > 0 || ActiveRockCount > 0 || ActiveDustCount > 0;
 
+        public bool TryGetLatestStripBounds(out Vector3 startPos, out Vector3 endPos, out float stripLength)
+        {
+            startPos = Vector3.zero;
+            endPos = Vector3.zero;
+            stripLength = 0f;
+
+            GougeStrip latest = null;
+            int bestGen = -1;
+            for (int i = 0; i < strips.Length; i++)
+            {
+                GougeStrip s = strips[i];
+                if (s == null || !s.Alive || s.PointCount < 2) continue;
+                if (s.Generation > bestGen)
+                {
+                    bestGen = s.Generation;
+                    latest = s;
+                }
+            }
+
+            if (latest == null) return false;
+            startPos = latest.Points[0].Position;
+            endPos = latest.Points[latest.PointCount - 1].Position;
+            stripLength = latest.Points[latest.PointCount - 1].Distance;
+            return true;
+        }
+
         public HeavyGroundSkidVfx()
         {
             for (int i = 0; i < MaxGougeStrips; i++)
@@ -610,6 +636,16 @@ namespace EtherealStar.Vfx
             float pressure = Mathf.Clamp01(Mathf.Lerp(0.58f, 1.0f, speed01) * Mathf.Lerp(0.72f, 1.0f, contactWeight));
             float minSpacing = Mathf.Clamp(0.22f * scaleFactor, 0.18f, 0.42f);
 
+            // Teleport / discontinuity guard: never stretch an active furrow across a large jump
+            if (furrow.ActiveStrip != null && furrow.ActiveStrip.Recording && furrow.ActiveStrip.PointCount > 0)
+            {
+                Vector3 prevRecorded = furrow.ActiveStrip.Points[furrow.ActiveStrip.PointCount - 1].Position;
+                if (Vector3.Distance(prevRecorded, groundPos) > 4.5f * scaleFactor)
+                {
+                    SealFurrow();
+                }
+            }
+
             if (furrow.ActiveStrip == null || !furrow.ActiveStrip.Recording || furrow.ActiveStrip.PointCount >= MaxPointsPerStrip)
             {
                 Color groundTint = SampleGroundSurfaceTint(groundPos, actorTransform, bodyScale);
@@ -618,7 +654,11 @@ namespace EtherealStar.Vfx
                 furrow.CubeDistanceAccum = 0f;
                 totalGougeStripsCreated++;
 
-                Vector3 entryPos = furrow.Primed
+                // Only bridge from PrevGroundPos when continuing an unbroken contiguous rollover within local reach;
+                // never connect a brand-new skill's furrow back to a previous sealed skid mark!
+                bool canBridgePrev = furrow.Primed &&
+                    Vector3.Distance(furrow.PrevGroundPos, groundPos) <= 2.2f * scaleFactor;
+                Vector3 entryPos = canBridgePrev
                     ? Vector3.Lerp(furrow.PrevGroundPos, groundPos, 0.25f)
                     : (groundPos - slideDir * (0.30f * scaleFactor));
                 SampleFloor(entryPos, bodyScale, groundSampler, out Vector3 entryGround, out Vector3 entryNormal);
@@ -720,6 +760,9 @@ namespace EtherealStar.Vfx
                 furrow.ActiveStrip.MeshDirty = true;
                 furrow.ActiveStrip = null;
             }
+            // Clear primed state so the next skid/blitz always starts an independent furrow at its own origin
+            furrow.Primed = false;
+            furrow.CubeDistanceAccum = 0f;
         }
 
         private GougeStrip AllocateStrip(float holdSec, float fadeSec, float scaleFactor, Color groundTint)

@@ -697,7 +697,7 @@ namespace EtherealStar.DevGym
             // 2C. Shortcuts Legend (.dev-gym-shortcuts with #ffd873 gold keys)
             string shortcuts =
                 "<color=#ffd873><b>[WASD]</b></color> Move / Shimmy · <color=#ffd873><b>[Shift]</b></color> Hold: Sprint · Tap: Dodge · 2x in Drive: Evolve\n" +
-                "<color=#ffd873><b>[Space]</b></color> Jump / Away+Space Push-Off · <color=#ffd873><b>[R/X]</b></color> Roll / Drop\n" +
+                "<color=#ffd873><b>[Space]</b></color> Jump / Away+Space Push-Off · <color=#ffd873><b>[R/X]</b></color> Roll / Drop · <color=#ffd873><b>[K]</b></color> 3-Hit Kick\n" +
                 "<color=#ffd873><b>[T]</b></color> Lock-On · <color=#ffd873><b>[B]</b></color> Backflip · <color=#ffd873><b>[F8]</b></color> Drone · <color=#ffd873><b>[Scroll]</b></color> Zoom";
             Text shortcutTxt = CreateText("Shortcuts", detailsContainer.transform, shortcuts, 11, FontStyle.Normal, TextMuted);
             shortcutTxt.supportRichText = true;

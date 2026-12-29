@@ -270,6 +270,20 @@ namespace EtherealStar.Vfx
                 return true;
             }
 
+            ICombatImpactReceiver receiver = candidate.GetComponentInParent<ICombatImpactReceiver>();
+            if (receiver is Component receiverComp && receiverComp != null && receiverComp.gameObject.activeInHierarchy)
+            {
+                targetRoot = receiverComp.transform;
+                return true;
+            }
+
+            ICombatTarget combatTarget = candidate.GetComponentInParent<ICombatTarget>();
+            if (combatTarget is Component targetComp && targetComp != null && targetComp.gameObject.activeInHierarchy)
+            {
+                targetRoot = combatTarget.TargetRoot != null ? combatTarget.TargetRoot : targetComp.transform;
+                return true;
+            }
+
             return false;
         }
 

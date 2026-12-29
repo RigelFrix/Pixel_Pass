@@ -67,7 +67,8 @@ namespace EtherealStar.DevGym.Editor
                 return;
             }
 
-            if (assetPath == CombatDummySetupTool.RunedCleaverModelPath ||
+            if (assetPath == CombatDummySetupTool.OdachiGreatswordModelPath ||
+                assetPath == CombatDummySetupTool.RunedCleaverModelPath ||
                 assetPath == CombatDummySetupTool.XiphosModelPath ||
                 assetPath == CombatDummySetupTool.LongswordModelPath)
             {
@@ -113,6 +114,7 @@ namespace EtherealStar.DevGym.Editor
             {
                 string p = importedAssets[i];
                 if (p == CombatDummySetupTool.DummyModelPath ||
+                    p == CombatDummySetupTool.OdachiGreatswordModelPath ||
                     p == CombatDummySetupTool.RunedCleaverModelPath ||
                     p == CombatDummySetupTool.LongswordModelPath ||
                     p == CombatDummySetupTool.XiphosModelPath ||
@@ -152,6 +154,7 @@ namespace EtherealStar.DevGym.Editor
         public const string DefaultNpcConfigPath = NpcSettingsDir + "/DefaultSparringDummyConfig.asset";
 
         public const string CombatSettingsDir = "Assets/Settings/Combat";
+        public const string OdachiGreatswordDefPath = CombatSettingsDir + "/WeaponDef_OdachiGreatsword.asset";
         public const string RunedCleaverDefPath = CombatSettingsDir + "/WeaponDef_RunedCleaver.asset";
         public const string DefaultParryConfigPath = CombatSettingsDir + "/DefaultParryConfig.asset";
 
@@ -187,9 +190,11 @@ namespace EtherealStar.DevGym.Editor
         public const string WeaponsMaterialsDir = WeaponsRootDir + "/Materials";
         public const string WeaponsPrefabsDir = WeaponsRootDir + "/Prefabs";
 
+        public const string OdachiGreatswordModelPath = WeaponsModelsDir + "/OdachiGreatsword.fbx";
         public const string RunedCleaverModelPath = WeaponsModelsDir + "/RunedCleaverSword.fbx";
         public const string XiphosModelPath = WeaponsModelsDir + "/XiphosSword.fbx";
         public const string LongswordModelPath = WeaponsModelsDir + "/Longsword.fbx";
+        public const string OdachiGreatswordPrefabPath = WeaponsPrefabsDir + "/Weapon_OdachiGreatsword.prefab";
         public const string RunedCleaverPrefabPath = WeaponsPrefabsDir + "/Weapon_RunedCleaverSword.prefab";
         public const string XiphosPrefabPath = WeaponsPrefabsDir + "/Weapon_XiphosSword.prefab";
         public const string LongswordPrefabPath = WeaponsPrefabsDir + "/Weapon_Longsword.prefab";
@@ -201,6 +206,8 @@ namespace EtherealStar.DevGym.Editor
         public const string ClipStance2HPath = DummyClipsDir + "/Npc_Stance_2H_Guard.fbx";
         public const string ClipStanceDWPath = DummyClipsDir + "/Npc_Stance_DW_Guard.fbx";
         public const string Clip1HAnimeInwardSlashPath = DummyClipsDir + "/Npc_1H_AnimeInwardSlash.fbx";
+        public const string Clip2HDoubleSpinSlashPath = DummyClipsDir + "/Npc_2H_DoubleSpinSlash.fbx";
+        public const string Clip2HChargedPiercePath = DummyClipsDir + "/Npc_2H_ChargedPierce.fbx";
         public const string ClipDeflectedRecoilPath = DummyClipsDir + "/Npc_DeflectedRecoil.fbx";
 
         private const string MaleAnimRoot = "Assets/Kevin Iglesias/Human Animations/Animations/Male";
@@ -223,7 +230,7 @@ namespace EtherealStar.DevGym.Editor
         public const float DummyColliderRadius = 0.32f;
         public const float DummyLockOnFocusHeight = 1.24f;
 
-        private const string SessionVerifiedKey = "CombatDummySetupTool.VerifiedV27";
+        private const string SessionVerifiedKey = "CombatDummySetupTool.VerifiedV41";
 
         private static bool pendingAutoSetup;
         private static bool isRunning;
@@ -235,6 +242,8 @@ namespace EtherealStar.DevGym.Editor
                 !File.Exists(DummyPrefabPath) ||
                 !File.Exists(DefaultNpcConfigPath) ||
                 !File.Exists(UpperStanceMaskPath) ||
+                !File.Exists(OdachiGreatswordPrefabPath) ||
+                !File.Exists(OdachiGreatswordDefPath) ||
                 !File.Exists(RunedCleaverPrefabPath) ||
                 !File.Exists(LongswordPrefabPath) ||
                 !File.Exists(XiphosPrefabPath) ||
@@ -292,6 +301,8 @@ namespace EtherealStar.DevGym.Editor
                 File.Exists(DummyPrefabPath) &&
                 File.Exists(DefaultNpcConfigPath) &&
                 File.Exists(UpperStanceMaskPath) &&
+                File.Exists(OdachiGreatswordPrefabPath) &&
+                File.Exists(OdachiGreatswordDefPath) &&
                 File.Exists(RunedCleaverPrefabPath) &&
                 File.Exists(LongswordPrefabPath) &&
                 File.Exists(XiphosPrefabPath) &&
@@ -346,11 +357,13 @@ namespace EtherealStar.DevGym.Editor
                 EnsureCombatClipImportersConfigured(avatar);
 
                 // 2. Weapon prefabs with BladeBase, BladeTip, and SecondaryGrip pommel sockets
+                GameObject odachiGreatswordPrefab = EnsureOdachiGreatswordPrefab();
                 GameObject runedCleaverPrefab = EnsureRunedCleaverPrefab();
                 GameObject longswordPrefab = EnsureLongswordPrefab();
                 GameObject xiphosPrefab = EnsureXiphosPrefab();
 
-                // 2b. Player Weapon Pickup, Equipment Definition & Sekiro Precision Parry Config
+                // 2b. Weapon Definitions, Player Weapon Pickup & Sekiro Precision Parry Config
+                EnsureOdachiGreatswordWeaponDefinition(odachiGreatswordPrefab);
                 WeaponDefinition runedCleaverDef = EnsureRunedCleaverWeaponDefinition(runedCleaverPrefab);
                 ParryConfig parryConfig = EnsureDefaultParryConfigAsset();
                 Material pickupRingMat = EnsurePickupGroundRingMaterial();
@@ -404,9 +417,9 @@ namespace EtherealStar.DevGym.Editor
                         if (npcConfig.attacks[i].overrideClip != null) boundAttacks++;
                     }
                 }
-                if (boundAttacks < 1)
+                if (boundAttacks < 2)
                 {
-                    Debug.LogError($"[CombatDummySetupTool] Only {boundAttacks}/1 full-body attack clips bound! Re-run Tools/generate-combat-dummy-attacks.py or check FBX rig import.");
+                    Debug.LogError($"[CombatDummySetupTool] Only {boundAttacks}/2 full-body attack clips bound! Re-run Tools/generate-combat-dummy-attacks.py or check FBX rig import.");
                 }
 
                 // 5. X Bot Sparring Dummy prefab matched to Miorine_Sample scale + modular NPC stack + separate Main/Hit Slash
@@ -429,6 +442,7 @@ namespace EtherealStar.DevGym.Editor
                     hitImpactMat,
                     surfaceMat,
                     jointsMat,
+                    odachiGreatswordPrefab,
                     runedCleaverPrefab,
                     longswordPrefab,
                     xiphosPrefab);
@@ -438,7 +452,7 @@ namespace EtherealStar.DevGym.Editor
                     EnsureDummyInMovementGymAsset();
                     SessionState.SetBool(SessionVerifiedKey, true);
                     AssetDatabase.SaveAssets();
-                    Debug.Log($"[CombatDummySetupTool] Built {DummyPrefabPath} (Miorine-matched 1.95 m, stylized AnimeInwardSlash + deflected recoil), {RunedCleaverPickupPrefabPath}, {DefaultParryConfigPath}, and wired MovementGym player equipment/parry stack.");
+                    Debug.Log($"[CombatDummySetupTool] Built {DummyPrefabPath} (Miorine-matched 1.95 m, dedicated 2H OdachiGreatsword + fluid DoubleSpinSlash + deflected recoil), {OdachiGreatswordPrefabPath}, {RunedCleaverPickupPrefabPath}, {DefaultParryConfigPath}, and wired MovementGym player equipment/parry stack.");
                 }
             }
             finally
@@ -460,6 +474,8 @@ namespace EtherealStar.DevGym.Editor
             {
                 ClipStance1HPath, ClipStance2HPath, ClipStanceDWPath,
                 Clip1HAnimeInwardSlashPath,
+                Clip2HDoubleSpinSlashPath,
+                Clip2HChargedPiercePath,
                 ClipDeflectedRecoilPath
             };
 
@@ -532,6 +548,8 @@ namespace EtherealStar.DevGym.Editor
             else
             {
                 bool hasAnimeInward = cfg.attacks != null && cfg.attacks.Exists(a => a != null && a.attackId == "AnimeInwardSlash");
+                bool hasDoubleSpin = cfg.attacks != null && cfg.attacks.Exists(a => a != null && a.attackId == "DoubleSpinSlash");
+                bool hasChargedPierce = cfg.attacks != null && cfg.attacks.Exists(a => a != null && a.attackId == "ChargedPierce");
                 bool hasLegacyAttacks = cfg.attacks != null && cfg.attacks.Exists(a => a != null &&
                     (a.attackId == "HeavyWideSlash" ||
                      a.attackId == "AnimeBackhandSlash" ||
@@ -541,15 +559,40 @@ namespace EtherealStar.DevGym.Editor
                      a.attackId == "Special_WhirlwindCleave" ||
                      a.attackId == "DualWieldTwinCrossFlurry"));
 
-                if (!hasAnimeInward || hasLegacyAttacks)
+                // Dedicated 2H Odachi Greatsword roster: DoubleSpinSlash + ChargedPierce (legacy 1H disabled)
+                NpcAttackDefinition existingSpin = cfg.attacks != null ? cfg.attacks.Find(a => a != null && a.attackId == "DoubleSpinSlash") : null;
+                bool spinNeedsOdachiUpgrade = existingSpin != null &&
+                    (existingSpin.enableAnimeSquashStretch ||
+                     existingSpin.useTwoHandedGripIk ||
+                     existingSpin.slashRadius < 2.0f ||
+                     !existingSpin.slashSweepClockwise ||
+                     existingSpin.enableAttackMotionBlur ||
+                     !existingSpin.enableAttackSpeedLines);
+
+                NpcAttackDefinition existingPierce = cfg.attacks != null ? cfg.attacks.Find(a => a != null && a.attackId == "ChargedPierce") : null;
+                bool pierceNeedsUpgrade = existingPierce != null &&
+                    (!existingPierce.allowSignedDisplacement ||
+                     existingPierce.useTwoHandedGripIk ||
+                     existingPierce.enableAttackMotionBlur ||
+                     !existingPierce.enableAttackSpeedLines ||
+                     !existingPierce.speedLinesIsBlitzRush ||
+                     !existingPierce.enableBlitzGroundBreak ||
+                     existingPierce.anticipationSec < 0.50f ||
+                     existingPierce.lungeDistance > 10.0f ||
+                     existingPierce.hitWindows == null ||
+                     existingPierce.hitWindows.Count == 0 ||
+                     existingPierce.hitWindows[0].hitHand != NpcHitHand.BothHands);
+
+                if (hasAnimeInward || !hasDoubleSpin || !hasChargedPierce || hasLegacyAttacks || spinNeedsOdachiUpgrade || pierceNeedsUpgrade)
                 {
                     cfg.PopulateDefaultSparringMoveset();
                     createdOrUpgraded = true;
                 }
             }
 
-            // Wire authored full-body Humanoid clip & sword slash preset whenever not manually overridden
-            bool boundAny = TryBindAttackClip(cfg, "AnimeInwardSlash", Clip1HAnimeInwardSlashPath);
+            // Wire authored full-body Humanoid clips & sword slash preset whenever not manually overridden
+            bool boundAny = TryBindAttackClip(cfg, "DoubleSpinSlash", Clip2HDoubleSpinSlashPath);
+            boundAny |= TryBindAttackClip(cfg, "ChargedPierce", Clip2HChargedPiercePath);
 
             if (defaultEnemySlashPreset == null)
             {
@@ -557,30 +600,11 @@ namespace EtherealStar.DevGym.Editor
             }
             if (defaultEnemySlashPreset != null && cfg.attacks != null)
             {
-                NpcAttackDefinition animeSlash = cfg.attacks.Find(a => a != null && a.attackId == "AnimeInwardSlash");
-                if (animeSlash != null)
+                NpcAttackDefinition doubleSpin = cfg.attacks.Find(a => a != null && a.attackId == "DoubleSpinSlash");
+                if (doubleSpin != null && doubleSpin.slashVfxPreset == null)
                 {
-                    if (animeSlash.slashVfxPreset == null)
-                    {
-                        animeSlash.slashVfxPreset = defaultEnemySlashPreset;
-                        boundAny = true;
-                    }
-                    if (animeSlash.slashDurationSec > 0.28f || animeSlash.slashRadius > 1.78f)
-                    {
-                        animeSlash.slashDurationSec = 0.22f;
-                        animeSlash.slashRadius = 1.65f;
-                        boundAny = true;
-                    }
-                    if (animeSlash.bladeHitRadius > 0.25f)
-                    {
-                        animeSlash.bladeHitRadius = 0.105f;
-                        boundAny = true;
-                    }
-                    if (animeSlash.hitWindows != null && animeSlash.hitWindows.Count > 0 && animeSlash.hitWindows[0].hitRadiusScale > 1.05f)
-                    {
-                        animeSlash.hitWindows[0].hitRadiusScale = 1.0f;
-                        boundAny = true;
-                    }
+                    doubleSpin.slashVfxPreset = defaultEnemySlashPreset;
+                    boundAny = true;
                 }
             }
 
@@ -1030,7 +1054,10 @@ namespace EtherealStar.DevGym.Editor
         {
             EnsureFolder(WeaponsMaterialsDir);
             string matPath = WeaponsMaterialsDir + "/" + matName + ".mat";
-            Shader shader = Shader.Find(WorldToonShaderName) ?? Shader.Find("Universal Render Pipeline/Lit");
+            // Use Stylized/Character Lit so equipped swords match the character cel look, carry crisp
+            // ink outlines, and natively support 5-pass curved Quadratic-Bezier blade smear in lockstep
+            // with the swinging hand (ForwardLit, Outline, ShadowCaster, DepthOnly, DepthNormals).
+            Shader shader = Shader.Find(CharacterShaderName) ?? Shader.Find(WorldToonShaderName) ?? Shader.Find("Universal Render Pipeline/Lit");
             if (shader == null) return null;
 
             Material mat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
@@ -1053,11 +1080,67 @@ namespace EtherealStar.DevGym.Editor
             Color col = tex != null ? Color.white : fallbackTint;
             mat.SetColor("_BaseColor", col);
             mat.SetColor("_Color", col);
-            if (mat.HasProperty("_CloudShadeStrength")) mat.SetFloat("_CloudShadeStrength", 0.35f);
-            if (mat.HasProperty("_RimStrength")) mat.SetFloat("_RimStrength", 0.14f);
+            if (mat.HasProperty("_Cull")) mat.SetFloat("_Cull", 2f);
+            if (mat.HasProperty("_CelThresholdLow")) mat.SetFloat("_CelThresholdLow", 0.30f);
+            if (mat.HasProperty("_CelThresholdHigh")) mat.SetFloat("_CelThresholdHigh", 0.46f);
+            if (mat.HasProperty("_DirectDiffuseFill")) mat.SetFloat("_DirectDiffuseFill", 0.22f);
+            if (mat.HasProperty("_AmbientSHStrength")) mat.SetFloat("_AmbientSHStrength", 0f);
+            if (mat.HasProperty("_CloudShadeStrength")) mat.SetFloat("_CloudShadeStrength", 0.45f);
+            if (mat.HasProperty("_CharAmbientColor")) mat.SetColor("_CharAmbientColor", new Color(0.50f, 0.53f, 0.62f, 1f));
+            if (mat.HasProperty("_ShadowBiasColor")) mat.SetColor("_ShadowBiasColor", new Color(0.28f, 0.33f, 0.46f, 1f));
+            if (mat.HasProperty("_CharKeyColor")) mat.SetColor("_CharKeyColor", new Color(0.56f, 0.55f, 0.52f, 1f));
+            if (mat.HasProperty("_CharKeyDir")) mat.SetVector("_CharKeyDir", new Vector4(-0.42f, 0.55f, 0.72f, 0f));
+            if (mat.HasProperty("_SssColor")) mat.SetColor("_SssColor", new Color(0.34f, 0.38f, 0.46f, 1f));
+            if (mat.HasProperty("_RimColor")) mat.SetColor("_RimColor", new Color(0.96f, 0.98f, 1.00f, 1f));
+            if (mat.HasProperty("_RimStrength")) mat.SetFloat("_RimStrength", 0.28f);
+            if (mat.HasProperty("_IsFace")) mat.SetFloat("_IsFace", 0f);
+            if (mat.HasProperty("_IsHair")) mat.SetFloat("_IsHair", 0f);
+            if (mat.HasProperty("_HairSheenStrength")) mat.SetFloat("_HairSheenStrength", 0f);
+            if (mat.HasProperty("_OutlineEnabled")) mat.SetFloat("_OutlineEnabled", 1f);
+            if (mat.HasProperty("_OutlineWidthPx")) mat.SetFloat("_OutlineWidthPx", 0.68f);
+            if (mat.HasProperty("_OutlineDarken")) mat.SetFloat("_OutlineDarken", 0.95f);
+            if (mat.HasProperty("_OutlineZBias")) mat.SetFloat("_OutlineZBias", 0f);
+            if (mat.HasProperty("_UseOutlineVertexColorAlpha")) mat.SetFloat("_UseOutlineVertexColorAlpha", 0f);
+            if (mat.HasProperty("_SmearStretch")) mat.SetFloat("_SmearStretch", 0f);
 
             EditorUtility.SetDirty(mat);
             return mat;
+        }
+
+        private static GameObject EnsureOdachiGreatswordPrefab()
+        {
+            if (!File.Exists(OdachiGreatswordModelPath)) return null;
+            EnsureFolder(WeaponsPrefabsDir);
+
+            GameObject fbx = AssetDatabase.LoadAssetAtPath<GameObject>(OdachiGreatswordModelPath);
+            if (fbx == null) return null;
+
+            Material mat = EnsureWeaponMaterial("OdachiGreatsword_Mat", "OdachiGreatsword_Albedo.png", new Color(0.66f, 0.70f, 0.76f, 1f));
+
+            GameObject root = new("Weapon_OdachiGreatsword");
+            try
+            {
+                GameObject model = (GameObject)PrefabUtility.InstantiatePrefab(fbx);
+                model.name = "Mesh";
+                model.transform.SetParent(root.transform, false);
+                model.transform.localPosition = Vector3.zero;
+                model.transform.localRotation = Quaternion.identity;
+                model.transform.localScale = Vector3.one;
+
+                MeshRenderer[] mrs = model.GetComponentsInChildren<MeshRenderer>(true);
+                for (int i = 0; i < mrs.Length; i++)
+                {
+                    AssignSingleMaterial(mrs[i], mat);
+                }
+
+                // 1.96 m dedicated 2H Odachi Greatsword: BladeBase at +0.17 m, BladeTip at +1.52 m, SecondaryGrip at -0.220 m
+                AddWeaponMarkers(root.transform, bladeBaseY: 0.17f, bladeTipY: 1.52f, secondaryGripY: -0.220f);
+                return PrefabUtility.SaveAsPrefabAsset(root, OdachiGreatswordPrefabPath);
+            }
+            finally
+            {
+                Object.DestroyImmediate(root);
+            }
         }
 
         private static GameObject EnsureRunedCleaverPrefab()
@@ -1238,7 +1321,7 @@ namespace EtherealStar.DevGym.Editor
             {
                 name = "WeaponStyle",
                 type = AnimatorControllerParameterType.Int,
-                defaultInt = (int)NpcWeaponHandlingStyle.OneHanded
+                defaultInt = (int)NpcWeaponHandlingStyle.TwoHanded
             });
 
             AnimatorStateMachine sm = controller.layers[0].stateMachine;
@@ -1312,8 +1395,11 @@ namespace EtherealStar.DevGym.Editor
             actionOverrideState.motion = slotClip;
 
             // Dedicated named full-body attack states (zero runtime AnimatorOverrideController rebind stutter!)
-            AddNamedAttackState(sm, "Attack_AnimeInwardSlash", LoadFirstClip(Clip1HAnimeInwardSlashPath), new Vector3(540f, 200f, 0f));
-            AddNamedAttackState(sm, "React_Deflected", LoadFirstClip(ClipDeflectedRecoilPath), new Vector3(540f, 300f, 0f));
+            // Previous 1H Attack_AnimeInwardSlash is disabled from the active sparring controller;
+            // CombatDummy fights with the dedicated 2H OdachiGreatsword DoubleSpinSlash & ChargedPierce moveset.
+            AddNamedAttackState(sm, "Attack_DoubleSpinSlash", LoadFirstClip(Clip2HDoubleSpinSlashPath), new Vector3(540f, 210f, 0f));
+            AddNamedAttackState(sm, "Attack_ChargedPierce", LoadFirstClip(Clip2HChargedPiercePath), new Vector3(540f, 275f, 0f));
+            AddNamedAttackState(sm, "React_Deflected", LoadFirstClip(ClipDeflectedRecoilPath), new Vector3(540f, 340f, 0f));
 
             // --- LAYER 1: Upper-Body Weapon Stance Guard Layer (1H / 2H / Dual-Wield) ---
             AnimatorStateMachine stanceSm = new()
@@ -1425,6 +1511,7 @@ namespace EtherealStar.DevGym.Editor
             Material hitImpactMat,
             Material surfaceMat,
             Material jointsMat,
+            GameObject odachiGreatswordPrefab,
             GameObject runedCleaverPrefab,
             GameObject longswordPrefab,
             GameObject xiphosPrefab)
@@ -1468,7 +1555,9 @@ namespace EtherealStar.DevGym.Editor
                 anim.applyRootMotion = false;
                 anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
 
-                GameObject defaultRight = runedCleaverPrefab != null ? runedCleaverPrefab : longswordPrefab;
+                GameObject defaultRight = odachiGreatswordPrefab != null
+                    ? odachiGreatswordPrefab
+                    : (runedCleaverPrefab != null ? runedCleaverPrefab : longswordPrefab);
 
                 // 1. Reusable anatomical weapon mount (with SecondaryGrip pommel query + left-hand 2H grip curl)
                 HumanoidWeaponMount weaponMount = root.AddComponent<HumanoidWeaponMount>();
@@ -1502,22 +1591,36 @@ namespace EtherealStar.DevGym.Editor
                 HitConfirmedSlashVfx hitSlashVfx = root.AddComponent<HitConfirmedSlashVfx>();
                 hitSlashVfx.ConfigureTemplates(hitDefaultPreset, hitCritGoldPreset, hitMainMat, hitEdgeMat, hitWindMat, hitSparkMat, hitImpactMat);
 
+                // Keep CombatDummy mesh & Odachi 100% razor-crisp (no mesh smear); use dual-polarity anime
+                // speed lines for fast attacks + fractured ground break (furrow + 3D lifted slabs + rocks) on speed blitzes!
+                CombatSpeedLinesVfx speedLinesVfx = root.AddComponent<CombatSpeedLinesVfx>();
+                speedLinesVfx.Configure(weaponMount);
+
+                BlitzGroundBreakVfx blitzGroundBreakVfx = root.AddComponent<BlitzGroundBreakVfx>();
+                LayerMask groundMask = npcConfig != null && npcConfig.locomotion != null
+                    ? npcConfig.locomotion.groundLayers
+                    : (LayerMask)(~0);
+                blitzGroundBreakVfx.Configure(groundMask, DummyModelScale);
+
                 HumanoidNpcCombatExecutor combatExec = root.AddComponent<HumanoidNpcCombatExecutor>();
-                combatExec.Configure(npcConfig, npcMotor, animDriver, weaponMount, slashVfx, hitSlashVfx);
+                combatExec.Configure(npcConfig, npcMotor, animDriver, weaponMount, slashVfx, hitSlashVfx, null, speedLinesVfx, blitzGroundBreakVfx);
 
                 HumanoidNpcBrain npcBrain = root.AddComponent<HumanoidNpcBrain>();
                 npcBrain.Configure(npcConfig, npcMotor, combatExec, animDriver, lockFocus.transform);
-                npcBrain.SetWeaponHandlingProfile(NpcWeaponHandlingStyle.OneHanded, allowMixed1HAnd2H: true);
+                npcBrain.SetWeaponHandlingProfile(NpcWeaponHandlingStyle.TwoHanded, allowMixed1HAnd2H: false);
 
-                // 4. Thin DevGym sparring harness (N cycles 1H/2H/Dual-Wield loadouts, F10 toggles AI vs passive dummy)
+                // 4. Thin DevGym sparring harness (N cycles loadouts, F10 toggles AI vs passive dummy, V/B triggers DoubleSpinSlash)
                 CombatSparringDummyController gymHarness = root.AddComponent<CombatSparringDummyController>();
                 gymHarness.ConfigureSetup(
                     weaponMount,
                     npcBrain,
+                    odachiGreatswordPrefab,
                     runedCleaverPrefab,
                     longswordPrefab,
                     xiphosPrefab,
-                    runedCleaverPrefab != null ? SparringWeaponLoadout.RunedCleaver : SparringWeaponLoadout.Longsword);
+                    odachiGreatswordPrefab != null
+                        ? SparringWeaponLoadout.OdachiGreatsword
+                        : (runedCleaverPrefab != null ? SparringWeaponLoadout.RunedCleaver : SparringWeaponLoadout.Longsword));
 
                 // 5. Grounding contact shadow matching Miorine_Sample
                 CharacterContactShadow contactShadow = root.AddComponent<CharacterContactShadow>();
@@ -1564,6 +1667,30 @@ namespace EtherealStar.DevGym.Editor
                     EditorSceneManager.OpenScene(prevScenePath, OpenSceneMode.Single);
                 }
             }
+        }
+
+        private static WeaponDefinition EnsureOdachiGreatswordWeaponDefinition(GameObject odachiPrefab)
+        {
+            EnsureFolder(CombatSettingsDir);
+            WeaponDefinition def = AssetDatabase.LoadAssetAtPath<WeaponDefinition>(OdachiGreatswordDefPath);
+            if (def == null)
+            {
+                def = ScriptableObject.CreateInstance<WeaponDefinition>();
+                AssetDatabase.CreateAsset(def, OdachiGreatswordDefPath);
+            }
+
+            def.weaponId = "OdachiGreatsword";
+            def.displayName = "Odachi Greatsword";
+            def.equippedPrefab = odachiPrefab;
+            def.preferredSlot = WeaponHandSlot.RightHand;
+            def.bladeHitRadius = 0.115f;
+            def.lightAttackImpulse = 1.15f;
+            def.heavyAttackImpulse = 1.65f;
+            def.parryPostureDamageMultiplier = 1.25f;
+            def.pickupGroundHeight = 0.85f;
+            def.pickupRestEuler = new Vector3(165f, 28f, 12f);
+            EditorUtility.SetDirty(def);
+            return def;
         }
 
         private static WeaponDefinition EnsureRunedCleaverWeaponDefinition(GameObject runedCleaverPrefab)

@@ -1157,8 +1157,22 @@ namespace EtherealStar.DevGym.Editor
                 mr.sharedMaterial = mat;
                 mr.shadowCastingMode = ShadowCastingMode.On;
                 mr.receiveShadows = true;
+                if (parent != null && IsUnderEnvironmentRoot(parent))
+                {
+                    mr.renderingLayerMask |= (1u << 2); // "Ground Decal" isolation layer
+                }
             }
             return go;
+        }
+
+        private static bool IsUnderEnvironmentRoot(Transform t)
+        {
+            while (t != null)
+            {
+                if (t.name == "GymEnvironment") return true;
+                t = t.parent;
+            }
+            return false;
         }
 
         #endregion

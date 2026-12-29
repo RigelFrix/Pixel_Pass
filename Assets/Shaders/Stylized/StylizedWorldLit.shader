@@ -398,10 +398,74 @@ Shader "Stylized/World Toon Lit"
             #pragma shader_feature_local_fragment _ALPHATEST_ON
             #pragma multi_compile_fragment _ _GBUFFER_NORMALS_OCT
             #pragma multi_compile_instancing
+            #include_with_pragmas "Packages/com.unity.render-pipelines.universal/ShaderLibrary/RenderingLayers.hlsl"
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/SurfaceInput.hlsl"
             #include "StylizedWorldLitInput.hlsl"
-            #include "../../PixelPass/ShaderLibrary/Passes/PixelPassDepthNormalsPass.hlsl"
+            #include "../../PixelPass/ShaderLibrary/PixelPassVertexEffects.hlsl"
+
+            struct WorldDN_Attributes
+            {
+                float4 positionOS : POSITION;
+                float3 normalOS : NORMAL;
+                float2 uv : TEXCOORD0;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+
+            struct WorldDN_Varyings
+            {
+                float2 uv : TEXCOORD0;
+                half3 normalWS : TEXCOORD1;
+                float4 positionCS : SV_POSITION;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+                UNITY_VERTEX_OUTPUT_STEREO
+            };
+
+            WorldDN_Varyings DepthNormalsVert(WorldDN_Attributes input)
+            {
+                WorldDN_Varyings output = (WorldDN_Varyings)0;
+                UNITY_SETUP_INSTANCE_ID(input);
+                UNITY_TRANSFER_INSTANCE_ID(input, output);
+                UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
+
+                float3 positionOS = PixelPassApplyVertexEffects(input.positionOS.xyz);
+                VertexNormalInputs normalInputs = GetVertexNormalInputs(input.normalOS);
+
+                output.uv = TRANSFORM_TEX(input.uv, _BaseMap);
+                output.normalWS = NormalizeNormalPerVertex(normalInputs.normalWS);
+                output.positionCS = TransformObjectToHClip(positionOS);
+                return output;
+            }
+
+            void DepthNormalsFrag(
+                WorldDN_Varyings input
+                , out half4 outNormalWS : SV_Target0
+            #ifdef _WRITE_RENDERING_LAYERS
+                , out uint outRenderingLayers : SV_Target1
+            #endif
+            )
+            {
+                UNITY_SETUP_INSTANCE_ID(input);
+                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
+
+                half4 albedoAlpha = SampleAlbedoAlpha(input.uv, TEXTURE2D_ARGS(_BaseMap, sampler_BaseMap));
+                Alpha(albedoAlpha.a, _BaseColor, _Cutoff);
+
+            #if defined(_GBUFFER_NORMALS_OCT)
+                float3 normalWS = normalize(input.normalWS);
+                float2 octNormalWS = PackNormalOctQuadEncode(normalWS);
+                float2 remappedOctNormalWS = saturate(octNormalWS * 0.5 + 0.5);
+                half3 packedNormalWS = PackFloat2To888(remappedOctNormalWS);
+                outNormalWS = half4(packedNormalWS, 0.0);
+            #else
+                outNormalWS = half4(NormalizeNormalPerPixel(input.normalWS), 0.0);
+            #endif
+
+            #ifdef _WRITE_RENDERING_LAYERS
+                outRenderingLayers = EncodeMeshRenderingLayer();
+            #endif
+            }
             ENDHLSL
         }
 

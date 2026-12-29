@@ -8,17 +8,18 @@ namespace EtherealStar.DevGym
 {
     public enum SparringWeaponLoadout
     {
-        RunedCleaver = 0,
-        Longsword = 1,
-        Xiphos = 2,
-        DualWield = 3,
-        Unarmed = 4
+        OdachiGreatsword = 0,
+        RunedCleaver = 1,
+        Longsword = 2,
+        Xiphos = 3,
+        DualWield = 4,
+        Unarmed = 5
     }
 
     /// <summary>
     /// Dev Gym sparring harness for the humanoid Combat Sparring Dummy.
     /// Keeps DevGym-specific testing conveniences (cycling weapon loadouts via N and toggling
-    /// active Soulslike sparring AI vs passive punching-bag mode via M) cleanly separated from
+    /// active Soulslike sparring AI vs passive punching-bag mode via F10) cleanly separated from
     /// the reusable <see cref="EtherealStar.Npc"/> combat/movement architecture.
     /// </summary>
     [DisallowMultipleComponent]
@@ -30,20 +31,27 @@ namespace EtherealStar.DevGym
         [SerializeField] private HumanoidNpcBrain npcBrain;
 
         [Header("Weapon Loadouts")]
+        [SerializeField] private GameObject odachiGreatswordPrefab;
         [SerializeField] private GameObject runedCleaverPrefab;
         [SerializeField] private GameObject longswordPrefab;
         [SerializeField] private GameObject xiphosPrefab;
-        [SerializeField] private SparringWeaponLoadout activeLoadout = SparringWeaponLoadout.RunedCleaver;
+        [SerializeField] private SparringWeaponLoadout activeLoadout = SparringWeaponLoadout.OdachiGreatsword;
 
         [Header("Dev Gym Shortcuts")]
-        [Tooltip("Press near the sparring dummy in Play Mode to cycle Runed Cleaver -> Longsword -> Xiphos -> Dual Wield -> Unarmed.")]
+        [Tooltip("Press near the sparring dummy in Play Mode to cycle Odachi Greatsword -> Runed Cleaver -> Longsword -> Xiphos -> Dual Wield -> Unarmed.")]
         [SerializeField] private Key cycleWeaponKey = Key.N;
 
         [Tooltip("Press near the sparring dummy in Play Mode to toggle active Soulslike sparring AI vs passive dummy mode.")]
         [SerializeField] private Key toggleAiKey = Key.F10;
 
-        [Tooltip("Press near the sparring dummy in Play Mode to immediately trigger the stylized Anime Inward Slash for testing.")]
+        [Tooltip("Press near the sparring dummy in Play Mode to immediately trigger the primary configured attack (2H Double Spinning Slash).")]
         [SerializeField] private Key testAnimeSlashKey = Key.V;
+
+        [Tooltip("Press near the sparring dummy in Play Mode to immediately trigger the 2H Double Spinning Slash for testing.")]
+        [SerializeField] private Key testDoubleSpinKey = Key.B;
+
+        [Tooltip("Press near the sparring dummy in Play Mode to immediately trigger the 2H Charged Pierce rocket thrust for testing.")]
+        [SerializeField] private Key testChargedPierceKey = Key.P;
 
         [Min(2f)]
         [SerializeField] private float shortcutRange = 16.0f;
@@ -60,13 +68,15 @@ namespace EtherealStar.DevGym
         public void ConfigureSetup(
             HumanoidWeaponMount mount,
             HumanoidNpcBrain brain,
+            GameObject odachiGreatsword,
             GameObject runedCleaver,
             GameObject longsword,
             GameObject xiphos,
-            SparringWeaponLoadout initialLoadout = SparringWeaponLoadout.RunedCleaver)
+            SparringWeaponLoadout initialLoadout = SparringWeaponLoadout.OdachiGreatsword)
         {
             weaponMount = mount;
             npcBrain = brain;
+            odachiGreatswordPrefab = odachiGreatsword;
             runedCleaverPrefab = runedCleaver;
             longswordPrefab = longsword;
             xiphosPrefab = xiphos;
@@ -106,6 +116,11 @@ namespace EtherealStar.DevGym
             weaponMount.UnequipAll();
             switch (loadout)
             {
+                case SparringWeaponLoadout.OdachiGreatsword:
+                    if (odachiGreatswordPrefab != null) weaponMount.Equip(WeaponHandSlot.RightHand, odachiGreatswordPrefab);
+                    else if (runedCleaverPrefab != null) weaponMount.Equip(WeaponHandSlot.RightHand, runedCleaverPrefab);
+                    npcBrain?.SetWeaponHandlingProfile(NpcWeaponHandlingStyle.TwoHanded, allowMixed1HAnd2H: false);
+                    break;
                 case SparringWeaponLoadout.RunedCleaver:
                     if (runedCleaverPrefab != null) weaponMount.Equip(WeaponHandSlot.RightHand, runedCleaverPrefab);
                     npcBrain?.SetWeaponHandlingProfile(NpcWeaponHandlingStyle.OneHanded, allowMixed1HAnd2H: true);
@@ -133,7 +148,7 @@ namespace EtherealStar.DevGym
 
         public void CycleWeaponLoadout()
         {
-            int next = ((int)activeLoadout + 1) % 5;
+            int next = ((int)activeLoadout + 1) % 6;
             ApplyLoadout((SparringWeaponLoadout)next);
             DevLog.Action("SparringDummy", "LoadoutChanged", $"loadout={activeLoadout}");
         }
@@ -171,8 +186,10 @@ namespace EtherealStar.DevGym
 
             bool cyclePressed = cycleWeaponKey != Key.None && kb[cycleWeaponKey].wasPressedThisFrame;
             bool togglePressed = toggleAiKey != Key.None && kb[toggleAiKey].wasPressedThisFrame;
-            bool animeSlashPressed = testAnimeSlashKey != Key.None && kb[testAnimeSlashKey].wasPressedThisFrame;
-            if (!cyclePressed && !togglePressed && !animeSlashPressed) return;
+            bool primaryAttackPressed = testAnimeSlashKey != Key.None && kb[testAnimeSlashKey].wasPressedThisFrame;
+            bool doubleSpinPressed = testDoubleSpinKey != Key.None && kb[testDoubleSpinKey].wasPressedThisFrame;
+            bool chargedPiercePressed = testChargedPierceKey != Key.None && kb[testChargedPierceKey].wasPressedThisFrame;
+            if (!cyclePressed && !togglePressed && !primaryAttackPressed && !doubleSpinPressed && !chargedPiercePressed) return;
 
             ResolvePlayerIfNeeded();
             if (playerTarget != null)
@@ -184,7 +201,14 @@ namespace EtherealStar.DevGym
 
             if (cyclePressed) CycleWeaponLoadout();
             if (togglePressed) ToggleSparringAi();
-            if (animeSlashPressed) TryTriggerNamedAttack("AnimeInwardSlash");
+            if (chargedPiercePressed)
+            {
+                TryTriggerNamedAttack("ChargedPierce");
+            }
+            else if (primaryAttackPressed || doubleSpinPressed)
+            {
+                TryTriggerNamedAttack("DoubleSpinSlash");
+            }
         }
 
         private void ResolvePlayerIfNeeded()

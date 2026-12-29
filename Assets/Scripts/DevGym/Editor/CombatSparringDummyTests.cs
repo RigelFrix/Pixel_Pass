@@ -21,13 +21,17 @@ namespace EtherealStar.DevGym.Tests
             Assert.IsNotNull(avatar, "CombatDummy_XBot.fbx must generate a Unity Humanoid Avatar.");
             Assert.IsTrue(avatar.isValid && avatar.isHuman, "CombatDummy_XBot Avatar must be valid and Humanoid.");
 
-            // Verify all authored full-body 60fps Humanoid combat clips exist on disk
+            // Verify dedicated 2H Odachi Greatsword model and authored full-body 60fps Humanoid combat clips exist on disk
+            Assert.IsTrue(File.Exists(Editor.CombatDummySetupTool.OdachiGreatswordModelPath),
+                $"Expected dedicated 2H Odachi Greatsword FBX at {Editor.CombatDummySetupTool.OdachiGreatswordModelPath}");
+
             string[] expectedClips =
             {
                 Editor.CombatDummySetupTool.ClipStance1HPath,
                 Editor.CombatDummySetupTool.ClipStance2HPath,
                 Editor.CombatDummySetupTool.ClipStanceDWPath,
-                Editor.CombatDummySetupTool.Clip1HAnimeInwardSlashPath,
+                Editor.CombatDummySetupTool.Clip2HDoubleSpinSlashPath,
+                Editor.CombatDummySetupTool.Clip2HChargedPiercePath,
                 Editor.CombatDummySetupTool.ClipDeflectedRecoilPath,
             };
             for (int i = 0; i < expectedClips.Length; i++)
@@ -38,17 +42,39 @@ namespace EtherealStar.DevGym.Tests
             Editor.CombatDummySetupTool.BuildAndPlaceInMovementGym(interactive: false);
 
             GameObject dummyPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(Editor.CombatDummySetupTool.DummyPrefabPath);
+            GameObject odachiPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(Editor.CombatDummySetupTool.OdachiGreatswordPrefabPath);
             GameObject miorinePrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Characters/Miorine/Prefabs/Miorine_Sample.prefab");
             AnimatorController controller = AssetDatabase.LoadAssetAtPath<AnimatorController>(Editor.CombatDummySetupTool.ControllerPath);
             HumanoidNpcCombatConfig npcConfig = AssetDatabase.LoadAssetAtPath<HumanoidNpcCombatConfig>(Editor.CombatDummySetupTool.DefaultNpcConfigPath);
 
             Assert.IsNotNull(dummyPrefab);
+            Assert.IsNotNull(odachiPrefab, "Dedicated 2H OdachiGreatsword prefab must be built.");
             Assert.IsNotNull(controller);
             Assert.IsNotNull(npcConfig);
-            Assert.AreEqual(1, npcConfig.attacks.Count, "Default config must contain our clean single flagship AnimeInwardSlash attack.");
-            NpcAttackDefinition flagship = npcConfig.attacks.Find(a => a != null && a.attackId == "AnimeInwardSlash");
-            Assert.IsNotNull(flagship, "Default config must include the flagship AnimeInwardSlash attack.");
-            Assert.IsTrue(flagship.enableAnimeSquashStretch, "Flagship anime attack must enable solid-bodied Squash & Stretch.");
+            Assert.AreEqual(2, npcConfig.attacks.Count, "Default sparring config must disable previous 1H swing and keep 2H DoubleSpinSlash + ChargedPierce active.");
+            Assert.IsNull(npcConfig.attacks.Find(a => a != null && a.attackId == "AnimeInwardSlash"),
+                "Previous 1H AnimeInwardSlash must be disabled from the default sparring moveset.");
+
+            NpcAttackDefinition doubleSpin = npcConfig.attacks.Find(a => a != null && a.attackId == "DoubleSpinSlash");
+            Assert.IsNotNull(doubleSpin, "Default config must include the 2H DoubleSpinSlash attack.");
+            Assert.AreEqual(NpcWeaponHandlingStyle.TwoHanded, doubleSpin.handlingStyle);
+            Assert.IsFalse(doubleSpin.useTwoHandedGripIk, "Runtime 2H IK constraint must be disabled so authored full-body animation owns arm motion.");
+            Assert.AreEqual(2, doubleSpin.hitWindows.Count, "DoubleSpinSlash must define two distinct spin strike windows.");
+            Assert.IsFalse(doubleSpin.enableAnimeSquashStretch, "Fluid 720-degree Odachi spin must disable tremble/squash-stretch snapping.");
+            Assert.IsFalse(doubleSpin.enableAttackMotionBlur, "CombatDummy must keep mesh crisp (smear disabled in favor of anime speed lines).");
+            Assert.IsTrue(doubleSpin.enableAttackSpeedLines, "DoubleSpinSlash must stream anime speed lines along fast Odachi sweeps.");
+
+            NpcAttackDefinition chargedPierce = npcConfig.attacks.Find(a => a != null && a.attackId == "ChargedPierce");
+            Assert.IsNotNull(chargedPierce, "Default config must include the 2H ChargedPierce attack.");
+            Assert.AreEqual(NpcWeaponHandlingStyle.TwoHanded, chargedPierce.handlingStyle);
+            Assert.AreEqual(NpcAttackArchetype.LungingThrust, chargedPierce.archetype);
+            Assert.IsTrue(chargedPierce.allowSignedDisplacement, "ChargedPierce must enable signed displacement for coiled back-step -> rocket surge.");
+            Assert.IsFalse(chargedPierce.useTwoHandedGripIk, "Runtime 2H IK constraint must stay disabled so authored 2H->1H release & tripod brace play cleanly.");
+            Assert.AreEqual(1, chargedPierce.hitWindows.Count, "ChargedPierce must define one sustained lance hit window.");
+            Assert.IsFalse(chargedPierce.enableSwordSlashVfx, "Straight piercing lance must not spawn a curved swing slash arc.");
+            Assert.IsFalse(chargedPierce.enableAttackMotionBlur, "CombatDummy ChargedPierce must disable mesh smear in favor of speed lines.");
+            Assert.IsTrue(chargedPierce.enableAttackSpeedLines && chargedPierce.speedLinesIsBlitzRush, "ChargedPierce must enable full-body blitz speed lines.");
+            Assert.IsTrue(chargedPierce.enableBlitzGroundBreak, "ChargedPierce must enable speed-blitz ground break (furrow + lifted slabs + rocks).");
 
             for (int i = 0; i < npcConfig.attacks.Count; i++)
             {
@@ -97,11 +123,23 @@ namespace EtherealStar.DevGym.Tests
                 Assert.IsNotNull(harness);
                 Assert.IsNotNull(brain);
                 Assert.IsNotNull(inst.GetComponent<CameraTargetable>());
+                Assert.IsNotNull(inst.GetComponent<EtherealStar.Vfx.CombatSpeedLinesVfx>(), "CombatDummy prefab must carry CombatSpeedLinesVfx.");
+                Assert.IsNotNull(inst.GetComponent<EtherealStar.Vfx.BlitzGroundBreakVfx>(), "CombatDummy prefab must carry BlitzGroundBreakVfx.");
+                Assert.IsNull(inst.GetComponent<EtherealStar.Vfx.NpcAttackMotionBlurVfx>(), "CombatDummy prefab must not attach mesh smear VFX.");
                 Assert.AreEqual(1, inst.GetComponents<ICombatImpactReceiver>().Length);
 
                 Assert.IsTrue(mount.ResolveBonesAndSockets(forceRefresh: true));
 
-                // RunedCleaver -> OneHanded guard matching flagship AnimeInwardSlash + SecondaryGrip pommel pose valid
+                // Default OdachiGreatsword -> TwoHanded stance with long 1.35 m blade + lower 2H SecondaryGrip pommel
+                Assert.AreEqual(SparringWeaponLoadout.OdachiGreatsword, harness.ActiveLoadout);
+                harness.ApplyLoadout(SparringWeaponLoadout.OdachiGreatsword);
+                Assert.AreEqual(NpcWeaponHandlingStyle.TwoHanded, brain.PrimaryHandlingStyle);
+                Assert.IsTrue(mount.TryGetWeaponBladeSegment(WeaponHandSlot.RightHand, out Vector3 odachiBase, out Vector3 odachiTip));
+                Assert.Greater(Vector3.Distance(odachiBase, odachiTip), 1.25f, "Dedicated Odachi Greatsword blade must exceed 1.25 m.");
+                Assert.IsTrue(mount.TryGetSecondaryGripWorldPose(WeaponHandSlot.RightHand, out Vector3 odachiSecGrip, out _, out _));
+                Assert.Greater(Vector3.Distance(odachiSecGrip, odachiBase), 0.30f, "Odachi SecondaryGrip must sit cleanly along the long 2H tsuka.");
+
+                // RunedCleaver -> OneHanded fallback loadout still works cleanly when cycled
                 harness.ApplyLoadout(SparringWeaponLoadout.RunedCleaver);
                 Assert.AreEqual(NpcWeaponHandlingStyle.OneHanded, brain.PrimaryHandlingStyle);
                 Assert.IsTrue(mount.TryGetWeaponBladeSegment(WeaponHandSlot.RightHand, out Vector3 baseWS, out Vector3 tipWS));

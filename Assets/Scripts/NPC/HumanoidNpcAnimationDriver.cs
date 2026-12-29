@@ -114,7 +114,7 @@ namespace EtherealStar.Npc
         private float combatStanceWeight01;
         private float upperStanceLayerWeight01;
         private float twoHandedGripIkWeight01;
-        private NpcWeaponHandlingStyle weaponStyle = NpcWeaponHandlingStyle.OneHanded;
+        private NpcWeaponHandlingStyle weaponStyle = NpcWeaponHandlingStyle.TwoHanded;
         private SecondOrderSpring3 recoilSpring;
         private float staggerPoseWeight01;
         private Vector3 staggerHitLocalDir = Vector3.back;
@@ -335,18 +335,10 @@ namespace EtherealStar.Npc
             float upperRate = fullBodyActionOwnsPose ? 14f : combatGuardBlendSpeed;
             upperStanceLayerWeight01 = Mathf.MoveTowards(upperStanceLayerWeight01, targetUpperLayer, upperRate * dt);
 
-            // 3. Two-Handed Hilt IK weight (locks left hand onto lower sword grip during 2H stances & 2H attacks!)
-            bool attackUses2H = activeAttack != null &&
-                                (activeAttack.useTwoHandedGripIk || activeAttack.handlingStyle == NpcWeaponHandlingStyle.TwoHanded) &&
-                                (activePhase == NpcCombatPhase.Anticipation || activePhase == NpcCombatPhase.Active || activePhase == NpcCombatPhase.Recovery);
-            bool stanceUses2H = inCombatStance && activePhase == NpcCombatPhase.None && weaponStyle == NpcWeaponHandlingStyle.TwoHanded;
-            bool hasSingleRightSword = weaponMount != null && weaponMount.EquippedRightWeapon != null && weaponMount.EquippedLeftWeapon == null;
-
-            float target2H = (hasSingleRightSword && (attackUses2H || stanceUses2H) &&
-                              activePhase != NpcCombatPhase.HeavyStagger &&
-                              activePhase != NpcCombatPhase.DeflectedRecoil) ? 1f : 0f;
-            twoHandedGripIkWeight01 = Mathf.MoveTowards(twoHandedGripIkWeight01, target2H, 12f * dt);
-            weaponMount?.SetSecondaryLeftGripCurlWeight(twoHandedGripIkWeight01);
+            // 3. Runtime 2-bone Left-Arm Hilt IK disabled: authored clips own full arm/hand pose without
+            //    LateUpdate IK overriding or locking both hands together during dynamic swings & spins.
+            twoHandedGripIkWeight01 = 0f;
+            weaponMount?.SetSecondaryLeftGripCurlWeight(0f);
 
             PushAnimatorParameters(smoothedMoveX, smoothedMoveZ, smoothedSpeedNorm, turnState, speedMul, (int)weaponStyle, upperStanceLayerWeight01);
 
@@ -386,11 +378,7 @@ namespace EtherealStar.Npc
                 ApplyProceduralFallbackGuardAndAttackBones();
             }
 
-            // Lock Left Hand onto lower sword hilt cleanly during Two-Handed stances & Two-Handed attacks!
-            if (twoHandedGripIkWeight01 > 0.01f)
-            {
-                ApplyTwoHandedLeftArmHiltIk(twoHandedGripIkWeight01);
-            }
+            // Runtime 2-bone Left-Arm Hilt IK removed so authored animation clips drive arms cleanly.
 
             // Apply solid-bodied anime Squash & Stretch (ground-anchored pivot) + wind-up tension tremble
             ApplyAnimeSquashStretchAndTremble();
@@ -418,12 +406,32 @@ namespace EtherealStar.Npc
                 return;
             }
 
+            float norm = Mathf.Clamp01(actionNorm01);
             float activeStart = 0.42f;
             float activeEnd = 0.54f;
+            float windupOrigin = 0f;
             if (attack.hitWindows != null && attack.hitWindows.Count > 0 && attack.hitWindows[0] != null)
             {
-                activeStart = Mathf.Clamp(attack.hitWindows[0].startNorm01, 0.08f, 0.85f);
-                activeEnd = Mathf.Clamp(attack.hitWindows[attack.hitWindows.Count - 1].endNorm01, activeStart + 0.04f, 0.94f);
+                // Multi-hit attacks evaluate coiled wind-up -> whip stretch independently per strike segment
+                int segIdx = attack.hitWindows.Count - 1;
+                for (int i = 0; i < attack.hitWindows.Count; i++)
+                {
+                    NpcHitWindow w = attack.hitWindows[i];
+                    if (w == null) continue;
+                    if (norm <= w.endNorm01)
+                    {
+                        segIdx = i;
+                        break;
+                    }
+                }
+
+                NpcHitWindow activeWin = attack.hitWindows[segIdx];
+                activeStart = Mathf.Clamp(activeWin.startNorm01, 0.05f, 0.90f);
+                activeEnd = Mathf.Clamp(activeWin.endNorm01, activeStart + 0.03f, 0.94f);
+                if (segIdx > 0 && attack.hitWindows[segIdx - 1] != null)
+                {
+                    windupOrigin = Mathf.Clamp(attack.hitWindows[segIdx - 1].endNorm01, 0f, activeStart - 0.02f);
+                }
             }
             else
             {
@@ -432,7 +440,6 @@ namespace EtherealStar.Npc
                 activeEnd = Mathf.Clamp((attack.anticipationSec + attack.activeSec) / total, activeStart + 0.04f, 0.94f);
             }
 
-            float norm = Mathf.Clamp01(actionNorm01);
             float squashY = Mathf.Clamp(attack.windupSquashY, 0.90f, 1.00f);
             float stretchY = Mathf.Clamp(attack.swingStretchBodyY, 1.00f, 1.08f);
             float catchY = Mathf.Clamp(attack.catchSquashY, 0.90f, 1.00f);
@@ -445,13 +452,14 @@ namespace EtherealStar.Npc
             if (norm < activeStart)
             {
                 // Beat 1: Fast snap into coiled wind-up squash, deepening slightly before launch
-                float snapIn = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.03f, activeStart * 0.45f, norm));
-                float deepCoil = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(activeStart * 0.45f, activeStart - 0.02f, norm));
+                float windupSpan = Mathf.Max(0.05f, activeStart - windupOrigin);
+                float snapIn = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(windupOrigin + windupSpan * 0.07f, windupOrigin + windupSpan * 0.45f, norm));
+                float deepCoil = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(windupOrigin + windupSpan * 0.45f, activeStart - 0.015f, norm));
                 float targetWindupY = Mathf.Max(0.90f, squashY - 0.012f * deepCoil);
                 bodyY = Mathf.Lerp(1f, targetWindupY, snapIn);
 
                 // Charged high-tension micro-tremble during coiled telegraph hold
-                float holdStart = activeStart * 0.42f;
+                float holdStart = windupOrigin + windupSpan * 0.42f;
                 float holdEnd = activeStart - 0.01f;
                 if (norm >= holdStart && norm <= holdEnd && attack.windupTrembleDeg > 0.01f)
                 {

@@ -1,5 +1,40 @@
 %YAML 1.1
 %TAG !u! tag:unity3d.com,2011:
+--- !u!1 &693313313176573589
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1551182952373208750}
+  m_Layer: 0
+  m_Name: Weapon_OdachiGreatsword
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &1551182952373208750
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 693313313176573589}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 0.92592597, y: 0.92592597, z: 0.92592597}
+  m_ConstrainProportionsScale: 0
+  m_Children:
+  - {fileID: 943350865166532983}
+  - {fileID: 2400174458801790621}
+  - {fileID: 2618214677123074561}
+  - {fileID: 3054212154468817326}
+  m_Father: {fileID: 8468210435445255036}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &1536564395124585716
 GameObject:
   m_ObjectHideFlags: 0
@@ -29,43 +64,8 @@ Transform:
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
-  - {fileID: 2496230554031378060}
+  - {fileID: 1551182952373208750}
   m_Father: {fileID: 4896890314638899487}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!1 &3019419206086266618
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 2496230554031378060}
-  m_Layer: 0
-  m_Name: Weapon_RunedCleaverSword
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!4 &2496230554031378060
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 3019419206086266618}
-  serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0, z: 0}
-  m_LocalScale: {x: 0.92592597, y: 0.92592597, z: 0.92592597}
-  m_ConstrainProportionsScale: 0
-  m_Children:
-  - {fileID: 943350865166532983}
-  - {fileID: 2400174458801790621}
-  - {fileID: 2618214677123074561}
-  - {fileID: 3054212154468817326}
-  m_Father: {fileID: 8468210435445255036}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &3443796338176869835
 GameObject:
@@ -123,11 +123,11 @@ Transform:
   m_GameObject: {fileID: 3966229272406498928}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0.16, z: 0}
+  m_LocalPosition: {x: 0, y: 0.17, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
-  m_Father: {fileID: 2496230554031378060}
+  m_Father: {fileID: 1551182952373208750}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &4457840223805833851
 GameObject:
@@ -160,7 +160,7 @@ Transform:
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
-  m_Father: {fileID: 2496230554031378060}
+  m_Father: {fileID: 1551182952373208750}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!33 &791996986447582955
 MeshFilter:
@@ -169,7 +169,7 @@ MeshFilter:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 4457840223805833851}
-  m_Mesh: {fileID: -790549635779440807, guid: a7a1d43a84b3b4f46b82be2bd0b2b42c, type: 3}
+  m_Mesh: {fileID: 7745712491773467914, guid: 70c764e9833b9b74e868780c1a5668ce, type: 3}
 --- !u!23 &2442359771361041371
 MeshRenderer:
   m_ObjectHideFlags: 0
@@ -195,7 +195,7 @@ MeshRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 2100000, guid: 5965fb2a77ef3364e811ffda21d198a8, type: 2}
+  - {fileID: 2100000, guid: 10978ea70f1d93a4c991cd6b26f28c82, type: 2}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0
@@ -275,11 +275,11 @@ Transform:
   m_GameObject: {fileID: 6920411769554512653}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: -0.13, z: 0}
+  m_LocalPosition: {x: 0, y: -0.22, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
-  m_Father: {fileID: 2496230554031378060}
+  m_Father: {fileID: 1551182952373208750}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &7900420171339845919
 GameObject:
@@ -296,6 +296,8 @@ GameObject:
   - component: {fileID: 8979554673489773653}
   - component: {fileID: 7524131852912693374}
   - component: {fileID: 502946807714848864}
+  - component: {fileID: 3293847407186819693}
+  - component: {fileID: 6402930020958298504}
   - component: {fileID: 4696222993879754298}
   - component: {fileID: 8826286310864968596}
   - component: {fileID: 5426231746441961275}
@@ -338,7 +340,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Combat.HumanoidWeaponMount
   targetAnimator: {fileID: 3739709085828860070}
-  initialRightWeaponPrefab: {fileID: 6555044671719511095, guid: 61388048fa71ead4497f2a4a1a4b9231, type: 3}
+  initialRightWeaponPrefab: {fileID: 6914189036549850223, guid: 3efaa478247499046933c0284a3fbcae, type: 3}
   initialLeftWeaponPrefab: {fileID: 0}
   autoEquipOnStart: 1
   gripForwardDipDeg: 35
@@ -467,6 +469,52 @@ MonoBehaviour:
   useUnscaledTime: 0
   spawnOnBlockedHit: 0
   spawnOnZeroDamageHit: 0
+--- !u!114 &3293847407186819693
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7900420171339845919}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f2a9b008cb6cde64caf35ef79086c04b, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Vfx.CombatSpeedLinesVfx
+  weaponMount: {fileID: 9205307799692273261}
+  speedLineMaterial: {fileID: 0}
+  enableSpeedLines: 1
+  densityScale: 1.15
+  lengthScale: 1
+  inkContrastRatio: 0.3
+  blitzBodySpeedThreshold: 7.5
+  bladeSweepSpeedThreshold: 5.5
+--- !u!114 &6402930020958298504
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7900420171339845919}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e7a162a4a7c1e334e92ea9ea2ac80962, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Vfx.BlitzGroundBreakVfx
+  groundLayers:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  bodyScale: 1.08
+  enableGroundBreak: 1
+  defaultMarkWidth: 1.42
+  defaultSlabHeight: 0.26
+  holdDurationSec: 2.6
+  fadeDurationSec: 1.4
+  rockSpawnRate: 48
+  rockSizeScale: 0.72
+  rockLaunchSpeed: 7.6
+  launchCameraShake: 0.16
+  brakeCameraShake: 0.14
 --- !u!114 &4696222993879754298
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -485,6 +533,9 @@ MonoBehaviour:
   weaponMount: {fileID: 9205307799692273261}
   swordSlashVfx: {fileID: 7524131852912693374}
   hitSlashVfx: {fileID: 502946807714848864}
+  motionBlurVfx: {fileID: 0}
+  speedLinesVfx: {fileID: 3293847407186819693}
+  blitzGroundBreakVfx: {fileID: 6402930020958298504}
   allowDevProximityFallback: 0
   debugCollisionVisualization: 0
 --- !u!114 &8826286310864968596
@@ -504,8 +555,8 @@ MonoBehaviour:
   combatExecutor: {fileID: 4696222993879754298}
   animationDriver: {fileID: 8979554673489773653}
   lockOnFocusPoint: {fileID: 9185893347387713313}
-  primaryHandlingStyle: 0
-  allowMixedOneAndTwoHanded: 1
+  primaryHandlingStyle: 1
+  allowMixedOneAndTwoHanded: 0
   combatAiEnabled: 1
   explicitTarget: {fileID: 0}
 --- !u!114 &5426231746441961275
@@ -522,6 +573,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.DevGym.CombatSparringDummyController
   weaponMount: {fileID: 9205307799692273261}
   npcBrain: {fileID: 8826286310864968596}
+  odachiGreatswordPrefab: {fileID: 6914189036549850223, guid: 3efaa478247499046933c0284a3fbcae, type: 3}
   runedCleaverPrefab: {fileID: 6555044671719511095, guid: 61388048fa71ead4497f2a4a1a4b9231, type: 3}
   longswordPrefab: {fileID: 819291904283991152, guid: d76f4abc925823648aca98206f16c4d8, type: 3}
   xiphosPrefab: {fileID: 6436330454990515572, guid: 4e4e14153b53b73419c2b290cb8f9a3e, type: 3}
@@ -529,6 +581,8 @@ MonoBehaviour:
   cycleWeaponKey: 28
   toggleAiKey: 103
   testAnimeSlashKey: 36
+  testDoubleSpinKey: 16
+  testChargedPierceKey: 30
   shortcutRange: 16
 --- !u!114 &6681041318804043780
 MonoBehaviour:
@@ -595,11 +649,11 @@ Transform:
   m_GameObject: {fileID: 9166623033342630556}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 1.03, z: 0}
+  m_LocalPosition: {x: 0, y: 1.52, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
-  m_Father: {fileID: 2496230554031378060}
+  m_Father: {fileID: 1551182952373208750}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1001 &7101200454140425527
 PrefabInstance:
@@ -721,7 +775,7 @@ PrefabInstance:
     m_AddedComponents:
     - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: cb45189eb779b7c48921ae9c2a29ceb3, type: 3}
       insertIndex: -1
-      addedObject: {fileID: 6121975462914363990}
+      addedObject: {fileID: 1227812367391733193}
   m_SourcePrefab: {fileID: 100100000, guid: cb45189eb779b7c48921ae9c2a29ceb3, type: 3}
 --- !u!95 &3739709085828860070 stripped
 Animator:
@@ -748,7 +802,7 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 919132149155446097, guid: cb45189eb779b7c48921ae9c2a29ceb3, type: 3}
   m_PrefabInstance: {fileID: 7101200454140425527}
   m_PrefabAsset: {fileID: 0}
---- !u!114 &6121975462914363990
+--- !u!114 &1227812367391733193
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}

@@ -54,30 +54,50 @@ MonoBehaviour:
     maxUpperRecoilDeg: 28
     heavyImpactAlwaysStaggers: 1
   attacks:
-  - attackId: AnimeInwardSlash
-    archetype: 0
-    handlingStyle: 0
+  - attackId: DoubleSpinSlash
+    archetype: 3
+    handlingStyle: 1
     isSpecialAbility: 0
     useTwoHandedGripIk: 0
-    minRange: 1.1
-    maxRange: 4.6
-    idealRange: 2.65
-    cooldownSec: 1.55
+    minRange: 1.4
+    maxRange: 6.2
+    idealRange: 3.6
+    cooldownSec: 2.4
     selectionWeight: 1.5
-    anticipationSec: 0.56
-    activeSec: 0.14
-    recoverySec: 0.6
-    dodgeWindowLeadSec: 0.27
+    anticipationSec: 0.533
+    activeSec: 0.834
+    recoverySec: 1.033
+    dodgeWindowLeadSec: 0.24
     hitWindows:
-    - startNorm01: 0.43
-      endNorm01: 0.54
-      dodgeLeadNorm01: 0.21
+    - startNorm01: 0.222
+      endNorm01: 0.278
+      dodgeLeadNorm01: 0.11
       hitHand: 0
-      hitRadiusScale: 1
-      cameraHitShake: 0.068
+      hitRadiusScale: 1.05
+      cameraHitShake: 0.058
       requiresDodgeDisplacement: 0
       preferMirrorDodge: 1
-    lungeDistance: 1.4
+      slashStartNorm01: 0.215
+      overrideSlashSweepDirection: 1
+      slashSweepClockwise: 1
+      slashRadiusScale: 1.04
+      slashLocalOriginOffset: {x: 0, y: 1.32, z: 0.35}
+      slashLocalPlaneEuler: {x: -12, y: 0, z: 14}
+    - startNorm01: 0.514
+      endNorm01: 0.569
+      dodgeLeadNorm01: 0.12
+      hitHand: 0
+      hitRadiusScale: 1.1
+      cameraHitShake: 0.088
+      requiresDodgeDisplacement: 0
+      preferMirrorDodge: 1
+      slashStartNorm01: 0.507
+      overrideSlashSweepDirection: 1
+      slashSweepClockwise: 1
+      slashRadiusScale: 1.15
+      slashLocalOriginOffset: {x: 0, y: 0.78, z: 0.44}
+      slashLocalPlaneEuler: {x: 4, y: 0, z: -5}
+    lungeDistance: 4.2
     displacementCurve:
       serializedVersion: 2
       m_Curve:
@@ -91,8 +111,8 @@ MonoBehaviour:
         inWeight: 0
         outWeight: 0
       - serializedVersion: 3
-        time: 0.2
-        value: 0.04
+        time: 0.21
+        value: 0.28
         inSlope: 0
         outSlope: 0
         tangentMode: 0
@@ -100,8 +120,8 @@ MonoBehaviour:
         inWeight: 0
         outWeight: 0
       - serializedVersion: 3
-        time: 0.41
-        value: 0.06
+        time: 0.28
+        value: 0.48
         inSlope: 0
         outSlope: 0
         tangentMode: 0
@@ -109,7 +129,16 @@ MonoBehaviour:
         inWeight: 0
         outWeight: 0
       - serializedVersion: 3
-        time: 0.55
+        time: 0.49
+        value: 0.74
+        inSlope: 0
+        outSlope: 0
+        tangentMode: 0
+        weightedMode: 0
+        inWeight: 0
+        outWeight: 0
+      - serializedVersion: 3
+        time: 0.57
         value: 0.96
         inSlope: 0
         outSlope: 0
@@ -118,7 +147,7 @@ MonoBehaviour:
         inWeight: 0
         outWeight: 0
       - serializedVersion: 3
-        time: 0.64
+        time: 0.68
         value: 1
         inSlope: 0
         outSlope: 0
@@ -138,24 +167,169 @@ MonoBehaviour:
       m_PreInfinity: 2
       m_PostInfinity: 2
       m_RotationOrder: 4
-    windupTurnTrackingDeg: 240
-    trackingCutoffNormOfAnticipation: 0.72
+    allowSignedDisplacement: 0
+    windupTurnTrackingDeg: 300
+    trackingCutoffNormOfAnticipation: 0.94
     deflectability: 0
-    bladeHitRadius: 0.105
-    fallbackMeleeReach: 2.55
+    bladeHitRadius: 0.115
+    fallbackMeleeReach: 3.25
     requiresDodgeDisplacement: 0
     preferMirrorDodge: 1
-    cameraHitShake: 0.068
-    overrideClip: {fileID: -623603649343465320, guid: 31c3184ecba524549bde6179821d9d90, type: 3}
+    cameraHitShake: 0.088
+    overrideClip: {fileID: -623603649343465320, guid: 68f603d4675d66f4ba7514c45c3544bd, type: 3}
     useRootMotionWhenClipAssigned: 0
-    enableAnimeSquashStretch: 1
-    windupSquashY: 0.92
-    windupTrembleDeg: 1.75
-    swingStretchBodyY: 1.055
-    swingStretchArmLength: 1.11
-    catchSquashY: 0.94
+    enableAnimeSquashStretch: 0
+    windupSquashY: 1
+    windupTrembleDeg: 0
+    swingStretchBodyY: 1
+    swingStretchArmLength: 1
+    catchSquashY: 1
     enableSwordSlashVfx: 1
+    enableHitConfirmedSlashVfx: 1
     slashVfxPreset: {fileID: 11400000, guid: 34f05799e3d47f04a9356e727fea348c, type: 2}
+    slashDirectionProfile: 1
+    slashMirrorDirection: 0
+    slashStartNorm01: 0.215
+    slashDurationSec: 0.24
+    slashRadius: 2.25
+    slashSweepClockwise: 1
+    slashLocalOriginOffset: {x: 0, y: 1.24, z: 0.36}
+    slashLocalPlaneEuler: {x: -8, y: 0, z: 8}
+    enableAttackMotionBlur: 0
+    motionBlurIntensity: 0.98
+    motionBlurLeadNorm01: 0.014
+    motionBlurTailNorm01: 0.042
+    motionBlurEnableArmSmear: 0
+    motionBlurEnableSwordSmear: 0
+    enableAttackSpeedLines: 1
+    speedLinesIntensity: 1.15
+    speedLinesLeadNorm01: 0.014
+    speedLinesTailNorm01: 0.04
+    speedLinesIsBlitzRush: 0
+    enableBlitzGroundBreak: 0
+    blitzGroundBreakStartNorm01: 0.34313726
+    blitzGroundBreakEndNorm01: 0.51960784
+    blitzGroundBreakWidth: 1.52
+    blitzGroundBreakSlabHeight: 0.28
+  - attackId: ChargedPierce
+    archetype: 2
+    handlingStyle: 1
+    isSpecialAbility: 1
+    useTwoHandedGripIk: 0
+    minRange: 3.8
+    maxRange: 13
+    idealRange: 8.2
+    cooldownSec: 2.9
+    selectionWeight: 1.65
+    anticipationSec: 0.583
+    activeSec: 0.35
+    recoverySec: 0.767
+    dodgeWindowLeadSec: 0.26
+    hitWindows:
+    - startNorm01: 0.34313726
+      endNorm01: 0.54901963
+      dodgeLeadNorm01: 0.16
+      hitHand: 2
+      hitRadiusScale: 1.18
+      cameraHitShake: 0.12
+      requiresDodgeDisplacement: 1
+      preferMirrorDodge: 0
+      slashStartNorm01: -1
+      overrideSlashSweepDirection: 0
+      slashSweepClockwise: 1
+      slashRadiusScale: 1
+      slashLocalOriginOffset: {x: 0, y: 0, z: 0}
+      slashLocalPlaneEuler: {x: 0, y: 0, z: 0}
+    lungeDistance: 9.4
+    displacementCurve:
+      serializedVersion: 2
+      m_Curve:
+      - serializedVersion: 3
+        time: 0
+        value: 0
+        inSlope: 0
+        outSlope: 0
+        tangentMode: 0
+        weightedMode: 0
+        inWeight: 0
+        outWeight: 0
+      - serializedVersion: 3
+        time: 0.118
+        value: -0.06
+        inSlope: 0
+        outSlope: 0
+        tangentMode: 0
+        weightedMode: 0
+        inWeight: 0
+        outWeight: 0
+      - serializedVersion: 3
+        time: 0.333
+        value: -0.06
+        inSlope: 0
+        outSlope: 0
+        tangentMode: 0
+        weightedMode: 0
+        inWeight: 0
+        outWeight: 0
+      - serializedVersion: 3
+        time: 0.363
+        value: 0.04
+        inSlope: 5.2
+        outSlope: 9.2
+        tangentMode: 0
+        weightedMode: 0
+        inWeight: 0
+        outWeight: 0
+      - serializedVersion: 3
+        time: 0.48
+        value: 0.955
+        inSlope: 7.6
+        outSlope: 1.8
+        tangentMode: 0
+        weightedMode: 0
+        inWeight: 0
+        outWeight: 0
+      - serializedVersion: 3
+        time: 0.529
+        value: 1
+        inSlope: 0.25
+        outSlope: 0
+        tangentMode: 0
+        weightedMode: 0
+        inWeight: 0
+        outWeight: 0
+      - serializedVersion: 3
+        time: 1
+        value: 1
+        inSlope: 0
+        outSlope: 0
+        tangentMode: 0
+        weightedMode: 0
+        inWeight: 0
+        outWeight: 0
+      m_PreInfinity: 2
+      m_PostInfinity: 2
+      m_RotationOrder: 4
+    allowSignedDisplacement: 1
+    windupTurnTrackingDeg: 360
+    trackingCutoffNormOfAnticipation: 0.88
+    deflectability: 1
+    bladeHitRadius: 0.13
+    fallbackMeleeReach: 3.75
+    requiresDodgeDisplacement: 1
+    preferMirrorDodge: 0
+    cameraHitShake: 0.12
+    overrideClip: {fileID: -623603649343465320, guid: c7cb826b3e1e94e4691fa050a593a74b, type: 3}
+    useRootMotionWhenClipAssigned: 0
+    enableAnimeSquashStretch: 0
+    windupSquashY: 1
+    windupTrembleDeg: 0
+    swingStretchBodyY: 1
+    swingStretchArmLength: 1
+    catchSquashY: 1
+    enableSwordSlashVfx: 0
+    enableHitConfirmedSlashVfx: 1
+    slashVfxPreset: {fileID: 0}
     slashDirectionProfile: 1
     slashMirrorDirection: 0
     slashStartNorm01: 0.415
@@ -164,3 +338,19 @@ MonoBehaviour:
     slashSweepClockwise: 1
     slashLocalOriginOffset: {x: 0.06, y: 1.16, z: 0.26}
     slashLocalPlaneEuler: {x: 2, y: 4, z: 4}
+    enableAttackMotionBlur: 0
+    motionBlurIntensity: 0.95
+    motionBlurLeadNorm01: 0.02
+    motionBlurTailNorm01: 0.015
+    motionBlurEnableArmSmear: 0
+    motionBlurEnableSwordSmear: 0
+    enableAttackSpeedLines: 1
+    speedLinesIntensity: 1.38
+    speedLinesLeadNorm01: 0.015
+    speedLinesTailNorm01: 0.025
+    speedLinesIsBlitzRush: 1
+    enableBlitzGroundBreak: 1
+    blitzGroundBreakStartNorm01: 0.34313726
+    blitzGroundBreakEndNorm01: 0.51960784
+    blitzGroundBreakWidth: 1.54
+    blitzGroundBreakSlabHeight: 0.28

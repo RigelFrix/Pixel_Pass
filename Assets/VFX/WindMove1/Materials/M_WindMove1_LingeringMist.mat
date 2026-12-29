@@ -1,0 +1,43 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: M_WindMove1_LingeringMist
+  m_Shader: {fileID: 4800000, guid: 7d3543ba2dcdab74ca1ada80802148ba, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs:
+    - _MainTex:
+        m_Texture: {fileID: 2800000, guid: e5fadb6f0c15fec44aed9d8887ab8a06, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    m_Ints: []
+    m_Floats:
+    - _AlphaCutoff: 0.16
+    - _AtlasGrid: 8
+    - _DepthFade: 0.42
+    - _EdgeSoftness: 0.68
+    - _Opacity: 0.15
+    - _RadialFeather: 0.25
+    m_Colors:
+    - _HighlightColor: {r: 0.95, g: 0.96, b: 0.98, a: 1}
+    - _MidColor: {r: 0.78, g: 0.81, b: 0.85, a: 1}
+    - _ShadowColor: {r: 0.54, g: 0.58, b: 0.63, a: 1}
+  m_BuildTextureStacks: []
+  m_AllowLocking: 1

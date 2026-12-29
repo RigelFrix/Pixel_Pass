@@ -60,6 +60,8 @@ namespace EtherealStar.Locomotion
         [SerializeField] private float maxStepUpHeight = 0.50f;
 
         [Header("Attack Mechanic Test (Decoupled Combat Module)")]
+        [Tooltip("Keyboard binding for the 3-Hit Kick Combo (LowKick -> HighKick -> ComboTornadoKick). Always active even while LMB runs DekuSmashPunch dev test.")]
+        [SerializeField] private Key kickComboKey = Key.K;
         [Tooltip("Key to trigger the Running Flip-Kick / Grounded Tornado Kick attack mechanic test (moved temporarily to U).")]
         [SerializeField] private Key testAttackKey = Key.U;
         [Tooltip("Key to trigger the plain Deku Smash Leap Punch without the anime impact-frame effect (for side-by-side comparison with LMB).")]
@@ -154,6 +156,7 @@ namespace EtherealStar.Locomotion
         public bool IsBusyForAim => state != null && state.IsBusyForAim;
         public bool IsGrounded => state != null && !state.Airborne && !state.Falling && !state.JumpAirborne;
         public bool HasIncomingDodgeWindow => hasIncomingDodgeWindow;
+        public Key KickComboKey => kickComboKey;
         public string RollKeyLabel => rollKey != Key.None ? rollKey.ToString().ToUpperInvariant() : "R";
         public string CounterLandRollKeyLabel => "Shift / Space";
         public bool CanBranchDiveToTwistFlip => rollLoco != null && rollLoco.CanBranchDiveToTwistFlip();
@@ -659,6 +662,7 @@ namespace EtherealStar.Locomotion
                                (Gamepad.current != null && Gamepad.current.buttonEast.wasPressedThisFrame);
             bool pointerOverUi = EventSystem.current?.IsPointerOverGameObject() ?? false;
             bool dropClimbPressed = Keyboard.current != null && dropClimbKey != Key.None && Keyboard.current[dropClimbKey].wasPressedThisFrame;
+            bool kickComboPressed = Keyboard.current != null && kickComboKey != Key.None && Keyboard.current[kickComboKey].wasPressedThisFrame;
             bool attackPressed = Keyboard.current != null && testAttackKey != Key.None && Keyboard.current[testAttackKey].wasPressedThisFrame;
             bool punchPressed = Keyboard.current != null && testPunchKey != Key.None && Keyboard.current[testPunchKey].wasPressedThisFrame;
             bool backflipPressed = Keyboard.current != null && testBackflipKey != Key.None && Keyboard.current[testBackflipKey].wasPressedThisFrame;
@@ -903,9 +907,9 @@ namespace EtherealStar.Locomotion
             }
             else if (state.Attacking)
             {
-                // Preserve original LMB 3-hit kick combo chaining outside the dedicated anime impact-punch test mode.
-                // In test mode, ignore LMB while attacking so it cannot trigger a kick combo or duplicate punch.
-                if (comboPressed && !testLmbAnimeImpactPunch)
+                // Keyboard [K] always chains the 3-hit kick combo (LowKick -> HighKick -> ComboTornadoKick);
+                // LMB also chains when the temporary anime impact-punch dev test toggle is disabled.
+                if (kickComboPressed || (comboPressed && !testLmbAnimeImpactPunch))
                 {
                     attackLoco?.RequestKickCombo(rigController, transform, comboAim);
                 }
@@ -1186,6 +1190,14 @@ namespace EtherealStar.Locomotion
                         attackLoco?.RequestKickCombo(rigController, transform, comboAim);
                     }
                 }
+            }
+            else if (kickComboPressed)
+            {
+                state.PerfectDodgeFollowUpT = 0f;
+                if (state.Rolling) rollLoco.CancelForAction(rigController);
+                if (state.Dodging) dodgeLoco.CancelForAction(rigController);
+                meleeImpactVfx?.DisarmPendingImpact();
+                attackLoco?.RequestKickCombo(rigController, transform, comboAim);
             }
             else if (attackPressed)
             {

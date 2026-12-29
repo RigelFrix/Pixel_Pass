@@ -41,10 +41,10 @@ namespace EtherealStar.Npc
 
         [Header("Weapon Handling & Behavior Controls")]
         [Tooltip("Primary weapon stance held during combat locomotion (1H, 2H, Dual-Wield, or Unarmed).")]
-        [SerializeField] private NpcWeaponHandlingStyle primaryHandlingStyle = NpcWeaponHandlingStyle.OneHanded;
+        [SerializeField] private NpcWeaponHandlingStyle primaryHandlingStyle = NpcWeaponHandlingStyle.TwoHanded;
 
         [Tooltip("Allows bastard swords / cleavers to mix weighty Two-Handed slams/whirlwinds with agile One-Handed slashes.")]
-        [SerializeField] private bool allowMixedOneAndTwoHanded = true;
+        [SerializeField] private bool allowMixedOneAndTwoHanded = false;
 
         [Tooltip("When enabled, NPC actively detects, spaces, circles, and spars with the player. Disable for passive punching-bag mode.")]
         [SerializeField] private bool combatAiEnabled = true;
