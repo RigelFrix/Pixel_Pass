@@ -25,6 +25,7 @@ namespace EtherealStar.CameraRig
         [SerializeField] private bool blockPointerActionsOverUI = true;
 
         private InputSystem_Actions inputActions;
+        private ICameraOrbitInputSource orbitInputSource;
         private bool isOrbitDragging;
         private bool isPinching;
         private float previousPinchDistance;
@@ -128,6 +129,28 @@ namespace EtherealStar.CameraRig
             UpdatePointerAndOrbit();
             UpdateGamepadOrbit();
             UpdateTargetingActions();
+        }
+
+        /// <summary>
+        /// Explicitly binds an <see cref="ICameraOrbitInputSource"/> (typically PlayerInputRouter).
+        /// Pass null to fall back to <see cref="CameraOrbitInputRegistry.Active"/> or raw RMB polling.
+        /// </summary>
+        public void SetOrbitInputSource(ICameraOrbitInputSource source)
+        {
+            orbitInputSource = source;
+        }
+
+        /// <summary>
+        /// Applies a pre-routed orbit state snapshot directly (used by EditMode unit tests).
+        /// </summary>
+        public void ApplyRoutedOrbitForTest(in CameraOrbitRouteState routed)
+        {
+            isOrbitDragging = routed.IsOrbitActive;
+            if (routed.StartedThisFrame || routed.ConsumedPointerDown)
+            {
+                hasMouseMovedInGameView = false;
+            }
+            MouseOrbitDeltaX = routed.IsOrbitActive ? routed.MouseDeltaX : 0f;
         }
 
         /// <summary>
@@ -270,7 +293,17 @@ namespace EtherealStar.CameraRig
                 hasMouseMovedInGameView = false;
             }
 
-            if (mouse.rightButton.wasPressedThisFrame)
+            ICameraOrbitInputSource activeOrbitSource = orbitInputSource ?? CameraOrbitInputRegistry.Active;
+            if (activeOrbitSource != null && activeOrbitSource.IsActive)
+            {
+                CameraOrbitRouteState routed = activeOrbitSource.EvaluateCameraOrbit();
+                isOrbitDragging = routed.IsOrbitActive;
+                if (routed.StartedThisFrame || routed.ConsumedPointerDown)
+                {
+                    hasMouseMovedInGameView = false;
+                }
+            }
+            else if (mouse.rightButton.wasPressedThisFrame)
             {
                 bool canStartOrbit = insideScreen && (!blockPointerActionsOverUI || !IsPointerOverUI);
                 isOrbitDragging = canStartOrbit;
@@ -304,7 +337,10 @@ namespace EtherealStar.CameraRig
 
             if (isOrbitDragging)
             {
-                MouseOrbitDeltaX = mouseDelta.x;
+                ICameraOrbitInputSource activeSource = orbitInputSource ?? CameraOrbitInputRegistry.Active;
+                MouseOrbitDeltaX = (activeSource != null && activeSource.IsActive)
+                    ? activeSource.EvaluateCameraOrbit().MouseDeltaX
+                    : mouseDelta.x;
             }
 
             float scrollY = NormalizeScrollWheelToPixelUnits(mouse.scroll.ReadValue().y);

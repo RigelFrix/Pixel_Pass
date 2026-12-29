@@ -187,8 +187,8 @@ namespace EtherealStar.Combat
 
             if (HasEquippedWeapon)
             {
-                string bar = $"{equippedWeapon.displayName}  |  [LMB] Sword Combo  ·  [RMB] Precision Parry  ·  [{dropKey}] Drop";
-                Rect r = new(Screen.width * 0.5f - 235f, Screen.height - 46f, 470f, 26f);
+                string bar = $"{equippedWeapon.displayName}  |  [LMB] Sword Combo  ·  [RMB/C] Parry  ·  [Alt+RMB] Orbit  ·  [{dropKey}] Drop";
+                Rect r = new(Screen.width * 0.5f - 280f, Screen.height - 46f, 560f, 26f);
                 GUI.Box(r, bar, statusStyle);
             }
         }

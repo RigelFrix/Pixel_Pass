@@ -32,6 +32,7 @@ namespace EtherealStar.Combat
     {
         [Header("References")]
         [SerializeField] private CharacterEquipmentController equipment;
+        [SerializeField] private CharacterCombatStanceController stanceController;
         [SerializeField] private CharacterParryController parryController;
         [SerializeField] private ParryDeflectionFeedbackVfx feedbackVfx;
         [SerializeField] private SwordSlashVfx swordSlashVfx;
@@ -104,7 +105,8 @@ namespace EtherealStar.Combat
             SwordSlashVfxPreset lightPreset = null,
             SwordSlashVfxPreset heavyPreset = null,
             SwordSlashVfxPreset counterPreset = null,
-            HitConfirmedSlashVfx confirmedHitSlashVfx = null)
+            HitConfirmedSlashVfx confirmedHitSlashVfx = null,
+            CharacterCombatStanceController stance = null)
         {
             if (equip != null) equipment = equip;
             if (parry != null) parryController = parry;
@@ -114,11 +116,13 @@ namespace EtherealStar.Combat
             if (heavyPreset != null) heavySlashPreset = heavyPreset;
             if (counterPreset != null) deflectCounterSlashPreset = counterPreset;
             if (confirmedHitSlashVfx != null) hitSlashVfx = confirmedHitSlashVfx;
+            if (stance != null) stanceController = stance;
         }
 
         private void Awake()
         {
             if (equipment == null) equipment = GetComponent<CharacterEquipmentController>();
+            if (stanceController == null) stanceController = GetComponent<CharacterCombatStanceController>();
             if (parryController == null) parryController = GetComponent<CharacterParryController>();
             if (feedbackVfx == null) feedbackVfx = GetComponent<ParryDeflectionFeedbackVfx>();
             if (swordSlashVfx == null) swordSlashVfx = GetComponent<SwordSlashVfx>();
@@ -168,6 +172,7 @@ namespace EtherealStar.Combat
         /// </summary>
         public bool TryHandleEquippedPrimaryAttack(Vector3 aimDirection, Transform lockedTarget = null)
         {
+            if (stanceController != null && !stanceController.IsArmed) return false;
             if (equipment == null || !equipment.HasEquippedWeapon) return false;
 
             // If mid-swing past early anticipation, buffer the next combo hit cleanly
@@ -204,6 +209,13 @@ namespace EtherealStar.Combat
 
             StartSwing(kind, aimDirection, lockedTarget);
             return true;
+        }
+
+        public void ResetCombatStateOnStanceChange()
+        {
+            CancelActiveSwing();
+            comboWindowResetTimer = 0f;
+            comboStepIndex = 0;
         }
 
         public void CancelActiveSwing()

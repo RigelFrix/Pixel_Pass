@@ -76,6 +76,9 @@ namespace EtherealStar.Locomotion
         private CharacterMoveCollider moveCollider;
         private CharacterHitboxes hitboxes;
         private StylizedSkinnedSmear armSmear;
+        private CharacterEquipmentController equipmentController;
+        private CharacterCombatStanceController stanceController;
+        private PlayerInputRouter inputRouter;
         private CharacterWeaponCombatController weaponCombat;
         private CharacterParryController parryController;
 
@@ -369,14 +372,29 @@ namespace EtherealStar.Locomotion
                 movementCamera = Camera.main.transform;
             }
 
+            if (equipmentController == null)
+            {
+                equipmentController = GetComponent<CharacterEquipmentController>();
+            }
+
+            if (stanceController == null)
+            {
+                stanceController = GetComponent<CharacterCombatStanceController>();
+            }
+
+            if (inputRouter == null)
+            {
+                inputRouter = GetComponent<PlayerInputRouter>();
+            }
+
             if (weaponCombat == null)
             {
-                weaponCombat = GetComponent<CharacterWeaponCombatController>();
+                weaponCombat = GetComponent<CharacterWeaponCombatController>() ?? GetComponentInChildren<CharacterWeaponCombatController>(true);
             }
 
             if (parryController == null)
             {
-                parryController = GetComponent<CharacterParryController>();
+                parryController = GetComponent<CharacterParryController>() ?? GetComponentInChildren<CharacterParryController>(true);
                 if (parryController != null)
                 {
                     parryController.OnParryResolved -= HandleParryResolved;
@@ -666,7 +684,10 @@ namespace EtherealStar.Locomotion
             bool attackPressed = Keyboard.current != null && testAttackKey != Key.None && Keyboard.current[testAttackKey].wasPressedThisFrame;
             bool punchPressed = Keyboard.current != null && testPunchKey != Key.None && Keyboard.current[testPunchKey].wasPressedThisFrame;
             bool backflipPressed = Keyboard.current != null && testBackflipKey != Key.None && Keyboard.current[testBackflipKey].wasPressedThisFrame;
-            bool comboPressed = Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame && !pointerOverUi;
+            bool routerActive = inputRouter != null && inputRouter.isActiveAndEnabled;
+            bool comboPressed = routerActive
+                ? inputRouter.ConsumePrimaryAttackPressed()
+                : (Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame && !pointerOverUi);
 
             bool hasLockTarget = TryGetLockTargetFocus(out Vector3 targetFocus);
             if (hasLockTarget != lastFrameHasLock && !state.IsInSpecialMove)
@@ -758,8 +779,13 @@ namespace EtherealStar.Locomotion
                 ref dodgeDriveTapElapsed);
 
             bool dodgeUsesShift = dodgeKey == Key.LeftShift || dodgeKey == Key.RightShift;
+            bool unarmedForRmbDodge = (stanceController == null || stanceController.IsUnarmed) &&
+                                      (equipmentController == null || !equipmentController.HasEquippedWeapon);
+            bool rmbDodgePressed = routerActive
+                ? inputRouter.ConsumeRmbDodgePressed()
+                : (useRightMouseForDodge && unarmedForRmbDodge && Mouse.current != null && Mouse.current.rightButton.wasPressedThisFrame && !pointerOverUi);
             bool dodgePressed =
-                (useRightMouseForDodge && Mouse.current != null && Mouse.current.rightButton.wasPressedThisFrame && !pointerOverUi) ||
+                rmbDodgePressed ||
                 (!dodgeUsesShift && Keyboard.current != null && dodgeKey != Key.None && Keyboard.current[dodgeKey].wasPressedThisFrame);
             Vector3 dodgeInput = liveInput;
 

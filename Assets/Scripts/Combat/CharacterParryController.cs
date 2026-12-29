@@ -32,6 +32,8 @@ namespace EtherealStar.Combat
         [Header("Configuration & References")]
         [SerializeField] private ParryConfig config;
         [SerializeField] private CharacterEquipmentController equipment;
+        [SerializeField] private CharacterCombatStanceController stanceController;
+        [SerializeField] private PlayerInputRouter inputRouter;
         [SerializeField] private ParryDeflectionFeedbackVfx feedbackVfx;
 
         [Header("Parry Inputs (Tap Timing — Not Hold-to-Block)")]
@@ -57,6 +59,7 @@ namespace EtherealStar.Combat
         private float feedbackBannerTimer;
         private GUIStyle bannerStyle;
         private bool initialized;
+        private bool equipmentSubscribed;
 
         public event Action<ParryResolutionResult, IncomingAttackParryQuery> OnParryResolved;
 
@@ -82,12 +85,39 @@ namespace EtherealStar.Combat
         public int TotalLateGuards => totalLateGuards;
         public bool IsHitstopActive => hitstopActive;
 
-        public void Configure(ParryConfig parryConfig, CharacterEquipmentController equip, ParryDeflectionFeedbackVfx vfx = null)
+        public void Configure(
+            ParryConfig parryConfig,
+            CharacterEquipmentController equip,
+            ParryDeflectionFeedbackVfx vfx = null,
+            PlayerInputRouter router = null,
+            CharacterCombatStanceController stance = null)
         {
             if (parryConfig != null) config = parryConfig;
-            if (equip != null) equipment = equip;
+            if (equip != null && equip != equipment)
+            {
+                UnsubscribeEquipment();
+                equipment = equip;
+            }
             if (vfx != null) feedbackVfx = vfx;
+            if (router != null) inputRouter = router;
+            if (stance != null) stanceController = stance;
             EnsureInitialized();
+            SubscribeEquipment();
+        }
+
+        /// <summary>
+        /// Deterministically clears any active parry/late-guard/recoil/hitstop state back to Ready.
+        /// Invoked automatically on weapon unequip or stance departure so stale windows never linger.
+        /// </summary>
+        public void ForceResetToReady()
+        {
+            ClearHitstopIfActive();
+            phase = ParryPhase.Ready;
+            phaseTimer = 0f;
+            defenderSlideVel = Vector3.zero;
+            consecutiveWhiffCount = 0;
+            activePerfectWindowSec = config != null ? config.perfectDeflectWindowSec : 0.22f;
+            lastDeflectWasHeavy = false;
         }
 
         private void Awake()
@@ -95,19 +125,64 @@ namespace EtherealStar.Combat
             EnsureInitialized();
         }
 
+        private void OnEnable()
+        {
+            EnsureInitialized();
+            SubscribeEquipment();
+        }
+
         private void OnDisable()
         {
+            UnsubscribeEquipment();
+            ClearHitstopIfActive();
+        }
+
+        private void OnDestroy()
+        {
+            UnsubscribeEquipment();
             ClearHitstopIfActive();
         }
 
         public void EnsureInitialized()
         {
-            if (initialized) return;
+            if (initialized)
+            {
+                if (equipment == null) equipment = GetComponent<CharacterEquipmentController>();
+                if (stanceController == null) stanceController = GetComponent<CharacterCombatStanceController>();
+                if (inputRouter == null) inputRouter = GetComponent<PlayerInputRouter>();
+                return;
+            }
             if (config == null) config = ParryConfig.CreateRuntimeDefault();
             if (equipment == null) equipment = GetComponent<CharacterEquipmentController>();
+            if (stanceController == null) stanceController = GetComponent<CharacterCombatStanceController>();
+            if (inputRouter == null) inputRouter = GetComponent<PlayerInputRouter>();
             if (feedbackVfx == null) feedbackVfx = GetComponent<ParryDeflectionFeedbackVfx>() ?? gameObject.AddComponent<ParryDeflectionFeedbackVfx>();
             activePerfectWindowSec = config.perfectDeflectWindowSec;
+            SubscribeEquipment();
             initialized = true;
+        }
+
+        private void SubscribeEquipment()
+        {
+            if (equipmentSubscribed || equipment == null) return;
+            equipment.OnWeaponUnequipped += HandleWeaponUnequipped;
+            equipmentSubscribed = true;
+        }
+
+        private void UnsubscribeEquipment()
+        {
+            if (!equipmentSubscribed || equipment == null)
+            {
+                equipmentSubscribed = false;
+                return;
+            }
+            equipment.OnWeaponUnequipped -= HandleWeaponUnequipped;
+            equipmentSubscribed = false;
+        }
+
+        private void HandleWeaponUnequipped(WeaponDefinition _)
+        {
+            ForceResetToReady();
         }
 
         private void Update()
@@ -115,13 +190,23 @@ namespace EtherealStar.Combat
             EnsureInitialized();
             UpdateHitstop(Time.unscaledDeltaTime);
 
-            bool pointerOverUi = EventSystem.current?.IsPointerOverGameObject() ?? false;
-            bool rmbPressed = useRightMouseButton && !pointerOverUi &&
-                              Mouse.current != null && Mouse.current.rightButton.wasPressedThisFrame;
-            bool keyPressed = secondaryParryKey != Key.None &&
-                              Keyboard.current != null && Keyboard.current[secondaryParryKey].wasPressedThisFrame;
+            bool shouldTriggerParry;
+            if (inputRouter != null && inputRouter.isActiveAndEnabled)
+            {
+                shouldTriggerParry = inputRouter.ConsumeParryPressed();
+            }
+            else
+            {
+                bool armedAllowed = stanceController == null || stanceController.IsArmed;
+                bool pointerOverUi = EventSystem.current?.IsPointerOverGameObject() ?? false;
+                bool rmbPressed = armedAllowed && useRightMouseButton && !pointerOverUi &&
+                                  Mouse.current != null && Mouse.current.rightButton.wasPressedThisFrame;
+                bool keyPressed = armedAllowed && secondaryParryKey != Key.None &&
+                                  Keyboard.current != null && Keyboard.current[secondaryParryKey].wasPressedThisFrame;
+                shouldTriggerParry = rmbPressed || keyPressed;
+            }
 
-            if (rmbPressed || keyPressed)
+            if (shouldTriggerParry)
             {
                 TryTriggerParry();
             }
@@ -136,6 +221,11 @@ namespace EtherealStar.Combat
         public bool TryTriggerParry()
         {
             EnsureInitialized();
+
+            if (stanceController != null && !stanceController.IsArmed)
+            {
+                return false;
+            }
 
             if (config.requireEquippedWeapon && (equipment == null || !equipment.HasEquippedWeapon))
             {
