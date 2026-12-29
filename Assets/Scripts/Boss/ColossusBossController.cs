@@ -114,7 +114,6 @@ namespace EtherealStar.Boss
         public HeavyGroundSkidVfx GroundSkidVfx => groundSkidVfx;
         public KnockbackSmearVfx KnockbackSmearVfx => knockbackSmearVfx;
         public SeismicWaveVfx SeismicWaveVfx => rift?.SeismicWaveVfx;
-        public GeoEarthAscendVfx EarthAscendVfx => rift?.EarthAscendVfx;
         public bool HasActiveKnockbackSmear => knockbackSmearVfx != null && knockbackSmearVfx.IsActive;
         public int TotalKnockbackSmearTriggers => knockbackSmearVfx != null ? knockbackSmearVfx.TotalTriggers : 0;
 

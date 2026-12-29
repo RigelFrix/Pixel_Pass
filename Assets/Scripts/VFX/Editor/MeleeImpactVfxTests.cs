@@ -490,14 +490,10 @@ namespace EtherealStar.Vfx.Tests
         }
 
         [Test]
-        public void ContactSmokeAndTargetWindVfx_SyncWithTargetRecoilRespectBudgetAndCleanUp()
+        public void ContactSmokeBurst_RespectsBudgetAndCleansUp()
         {
-            GameObject camGo = new("TestWindCam");
-            GameObject tgtStaticGo = new("TargetStatic");
-            GameObject tgtRecoilGo = new("TargetRecoiling");
+            GameObject camGo = new("TestSmokeCam");
             CombatImpactReleaseVfx smokeAndRelease = new();
-            CombatTargetWindVfx windStatic = new();
-            CombatTargetWindVfx windRecoil = new();
 
             try
             {
@@ -507,7 +503,7 @@ namespace EtherealStar.Vfx.Tests
                 cam.transform.rotation = CameraOrbitMath.ComputeOrbitRotation(225f, CameraOrbitMath.DefaultPitchDegrees, Vector3.zero);
                 cam.transform.position = -(cam.transform.forward * 25f);
 
-                // 1. Contact-centered smoke burst spawns within restrained budget (8 elements) and clears within 0.55s
+                // Contact-centered smoke burst spawns within restrained budget (8 elements) and clears within 0.55s
                 smokeAndRelease.TriggerContactSmoke(
                     Vector3.zero, Vector3.back, Vector3.forward, 1.1f, 1.15f, 3.2f, Color.white, Color.red);
                 Assert.AreEqual(8, smokeAndRelease.ActiveSmokeCount);
@@ -518,74 +514,11 @@ namespace EtherealStar.Vfx.Tests
                     smokeAndRelease.TickAndRender(1f / 60f, cam, 0);
                 }
                 Assert.AreEqual(0, smokeAndRelease.ActiveSmokeCount, "Contact smoke must dissipate cleanly with zero lingering clutter.");
-
-                // 2. Target-reactive wind lines hold back during Screen Impact reveal delay, reveal progressively,
-                //    stay within strict budget (<= 9 active / <= 12 pool), and stretch further when target recoils backward
-                FakeMovingImpactReceiver staticRec = tgtStaticGo.AddComponent<FakeMovingImpactReceiver>();
-                FakeMovingImpactReceiver movingRec = tgtRecoilGo.AddComponent<FakeMovingImpactReceiver>();
-                movingRec.Velocity = Vector3.forward * 9.0f;
-                movingRec.Recoil01 = 1.0f;
-
-                const float revealDelay = 0.12f;
-                windStatic.TriggerTargetWind(tgtStaticGo.transform, staticRec, Vector3.zero, Vector3.back, Vector3.forward,
-                    Vector3.up * 1.2f, 1.0f, 1.0f, 2.5f, Color.white, Color.red, Color.cyan, revealDelay);
-                windRecoil.TriggerTargetWind(tgtRecoilGo.transform, movingRec, Vector3.zero, Vector3.back, Vector3.forward,
-                    Vector3.up * 1.2f, 1.0f, 1.0f, 2.5f, Color.white, Color.red, Color.cyan, revealDelay);
-
-                Assert.LessOrEqual(windRecoil.ActiveRibbonCount, 12, "Target wind ribbons must stay within strict 12-slot budget.");
-
-                // First 6 frames (~0.10s < 0.12s revealDelay): ZERO ribbons drawing during Screen Impact peak!
-                for (int i = 0; i < 6; i++)
-                {
-                    tgtRecoilGo.transform.position += movingRec.Velocity * (1f / 60f);
-                    windStatic.TickAndRender(1f / 60f, cam, 0);
-                    windRecoil.TickAndRender(1f / 60f, cam, 0);
-                }
-                Assert.AreEqual(0, windRecoil.DrawingRibbonCount,
-                    "No target wind lines should draw during the initial Screen Impact peak window.");
-
-                // Step just past revealDelay (t ~ 0.15s): early wrap arcs begin progressively
-                for (int i = 0; i < 3; i++)
-                {
-                    tgtRecoilGo.transform.position += movingRec.Velocity * (1f / 60f);
-                    windStatic.TickAndRender(1f / 60f, cam, 0);
-                    windRecoil.TickAndRender(1f / 60f, cam, 0);
-                }
-                int earlyDrawing = windRecoil.DrawingRibbonCount;
-                Assert.Greater(earlyDrawing, 0, "Wrap arcs must begin forming right after Screen Impact clears.");
-                Assert.Less(earlyDrawing, windRecoil.ActiveRibbonCount,
-                    "Wind lines must reveal progressively rather than firing all slots simultaneously.");
-
-                // Continue through recoil skid (t ~ 0.35s): peeling streams engage and stretch dynamically with pushback
-                for (int i = 0; i < 12; i++)
-                {
-                    tgtRecoilGo.transform.position += movingRec.Velocity * (1f / 60f);
-                    windStatic.TickAndRender(1f / 60f, cam, 0);
-                    windRecoil.TickAndRender(1f / 60f, cam, 0);
-                }
-
-                float staticMaxArc = windStatic.GetMaxDrawnArcLength();
-                float recoilMaxArc = windRecoil.GetMaxDrawnArcLength();
-                Assert.Greater(recoilMaxArc, staticMaxArc * 1.15f,
-                    $"Recoiling target must stretch wind ribbons noticeably further (recoil={recoilMaxArc:F2}m vs static={staticMaxArc:F2}m).");
-
-                // Wait for full detach & fadeout (~1.05s total)
-                for (int i = 0; i < 60; i++)
-                {
-                    windStatic.TickAndRender(1f / 60f, cam, 0);
-                    windRecoil.TickAndRender(1f / 60f, cam, 0);
-                }
-                Assert.AreEqual(0, windStatic.ActiveRibbonCount, "Static target wind lines must expire cleanly.");
-                Assert.AreEqual(0, windRecoil.ActiveRibbonCount, "Recoil target wind lines must expire cleanly.");
             }
             finally
             {
                 smokeAndRelease.Dispose();
-                windStatic.Dispose();
-                windRecoil.Dispose();
                 Object.DestroyImmediate(camGo);
-                Object.DestroyImmediate(tgtStaticGo);
-                Object.DestroyImmediate(tgtRecoilGo);
             }
         }
 

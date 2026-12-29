@@ -9,13 +9,12 @@ namespace EtherealStar.Boss
     /// Thin Boss-side presentation adapter for <see cref="RegentAttack.RiftStomp"/>.
     /// Delegates by default to the reusable, entity-agnostic <see cref="SeismicWaveVfx"/> system
     /// (a low, ground-hugging widening triangular wedge of broken matte stone chunks, warm tan dust,
-    /// and popping pebbles with zero emissive glow or tall spires), with fallback support for legacy
-    /// <see cref="GeoEarthAscendVfx"/> or basic basalt meshes when explicitly configured.
+    /// and popping pebbles with zero emissive glow or tall spires), with fallback support for
+    /// basic basalt meshes when <see cref="SeismicWaveVfx"/> is explicitly disabled.
     /// </summary>
     internal sealed class RegentRiftVisual
     {
         private readonly SeismicWaveVfx seismicWave = new();
-        private readonly GeoEarthAscendVfx earthAscend = new();
         private readonly MaterialPropertyBlock glow;
         private Mesh legacyCrown;
         private Mesh legacyWarning;
@@ -24,8 +23,7 @@ namespace EtherealStar.Boss
         private bool disposed;
 
         public SeismicWaveVfx SeismicWaveVfx => seismicWave;
-        public GeoEarthAscendVfx EarthAscendVfx => earthAscend;
-        public bool HasActiveEffects => !disposed && (seismicWave.HasActiveEffects || earthAscend.HasActiveEffects);
+        public bool HasActiveEffects => !disposed && seismicWave.HasActiveEffects;
 
         public RegentRiftVisual(MaterialPropertyBlock glowBlock) => glow = glowBlock;
 
@@ -36,7 +34,7 @@ namespace EtherealStar.Boss
             Vector3 casterForward,
             in RegentStrike strike,
             ColossusBossConfig cfg,
-            GeoEarthAscendVfx.GeoGroundSampleFunc groundSampler)
+            SeismicWaveVfx.GroundSampleFunc groundSampler)
         {
             origin = foot;
             centre = target;
@@ -48,40 +46,18 @@ namespace EtherealStar.Boss
 
             if (seismicSettings.Enabled)
             {
-                SeismicWaveVfx.GroundSampleFunc sampler = groundSampler != null
-                    ? (Vector3 pos, float probeScale, out Vector3 pt, out Vector3 n) => groundSampler(pos, probeScale, out pt, out n)
-                    : null;
                 seismicWave.TriggerSeismicWave(
                     foot,
                     target,
                     casterForward,
                     strike.Radius,
-                    sampler,
-                    in seismicSettings);
-                return;
-            }
-
-            GeoEarthAscendSettings earthSettings = cfg != null
-                ? cfg.ResolveEarthAscendSettings()
-                : GeoEarthAscendSettings.Default;
-
-            if (earthSettings.Enabled)
-            {
-                earthAscend.TriggerEarthAscend(
-                    foot,
-                    target,
-                    normal,
-                    strike.Radius,
-                    strike.Height,
-                    strike.EruptionDelay,
                     groundSampler,
-                    in earthSettings);
+                    in seismicSettings);
             }
         }
 
         public void ReleaseToAutonomousFade()
         {
-            earthAscend.ReleasePrimaryToAutonomousFade();
         }
 
         public void StepAndDraw(
@@ -102,28 +78,6 @@ namespace EtherealStar.Boss
             if (seismicSettings.Enabled || seismicWave.HasActiveEffects)
             {
                 seismicWave.StepAndRender(dt, in seismicSettings, activeCam, layer);
-                if (!earthAscend.HasActiveEffects) return;
-            }
-
-            GeoEarthAscendSettings earthSettings = cfg != null
-                ? cfg.ResolveEarthAscendSettings()
-                : GeoEarthAscendSettings.Default;
-
-            if (earthSettings.Enabled || earthAscend.HasActiveEffects)
-            {
-                if (activeStomp && earthSettings.Enabled)
-                {
-                    float elapsed = Mathf.Max(0f, t - strike.ReleaseEnd);
-                    float age = t - strike.Impact;
-                    float sink = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.26f, 0.68f, age));
-                    earthAscend.SyncPrimaryCombatClock(elapsed, strike.SpikeRise(t), sink);
-                }
-                else
-                {
-                    earthAscend.ReleasePrimaryToAutonomousFade();
-                }
-
-                earthAscend.StepAndRender(dt, in earthSettings, activeCam, layer);
                 return;
             }
 
@@ -240,7 +194,6 @@ namespace EtherealStar.Boss
             if (disposed) return;
             disposed = true;
             seismicWave.Dispose();
-            earthAscend.Dispose();
             if (legacyCrown != null)
             {
                 if (Application.isPlaying) Object.Destroy(legacyCrown);

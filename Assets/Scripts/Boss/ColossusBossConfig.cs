@@ -93,12 +93,6 @@ namespace EtherealStar.Boss
         [Tooltip("Enables the low ground-hugging Seismic Wave broken-stone wedge VFX for Rift Stomp.")]
         public bool enableSeismicWaveVfx = true;
 
-        [Header("Legacy Geo Earth Ascend Stomp VFX (Fallback)")]
-        [Tooltip("Legacy Geo-Petra Earth-Crack & Earth-Ascend preset (GeoEarthAscend_AshenStomp.asset), used only if enableSeismicWaveVfx is disabled.")]
-        public GeoEarthAscendPreset earthAscendPreset;
-        [Tooltip("Enables legacy molten earth-crack & spire ascend VFX when Seismic Wave is disabled.")]
-        public bool enableGeoEarthAscendVfx = false;
-
         [Header("Hitbox, Lock-On & Impact")]
         public float colliderRadius = 0.85f;
         public float colliderHeight = 2.45f;
@@ -207,11 +201,6 @@ namespace EtherealStar.Boss
         public SeismicWaveSettings ResolveSeismicWaveSettings()
         {
             return SeismicWavePreset.Resolve(seismicWavePreset, enableSeismicWaveVfx);
-        }
-
-        public GeoEarthAscendSettings ResolveEarthAscendSettings()
-        {
-            return GeoEarthAscendPreset.Resolve(earthAscendPreset, enableGeoEarthAscendVfx);
         }
 
         public HeavyGroundSkidSettings ResolveGroundSkidSettings()

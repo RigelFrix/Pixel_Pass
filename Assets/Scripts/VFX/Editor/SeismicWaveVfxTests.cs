@@ -17,6 +17,58 @@ namespace EtherealStar.Vfx.Tests
         }
 
         [Test]
+        public void GeoRockMeshKit_BuildsCleanBeveledVoronoiSlabsSpiresAndPebbles()
+        {
+            var kit = new GeoRockMeshKit();
+            try
+            {
+                for (int i = 0; i < kit.SlabMeshes.Length; i++)
+                {
+                    Mesh m = kit.SlabMeshes[i];
+                    Assert.IsNotNull(m, $"Slab mesh {i} must not be null.");
+                    Assert.GreaterOrEqual(m.vertexCount, 30);
+                    Assert.GreaterOrEqual(m.triangles.Length, 90);
+                    Assert.Less(m.bounds.min.y, -0.20f, "Slab must anchor below y=0 so rising plates never float.");
+                    Assert.Greater(m.bounds.max.y, 0.90f);
+
+                    Color[] cols = m.colors;
+                    Assert.AreEqual(m.vertexCount, cols.Length);
+                    bool hasFlatFace = false;
+                    bool hasBevelRidge = false;
+                    bool hasBasalEmber = false;
+                    for (int v = 0; v < cols.Length; v++)
+                    {
+                        if (cols[v].r < 0.05f) hasFlatFace = true;
+                        if (cols[v].r > 0.90f) hasBevelRidge = true;
+                        if (cols[v].a > 0.80f) hasBasalEmber = true;
+                    }
+                    Assert.IsTrue(hasFlatFace, $"Slab {i} must preserve clean flat stone faces (color.r=0).");
+                    Assert.IsTrue(hasBevelRidge, $"Slab {i} must carry crisp 3D bevel highlight ridges (color.r=1).");
+                    Assert.IsTrue(hasBasalEmber, $"Slab {i} must encode basal molten ember fracture weights (color.a).");
+                }
+
+                for (int i = 0; i < kit.SpireMeshes.Length; i++)
+                {
+                    Mesh m = kit.SpireMeshes[i];
+                    Assert.IsNotNull(m, $"Spire mesh {i} must not be null.");
+                    Assert.Less(m.bounds.min.y, -0.18f);
+                    Assert.GreaterOrEqual(m.bounds.max.y, 0.98f);
+                }
+
+                for (int i = 0; i < kit.PebbleMeshes.Length; i++)
+                {
+                    Mesh m = kit.PebbleMeshes[i];
+                    Assert.IsNotNull(m, $"Pebble mesh {i} must not be null.");
+                    Assert.GreaterOrEqual(m.triangles.Length, 48);
+                }
+            }
+            finally
+            {
+                kit.Dispose();
+            }
+        }
+
+        [Test]
         public void GeoRockMeshKit_RubbleMeshes_AreLowChunkyFacetedGroundedAndZeroEmber()
         {
             var kit = new GeoRockMeshKit();
@@ -158,7 +210,6 @@ namespace EtherealStar.Vfx.Tests
             Assert.IsNotNull(prefab);
             Assert.IsNotNull(defaultCfg);
             Assert.IsTrue(defaultCfg.enableSeismicWaveVfx, "DefaultColossusBossConfig must enable Seismic Wave VFX for RiftStomp.");
-            Assert.IsFalse(defaultCfg.enableGeoEarthAscendVfx, "DefaultColossusBossConfig must disable legacy molten GeoEarthAscend spires.");
             Assert.IsNotNull(defaultCfg.seismicWavePreset, "DefaultColossusBossConfig must wire SeismicWave_BossStomp.asset.");
             Assert.AreEqual("SeismicWave_BossStomp", defaultCfg.seismicWavePreset.name);
 
@@ -232,8 +283,6 @@ namespace EtherealStar.Vfx.Tests
                 Assert.IsTrue(launched, "Boss RiftStomp must launch the new SeismicWaveVfx.");
                 Assert.GreaterOrEqual(peakChunks, 40, $"Boss Seismic Wave must erupt dozens of broken rock chunks (peak {peakChunks}).");
                 Assert.LessOrEqual(maxElev, 0.96f, $"Boss Seismic Wave must stay low and ground-hugging (peak {maxElev:F2}m).");
-                Assert.AreEqual(0, ctrl.EarthAscendVfx.TotalTriggers,
-                    "Legacy molten spires & glowing earth cracks must NOT trigger when Seismic Wave is active.");
                 Assert.AreEqual(1, hits, "Reworked Boss ground attack must preserve exact single-hit combat timing.");
             }
             finally

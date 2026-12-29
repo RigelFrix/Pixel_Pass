@@ -87,7 +87,6 @@ namespace EtherealStar.Boss.Editor
         public const string BossPrefabPath = BossPrefabsDir + "/ColossusBoss.prefab";
         public const string VfxSettingsDir = "Assets/Settings/VFX";
         public const string SeismicWavePresetPath = VfxSettingsDir + "/SeismicWave_BossStomp.asset";
-        public const string EarthAscendPresetPath = VfxSettingsDir + "/GeoEarthAscend_AshenStomp.asset";
 
         private const string MovementGymPath = "Assets/Scenes/MovementGym.unity";
 
@@ -105,8 +104,7 @@ namespace EtherealStar.Boss.Editor
             EditorSceneManager.sceneOpened += OnSceneOpened;
             if (!SessionState.GetBool(SessionVerifiedKey, false) ||
                 !File.Exists(BossPrefabPath) ||
-                !File.Exists(SeismicWavePresetPath) ||
-                !File.Exists(EarthAscendPresetPath))
+                !File.Exists(SeismicWavePresetPath))
             {
                 ScheduleAutoBootstrap();
             }
@@ -153,8 +151,7 @@ namespace EtherealStar.Boss.Editor
             // Fast-path when already verified in this Editor session and prefab + seismic wave preset exist on disk
             if (SessionState.GetBool(SessionVerifiedKey, false) &&
                 File.Exists(BossPrefabPath) &&
-                File.Exists(SeismicWavePresetPath) &&
-                File.Exists(EarthAscendPresetPath))
+                File.Exists(SeismicWavePresetPath))
             {
                 Scene activeFast = SceneManager.GetActiveScene();
                 if (activeFast.IsValid() &&
@@ -429,19 +426,6 @@ namespace EtherealStar.Boss.Editor
             return preset;
         }
 
-        public static GeoEarthAscendPreset EnsureEarthAscendPreset()
-        {
-            EnsureFolder(VfxSettingsDir);
-            GeoEarthAscendPreset preset = AssetDatabase.LoadAssetAtPath<GeoEarthAscendPreset>(EarthAscendPresetPath);
-            if (preset == null)
-            {
-                preset = ScriptableObject.CreateInstance<GeoEarthAscendPreset>();
-                AssetDatabase.CreateAsset(preset, EarthAscendPresetPath);
-                EditorUtility.SetDirty(preset);
-            }
-            return preset;
-        }
-
         private static ColossusBossConfig EnsureBossConfig()
         {
             ColossusBossConfig cfg = AssetDatabase.LoadAssetAtPath<ColossusBossConfig>(BossConfigPath);
@@ -458,12 +442,6 @@ namespace EtherealStar.Boss.Editor
             {
                 cfg.seismicWavePreset = seismicPreset;
                 cfg.enableSeismicWaveVfx = true;
-            }
-
-            GeoEarthAscendPreset earthPreset = EnsureEarthAscendPreset();
-            if (cfg.earthAscendPreset == null && earthPreset != null)
-            {
-                cfg.earthAscendPreset = earthPreset;
             }
 
             EditorUtility.SetDirty(cfg);
