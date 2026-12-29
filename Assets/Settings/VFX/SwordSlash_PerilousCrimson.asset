@@ -12,6 +12,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 0aca21ed1cddc5e48a334a3c05ca077f, type: 3}
   m_Name: SwordSlash_PerilousCrimson
   m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Vfx.SwordSlashVfxPreset
+  variant: {fileID: 11400000, guid: 0dd5d88b720a4607a2546d2497d497ea, type: 2}
   texMain: {fileID: 2800000, guid: f4045e393fd023442b4b04899d23a344, type: 3}
   texEdge: {fileID: 2800000, guid: 8edc34801e93dea4093ca3f1e8307137, type: 3}
   texNoise: {fileID: 2800000, guid: fda18eec0bcfc9842985fa7ae5ebfa8b, type: 3}

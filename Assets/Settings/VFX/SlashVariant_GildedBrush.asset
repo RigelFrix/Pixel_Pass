@@ -1,0 +1,24 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 53c1fc782c29e994e8abc39c47d690fd, type: 3}
+  m_Name: SlashVariant_GildedBrush
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Vfx.SwordSlashVariant
+  strokeMaterial: {fileID: 2100000, guid: 66bcc4160c2b43ae8abdedc820d9187c, type: 2}
+  lifetimeOverrideSec: 0.32
+  radiusScale: 1.37
+  sweepFraction: 0.375
+  tint: {r: 1, g: 0.84, b: 0.55, a: 1}
+  attackTintWeight: 0.18
+  fleckMaterial: {fileID: 2100000, guid: c36cc1af53c048d9bca01ba56b9a0b5e, type: 2}
+  tipFlecks: 16
+  breakFlecks: 40
+  fleckLingerSec: 0.16

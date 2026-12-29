@@ -9265,6 +9265,8 @@ MonoBehaviour:
   lightAttackDamage: 25
   heavyAttackDamage: 45
   deflectCounterDamage: 55
+  allowDevProximityFallback: 0
+  debugCollisionVisualization: 0
 --- !u!114 &987799894
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -9347,6 +9349,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: aeb8c5b35c3cfc64c98e29373185eb7d, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Vfx.SwordSlashVfx
+  variantOverride: {fileID: 0}
   defaultPreset: {fileID: 11400000, guid: 12ba21ded9e4b2f48a30a257c4b0ff18, type: 2}
   mainMaterialTemplate: {fileID: 2100000, guid: dbf3e8b8a9c36df4a9777650a7884037, type: 2}
   edgeMaterialTemplate: {fileID: 2100000, guid: e3ee2028598ac5947859deb850d792e5, type: 2}
@@ -9357,6 +9360,7 @@ MonoBehaviour:
   allowImpactLineOnSwing: 0
   swingOpacityMultiplier: 1
   swingEdgeIntensityMultiplier: 1
+  smoothAppearDisappearFade: 1
   yieldVisibilityOnConfirmedHit: 0
   hitYieldOpacityFactor: 0.45
   hitYieldFadeSpeedMultiplier: 1.65

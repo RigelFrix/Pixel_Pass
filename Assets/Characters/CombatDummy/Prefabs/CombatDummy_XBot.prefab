@@ -409,6 +409,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: aeb8c5b35c3cfc64c98e29373185eb7d, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Vfx.SwordSlashVfx
+  variantOverride: {fileID: 0}
   defaultPreset: {fileID: 11400000, guid: 34f05799e3d47f04a9356e727fea348c, type: 2}
   mainMaterialTemplate: {fileID: 2100000, guid: dbf3e8b8a9c36df4a9777650a7884037, type: 2}
   edgeMaterialTemplate: {fileID: 2100000, guid: e3ee2028598ac5947859deb850d792e5, type: 2}
@@ -720,7 +721,7 @@ PrefabInstance:
     m_AddedComponents:
     - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: cb45189eb779b7c48921ae9c2a29ceb3, type: 3}
       insertIndex: -1
-      addedObject: {fileID: 3598146513983635800}
+      addedObject: {fileID: 6121975462914363990}
   m_SourcePrefab: {fileID: 100100000, guid: cb45189eb779b7c48921ae9c2a29ceb3, type: 3}
 --- !u!95 &3739709085828860070 stripped
 Animator:
@@ -747,7 +748,7 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 919132149155446097, guid: cb45189eb779b7c48921ae9c2a29ceb3, type: 3}
   m_PrefabInstance: {fileID: 7101200454140425527}
   m_PrefabAsset: {fileID: 0}
---- !u!114 &3598146513983635800
+--- !u!114 &6121975462914363990
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}

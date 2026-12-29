@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using EtherealStar.Diagnostics;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -27,16 +28,9 @@ namespace EtherealStar.Vfx
     }
 
     /// <summary>
-    /// Locked Main Swing Slash driver (Steps 1-7 baseline — completely isolated from HitConfirmedSlashVfx):
-    ///   Layer C: Transparent Wind Arc   (Step 5, queue 3000, plane offset -0.01, alpha blend)
-    ///   Layer A: Main Brush Stroke Arc  (Steps 1-3, queue 3010, plane offset  0.00, alpha blend)
-    ///   Layer B: HDR Leading Edge Arc   (Step 4, queue 3020, plane offset +0.01, additive)
-    ///   Layer D: 24 Tangent Sparks      (Step 6, queue 3030, plane offset +0.02, additive)
-    ///   Layer E: Tangent Impact Line    (Step 7, queue 3040, plane offset +0.03, additive, 1 quad/slash)
-    ///
-    /// Renders the approved character-swing slash arc through dedicated pooled <see cref="MeshRenderer"/>
-    /// and <see cref="Material"/> slots. Tuning or triggering <see cref="HitConfirmedSlashVfx"/> has zero
-    /// effect on this component.
+    /// Shares one character-local arc pool across attack presets and rendering variants.
+    /// Classic uses wind, brush and edge layers. Custom strokes use the main renderer alone.
+    /// Brush flecks and Classic sparks have separate batches. Contacts belong to HitConfirmedSlashVfx.
     /// </summary>
     [DisallowMultipleComponent]
     [DefaultExecutionOrder(165)]
@@ -51,7 +45,7 @@ namespace EtherealStar.Vfx
 
         private const int MaxActiveSlashes = 6;
         private const int MaxSparksPerSlash = 36;
-        private const int MaxActiveSparks = 96;
+        private const int MaxActiveSparks = 144;
 
         // Layer offsets along arc plane normal (+Y in local XZ swing plane) matching spec z = -0.01 / 0 / +0.01 / +0.02 / +0.03
         private const float WindPlaneOffset = -0.01f;
@@ -60,6 +54,9 @@ namespace EtherealStar.Vfx
         private const float SparkPlaneOffset = 0.02f;
         private const float ImpactPlaneOffset = 0.03f;
 
+        private static readonly int PropAge = Shader.PropertyToID("_Age");
+        private static readonly int PropSweep = Shader.PropertyToID("_Sweep");
+        private static readonly int PropPhase = Shader.PropertyToID("_Phase");
         private static readonly int PropMainTex = Shader.PropertyToID("_MainTex");
         private static readonly int PropEdgeTex = Shader.PropertyToID("_EdgeTex");
         private static readonly int PropNoiseTex = Shader.PropertyToID("_NoiseTex");
@@ -111,6 +108,9 @@ namespace EtherealStar.Vfx
             public float YieldOpacity;
             public float Seed;
             public SwordSlashSettings Settings;
+            public float SweepFraction; // zero selects the Classic layers
+            public bool UsesStroke => SweepFraction > 0f;
+            public SwordSlashFlecks.Emission Flecks;
             public int ScheduledSparkCount;
             public ScheduledSpark[] Schedule;
 
@@ -151,6 +151,10 @@ namespace EtherealStar.Vfx
             public float Intensity;
         }
 
+        [Tooltip("Overrides every attack preset on this actor, starting on the next swing. Clear to use each preset's variant.")]
+        [SerializeField] private SwordSlashVariant variantOverride;
+        public SwordSlashVariant VariantOverride { get => variantOverride; set => variantOverride = value; }
+
         [Header("Preset & Material Templates")]
         [SerializeField] private SwordSlashVfxPreset defaultPreset;
         [SerializeField] private Material mainMaterialTemplate;
@@ -179,12 +183,14 @@ namespace EtherealStar.Vfx
 
         private readonly ActiveSlash[] slashes = new ActiveSlash[MaxActiveSlashes];
         private readonly ActiveSpark[] sparks = new ActiveSpark[MaxActiveSparks];
+        private readonly List<SwordSlashFlecks> fleckBatches = new();
 
         private readonly Vector3[] sparkVerts = new Vector3[MaxActiveSparks * 4];
         private readonly Vector2[] sparkUvs = new Vector2[MaxActiveSparks * 4];
         private readonly Color[] sparkColors = new Color[MaxActiveSparks * 4];
         private readonly int[] sparkTris = new int[MaxActiveSparks * 6];
 
+        private MaterialPropertyBlock strokeProperties;
         private GameObject poolRoot;
         private Mesh sparkBatchMesh;
         private MeshRenderer sparkBatchRenderer;
@@ -219,6 +225,16 @@ namespace EtherealStar.Vfx
             {
                 int count = 0;
                 for (int i = 0; i < sparks.Length; i++) if (sparks[i].Alive) count++;
+                return count;
+            }
+        }
+
+        public int ActiveFleckCount
+        {
+            get
+            {
+                int count = 0;
+                foreach (var batch in fleckBatches) count += batch.Count;
                 return count;
             }
         }
@@ -281,7 +297,7 @@ namespace EtherealStar.Vfx
 
         private void OnDisable()
         {
-            HideAllRenderers();
+            ClearAll();
         }
 
         private void OnDestroy()
@@ -295,12 +311,14 @@ namespace EtherealStar.Vfx
             }
             DestroyRuntimeObject(sparkBatchMat);
             DestroyRuntimeObject(sparkBatchMesh);
+            foreach (var batch in fleckBatches) DestroyRuntimeObject(batch.Mesh);
             DestroyRuntimeObject(poolRoot);
         }
 
         public void EnsureInitialized()
         {
             if (initialized) return;
+            strokeProperties = new MaterialPropertyBlock();
 
             for (int i = 0; i < slashes.Length; i++)
             {
@@ -335,8 +353,7 @@ namespace EtherealStar.Vfx
         }
 
         /// <summary>
-        /// Plays one complete Main Swing Slash (Steps 1-7: Wind + Main + HDR Edge + 24 Tangent Sparks + Impact Line).
-        /// Exact locked Step 7 baseline behavior.
+        /// Snapshots the selected look per swing so overlapping attacks can use different variants.
         /// </summary>
         public bool PlaySlash(in SwordSlashRequest request)
         {
@@ -353,8 +370,18 @@ namespace EtherealStar.Vfx
                 settings = settings.WithImpactEnabled(false);
             }
 
+            SwordSlashVariant variant = variantOverride != null ? variantOverride : settings.Variant;
+            bool useStroke = variant != null && variant.strokeMaterial != null;
+            if (useStroke)
+            {
+                Color tint = Color.Lerp(Color.white, settings.Color, variant.attackTintWeight);
+                tint.a = settings.Color.a;
+                settings = settings.WithArcColor(tint * variant.tint);
+            }
+
             int slot = FindFreeSlashSlot();
             float lifetime = request.DurationSec > 0.05f ? request.DurationSec : settings.TotalLifetimeSec;
+            if (useStroke && variant.lifetimeOverrideSec > 0f) lifetime = variant.lifetimeOverrideSec;
             lifetime = Mathf.Clamp(lifetime, 0.12f, 2.00f);
 
             Transform anchor = request.AnchorTransform;
@@ -385,11 +412,14 @@ namespace EtherealStar.Vfx
             }
 
             float baseRadius = request.Radius > 0.1f ? request.Radius : 1.25f;
+            if (useStroke)
+            {
+                baseRadius *= variant.radiusScale;
+                // Only the steep cuts need the full arch to remain visible edge-on.
+                resolvedLocalScale.y *= Mathf.Lerp(0.08f, 0.65f,
+                    Mathf.Abs((localPlane * Vector3.up).x));
+            }
             float worldRadius = Mathf.Clamp(baseRadius * anchorScale, 0.45f, 7.0f);
-
-            Mesh mainMesh = SwordSlashMeshKit.GetOrCreateMainArcMesh(resolvedClockwise);
-            Mesh windMesh = SwordSlashMeshKit.GetOrCreateWindArcMesh(resolvedClockwise);
-            Mesh impactMesh = SwordSlashMeshKit.GetOrCreateImpactLineQuadMesh();
 
             ref ActiveSlash s = ref slashes[slot];
             s.Alive = true;
@@ -409,16 +439,27 @@ namespace EtherealStar.Vfx
             s.YieldOpacity = 1.0f;
             s.Seed = NextFloat01() * 11.7f;
             s.Settings = settings;
+            s.SweepFraction = useStroke ? Mathf.Clamp(variant.sweepFraction, 0.25f, 0.85f) : 0f;
             s.ImpactShownThisPlay = false;
             s.LastImpactSample = default;
 
-            int count = Mathf.Clamp(settings.SparkCount, 0, MaxSparksPerSlash);
+            s.Flecks = default;
+            if (useStroke && variant.fleckMaterial != null)
+            {
+                s.Flecks = new SwordSlashFlecks.Emission
+                {
+                    Batch = GetFleckBatch(variant.fleckMaterial),
+                    TipCount = variant.tipFlecks,
+                    BreakCount = variant.breakFlecks,
+                    Linger = variant.fleckLingerSec
+                };
+            }
+
+            int count = useStroke ? 0 : Mathf.Clamp(settings.SparkCount, 0, MaxSparksPerSlash);
             s.ScheduledSparkCount = count;
             for (int k = 0; k < count; k++)
             {
-                float t = count > 1
-                    ? Mathf.Lerp(0.05f, 0.95f, (k + 0.5f) / count)
-                    : 0.50f;
+                float t = Mathf.Lerp(0.05f, 0.95f, (k + 0.5f) / count);
                 float aSpawn = Mathf.Clamp(0.50f * t + (NextFloat01() - 0.5f) * 0.06f, 0.03f, 0.48f);
                 float maxAllowedLife = Mathf.Max(0.06f, (1.10f - aSpawn) * lifetime);
                 float rawLife = Mathf.Lerp(settings.SparkLifeMinSec, settings.SparkLifeMaxSec, NextFloat01());
@@ -437,48 +478,20 @@ namespace EtherealStar.Vfx
                 };
             }
 
-            if (s.WindFilter != null) s.WindFilter.sharedMesh = windMesh;
-            if (s.MainFilter != null) s.MainFilter.sharedMesh = mainMesh;
-            if (s.EdgeFilter != null) s.EdgeFilter.sharedMesh = mainMesh;
-            if (s.ImpactFilter != null) s.ImpactFilter.sharedMesh = impactMesh;
+            if (s.MainRenderer != null)
+            {
+                Mesh mainMesh = useStroke
+                    ? SwordSlashMeshKit.GetOrCreateStrokeArcMesh(resolvedClockwise)
+                    : SwordSlashMeshKit.GetOrCreateMainArcMesh(resolvedClockwise);
+                s.MainFilter.sharedMesh = mainMesh;
+                s.MainRenderer.SetPropertyBlock(null);
+                s.MainRenderer.sharedMaterial = useStroke ? variant.strokeMaterial : s.MainMat;
+                s.WindRenderer.enabled = false;
+                s.EdgeRenderer.enabled = false;
+                if (!useStroke) ConfigureClassicLayers(ref s, mainMesh);
+            }
             if (s.ImpactRenderer != null) s.ImpactRenderer.enabled = false;
 
-            Texture texMain = ResolveTexMain(in settings);
-            Texture texEdge = ResolveTexEdge(in settings);
-            Texture texNoise = ResolveTexNoise(in settings);
-
-            if (s.WindMat != null)
-            {
-                if (texNoise != null) s.WindMat.SetTexture(PropNoiseTex, texNoise);
-                s.WindMat.SetColor(PropWindColor, settings.WindColor);
-                s.WindMat.SetFloat(PropSeed, s.Seed);
-                s.WindMat.SetFloat(PropTipTaperLength, settings.TipTaperLength);
-                s.WindMat.SetFloat(PropTipBreakupStrength, settings.TipBreakupStrength);
-                s.WindMat.SetFloat(PropTipSoftness, settings.TipSoftness);
-            }
-            if (s.MainMat != null)
-            {
-                if (texMain != null) s.MainMat.SetTexture(PropMainTex, texMain);
-                if (texNoise != null) s.MainMat.SetTexture(PropNoiseTex, texNoise);
-                Color motionCol = settings.Color;
-                motionCol.a *= swingOpacityMultiplier;
-                s.MainMat.SetColor(PropColor, motionCol);
-                s.MainMat.SetFloat(PropSeed, s.Seed);
-                s.MainMat.SetFloat(PropTipTaperLength, settings.TipTaperLength);
-                s.MainMat.SetFloat(PropTipBreakupStrength, settings.TipBreakupStrength);
-                s.MainMat.SetFloat(PropTipSoftness, settings.TipSoftness);
-            }
-            if (s.EdgeMat != null)
-            {
-                if (texEdge != null) s.EdgeMat.SetTexture(PropEdgeTex, texEdge);
-                if (texNoise != null) s.EdgeMat.SetTexture(PropNoiseTex, texNoise);
-                s.EdgeMat.SetColor(PropColor, settings.Color);
-                s.EdgeMat.SetFloat(PropHdrIntensity, settings.HdrIntensity * swingEdgeIntensityMultiplier);
-                s.EdgeMat.SetFloat(PropSeed, s.Seed);
-                s.EdgeMat.SetFloat(PropTipTaperLength, settings.TipTaperLength);
-                s.EdgeMat.SetFloat(PropTipBreakupStrength, settings.TipBreakupStrength);
-                s.EdgeMat.SetFloat(PropTipSoftness, settings.TipSoftness);
-            }
             if (s.ImpactMat != null)
             {
                 s.ImpactMat.SetColor(PropColor, settings.ImpactColor);
@@ -497,7 +510,7 @@ namespace EtherealStar.Vfx
             lastSwingProfile = request.DirectionProfile;
 
             DevLog.Action("SwordSlash", "PlayMainSwing",
-                $"host={name} swing={request.SwingId} profile={request.DirectionProfile} mirror={request.MirrorDirection} pos=({worldPos.x:F2},{worldPos.y:F2},{worldPos.z:F2}) r={worldRadius:F2} scale={anchorScale:F2} cw={resolvedClockwise} life={lifetime:F2}s");
+                $"host={name} swing={request.SwingId} variant={(variant != null ? variant.name : "Classic")} profile={request.DirectionProfile} mirror={request.MirrorDirection} pos=({worldPos.x:F2},{worldPos.y:F2},{worldPos.z:F2}) r={worldRadius:F2} scale={anchorScale:F2} cw={resolvedClockwise} life={lifetime:F2}s");
             return true;
         }
 
@@ -544,6 +557,15 @@ namespace EtherealStar.Vfx
             return true;
         }
 
+        private SwordSlashFlecks GetFleckBatch(Material material)
+        {
+            foreach (var batch in fleckBatches)
+                if (batch.Material == material) return batch;
+            var created = new SwordSlashFlecks(material, poolRoot, gameObject.layer, rngState);
+            fleckBatches.Add(created);
+            return created;
+        }
+
         public void ClearAll()
         {
             for (int i = 0; i < slashes.Length; i++)
@@ -553,6 +575,7 @@ namespace EtherealStar.Vfx
                 slashes[i].LastImpactSample = default;
             }
             for (int i = 0; i < sparks.Length; i++) sparks[i].Alive = false;
+            foreach (var batch in fleckBatches) batch.Clear();
             lastImpactSample = default;
             HideAllRenderers();
         }
@@ -693,6 +716,7 @@ namespace EtherealStar.Vfx
         {
             if (dt <= 0f) return;
             EnsureInitialized();
+            foreach (var batch in fleckBatches) batch.Step(dt);
 
             for (int i = 0; i < slashes.Length; i++)
             {
@@ -711,7 +735,9 @@ namespace EtherealStar.Vfx
                 lastTimelineSample = SwordSlashTimelineSample.Evaluate(a, s.Settings.WindAlpha);
 
                 // Character-local tracking: keeps Main Swing Slash anchored to character facing/movement (never camera-space!)
-                if (s.Anchor != null && (trackCharacterLocalSpace || a <= s.Settings.AnchorFollowFraction))
+                // The broken shell stays where the cut ended while the attacker recovers.
+                if (s.Anchor != null && (!s.UsesStroke || a <= s.SweepFraction) &&
+                    (trackCharacterLocalSpace || a <= s.Settings.AnchorFollowFraction))
                 {
                     s.WorldPos = s.Anchor.TransformPoint(s.LocalOffset);
                     s.WorldRot = s.Anchor.rotation * s.LocalPlaneRot;
@@ -731,6 +757,14 @@ namespace EtherealStar.Vfx
                     totalImpactsPopped++;
                 }
 
+                if (s.Flecks.Batch != null)
+                {
+                    Color tint = s.Settings.Color;
+                    tint.a *= swingEdgeIntensityMultiplier * s.YieldOpacity;
+                    s.Flecks.Release(s.Elapsed, timeMul, s.SweepFraction * s.TotalLifetime, s.TotalLifetime,
+                        s.WorldPos, s.WorldRot, s.LocalShapeScale, s.Radius, s.Clockwise, tint);
+                }
+
                 for (int k = 0; k < s.ScheduledSparkCount; k++)
                 {
                     if (s.Schedule[k].Spawned) continue;
@@ -741,7 +775,8 @@ namespace EtherealStar.Vfx
                     }
                 }
 
-                if (s.Elapsed >= s.TotalLifetime)
+                // Accumulated frame deltas can land a few ulps short of the final frame.
+                if (s.Elapsed >= s.TotalLifetime || Mathf.Approximately(s.Elapsed, s.TotalLifetime))
                 {
                     s.Alive = false;
                     s.LastImpactSample = default;
@@ -813,6 +848,7 @@ namespace EtherealStar.Vfx
         private void UpdatePooledRenderers()
         {
             if (poolRoot == null) return;
+            foreach (var batch in fleckBatches) batch.Render();
 
             Camera cam = Camera.main;
             Vector3 camPos = cam != null ? cam.transform.position : transform.position + new Vector3(0f, 10f, -10f);
@@ -832,57 +868,8 @@ namespace EtherealStar.Vfx
                 }
 
                 float a = Mathf.Clamp01(s.Elapsed / Mathf.Max(0.05f, s.TotalLifetime));
-                SwordSlashTimelineSample tl = SwordSlashTimelineSample.Evaluate(a, s.Settings.WindAlpha);
-                Vector3 planeUpWS = s.WorldRot * Vector3.up;
-                Vector3 scaleVec = s.LocalShapeScale * s.Radius;
-                float yieldOp = s.YieldOpacity;
-
-                if (s.WindRenderer != null && s.WindMat != null)
-                {
-                    float windAlpha = tl.WindAlpha * yieldOp;
-                    bool showWind = windAlpha > 0.003f;
-                    s.WindRenderer.enabled = showWind;
-                    if (showWind)
-                    {
-                        s.WindTransform.SetPositionAndRotation(s.WorldPos + planeUpWS * WindPlaneOffset, s.WorldRot);
-                        s.WindTransform.localScale = scaleVec;
-                        s.WindMat.SetFloat(PropOffsetWind, tl.OffsetWind);
-                        s.WindMat.SetFloat(PropErosionWind, tl.ErosionWind);
-                        s.WindMat.SetFloat(PropWindAlpha, windAlpha);
-                    }
-                }
-
-                if (s.MainRenderer != null && s.MainMat != null)
-                {
-                    float appearDisappearFade = smoothAppearDisappearFade ? EvaluateAppearDisappearFade(a) : 1.0f;
-                    bool showMain = a > 0.001f && tl.Erosion < 0.999f && appearDisappearFade > 0.003f;
-                    s.MainRenderer.enabled = showMain;
-                    if (showMain)
-                    {
-                        s.MainTransform.SetPositionAndRotation(s.WorldPos + planeUpWS * MainPlaneOffset, s.WorldRot);
-                        s.MainTransform.localScale = scaleVec;
-                        Color col = s.Settings.Color;
-                        col.a *= swingOpacityMultiplier * yieldOp * appearDisappearFade;
-                        s.MainMat.SetColor(PropColor, col);
-                        s.MainMat.SetFloat(PropOffset, tl.Offset);
-                        s.MainMat.SetFloat(PropErosion, tl.Erosion);
-                    }
-                }
-
-                if (s.EdgeRenderer != null && s.EdgeMat != null)
-                {
-                    float edgeFade = tl.EdgeFade * yieldOp;
-                    bool showEdge = edgeFade > 0.004f;
-                    s.EdgeRenderer.enabled = showEdge;
-                    if (showEdge)
-                    {
-                        s.EdgeTransform.SetPositionAndRotation(s.WorldPos + planeUpWS * EdgePlaneOffset, s.WorldRot);
-                        s.EdgeTransform.localScale = scaleVec;
-                        s.EdgeMat.SetFloat(PropOffset, tl.Offset);
-                        s.EdgeMat.SetFloat(PropErosion, tl.Erosion);
-                        s.EdgeMat.SetFloat(PropEdgeFade, edgeFade);
-                    }
-                }
+                if (s.UsesStroke) RenderStroke(ref s, a);
+                else RenderClassicLayers(ref s, a);
 
                 if (s.ImpactRenderer != null && s.ImpactMat != null)
                 {
@@ -904,7 +891,6 @@ namespace EtherealStar.Vfx
                 int activeCount = 0;
                 Vector3 boundsMin = new(float.MaxValue, float.MaxValue, float.MaxValue);
                 Vector3 boundsMax = new(float.MinValue, float.MinValue, float.MinValue);
-                float lastIntensity = 2.0f;
 
                 for (int i = 0; i < sparks.Length; i++)
                 {
@@ -941,7 +927,9 @@ namespace EtherealStar.Vfx
                     sparkUvs[vBase + 2] = new Vector2(0f, 1f);
                     sparkUvs[vBase + 3] = new Vector2(1f, 1f);
 
-                    Color vc = new(sp.Color.r, sp.Color.g, sp.Color.b, 1.0f - u);
+                    // A shared batch can contain sparks from several different attacks.
+                    Color vc = sp.Color * sp.Intensity;
+                    vc.a = 1.0f - u;
                     sparkColors[vBase + 0] = vc;
                     sparkColors[vBase + 1] = vc;
                     sparkColors[vBase + 2] = vc;
@@ -957,7 +945,6 @@ namespace EtherealStar.Vfx
 
                     boundsMin = Vector3.Min(boundsMin, Vector3.Min(Vector3.Min(p0, p1), Vector3.Min(p2, p3)));
                     boundsMax = Vector3.Max(boundsMax, Vector3.Max(Vector3.Max(p0, p1), Vector3.Max(p2, p3)));
-                    lastIntensity = sp.Intensity;
                     activeCount++;
                 }
 
@@ -983,13 +970,89 @@ namespace EtherealStar.Vfx
                     if (sparkBatchMat != null)
                     {
                         sparkBatchMat.SetColor(PropColor, Color.white);
-                        sparkBatchMat.SetFloat(PropSparkIntensity, lastIntensity);
+                        sparkBatchMat.SetFloat(PropSparkIntensity, 1f);
                     }
                     sparkBatchRenderer.enabled = true;
                 }
                 else
                 {
                     sparkBatchRenderer.enabled = false;
+                }
+            }
+        }
+
+        private void RenderStroke(ref ActiveSlash s, float age)
+        {
+            float fade = smoothAppearDisappearFade ? EvaluateAppearDisappearFade(age) : 1f;
+            Color tint = s.Settings.Color;
+            tint.a *= swingOpacityMultiplier * s.YieldOpacity * fade;
+            s.MainRenderer.enabled = tint.a > 0.003f;
+            if (!s.MainRenderer.enabled) return;
+
+            s.MainTransform.SetPositionAndRotation(s.WorldPos, s.WorldRot);
+            s.MainTransform.localScale = s.LocalShapeScale * s.Radius;
+            // Unity copies the block per renderer. Shared variant assets stay immutable.
+            strokeProperties.SetFloat(PropAge, age);
+            float phase = age / s.SweepFraction;
+            strokeProperties.SetFloat(PropPhase, phase);
+            strokeProperties.SetFloat(PropSweep, SwordSlashVariant.TipPosition(phase));
+            strokeProperties.SetFloat(PropSeed, s.Seed);
+            strokeProperties.SetColor(PropColor, tint);
+            strokeProperties.SetFloat(PropHdrIntensity, s.Settings.HdrIntensity * swingEdgeIntensityMultiplier);
+            s.MainRenderer.SetPropertyBlock(strokeProperties);
+        }
+
+        private void RenderClassicLayers(ref ActiveSlash s, float a)
+        {
+            SwordSlashTimelineSample tl = SwordSlashTimelineSample.Evaluate(a, s.Settings.WindAlpha);
+            Vector3 planeUpWS = s.WorldRot * Vector3.up;
+            Vector3 scaleVec = s.LocalShapeScale * s.Radius;
+            float yieldOp = s.YieldOpacity;
+
+            if (s.WindRenderer != null && s.WindMat != null)
+            {
+                float windAlpha = tl.WindAlpha * yieldOp;
+                bool showWind = windAlpha > 0.003f;
+                s.WindRenderer.enabled = showWind;
+                if (showWind)
+                {
+                    s.WindTransform.SetPositionAndRotation(s.WorldPos + planeUpWS * WindPlaneOffset, s.WorldRot);
+                    s.WindTransform.localScale = scaleVec;
+                    s.WindMat.SetFloat(PropOffsetWind, tl.OffsetWind);
+                    s.WindMat.SetFloat(PropErosionWind, tl.ErosionWind);
+                    s.WindMat.SetFloat(PropWindAlpha, windAlpha);
+                }
+            }
+
+            if (s.MainRenderer != null && s.MainMat != null)
+            {
+                float appearDisappearFade = smoothAppearDisappearFade ? EvaluateAppearDisappearFade(a) : 1.0f;
+                bool showMain = a > 0.001f && tl.Erosion < 0.999f && appearDisappearFade > 0.003f;
+                s.MainRenderer.enabled = showMain;
+                if (showMain)
+                {
+                    s.MainTransform.SetPositionAndRotation(s.WorldPos + planeUpWS * MainPlaneOffset, s.WorldRot);
+                    s.MainTransform.localScale = scaleVec;
+                    Color col = s.Settings.Color;
+                    col.a *= swingOpacityMultiplier * yieldOp * appearDisappearFade;
+                    s.MainMat.SetColor(PropColor, col);
+                    s.MainMat.SetFloat(PropOffset, tl.Offset);
+                    s.MainMat.SetFloat(PropErosion, tl.Erosion);
+                }
+            }
+
+            if (s.EdgeRenderer != null && s.EdgeMat != null)
+            {
+                float edgeFade = tl.EdgeFade * yieldOp;
+                bool showEdge = edgeFade > 0.004f;
+                s.EdgeRenderer.enabled = showEdge;
+                if (showEdge)
+                {
+                    s.EdgeTransform.SetPositionAndRotation(s.WorldPos + planeUpWS * EdgePlaneOffset, s.WorldRot);
+                    s.EdgeTransform.localScale = scaleVec;
+                    s.EdgeMat.SetFloat(PropOffset, tl.Offset);
+                    s.EdgeMat.SetFloat(PropErosion, tl.Erosion);
+                    s.EdgeMat.SetFloat(PropEdgeFade, edgeFade);
                 }
             }
         }
@@ -1084,6 +1147,49 @@ namespace EtherealStar.Vfx
                 mr.sharedMaterial = mat;
             }
             tr = go.transform;
+        }
+
+        private void ConfigureClassicLayers(ref ActiveSlash s, Mesh mainMesh)
+        {
+            s.WindFilter.sharedMesh = SwordSlashMeshKit.GetOrCreateWindArcMesh(s.Clockwise);
+            s.EdgeFilter.sharedMesh = mainMesh;
+            ref readonly SwordSlashSettings settings = ref s.Settings;
+            Texture texMain = ResolveTexMain(in settings);
+            Texture texEdge = ResolveTexEdge(in settings);
+            Texture texNoise = ResolveTexNoise(in settings);
+
+            if (s.WindMat != null)
+            {
+                if (texNoise != null) s.WindMat.SetTexture(PropNoiseTex, texNoise);
+                s.WindMat.SetColor(PropWindColor, settings.WindColor);
+                s.WindMat.SetFloat(PropSeed, s.Seed);
+                s.WindMat.SetFloat(PropTipTaperLength, settings.TipTaperLength);
+                s.WindMat.SetFloat(PropTipBreakupStrength, settings.TipBreakupStrength);
+                s.WindMat.SetFloat(PropTipSoftness, settings.TipSoftness);
+            }
+            if (s.MainMat != null)
+            {
+                if (texMain != null) s.MainMat.SetTexture(PropMainTex, texMain);
+                if (texNoise != null) s.MainMat.SetTexture(PropNoiseTex, texNoise);
+                Color motionCol = settings.Color;
+                motionCol.a *= swingOpacityMultiplier;
+                s.MainMat.SetColor(PropColor, motionCol);
+                s.MainMat.SetFloat(PropSeed, s.Seed);
+                s.MainMat.SetFloat(PropTipTaperLength, settings.TipTaperLength);
+                s.MainMat.SetFloat(PropTipBreakupStrength, settings.TipBreakupStrength);
+                s.MainMat.SetFloat(PropTipSoftness, settings.TipSoftness);
+            }
+            if (s.EdgeMat != null)
+            {
+                if (texEdge != null) s.EdgeMat.SetTexture(PropEdgeTex, texEdge);
+                if (texNoise != null) s.EdgeMat.SetTexture(PropNoiseTex, texNoise);
+                s.EdgeMat.SetColor(PropColor, settings.Color);
+                s.EdgeMat.SetFloat(PropHdrIntensity, settings.HdrIntensity * swingEdgeIntensityMultiplier);
+                s.EdgeMat.SetFloat(PropSeed, s.Seed);
+                s.EdgeMat.SetFloat(PropTipTaperLength, settings.TipTaperLength);
+                s.EdgeMat.SetFloat(PropTipBreakupStrength, settings.TipBreakupStrength);
+                s.EdgeMat.SetFloat(PropTipSoftness, settings.TipSoftness);
+            }
         }
 
         private Texture ResolveTexMain(in SwordSlashSettings s)

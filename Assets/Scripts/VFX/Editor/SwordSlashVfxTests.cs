@@ -10,6 +10,174 @@ namespace EtherealStar.Vfx.Tests
 {
     public sealed class SwordSlashVfxTests
     {
+        private static T LoadVfx<T>(string name) where T : Object
+        {
+            T asset = UnityEditor.AssetDatabase.LoadAssetAtPath<T>($"Assets/Settings/VFX/{name}.asset");
+            Assert.IsNotNull(asset, name);
+            return asset;
+        }
+
+        [Test]
+        public void SwingVariants_PresetsKeepStrokeAcrossCopies_ContactsStaySeparate()
+        {
+            var brush = LoadVfx<SwordSlashVariant>("SlashVariant_GildedBrush");
+            var classic = LoadVfx<SwordSlashVariant>("SlashVariant_Classic");
+            Assert.IsNull(classic.strokeMaterial);
+            Assert.IsNull(classic.fleckMaterial);
+            Assert.IsNotNull(brush.fleckMaterial);
+            Assert.AreEqual("Stylized/Slash Flecks", brush.fleckMaterial.shader.name);
+            Assert.IsFalse(UnityEditor.ShaderUtil.ShaderHasError(brush.fleckMaterial.shader));
+            Assert.IsNotNull(brush.strokeMaterial);
+            Assert.AreEqual("Stylized/Slash Gilded Brush", brush.strokeMaterial.shader.name);
+            Assert.IsFalse(UnityEditor.ShaderUtil.ShaderHasError(brush.strokeMaterial.shader));
+            Assert.IsNotNull(brush.strokeMaterial.GetTexture("_NoiseTex"));
+            foreach (string prop in new[] { "_Age", "_Sweep", "_Phase", "_Seed", "_Color", "_HDRIntensity" })
+                Assert.IsTrue(brush.strokeMaterial.HasProperty(prop), prop);
+            Assert.IsNotNull(brush.strokeMaterial.GetTexture("_BrushMap"));
+
+            foreach (SwordSlashStyleKind style in System.Enum.GetValues(typeof(SwordSlashStyleKind)))
+            {
+                var preset = LoadVfx<SwordSlashVfxPreset>("SwordSlash_" + style);
+                var settings = preset.ToSettings().WithArcColor(Color.red).WithImpactEnabled(false);
+                Assert.AreSame(brush, settings.Variant);
+                Assert.IsFalse(preset.impactEnabled);
+            }
+            Assert.IsNull(LoadVfx<SwordSlashVfxPreset>("HitSlash_Default").variant);
+            Assert.IsNull(LoadVfx<SwordSlashVfxPreset>("HitSlash_CritGold").variant);
+            Assert.IsNull(SwordSlashSettings.Default.Variant);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void SwingVariants_CurvedStrokeKeepsAngularPathAndAllowsWideTail(bool clockwise)
+        {
+            Mesh stroke = SwordSlashMeshKit.GetOrCreateStrokeArcMesh(clockwise);
+            Mesh classic = SwordSlashMeshKit.GetOrCreateMainArcMesh(clockwise);
+            Assert.AreSame(stroke, SwordSlashMeshKit.GetOrCreateStrokeArcMesh(clockwise));
+            Assert.AreEqual(0f, classic.bounds.size.y, 0.0001f);
+            Assert.Greater(stroke.bounds.size.y, 0.1f);
+            var flat = classic.vertices;
+            var curved = stroke.vertices;
+            int rows = stroke.vertexCount / (SwordSlashMeshKit.ArcSegments + 1);
+            for (int i = 0; i <= SwordSlashMeshKit.ArcSegments; i++)
+            {
+                int first = i * (SwordSlashMeshKit.RadialSegments + 1);
+                Assert.Greater(Vector3.Dot(flat[first].normalized, curved[i * rows].normalized), 0.99999f);
+                Assert.AreEqual(0.40f, curved[i * rows].magnitude, 1e-5f);
+                Assert.AreEqual(1.10f, curved[(i + 1) * rows - 1].magnitude, 1e-5f);
+            }
+        }
+
+        [Test]
+        public void GildedBrush_TravelAndFlecksUseTheSameClock()
+        {
+            var brush = LoadVfx<SwordSlashVariant>("SlashVariant_GildedBrush");
+            float cut = brush.lifetimeOverrideSec * brush.sweepFraction;
+            Assert.AreEqual(0.12f, cut, 0.001f);
+            Assert.AreEqual(0.52f, SwordSlashVariant.TipPosition(0.05f / cut), 0.02f);
+            Assert.AreEqual(0.78f, SwordSlashVariant.TipPosition(0.083f / cut), 0.02f);
+            for (int i = 0; i <= 100; i++)
+            {
+                float u = i / 100f;
+                Assert.AreEqual(u, SwordSlashVariant.TipPosition(SwordSlashVariant.TipArrival(u)), 1e-5f);
+            }
+        }
+
+        [Test]
+        public void SwingVariants_OverlappingClassicAndBrush_UseIndependentSparkTimingAndRetire()
+        {
+            var host = new GameObject("VariantTest");
+            var vfx = host.AddComponent<SwordSlashVfx>();
+            var preset = LoadVfx<SwordSlashVfxPreset>("SwordSlash_PlayerAzure");
+            var classic = LoadVfx<SwordSlashVariant>("SlashVariant_Classic");
+            try
+            {
+                var req = new SwordSlashRequest
+                {
+                    AnchorTransform = host.transform, DurationSec = 0.22f,
+                    Settings = preset.ToSettings(), DirectionProfile = SwordSlashDirectionProfile.Horizontal
+                };
+                vfx.VariantOverride = classic;
+                Assert.IsTrue(vfx.PlaySlash(in req));
+                vfx.VariantOverride = null;
+                req.MirrorDirection = true;
+                Assert.IsTrue(vfx.PlaySlash(in req));
+                Assert.AreEqual(2, vfx.ActiveSlashCount);
+                Assert.IsTrue(vfx.TryGetActiveMainSlashPose(0, out _, out _, out float r0, out _, out float life0));
+                Assert.IsTrue(vfx.TryGetActiveMainSlashPose(1, out _, out _, out float r1, out _, out float life1));
+                Assert.AreEqual(0.22f, life0, 0.001f);
+                Assert.AreEqual(0.32f, life1, 0.001f);
+                Assert.AreEqual(r0 * preset.variant.radiusScale, r1, 1e-4f);
+                vfx.StepVfx(0.085f);
+                Assert.Greater(vfx.ActiveFleckCount, 0);
+                Assert.Less(vfx.ActiveFleckCount, preset.variant.tipFlecks);
+                vfx.StepVfx(0.034f);
+                Assert.AreEqual(preset.variant.tipFlecks, vfx.ActiveFleckCount);
+                Assert.AreEqual(preset.sparkCount, vfx.TotalSparksSpawned);
+                vfx.StepVfx(0.051f);
+                Assert.GreaterOrEqual(vfx.ActiveFleckCount, preset.variant.breakFlecks);
+                Assert.AreEqual(preset.sparkCount, vfx.TotalSparksSpawned);
+                var position = host.transform.position;
+                host.transform.position += Vector3.right;
+                vfx.StepVfx(0.01f);
+                Assert.IsTrue(vfx.TryGetActiveMainSlashPose(1, out Vector3 detached, out _, out _, out _, out _));
+                Assert.AreEqual(position, detached);
+                Assert.AreEqual(0, vfx.TotalImpactsPopped);
+                vfx.StepVfx(0.25f);
+                Assert.AreEqual(0, vfx.ActiveSlashCount);
+                Assert.AreEqual(0, vfx.ActiveSparkCount);
+                Assert.Greater(vfx.ActiveFleckCount, 0);
+                vfx.StepVfx(0.07f);
+                Assert.AreEqual(0, vfx.ActiveFleckCount);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
+
+        [TestCase(30)]
+        [TestCase(60)]
+        [TestCase(120)]
+        public void GildedBrush_DetachedFlecksSurviveSlotReuseAndClear(int fps)
+        {
+            var host = new GameObject("FleckTest");
+            var vfx = host.AddComponent<SwordSlashVfx>();
+            var preset = LoadVfx<SwordSlashVfxPreset>("SwordSlash_PlayerAzure");
+            try
+            {
+                var req = new SwordSlashRequest
+                {
+                    AnchorTransform = host.transform, Settings = preset.ToSettings(),
+                    DirectionProfile = SwordSlashDirectionProfile.Horizontal
+                };
+                Assert.IsTrue(vfx.PlaySlash(in req));
+                for (int i = 0; i < fps / 3; i++) vfx.StepVfx(1f / fps);
+                Assert.AreEqual(0, vfx.ActiveSlashCount);
+                Assert.GreaterOrEqual(vfx.ActiveFleckCount, 32);
+                Assert.AreEqual(0, vfx.TotalSparksSpawned);
+                host.transform.position += Vector3.right * 10f;
+                req.MirrorDirection = true;
+                Assert.IsTrue(vfx.PlaySlash(in req));
+                vfx.StepVfx(1f / fps);
+                Assert.Greater(vfx.ActiveFleckCount, preset.variant.tipFlecks);
+                vfx.StepVfx(0.17f);
+                Assert.GreaterOrEqual(vfx.ActiveFleckCount, preset.variant.breakFlecks);
+                Assert.AreEqual(0, vfx.TotalSparksSpawned);
+                vfx.ClearAll();
+                vfx.StepVfx(0.2f);
+                Assert.AreEqual(0, vfx.ActiveFleckCount);
+                Assert.AreEqual(0, vfx.ActiveSlashCount);
+                Assert.IsTrue(vfx.PlaySlash(in req));
+                vfx.StepVfx(0.5f);
+                Assert.AreEqual(0, vfx.ActiveFleckCount, "Skipped frames must not release stale flecks.");
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
+
         [Test]
         public void SwordSlashTexturesAndMeshes_MatchSpecSteps1And5()
         {
@@ -1209,6 +1377,8 @@ namespace EtherealStar.Vfx.Tests
             {
                 // Explicitly test ImpactPlaneWorldSpace mode collision plane basis (HitNormal + projected AttackDirection)
                 vfx.OrientationMode = SwordSlashOrientationMode.ImpactPlaneWorldSpace;
+                // An open scene's camera can otherwise tilt this deliberately unadjusted basis.
+                vfx.MaxEdgeOnReadabilityTiltDeg = 0f;
                 vfx.RandomAngleJitterDegrees = 0f;
                 vfx.ImpactAngleOffsetDegrees = 0f;
                 vfx.ImpactCrossPitchDegrees = 0f;

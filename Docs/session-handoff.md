@@ -1,6 +1,6 @@
 # Pixel_Pass Migration — Session Export & Machine Handoff
 
-- **Updated:** 2026-12-20
+- **Updated** 2026-12-29
 - **Repository:** `Pixel_Pass` (`https://github.com/RigelFrix/Pixel_Pass.git`), branch `main`
 - **Source Reference Repo:** sibling folder `../RigelFrix.github.io` (Three.js Niko game prototype)
 - **Unity Version:** `6000.3.10f1` (URP `17.5.0`, Cinemachine `3.1.7`, Input System `1.20.0`, Test Framework `1.7.0`)
@@ -8,15 +8,32 @@
 
 ---
 
-## 1. Quick-Start Prompt for the Next Agent
+## 1. Current handoff — Gilded Brush sword slashes
 
-When starting the next session or switching machines, read:
+Read `AGENTS.md`, `.agents/rules/core-memory.md` and `.agents/rules/anim-migration-memory.md` first. This session started from `d82318a` on `main`. The latest work covers the player's armed combo and the sparring dummy's main swings in `Assets/Scenes/MovementGym.unity`.
 
-> Read `.agents/rules/core-memory.md`, `.agents/rules/anim-migration-memory.md`, `Docs/animation-direction.md`, and `Docs/session-handoff.md`. Open `Assets/Scenes/MovementGym.unity` (or `Assets/Scenes/Island.unity`), run EditMode tests (`MeleeImpactVfxTests`, `ColossusBossTests`, `MangaMotionDeformTests`, `PerfectDodgeVfxTests`, `LocomotionSystemTests`, `CameraSystemTests`, `TestMissileDroneTests`), and continue from the active confirmed-hit Nuke Punch VFX (`LMB` trigger, `M` cycles `AnimeVefectsHybrid` / `OriginalAnime` / `VefectsOverview`, `J` plain punch, `U` Tornado Kick), compact 3D impact-plane radial smoke wave + directional connecting line, continuous Boss crater with lifted 3D ground cube slabs along both sides (`HeavyGroundSkidVfx`), and dedicated knockback directional motion blur + spiky streak character smear (`Assets/Settings/VFX/KnockbackSmear_SpikyStreak.asset`).
+### Visual target
+
+The user wants the fast, textured gold arc and fine trailing particles from the supplied Kaela / MazeBreaker clip. Look at 0.17–0.50 s and 0.83–1.08 s if the clip is available. The cut should break into thin slivers, then leave a few moving points of light behind as the attacker recovers. Keep Classic selectable. The user explicitly requested a new particle effect for Gilded Brush. The reference and local comparison videos are outside Git.
+
+### Where to tune the effect
+
+- All five `Assets/Settings/VFX/SwordSlash_*.asset` presets select `SlashVariant_GildedBrush.asset`. The actor's `SwordSlashVfx.VariantOverride` wins on the next swing. Assign `SlashVariant_Classic.asset` to compare the original wind, brush, edge and tangent sparks. Clear the override to restore the preset. A preset with no variant uses Classic.
+- `SwordSlashVfx` follows the character through the 0.12 s sweep, then leaves the broken rim in place through 0.32 s. The variant's `radiusScale` of 1.37 affects visual reach only. Keep hit detection and attack timing independent. `HitConfirmedSlashVfx` still owns the straight contact line at the confirmed hit point.
+- `SwordSlashMeshKit` supplies the curved stroke. `StylizedSlashGildedBrush.shader` reads the packed `Assets/Textures/VFX/GildedBrush.png` map. To rebake it, run `python Tools/generate-gilded-brush.py` with NumPy and Pillow. The baked map is checked in.
+- `SwordSlashFlecks` and `StylizedSlashFlecks.shader` draw a separate world-space batch. Tune `tipFlecks` (16), `breakFlecks` (40) and `fleckLingerSec` (up to 0.16 s after the arc) on the variant. The fixed vertex buffer and changing draw range prevent frozen frames as particles expire. Track these with `ActiveFleckCount`. `ActiveSparkCount` reports Classic sparks only.
+
+### Verification and next review
+
+Both assemblies passed `powershell -ExecutionPolicy Bypass -File Tools\compile-check.ps1`. All 39 `SwordSlashVfxTests` passed in Edit Mode, including 30, 60 and 120 fps lifetime checks. A 60 fps Play Mode capture in an isolated copy of Movement Gym covered `AnimeInwardSlash` and all three player swings. The first player arc ended with 36 flecks still alive. The next swing started while they faded. No Classic sparks spawned in these captures.
+
+For a visual review, equip the Runed Cleaver in Movement Gym with **E** and chain three **LMB** attacks. Check a miss, a confirmed hit and a change of facing during recovery. The points should stay at the cut and fade independently. Compare Classic with the actor override and clear it afterward. The captured attacks used the game's own swing directions. Final visual approval against the reference is still open.
+
+The temporary Unity copy logged an editor search indexing exception and an intermittent D3D11 error in `Hidden/PixelPass/VolumetricLight`. The slash tests and final capture completed. The archived PixelPass shaders were untouched.
 
 ---
 
-## 2. Latest Local Update Summary (2026-12-20 — Where We Left Off)
+## 2. Earlier combat and impact work (2026-12-20)
 
 ### A. Repository-Wide Ethereal Star Naming Convention & Reusability Refactor
 1. **Domain-Based Namespaces & Responsibility Naming:**
@@ -57,7 +74,7 @@ When starting the next session or switching machines, read:
 
 ---
 
-## 3. Verification Status at Handoff
+## 3. Earlier verification notes (2026-12-20)
 
 ### Already Verified (Passed)
 - **`powershell -ExecutionPolicy Bypass -File Tools\compile-check.ps1`:**
@@ -69,7 +86,7 @@ When starting the next session or switching machines, read:
 - **`Assets/Vefects/` hygiene:** Untouched (`git status -s Assets/Vefects` empty).
 - **Unit tests updated & expanded:** `ColossusBossTests.cs` (unified single crater strip, both-side lifted 3D ground cubes, height/width bounds, clean sink & expiry + dedicated `HeavyGroundSkidVfx` standalone test), `MeleeImpactVfxTests.cs` (compact 3D radial wave, world-space impact-plane orientation, connecting line, sequence-wide directional blur cohesion), `MangaMotionDeformTests.cs`, `PerfectDodgeVfxTests.cs`.
 
-### Pending in Unity Editor (First Check for Next Session)
+### Checks listed in the earlier handoff
 1. Open **Window → General → Test Runner → EditMode** and run `MeleeImpactVfxTests`, `ColossusBossTests`, `MangaMotionDeformTests`, `PerfectDodgeVfxTests`, `LocomotionSystemTests`, `CameraSystemTests`, and `TestMissileDroneTests`.
 2. Play Mode visual pass in `Assets/Scenes/MovementGym.unity` & `Assets/Scenes/Island.unity`:
    - Land locked-on and unlocked Nuke Punches (**LMB**) on `ColossusBoss` and `TrainingDummy_Hub` (`M` cycles `AnimeVefectsHybrid` / `OriginalAnime` / `VefectsOverview`, `J` plain punch).
@@ -77,7 +94,7 @@ When starting the next session or switching machines, read:
 
 ---
 
-## 4. Next Milestones (Where to Pick Up)
+## 4. Earlier milestone ideas (2026-12-20)
 1. **Hit-Impact & Ground Destruction Visual Polish:** Tune lifted ground cube slab dimensions/density/tilt (`HeavyGroundSkidVfx` / `DefaultColossusBossConfig.asset`), compact 3D radial wave & connecting line balance (`MeleeImpactVfxDriver`), and Hybrid impact timing (`HitImpact_AnimeVefectsHybrid.asset`) from Play Mode eye-checks.
 2. **Player Combat & Weapons:** Import remaining `punch*` clips, Xiphos + Longsword grips, arm/blade smear, `CameraImpulseFeedback.AddShake`, and wire player attack damage/HP reactions into `ColossusBossController`.
 3. **Wardrobe UI & Audio Polish:** Runtime uGUI wardrobe switcher on `CharacterWardrobe`, footsteps/crater-rupture SFX, shockwave/wind ambience, and combat impact SFX.

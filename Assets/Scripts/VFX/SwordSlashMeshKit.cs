@@ -19,6 +19,14 @@ namespace EtherealStar.Vfx
         public const float MainMidRadius = 0.79f;
         public const float MainStartAngleDeg = 205f;
         public const float MainEndAngleDeg = -25f;
+        private const float StrokeInner = 0.40f;
+        private const float StrokeOuter = 1.10f;
+
+        internal static float StrokeHeight(float radius)
+        {
+            float v = Mathf.InverseLerp(StrokeInner, StrokeOuter, radius);
+            return 1.4f * v * (1f - v) * (StrokeOuter - StrokeInner);
+        }
 
         // Stylized crescent endpoint taper: narrows inner/outer arc edges smoothly toward the outer cutting
         // spine at both terminal tips (t -> 0 and t -> 1) while preserving full [0.58..1.00] width across center.
@@ -54,6 +62,8 @@ namespace EtherealStar.Vfx
 
         private static Mesh cachedMainCw;
         private static Mesh cachedMainCcw;
+        private static Mesh cachedStrokeCw;
+        private static Mesh cachedStrokeCcw;
         private static Mesh cachedWindCw;
         private static Mesh cachedWindCcw;
         private static Mesh cachedImpactQuad;
@@ -72,7 +82,7 @@ namespace EtherealStar.Vfx
             {
                 if (cachedMainCw == null)
                 {
-                    cachedMainCw = BuildFlatArcMesh(
+                    cachedMainCw = BuildArcMesh(
                         "SlashArcMesh_CW",
                         MainInnerRadius,
                         MainOuterRadius,
@@ -89,7 +99,7 @@ namespace EtherealStar.Vfx
 
             if (cachedMainCcw == null)
             {
-                cachedMainCcw = BuildFlatArcMesh(
+                cachedMainCcw = BuildArcMesh(
                     "SlashArcMesh_CCW",
                     MainInnerRadius,
                     MainOuterRadius,
@@ -104,13 +114,28 @@ namespace EtherealStar.Vfx
             return cachedMainCcw;
         }
 
+        /// <summary>
+        /// The moving brush owns its taper. Give it a constant-width canvas with
+        /// space for the glow outside the blade and the splintered inner wake.
+        /// </summary>
+        public static Mesh GetOrCreateStrokeArcMesh(bool clockwise)
+        {
+            ref Mesh cached = ref (clockwise ? ref cachedStrokeCw : ref cachedStrokeCcw);
+            if (cached == null)
+            {
+                cached = BuildArcMesh(clockwise ? "SlashStroke_CW" : "SlashStroke_CCW",
+                    StrokeInner, StrokeOuter, MainStartAngleDeg, MainEndAngleDeg, clockwise, curved: true);
+            }
+            return cached;
+        }
+
         public static Mesh GetOrCreateWindArcMesh(bool clockwise = true)
         {
             if (clockwise)
             {
                 if (cachedWindCw == null)
                 {
-                    cachedWindCw = BuildFlatArcMesh(
+                    cachedWindCw = BuildArcMesh(
                         "SlashWindMesh_CW",
                         WindInnerRadius,
                         WindOuterRadius,
@@ -127,7 +152,7 @@ namespace EtherealStar.Vfx
 
             if (cachedWindCcw == null)
             {
-                cachedWindCcw = BuildFlatArcMesh(
+                cachedWindCcw = BuildArcMesh(
                     "SlashWindMesh_CCW",
                     WindInnerRadius,
                     WindOuterRadius,
@@ -201,7 +226,7 @@ namespace EtherealStar.Vfx
             {
                 if (cachedHitMainCw == null)
                 {
-                    cachedHitMainCw = BuildFlatArcMesh(
+                    cachedHitMainCw = BuildArcMesh(
                         "HitSlashArcMesh_CW",
                         MainInnerRadius, MainOuterRadius, MainStartAngleDeg, MainEndAngleDeg, clockwise: true,
                         MainTipTaperTailFraction, MainTipTaperHeadFraction, MainTipMinWidthFraction, MainTipSpineFraction);
@@ -212,7 +237,7 @@ namespace EtherealStar.Vfx
 
             if (cachedHitMainCcw == null)
             {
-                cachedHitMainCcw = BuildFlatArcMesh(
+                cachedHitMainCcw = BuildArcMesh(
                     "HitSlashArcMesh_CCW",
                     MainInnerRadius, MainOuterRadius, MainStartAngleDeg, MainEndAngleDeg, clockwise: false,
                     MainTipTaperTailFraction, MainTipTaperHeadFraction, MainTipMinWidthFraction, MainTipSpineFraction);
@@ -227,7 +252,7 @@ namespace EtherealStar.Vfx
             {
                 if (cachedHitWindCw == null)
                 {
-                    cachedHitWindCw = BuildFlatArcMesh(
+                    cachedHitWindCw = BuildArcMesh(
                         "HitSlashWindMesh_CW",
                         WindInnerRadius, WindOuterRadius, WindStartAngleDeg, WindEndAngleDeg, clockwise: true,
                         WindTipTaperTailFraction, WindTipTaperHeadFraction, WindTipMinWidthFraction, WindTipSpineFraction);
@@ -238,7 +263,7 @@ namespace EtherealStar.Vfx
 
             if (cachedHitWindCcw == null)
             {
-                cachedHitWindCcw = BuildFlatArcMesh(
+                cachedHitWindCcw = BuildArcMesh(
                     "HitSlashWindMesh_CCW",
                     WindInnerRadius, WindOuterRadius, WindStartAngleDeg, WindEndAngleDeg, clockwise: false,
                     WindTipTaperTailFraction, WindTipTaperHeadFraction, WindTipMinWidthFraction, WindTipSpineFraction);
@@ -358,7 +383,7 @@ namespace EtherealStar.Vfx
             localTangent = new Vector3(s * sign, 0f, -c * sign).normalized;
         }
 
-        private static Mesh BuildFlatArcMesh(
+        private static Mesh BuildArcMesh(
             string meshName,
             float innerRadius,
             float outerRadius,
@@ -368,17 +393,19 @@ namespace EtherealStar.Vfx
             float tailTaperFraction = 0f,
             float headTaperFraction = 0f,
             float minWidthFraction = 1f,
-            float spineFraction = 0.76f)
+            float spineFraction = 0.76f,
+            bool curved = false)
         {
             int cols = ArcSegments + 1;
-            int rows = RadialSegments + 1;
+            int radialSegments = curved ? 2 * RadialSegments : RadialSegments;
+            int rows = radialSegments + 1;
             int vertCount = cols * rows;
 
             var verts = new Vector3[vertCount];
             var normals = new Vector3[vertCount];
             var uvs = new Vector2[vertCount];
             var colors = new Color[vertCount];
-            var tris = new int[ArcSegments * RadialSegments * 6];
+            var tris = new int[ArcSegments * radialSegments * 6];
 
             float startDeg = clockwise ? startDegCw : endDegCw;
             float endDeg = clockwise ? endDegCw : startDegCw;
@@ -403,12 +430,15 @@ namespace EtherealStar.Vfx
 
                 for (int j = 0; j < rows; j++)
                 {
-                    float v = j / (float)RadialSegments;
+                    float v = j / (float)radialSegments;
                     float r = Mathf.Lerp(localInnerR, localOuterR, v);
 
                     int idx = i * rows + j;
-                    verts[idx] = new Vector3(cosT * r, 0f, sinT * r);
-                    normals[idx] = Vector3.up;
+                    // A parabolic arch returns to the original plane at both edges.
+                    float height = curved ? StrokeHeight(r) : 0f;
+                    float slope = curved ? 1.4f * (1f - 2f * v) : 0f;
+                    verts[idx] = new Vector3(cosT * r, height, sinT * r);
+                    normals[idx] = new Vector3(-cosT * slope, 1f, -sinT * slope).normalized;
                     uvs[idx] = new Vector2(t, v);
                     colors[idx] = Color.white;
                 }
@@ -417,7 +447,7 @@ namespace EtherealStar.Vfx
             int triIdx = 0;
             for (int i = 0; i < ArcSegments; i++)
             {
-                for (int j = 0; j < RadialSegments; j++)
+                for (int j = 0; j < radialSegments; j++)
                 {
                     int a = i * rows + j;
                     int b = (i + 1) * rows + j;

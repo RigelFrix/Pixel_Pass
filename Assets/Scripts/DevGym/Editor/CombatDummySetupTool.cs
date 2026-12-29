@@ -812,6 +812,7 @@ namespace EtherealStar.DevGym.Editor
             {
                 preset = ScriptableObject.CreateInstance<SwordSlashVfxPreset>();
                 preset.ApplyBuiltInStyle(style);
+                preset.variant = AssetDatabase.LoadAssetAtPath<SwordSlashVariant>(VfxSettingsDir + "/SlashVariant_GildedBrush.asset");
                 preset.impactEnabled = false;
                 AssetDatabase.CreateAsset(preset, assetPath);
                 dirty = true;

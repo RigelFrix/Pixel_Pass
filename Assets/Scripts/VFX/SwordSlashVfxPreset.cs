@@ -131,15 +131,12 @@ namespace EtherealStar.Vfx
     }
 
     /// <summary>
-    /// Entity-agnostic value settings driving the 4-layer Sword Slash VFX (Steps 1-6 only):
-    ///   Layer A: Main brush stroke arc (Steps 1, 2, 3)
-    ///   Layer B: HDR leading edge arc  (Step 4)
-    ///   Layer C: Transparent wind arc  (Step 5)
-    ///   Layer D: Tangent sparks        (Step 6)
-    /// Changing <see cref="Color"/> recolors Main, Edge, and Sparks together cleanly.
+    /// Attack parameters shared by the Classic layers and material-driven strokes.
+    /// HitConfirmedSlashVfx uses the contact settings independently of the swing variant.
     /// </summary>
     public readonly struct SwordSlashSettings
     {
+        public readonly SwordSlashVariant Variant;
         public readonly bool Enabled;
         public readonly Texture2D TexMain;
         public readonly Texture2D TexEdge;
@@ -280,8 +277,10 @@ namespace EtherealStar.Vfx
             float impactScale = DefaultImpactScale,
             float tipTaperLength = DefaultTipTaperLength,
             float tipBreakupStrength = DefaultTipBreakupStrength,
-            float tipSoftness = DefaultTipSoftness)
+            float tipSoftness = DefaultTipSoftness,
+            SwordSlashVariant variant = null)
         {
+            Variant = variant;
             Enabled = enabled;
             TexMain = texMain;
             TexEdge = texEdge;
@@ -332,7 +331,7 @@ namespace EtherealStar.Vfx
                 ImpactEnabled, ImpactColor, ImpactHDRIntensity,
                 ImpactLength, ImpactThickness, ImpactAnchorOffset,
                 ImpactStartAge, ImpactPeakAge, ImpactEndAge, ImpactScale,
-                TipTaperLength, TipBreakupStrength, TipSoftness);
+                TipTaperLength, TipBreakupStrength, TipSoftness, Variant);
         }
 
         public SwordSlashSettings WithImpactEnabled(bool impactEnabled)
@@ -347,7 +346,7 @@ namespace EtherealStar.Vfx
                 impactEnabled, ImpactColor, ImpactHDRIntensity,
                 ImpactLength, ImpactThickness, ImpactAnchorOffset,
                 ImpactStartAge, ImpactPeakAge, ImpactEndAge, ImpactScale,
-                TipTaperLength, TipBreakupStrength, TipSoftness);
+                TipTaperLength, TipBreakupStrength, TipSoftness, Variant);
         }
 
         public static SwordSlashSettings CreateForStyle(SwordSlashStyleKind style)
@@ -406,7 +405,10 @@ namespace EtherealStar.Vfx
         order = 25)]
     public sealed class SwordSlashVfxPreset : ScriptableObject
     {
-        [Header("Spec Textures (Steps 1, 3, 4, 5)")]
+        [Tooltip("Main swing only. Empty keeps the Classic layers for older presets.")]
+        public SwordSlashVariant variant;
+
+        [Header("Classic Textures")]
         public Texture2D texMain;
         public Texture2D texEdge;
         public Texture2D texNoise;
@@ -540,7 +542,8 @@ namespace EtherealStar.Vfx
                 impactScale: impactScale,
                 tipTaperLength: tipTaperLength,
                 tipBreakupStrength: tipBreakupStrength,
-                tipSoftness: tipSoftness);
+                tipSoftness: tipSoftness,
+                variant: variant);
         }
     }
 }
