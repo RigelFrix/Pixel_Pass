@@ -19,12 +19,25 @@ namespace EtherealStar.Combat
         [Header("References")]
         [SerializeField] private HumanoidWeaponMount weaponMount;
 
-        [Header("Controls")]
-        [Tooltip("Press near a WorldWeaponPickup to collect and equip it.")]
+        [Header("Weapon Toggle (Discipline Switching)")]
+        [Tooltip("Explicit WeaponDefinition equipped/unequipped by the keyboard stance toggle (default Tab). Never hardcoded by ID.")]
+        [SerializeField] private WeaponDefinition defaultToggleWeapon;
+
+        [Header("World Pickup & Drop Controls (Optional — Disabled in DevGym)")]
+        [Tooltip("Allow collecting nearby WorldWeaponPickup objects with the pickup key (disabled in DevGym toggle mode).")]
+        [SerializeField] private bool enableWorldPickupInput = true;
+
+        [Tooltip("Press near a WorldWeaponPickup to collect and equip it when enableWorldPickupInput is true.")]
         [SerializeField] private Key pickupKey = Key.E;
 
-        [Tooltip("Press while holding a weapon to drop it back into the world as a collectible pickup.")]
+        [Tooltip("Allow dropping the equipped weapon into the world with the drop key (disabled in DevGym toggle mode).")]
+        [SerializeField] private bool enableDropInput = true;
+
+        [Tooltip("Press while holding a weapon to drop it back into the world as a collectible pickup when enableDropInput is true.")]
         [SerializeField] private Key dropKey = Key.Q;
+
+        [Tooltip("Show the bottom-center world pickup prompt when approaching a WorldWeaponPickup.")]
+        [SerializeField] private bool showPickupHudPrompt = true;
 
         [SerializeField] private bool showMinimalHudPrompt = true;
 
@@ -37,13 +50,39 @@ namespace EtherealStar.Combat
         public event Action<WeaponDefinition> OnWeaponUnequipped;
 
         public HumanoidWeaponMount WeaponMount => weaponMount;
+        public WeaponDefinition DefaultToggleWeapon { get => defaultToggleWeapon; set => defaultToggleWeapon = value; }
+        public bool EnableWorldPickupInput { get => enableWorldPickupInput; set => enableWorldPickupInput = value; }
+        public bool EnableDropInput { get => enableDropInput; set => enableDropInput = value; }
+        public bool ShowPickupHudPrompt { get => showPickupHudPrompt; set => showPickupHudPrompt = value; }
         public WeaponDefinition EquippedWeapon => equippedWeapon;
         public bool HasEquippedWeapon => equippedWeapon != null && weaponMount != null && weaponMount.HasAnyEquippedWeapon;
         public WorldWeaponPickup NearestAvailablePickup => nearestPickup;
 
-        public void Configure(HumanoidWeaponMount mount)
+        public void Configure(HumanoidWeaponMount mount, WeaponDefinition toggleWeapon = null)
         {
             if (mount != null) weaponMount = mount;
+            if (toggleWeapon != null) defaultToggleWeapon = toggleWeapon;
+        }
+
+        /// <summary>
+        /// Explicitly switches this equipment controller into DevGym keyboard-toggle mode:
+        /// binds the toggle weapon and disables world pickup/drop polling &amp; pickup HUD prompts
+        /// while preserving reusable <see cref="WorldWeaponPickup"/> architecture for other scenes.
+        /// </summary>
+        public void ConfigureDevGymToggleMode(
+            WeaponDefinition toggleWeapon,
+            bool allowWorldPickupInput = false,
+            bool allowDropInput = false,
+            bool showPickupPrompt = false)
+        {
+            if (toggleWeapon != null) defaultToggleWeapon = toggleWeapon;
+            enableWorldPickupInput = allowWorldPickupInput;
+            enableDropInput = allowDropInput;
+            showPickupHudPrompt = showPickupPrompt;
+            if (!enableWorldPickupInput && !showPickupHudPrompt)
+            {
+                nearestPickup = null;
+            }
         }
 
         private void Awake()
@@ -54,16 +93,18 @@ namespace EtherealStar.Combat
         private void Update()
         {
             EnsureMount();
-            nearestPickup = WorldWeaponPickup.FindNearestInRange(transform.position);
+            nearestPickup = (enableWorldPickupInput || showPickupHudPrompt)
+                ? WorldWeaponPickup.FindNearestInRange(transform.position)
+                : null;
 
             Keyboard kb = Keyboard.current;
             if (kb == null) return;
 
-            if (pickupKey != Key.None && kb[pickupKey].wasPressedThisFrame)
+            if (enableWorldPickupInput && pickupKey != Key.None && kb[pickupKey].wasPressedThisFrame)
             {
                 TryInteractPickup();
             }
-            else if (dropKey != Key.None && kb[dropKey].wasPressedThisFrame && HasEquippedWeapon)
+            else if (enableDropInput && dropKey != Key.None && kb[dropKey].wasPressedThisFrame && HasEquippedWeapon)
             {
                 DropEquippedWeapon();
             }
@@ -177,7 +218,7 @@ namespace EtherealStar.Combat
                 };
             }
 
-            if (nearestPickup != null && nearestPickup.WeaponDefinition != null)
+            if (showPickupHudPrompt && enableWorldPickupInput && nearestPickup != null && nearestPickup.WeaponDefinition != null)
             {
                 string verb = HasEquippedWeapon ? "Swap" : "Equip";
                 string text = $"[{pickupKey}] {verb} {nearestPickup.WeaponDefinition.displayName}";
@@ -187,8 +228,10 @@ namespace EtherealStar.Combat
 
             if (HasEquippedWeapon)
             {
-                string bar = $"{equippedWeapon.displayName}  |  [LMB] Sword Combo  ·  [RMB/C] Parry  ·  [Alt+RMB] Orbit  ·  [{dropKey}] Drop";
-                Rect r = new(Screen.width * 0.5f - 280f, Screen.height - 46f, 560f, 26f);
+                string bar = enableDropInput
+                    ? $"{equippedWeapon.displayName}  |  [LMB] Sword Combo  ·  [RMB/C] Parry  ·  [Alt+RMB] Orbit  ·  [Tab] Unequip  ·  [{dropKey}] Drop"
+                    : $"ARMED: {equippedWeapon.displayName}  |  [LMB] Sword Combo  ·  [RMB/C] Parry  ·  [Alt+RMB] Orbit  ·  [Tab] Unarmed";
+                Rect r = new(Screen.width * 0.5f - 300f, Screen.height - 46f, 600f, 26f);
                 GUI.Box(r, bar, statusStyle);
             }
         }

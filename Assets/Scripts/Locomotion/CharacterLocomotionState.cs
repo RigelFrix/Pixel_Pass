@@ -104,6 +104,10 @@ namespace EtherealStar.Locomotion
     /// </summary>
     public sealed class CharacterLocomotionState
     {
+        // Active combat discipline capability profile (synced from CharacterCombatStanceController;
+        // defaults to Unarmed so standalone locomotion tests preserve 100% existing mobility behavior).
+        public CombatStanceCapabilities ActiveCapabilities = CombatStanceCapabilities.CreateUnarmedDefault();
+
         // Core heading & gait
         public float YawRad;
         public Vector3 MoveDir = Vector3.forward;
