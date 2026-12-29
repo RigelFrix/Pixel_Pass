@@ -219,6 +219,7 @@ namespace EtherealStar.DevGym.Editor
 
         public const string SceneObjectName = "CombatDummy_XBot_Sparring";
         public const string PickupSceneObjectName = "Pickup_RunedCleaverSword";
+        public const bool SpawnDevGymWorldPickupInScene = false;
         private const string LegacySlashTestRangeObjectName = "SlashVfx_HitConfirmedTestRange";
         public static readonly Vector3 DevGymDummyPosition = new(11.5f, 0f, 3.5f);
         public static readonly Vector3 DevGymPlayerWarpPosition = new(7.0f, 0f, 1.5f);
@@ -230,7 +231,7 @@ namespace EtherealStar.DevGym.Editor
         public const float DummyColliderRadius = 0.32f;
         public const float DummyLockOnFocusHeight = 1.24f;
 
-        private const string SessionVerifiedKey = "CombatDummySetupTool.VerifiedV41";
+        private const string SessionVerifiedKey = "CombatDummySetupTool.VerifiedV42";
 
         private static bool pendingAutoSetup;
         private static bool isRunning;
@@ -1794,7 +1795,9 @@ namespace EtherealStar.DevGym.Editor
             }
 
             GameObject inst = PlaceOrUpdateInstance(scene, prefab, actorsRoot);
-            GameObject pickupInst = PlaceOrUpdatePickupInstance(scene, actorsRoot);
+            GameObject pickupInst = SpawnDevGymWorldPickupInScene
+                ? PlaceOrUpdatePickupInstance(scene, actorsRoot)
+                : DeactivateDevGymPickupIfPresent(scene);
             bool removedTestRange = RemoveLegacySlashTestRange(scene);
             bool playerWired = EnsurePlayerEquipmentAndParryInScene(scene);
 
@@ -1803,6 +1806,29 @@ namespace EtherealStar.DevGym.Editor
                 EditorSceneManager.MarkSceneDirty(scene);
                 EditorSceneManager.SaveScene(scene);
             }
+        }
+
+        private static GameObject DeactivateDevGymPickupIfPresent(Scene scene)
+        {
+            GameObject[] roots = scene.GetRootGameObjects();
+            for (int i = 0; i < roots.Length; i++)
+            {
+                WorldWeaponPickup[] pickups = roots[i].GetComponentsInChildren<WorldWeaponPickup>(true);
+                for (int k = 0; k < pickups.Length; k++)
+                {
+                    if (pickups[k] != null && pickups[k].gameObject.name == PickupSceneObjectName)
+                    {
+                        if (pickups[k].gameObject.activeSelf)
+                        {
+                            pickups[k].gameObject.SetActive(false);
+                            EditorUtility.SetDirty(pickups[k].gameObject);
+                            return pickups[k].gameObject;
+                        }
+                        return null;
+                    }
+                }
+            }
+            return null;
         }
 
         private static bool RemoveLegacySlashTestRange(Scene scene)
@@ -1888,7 +1914,13 @@ namespace EtherealStar.DevGym.Editor
             mount.ResolveBonesAndSockets(forceRefresh: true);
 
             CharacterEquipmentController equipment = playerGo.GetComponent<CharacterEquipmentController>() ?? playerGo.AddComponent<CharacterEquipmentController>();
-            equipment.Configure(mount);
+            WeaponDefinition runedCleaverDef = AssetDatabase.LoadAssetAtPath<WeaponDefinition>(RunedCleaverDefPath);
+            equipment.Configure(mount, runedCleaverDef);
+            equipment.ConfigureDevGymToggleMode(
+                runedCleaverDef,
+                allowWorldPickupInput: false,
+                allowDropInput: false,
+                showPickupPrompt: false);
 
             CharacterCombatStanceController stance = playerGo.GetComponent<CharacterCombatStanceController>() ?? playerGo.AddComponent<CharacterCombatStanceController>();
             PlayerInputRouter router = playerGo.GetComponent<PlayerInputRouter>() ?? playerGo.AddComponent<PlayerInputRouter>();
@@ -1944,7 +1976,7 @@ namespace EtherealStar.DevGym.Editor
             weaponCombat.Configure(equipment, parryCtrl, feedbackVfx, playerSlashVfx, playerAzurePreset, heavyGoldPreset, deflectCounterPreset, playerHitSlashVfx, stance);
 
             stance.Configure(equipment, parryCtrl, weaponCombat);
-            router.Configure(stance);
+            router.Configure(stance, blockOverUI: true, useRmbParry: true, altParryKey: UnityEngine.InputSystem.Key.C, unarmedRmbDodge: false, useWeaponToggle: true, toggleKey: UnityEngine.InputSystem.Key.Tab);
             coordinator.Configure(stance, weaponCombat, parryCtrl, playerGo.GetComponentInChildren<MeleeImpactVfxDriver>(true));
 
             CharacterSwordPoseDriver swordPose = playerGo.GetComponent<CharacterSwordPoseDriver>() ?? playerGo.AddComponent<CharacterSwordPoseDriver>();

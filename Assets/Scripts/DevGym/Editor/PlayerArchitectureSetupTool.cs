@@ -27,8 +27,8 @@ namespace EtherealStar.DevGym.Editor
         public const string CombatVfxRigName = "CombatVfxRig";
         public const string MovementGymScenePath = "Assets/Scenes/MovementGym.unity";
         public const string IslandScenePath = "Assets/Scenes/Island.unity";
-        private const string SetupMarkerPath = "Assets/Settings/.player-architecture-v1";
-        private const string SessionKey = "PlayerArchitectureSetupTool.V1";
+        private const string SetupMarkerPath = "Assets/Settings/.player-architecture-v2";
+        private const string SessionKey = "PlayerArchitectureSetupTool.V2";
 
         private static readonly Type[] CombatVfxRigComponentTypes =
         {
@@ -121,7 +121,7 @@ namespace EtherealStar.DevGym.Editor
             }
 
             Directory.CreateDirectory(Path.GetDirectoryName(SetupMarkerPath) ?? "Assets/Settings");
-            File.WriteAllText(SetupMarkerPath, "player-architecture-v1\n");
+            File.WriteAllText(SetupMarkerPath, "player-architecture-v2\n");
             AssetDatabase.SaveAssets();
 
             if (migratedAny)
@@ -140,6 +140,7 @@ namespace EtherealStar.DevGym.Editor
                 : EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
 
             int migratedPlayers = 0;
+            bool deactivatedDevGymPickup = false;
             GameObject[] roots = scene.GetRootGameObjects();
             for (int i = 0; i < roots.Length; i++)
             {
@@ -149,9 +150,25 @@ namespace EtherealStar.DevGym.Editor
                     OrganizePlayerHierarchy(locos[j].gameObject, isMovementGym);
                     migratedPlayers++;
                 }
+
+                if (isMovementGym)
+                {
+                    WorldWeaponPickup[] pickups = roots[i].GetComponentsInChildren<WorldWeaponPickup>(true);
+                    for (int k = 0; k < pickups.Length; k++)
+                    {
+                        if (pickups[k] != null &&
+                            pickups[k].gameObject.name == CombatDummySetupTool.PickupSceneObjectName &&
+                            pickups[k].gameObject.activeSelf)
+                        {
+                            pickups[k].gameObject.SetActive(false);
+                            EditorUtility.SetDirty(pickups[k].gameObject);
+                            deactivatedDevGymPickup = true;
+                        }
+                    }
+                }
             }
 
-            if (migratedPlayers > 0)
+            if (migratedPlayers > 0 || deactivatedDevGymPickup)
             {
                 EditorSceneManager.MarkSceneDirty(scene);
                 EditorSceneManager.SaveScene(scene);
@@ -216,8 +233,28 @@ namespace EtherealStar.DevGym.Editor
             ScreenImpactDirector screenImpact = vfxRig.GetComponent<ScreenImpactDirector>();
 
             // 4. Re-link serialized references cleanly
+            if (equipment != null && isMovementGym)
+            {
+                WeaponDefinition defaultToggleWeapon = AssetDatabase.LoadAssetAtPath<WeaponDefinition>(CombatDummySetupTool.RunedCleaverDefPath);
+                equipment.ConfigureDevGymToggleMode(
+                    defaultToggleWeapon,
+                    allowWorldPickupInput: false,
+                    allowDropInput: false,
+                    showPickupPrompt: false);
+                SerializedObject equipSo = new SerializedObject(equipment);
+                if (defaultToggleWeapon != null)
+                {
+                    SetPropRef(equipSo, "defaultToggleWeapon", defaultToggleWeapon);
+                }
+                SetPropBool(equipSo, "enableWorldPickupInput", false);
+                SetPropBool(equipSo, "enableDropInput", false);
+                SetPropBool(equipSo, "showPickupHudPrompt", false);
+                equipSo.ApplyModifiedPropertiesWithoutUndo();
+                EditorUtility.SetDirty(equipment);
+            }
+
             stance.Configure(equipment, parry, weaponCombat);
-            router.Configure(stance, blockOverUI: true, useRmbParry: true, altParryKey: Key.C, unarmedRmbDodge: false);
+            router.Configure(stance, blockOverUI: true, useRmbParry: true, altParryKey: Key.C, unarmedRmbDodge: false, useWeaponToggle: true, toggleKey: Key.Tab);
             coordinator.Configure(stance, weaponCombat, parry, meleeImpact);
 
             SetObjectRef(stance, "equipment", equipment);
@@ -225,7 +262,11 @@ namespace EtherealStar.DevGym.Editor
             SetObjectRef(stance, "weaponCombat", weaponCombat);
             EditorUtility.SetDirty(stance);
 
-            SetObjectRef(router, "stanceController", stance);
+            SerializedObject routerSo = new SerializedObject(router);
+            SetPropRef(routerSo, "stanceController", stance);
+            SetPropBool(routerSo, "enableWeaponToggle", true);
+            SetPropInt(routerSo, "weaponToggleKey", (int)Key.Tab);
+            routerSo.ApplyModifiedPropertiesWithoutUndo();
             EditorUtility.SetDirty(router);
 
             SetObjectRef(coordinator, "stanceController", stance);

@@ -14,6 +14,7 @@ namespace EtherealStar.Combat
         public bool AltHeld;
         public bool LmbPressedThisFrame;
         public bool SecondaryParryPressedThisFrame;
+        public bool WeaponTogglePressedThisFrame;
         public float MouseDeltaX;
     }
 
@@ -22,6 +23,7 @@ namespace EtherealStar.Combat
         public bool TriggerParry;
         public bool TriggerPrimaryAttack;
         public bool TriggerRmbDodge;
+        public bool TriggerWeaponToggle;
         public bool OrbitStartedThisFrame;
         public bool OrbitActive;
         public float OrbitMouseDeltaX;
@@ -54,6 +56,10 @@ namespace EtherealStar.Combat
         [SerializeField] private bool enableRmbParry = true;
         [Tooltip("Optional keyboard secondary parry key (Armed only).")]
         [SerializeField] private Key secondaryParryKey = Key.C;
+        [Tooltip("Enable keyboard weapon/discipline toggle (default Tab).")]
+        [SerializeField] private bool enableWeaponToggle = true;
+        [Tooltip("Keyboard key that equips/unequips the configured toggle weapon to switch between Unarmed Mobility and Armed Defense.")]
+        [SerializeField] private Key weaponToggleKey = Key.Tab;
         [Tooltip("Optional legacy setting allowing RMB to trigger dodge while Unarmed. Disabled by default so Unarmed RMB cleanly orbits the camera.")]
         [SerializeField] private bool allowUnarmedRmbDodge = false;
 
@@ -64,11 +70,14 @@ namespace EtherealStar.Combat
         private bool pendingParryPressed;
         private bool pendingPrimaryAttackPressed;
         private bool pendingRmbDodgePressed;
+        private bool pendingWeaponTogglePressed;
 
         public bool IsActive => isActiveAndEnabled;
         public bool BlockPointerActionsOverUI { get => blockPointerActionsOverUI; set => blockPointerActionsOverUI = value; }
         public bool EnableRmbParry { get => enableRmbParry; set => enableRmbParry = value; }
         public Key SecondaryParryKey { get => secondaryParryKey; set => secondaryParryKey = value; }
+        public bool EnableWeaponToggle { get => enableWeaponToggle; set => enableWeaponToggle = value; }
+        public Key WeaponToggleKey { get => weaponToggleKey; set => weaponToggleKey = value; }
         public bool AllowUnarmedRmbDodge { get => allowUnarmedRmbDodge; set => allowUnarmedRmbDodge = value; }
         public bool IsOrbitSessionActive => orbitSessionActive;
         public CameraOrbitRouteState CurrentOrbitState => currentOrbitState;
@@ -79,7 +88,9 @@ namespace EtherealStar.Combat
             bool blockOverUI = true,
             bool useRmbParry = true,
             Key altParryKey = Key.C,
-            bool unarmedRmbDodge = false)
+            bool unarmedRmbDodge = false,
+            bool useWeaponToggle = true,
+            Key toggleKey = Key.Tab)
         {
             if (stanceController != null)
             {
@@ -91,6 +102,8 @@ namespace EtherealStar.Combat
             enableRmbParry = useRmbParry;
             secondaryParryKey = altParryKey;
             allowUnarmedRmbDodge = unarmedRmbDodge;
+            enableWeaponToggle = useWeaponToggle;
+            weaponToggleKey = toggleKey;
 
             if (stanceController != null && isActiveAndEnabled)
             {
@@ -151,12 +164,28 @@ namespace EtherealStar.Combat
             }
 
             ResolveReferences();
+            RawPlayerInputSnapshot snapshot = CaptureLiveInputSnapshot();
+            StepRoutingWithLiveStance(in snapshot);
+        }
+
+        /// <summary>
+        /// Executes the full live routing sequence: applies a keyboard weapon toggle (default Tab)
+        /// through <see cref="CharacterCombatStanceController.TryToggleWeapon"/> BEFORE arbitrating
+        /// same-frame RMB/LMB/orbit inputs so stance changes take effect with zero 1-frame lag.
+        /// Unsafe transitions are rejected explicitly by the stance controller without queuing.
+        /// </summary>
+        public RoutedPlayerInputResult StepRoutingWithLiveStance(in RawPlayerInputSnapshot raw)
+        {
+            ResolveReferences();
+            if (enableWeaponToggle && raw.WeaponTogglePressedThisFrame && stanceController != null)
+            {
+                stanceController.TryToggleWeapon();
+            }
+
             CharacterCombatStance stance = stanceController != null
                 ? stanceController.CurrentStance
                 : CharacterCombatStance.Unarmed;
-
-            RawPlayerInputSnapshot snapshot = CaptureLiveInputSnapshot();
-            StepRouting(in snapshot, stance);
+            return StepRouting(in raw, stance);
         }
 
         public CameraOrbitRouteState EvaluateCameraOrbit()
@@ -185,6 +214,13 @@ namespace EtherealStar.Combat
             return true;
         }
 
+        public bool ConsumeWeaponTogglePressed()
+        {
+            if (!pendingWeaponTogglePressed) return false;
+            pendingWeaponTogglePressed = false;
+            return true;
+        }
+
         /// <summary>
         /// Deterministic per-frame arbitration entry point used by both Update and EditMode tests.
         /// </summary>
@@ -209,6 +245,7 @@ namespace EtherealStar.Combat
             pendingParryPressed = result.TriggerParry;
             pendingPrimaryAttackPressed = result.TriggerPrimaryAttack;
             pendingRmbDodgePressed = result.TriggerRmbDodge;
+            pendingWeaponTogglePressed = enableWeaponToggle && result.TriggerWeaponToggle;
 
             bool blockedByUi = blockPointerActionsOverUI && raw.PointerOverUi;
             currentOrbitState = new CameraOrbitRouteState(
@@ -241,6 +278,7 @@ namespace EtherealStar.Combat
             }
 
             result.TriggerPrimaryAttack = raw.LmbPressedThisFrame && !blockedByUi;
+            result.TriggerWeaponToggle = raw.WeaponTogglePressedThisFrame;
 
             if (stance == CharacterCombatStance.Armed)
             {
@@ -321,6 +359,7 @@ namespace EtherealStar.Combat
             pendingParryPressed = false;
             pendingPrimaryAttackPressed = false;
             pendingRmbDodgePressed = false;
+            pendingWeaponTogglePressed = false;
             currentOrbitState = default;
         }
 
@@ -353,6 +392,7 @@ namespace EtherealStar.Combat
             bool pointerOverUi = EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
             bool altHeld = kb != null && (kb.leftAltKey.isPressed || kb.rightAltKey.isPressed);
             bool secondaryParryPressed = secondaryParryKey != Key.None && kb != null && kb[secondaryParryKey].wasPressedThisFrame;
+            bool weaponTogglePressed = enableWeaponToggle && weaponToggleKey != Key.None && kb != null && kb[weaponToggleKey].wasPressedThisFrame;
 
             if (mouse == null)
             {
@@ -360,7 +400,8 @@ namespace EtherealStar.Combat
                 {
                     PointerOverUi = pointerOverUi,
                     AltHeld = altHeld,
-                    SecondaryParryPressedThisFrame = secondaryParryPressed
+                    SecondaryParryPressedThisFrame = secondaryParryPressed,
+                    WeaponTogglePressedThisFrame = weaponTogglePressed
                 };
             }
 
@@ -378,6 +419,7 @@ namespace EtherealStar.Combat
                 AltHeld = altHeld,
                 LmbPressedThisFrame = mouse.leftButton.wasPressedThisFrame,
                 SecondaryParryPressedThisFrame = secondaryParryPressed,
+                WeaponTogglePressedThisFrame = weaponTogglePressed,
                 MouseDeltaX = mouse.delta.ReadValue().x
             };
         }

@@ -91,6 +91,7 @@ namespace EtherealStar.DevGym
         private RectTransform speedMarkRect;
         private Text armText;
         private Text phaseText;
+        private CharacterCombatStanceController stanceController;
         private ColossusBossController boss;
         private GameObject drillPanel;
         private Text drillLabel;
@@ -113,6 +114,10 @@ namespace EtherealStar.DevGym
             if (locomotion == null)
             {
                 locomotion = FindAnyObjectByType<CharacterLocomotionController>();
+            }
+            if (locomotion != null)
+            {
+                stanceController = locomotion.GetComponent<CharacterCombatStanceController>();
             }
 
             uiFont = customFont != null
@@ -158,12 +163,21 @@ namespace EtherealStar.DevGym
 
             CharacterLocomotionState s = locomotion.State;
             CharacterLocomotionConfig cfg = locomotion.Config;
+            if (stanceController == null && locomotion != null)
+            {
+                stanceController = locomotion.GetComponent<CharacterCombatStanceController>();
+            }
+            bool isArmed = stanceController != null && stanceController.IsArmed;
+            CombatStanceCapabilities caps = s.ActiveCapabilities;
 
-            float maxSpeed = Mathf.Max(0.01f, s.LockTargetActive ? cfg.lockRunSpeed : cfg.sprintSpeed);
+            float freeMaxSpeed = caps.canEvolvedSprint
+                ? cfg.sprintSpeed
+                : (caps.canRun ? cfg.runSpeed * caps.runSpeedMultiplier : cfg.jogSpeed * caps.walkSpeedMultiplier);
+            float maxSpeed = Mathf.Max(0.01f, s.LockTargetActive ? cfg.lockRunSpeed * caps.lockMoveSpeedMultiplier : freeMaxSpeed);
             float pct = Mathf.Clamp01(s.SpeedMeter / maxSpeed);
             float markPct = Mathf.Clamp01(cfg.turn180SpeedMin / maxSpeed);
 
-            bool speedReady = !s.LockTargetActive && (s.SpeedMeter >= cfg.turn180SpeedMin || s.Turn180RecoveryT > 0f);
+            bool speedReady = !s.LockTargetActive && caps.canEvolvedSprint && (s.SpeedMeter >= cfg.turn180SpeedMin || s.Turn180RecoveryT > 0f);
             bool animReady = s.Walk > 0.45f && (s.GaitEvolved || s.GaitLevel >= 0.45f || (s.SprintIntentActive && s.SpeedMeter >= cfg.turn180SpeedMin));
             bool ready180 = speedReady && (animReady || (s.Turn180RecoveryT > 0f && s.SprintIntentActive));
 
@@ -291,15 +305,23 @@ namespace EtherealStar.DevGym
                 armText.color = GoldAccent;
                 armText.fontStyle = FontStyle.Bold;
             }
+            else if (isArmed && !s.LockTargetActive)
+            {
+                armText.text = "ARMED DEFENSE — [LMB] Sword · [RMB/C] Parry · [Tab] Unarmed";
+                armText.color = GoldAccent;
+                armText.fontStyle = FontStyle.Bold;
+            }
             else if (s.LockTargetActive)
             {
-                armText.text = "LOCKED ON — [Shift] Block/Dodge · Dir+[Shift] Step";
+                armText.text = isArmed
+                    ? "ARMED LOCKED — [LMB] Sword · [RMB/C] Parry · [Shift] Evade"
+                    : "LOCKED ON — [Shift] Block/Dodge · Dir+[Shift] Step";
                 armText.color = TextMuted;
                 armText.fontStyle = FontStyle.Normal;
             }
             else
             {
-                armText.text = $"180 at {cfg.turn180SpeedMin:F1} m/s + run/sprint";
+                armText.text = $"180 at {cfg.turn180SpeedMin:F1} m/s + run/sprint · [Tab] Armed";
                 armText.color = TextMuted;
                 armText.fontStyle = FontStyle.Normal;
             }
@@ -377,9 +399,12 @@ namespace EtherealStar.DevGym
                 };
                 camTag = $" · cam={camRig.ActiveContextState} [{modeLabel}]";
             }
-            phaseText.text = s.LockTargetActive
-                ? $"{tag} · targeted (no evolve) · y={posY:F2}m{camTag}"
-                : $"{tag} · evolve {evolve:F1} / {cfg.sprintEvolveTime:F1} s · y={posY:F2}m{camTag}";
+            string stanceTag = isArmed ? "[ARMED]" : "[UNARMED]";
+            phaseText.text = isArmed
+                ? $"{stanceTag} {tag} · y={posY:F2}m{camTag}"
+                : (s.LockTargetActive
+                    ? $"{stanceTag} {tag} · targeted (no evolve) · y={posY:F2}m{camTag}"
+                    : $"{stanceTag} {tag} · evolve {evolve:F1} / {cfg.sprintEvolveTime:F1} s · y={posY:F2}m{camTag}");
         }
 
         private void ToggleMinimized()
@@ -696,8 +721,8 @@ namespace EtherealStar.DevGym
 
             // 2C. Shortcuts Legend (.dev-gym-shortcuts with #ffd873 gold keys)
             string shortcuts =
-                "<color=#ffd873><b>[WASD]</b></color> Move / Shimmy · <color=#ffd873><b>[Shift]</b></color> Hold: Sprint · Tap: Dodge · 2x in Drive: Evolve\n" +
-                "<color=#ffd873><b>[Space]</b></color> Jump / Away+Space Push-Off · <color=#ffd873><b>[R/X]</b></color> Roll / Drop · <color=#ffd873><b>[K]</b></color> 3-Hit Kick\n" +
+                "<color=#ffd873><b>[Tab]</b></color> Armed / Unarmed · <color=#ffd873><b>[WASD]</b></color> Move / Shimmy · <color=#ffd873><b>[Shift]</b></color> Sprint / Dodge\n" +
+                "<color=#ffd873><b>[Space]</b></color> Jump / Push-Off · <color=#ffd873><b>[R/X]</b></color> Roll / Drop · <color=#ffd873><b>[K]</b></color> 3-Hit Kick (Unarmed)\n" +
                 "<color=#ffd873><b>[RMB/C]</b></color> Armed Parry · <color=#ffd873><b>[Alt+RMB]</b></color> Armed Orbit · <color=#ffd873><b>[T]</b></color> Lock-On\n" +
                 "<color=#ffd873><b>[Y]</b></color> Backflip · <color=#ffd873><b>[B]</b></color> Dummy Spin · <color=#ffd873><b>[F8]</b></color> Drone · <color=#ffd873><b>[Scroll]</b></color> Zoom";
             Text shortcutTxt = CreateText("Shortcuts", detailsContainer.transform, shortcuts, 11, FontStyle.Normal, TextMuted);
