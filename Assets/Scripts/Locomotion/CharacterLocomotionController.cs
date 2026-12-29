@@ -79,6 +79,7 @@ namespace EtherealStar.Locomotion
         private CharacterEquipmentController equipmentController;
         private CharacterCombatStanceController stanceController;
         private PlayerInputRouter inputRouter;
+        private CharacterCombatCoordinator combatCoordinator;
         private CharacterWeaponCombatController weaponCombat;
         private CharacterParryController parryController;
 
@@ -387,6 +388,11 @@ namespace EtherealStar.Locomotion
                 inputRouter = GetComponent<PlayerInputRouter>();
             }
 
+            if (combatCoordinator == null)
+            {
+                combatCoordinator = GetComponent<CharacterCombatCoordinator>();
+            }
+
             if (weaponCombat == null)
             {
                 weaponCombat = GetComponent<CharacterWeaponCombatController>() ?? GetComponentInChildren<CharacterWeaponCombatController>(true);
@@ -401,6 +407,14 @@ namespace EtherealStar.Locomotion
                     parryController.OnParryResolved += HandleParryResolved;
                 }
             }
+        }
+
+        private void CancelLocomotionForCombatAction()
+        {
+            if (state == null) return;
+            state.PerfectDodgeFollowUpT = 0f;
+            if (state.Rolling) rollLoco?.CancelForAction(rigController);
+            if (state.Dodging) dodgeLoco?.CancelForAction(rigController);
         }
 
         private void HandleParryResolved(ParryResolutionResult result, IncomingAttackParryQuery query)
@@ -935,7 +949,18 @@ namespace EtherealStar.Locomotion
             {
                 // Keyboard [K] always chains the 3-hit kick combo (LowKick -> HighKick -> ComboTornadoKick);
                 // LMB also chains when the temporary anime impact-punch dev test toggle is disabled.
-                if (kickComboPressed || (comboPressed && !testLmbAnimeImpactPunch))
+                if (combatCoordinator != null)
+                {
+                    combatCoordinator.TryHandleAttackingFollowUp(
+                        attackLoco,
+                        rigController,
+                        transform,
+                        comboAim,
+                        kickComboPressed,
+                        comboPressed,
+                        testLmbAnimeImpactPunch);
+                }
+                else if (kickComboPressed || (comboPressed && !testLmbAnimeImpactPunch))
                 {
                     attackLoco?.RequestKickCombo(rigController, transform, comboAim);
                 }
@@ -1188,19 +1213,34 @@ namespace EtherealStar.Locomotion
             else if (comboPressed)
             {
                 Transform lockTargetTransform = hasLockTarget && targeting != null ? targeting.CurrentTarget : null;
-                if (weaponCombat != null && weaponCombat.TryHandleEquippedPrimaryAttack(comboAim, lockTargetTransform))
+                if (combatCoordinator != null)
                 {
-                    state.PerfectDodgeFollowUpT = 0f;
-                    if (state.Rolling) rollLoco.CancelForAction(rigController);
-                    if (state.Dodging) dodgeLoco.CancelForAction(rigController);
+                    CombatPrimaryAttackRoute route = combatCoordinator.TryHandlePrimaryAttack(
+                        attackLoco,
+                        rigController,
+                        transform,
+                        comboAim,
+                        liveInput,
+                        hasLockTarget,
+                        lockTargetTransform,
+                        targetFocus,
+                        testLmbAnimeImpactPunch,
+                        CancelLocomotionForCombatAction,
+                        out Vector3 weaponForwardDir);
+                    if (route == CombatPrimaryAttackRoute.WeaponSlash)
+                    {
+                        TryAimToward(weaponForwardDir);
+                    }
+                }
+                else if (weaponCombat != null && weaponCombat.TryHandleEquippedPrimaryAttack(comboAim, lockTargetTransform))
+                {
+                    CancelLocomotionForCombatAction();
                     meleeImpactVfx?.DisarmPendingImpact();
                     TryAimToward(weaponCombat.LastSwingForwardDir);
                 }
                 else if (parryController == null || !parryController.IsInPerfectDeflectWindow)
                 {
-                    state.PerfectDodgeFollowUpT = 0f;
-                    if (state.Rolling) rollLoco.CancelForAction(rigController);
-                    if (state.Dodging) dodgeLoco.CancelForAction(rigController);
+                    CancelLocomotionForCombatAction();
                     if (testLmbAnimeImpactPunch)
                     {
                         // Temporary dev test trigger: LMB launches DekuSmashPunch once and arms the
@@ -1219,11 +1259,21 @@ namespace EtherealStar.Locomotion
             }
             else if (kickComboPressed)
             {
-                state.PerfectDodgeFollowUpT = 0f;
-                if (state.Rolling) rollLoco.CancelForAction(rigController);
-                if (state.Dodging) dodgeLoco.CancelForAction(rigController);
-                meleeImpactVfx?.DisarmPendingImpact();
-                attackLoco?.RequestKickCombo(rigController, transform, comboAim);
+                if (combatCoordinator != null)
+                {
+                    combatCoordinator.TryStartKickCombo(
+                        attackLoco,
+                        rigController,
+                        transform,
+                        comboAim,
+                        CancelLocomotionForCombatAction);
+                }
+                else
+                {
+                    CancelLocomotionForCombatAction();
+                    meleeImpactVfx?.DisarmPendingImpact();
+                    attackLoco?.RequestKickCombo(rigController, transform, comboAim);
+                }
             }
             else if (attackPressed)
             {
