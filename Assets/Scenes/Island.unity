@@ -20,9 +20,9 @@ RenderSettings:
   m_FogDensity: 0.01
   m_LinearFogStart: 0
   m_LinearFogEnd: 300
-  m_AmbientSkyColor: {r: 0.61, g: 0.75, b: 0.96, a: 1}
-  m_AmbientEquatorColor: {r: 0.4756, g: 0.534, b: 0.69119996, a: 1}
-  m_AmbientGroundColor: {r: 0.33, g: 0.3, b: 0.4, a: 1}
+  m_AmbientSkyColor: {r: 0.48990172, g: 0.6046179, b: 0.77669215, a: 1}
+  m_AmbientEquatorColor: {r: 0.37977424, g: 0.42762724, b: 0.5564371, a: 1}
+  m_AmbientGroundColor: {r: 0.2604694, g: 0.23588738, b: 0.31782746, a: 1}
   m_AmbientIntensity: 1
   m_AmbientMode: 1
   m_SubtractiveShadowColor: {r: 0.42, g: 0.478, b: 0.627, a: 1}
@@ -3928,6 +3928,131 @@ Transform:
   m_CorrespondingSourceObject: {fileID: 864425855094305257, guid: 7255f6718c6e22f4b8f5abd08a073bc9, type: 3}
   m_PrefabInstance: {fileID: 194887799}
   m_PrefabAsset: {fileID: 0}
+--- !u!1 &197476671
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 197476672}
+  - component: {fileID: 197476676}
+  - component: {fileID: 197476675}
+  - component: {fileID: 197476674}
+  - component: {fileID: 197476673}
+  m_Layer: 0
+  m_Name: CombatVfxRig
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &197476672
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 197476671}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 387209242}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &197476673
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 197476671}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 826eaea18f2a45aca9794cf9695bc025, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.ScreenImpact.ScreenImpactDirector
+  impactCamera: {fileID: 1036047257}
+--- !u!114 &197476674
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 197476671}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7b4e9c21d8a34f56b1c0e4a8d2f61935, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Vfx.MeleeImpactVfxDriver
+  originalAnimePreset: {fileID: 11400000, guid: c91d4a7e3f5b42809e6c1a2d8b4f7031, type: 2}
+  vefectsOverviewPreset: {fileID: 11400000, guid: e7f4b2c9a18d405e9c3b6f1d28a4e709, type: 2}
+  hybridImpactPreset: {fileID: 11400000, guid: a4c8d1f2e6b940379a5e2c8f71b3d604, type: 2}
+  activeImpactStyle: 2
+  enableStyleToggleKey: 1
+  styleToggleKey: 27
+  screenImpactDirector: {fileID: 197476673}
+  locomotion: {fileID: 387209244}
+  rigController: {fileID: 401695573}
+  requireValidTargetHit: 1
+  strikeRadius: 0.6
+  strikeForwardReach: 0.5
+  strikeDownwardSweep: 0.68
+  targetLayers:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  enableMeleeImpactVfx: 1
+  enableReleasePressureVfx: 1
+  enableContactSmokeVfx: 1
+  enableRadialWaveVfx: 1
+  enableTargetWindVfx: 1
+  enableRearBackblastWind: 1
+  radialWaveDuration: 0.58
+  radialWaveStartRadius: 0.42
+  radialWaveEndRadius: 2.45
+  radialWaveThickness: 0.115
+  radialWaveOpacity: 0.86
+  radialWaveDelaySec: 0.085
+  enableImpactConnectingLine: 1
+  connectingLineWidth: 0.34
+  connectingLineOpacity: 0.94
+  rearWindIntensityScale: 1
+--- !u!114 &197476675
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 197476671}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a4e9bf371499a3e428892a018907e17f, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Vfx.SprintWindTearVfx
+  windTearMaterial: {fileID: 0}
+  enableWindTears: 1
+  globalScale: 1
+  densityScale: 1
+--- !u!114 &197476676
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 197476671}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: beb96f1301e72a345a32652c9549a75a, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Vfx.FootDustVfx
+  dustMaterial: {fileID: 0}
+  ringMaterial: {fileID: 0}
+  speckMaterial: {fileID: 0}
+  enableVfx: 1
+  globalScale: 1
 --- !u!1001 &202670806
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -8673,12 +8798,11 @@ GameObject:
   - component: {fileID: 387209247}
   - component: {fileID: 387209241}
   - component: {fileID: 387209240}
-  - component: {fileID: 387209246}
-  - component: {fileID: 387209245}
   - component: {fileID: 387209244}
   - component: {fileID: 387209243}
-  - component: {fileID: 387209290}
-  - component: {fileID: 387209291}
+  - component: {fileID: 387209253}
+  - component: {fileID: 387209252}
+  - component: {fileID: 387209251}
   m_Layer: 0
   m_Name: Player
   m_TagString: Player
@@ -8739,6 +8863,7 @@ Transform:
   m_ConstrainProportionsScale: 0
   m_Children:
   - {fileID: 124876805}
+  - {fileID: 197476672}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!114 &387209243
@@ -8776,12 +8901,17 @@ MonoBehaviour:
   characterAnimator: {fileID: 401695574}
   targeting: {fileID: 387209241}
   cameraImpulse: {fileID: 1984839223}
-  footDustVfx: {fileID: 0}
-  sprintWindTearVfx: {fileID: 0}
+  footDustVfx: {fileID: 197476676}
+  sprintWindTearVfx: {fileID: 197476675}
   perfectDodgeVfx: {fileID: 0}
   footSkidMarkVfx: {fileID: 0}
-  meleeImpactVfx: {fileID: 387209291}
+  meleeImpactVfx: {fileID: 197476674}
+  mangaMotionDeform: {fileID: 0}
   movementCamera: {fileID: 0}
+  useRightMouseForDodge: 0
+  dodgeKey: 51
+  shiftDodgeTapMaxSec: 0.2
+  dodgeDriveDoubleTapWindowSec: 0.28
   rollKey: 32
   dropClimbKey: 38
   groundLayers:
@@ -8790,100 +8920,12 @@ MonoBehaviour:
   floorProbeUp: 1
   floorProbeDown: 12
   maxStepUpHeight: 0.5
+  kickComboKey: 25
   testAttackKey: 35
   testPunchKey: 24
   testLmbAnimeImpactPunch: 1
-  testBackflipKey: 16
---- !u!114 &387209290
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 387209239}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 826eaea18f2a45aca9794cf9695bc025, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.ScreenImpact.ScreenImpactDirector
-  impactCamera: {fileID: 1036047257}
---- !u!114 &387209291
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 387209239}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 7b4e9c21d8a34f56b1c0e4a8d2f61935, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Vfx.MeleeImpactVfxDriver
-  originalAnimePreset: {fileID: 11400000, guid: c91d4a7e3f5b42809e6c1a2d8b4f7031, type: 2}
-  vefectsOverviewPreset: {fileID: 11400000, guid: e7f4b2c9a18d405e9c3b6f1d28a4e709, type: 2}
-  hybridImpactPreset: {fileID: 11400000, guid: a4c8d1f2e6b940379a5e2c8f71b3d604, type: 2}
-  activeImpactStyle: 2
-  enableStyleToggleKey: 1
-  styleToggleKey: 27
-  screenImpactDirector: {fileID: 387209290}
-  locomotion: {fileID: 387209244}
-  rigController: {fileID: 401695573}
-  requireValidTargetHit: 1
-  strikeRadius: 0.6
-  strikeForwardReach: 0.5
-  strikeDownwardSweep: 0.68
-  targetLayers:
-    serializedVersion: 2
-    m_Bits: 4294967295
-  enableMeleeImpactVfx: 1
-  enableReleasePressureVfx: 1
-  enableContactSmokeVfx: 1
-  enableRadialWaveVfx: 1
-  enableTargetWindVfx: 1
-  enableRearBackblastWind: 1
-  radialWaveDuration: 0.58
-  radialWaveStartRadius: 0.42
-  radialWaveEndRadius: 2.45
-  radialWaveThickness: 0.115
-  radialWaveOpacity: 0.86
-  radialWaveDelaySec: 0.085
-  enableImpactConnectingLine: 1
-  connectingLineWidth: 0.34
-  connectingLineOpacity: 0.94
-  rearWindIntensityScale: 1
---- !u!114 &387209245
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 387209239}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: a4e9bf371499a3e428892a018907e17f, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Vfx.SprintWindTearVfx
-  windTearMaterial: {fileID: 0}
-  enableWindTears: 1
-  globalScale: 1
-  densityScale: 1
---- !u!114 &387209246
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 387209239}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: beb96f1301e72a345a32652c9549a75a, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Vfx.FootDustVfx
-  dustMaterial: {fileID: 0}
-  ringMaterial: {fileID: 0}
-  speckMaterial: {fileID: 0}
-  enableVfx: 1
-  globalScale: 1
+  testBackflipKey: 39
+  enableInlineDevTestKeys: 0
 --- !u!114 &387209247
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -8901,6 +8943,10 @@ MonoBehaviour:
   noisePower: 2.4
   defaultStretch: 1.45
   sheenColor: {r: 0.28, g: 0.09, b: 0.02, a: 1}
+  useWorldSpaceArcLag: 0
+  weldCoincidentNormals: 0
+  lockFingersToHandLag: 0
+  excludeJointSubmeshes: 0
 --- !u!114 &387209248
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -8960,6 +9006,54 @@ CharacterController:
   m_SkinWidth: 0.02
   m_MinMoveDistance: 0.001
   m_Center: {x: 0, y: 1.095, z: 0}
+--- !u!114 &387209251
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 387209239}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 677b6795ef46b494396d93be1ccbdb4b, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Combat.CharacterCombatCoordinator
+  stanceController: {fileID: 387209253}
+  weaponCombat: {fileID: 0}
+  parryController: {fileID: 0}
+  meleeImpactVfx: {fileID: 197476674}
+--- !u!114 &387209252
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 387209239}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5190f3df044610a47940a751ee550df6, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Combat.PlayerInputRouter
+  stanceController: {fileID: 387209253}
+  blockPointerActionsOverUI: 1
+  enableRmbParry: 1
+  secondaryParryKey: 17
+  allowUnarmedRmbDodge: 0
+--- !u!114 &387209253
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 387209239}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a9298b2fd6f5aa74c9e1e9348cd98563, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Combat.CharacterCombatStanceController
+  equipment: {fileID: 0}
+  parryController: {fileID: 0}
+  weaponCombat: {fileID: 0}
 --- !u!1001 &387452287
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -11042,184 +11136,6 @@ Transform:
   m_CorrespondingSourceObject: {fileID: 4165224385902931230, guid: 9eae932cf728a0f49a9d21722a1d79a5, type: 3}
   m_PrefabInstance: {fileID: 454758133}
   m_PrefabAsset: {fileID: 0}
---- !u!43 &455717422
-Mesh:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_Name: AtmosphereGradeQuad
-  serializedVersion: 12
-  m_SubMeshes:
-  - serializedVersion: 2
-    firstByte: 0
-    indexCount: 6
-    topology: 0
-    baseVertex: 0
-    firstVertex: 0
-    vertexCount: 4
-    localAABB:
-      m_Center: {x: 0, y: 0, z: 0}
-      m_Extent: {x: 0.5, y: 0.5, z: 0}
-  m_Shapes:
-    vertices: []
-    shapes: []
-    channels: []
-    fullWeights: []
-  m_BindPose: []
-  m_BoneNameHashes: 
-  m_RootBoneNameHash: 0
-  m_BonesAABB: []
-  m_VariableBoneCountWeights:
-    m_Data: 
-  m_MeshCompression: 0
-  m_IsReadable: 1
-  m_KeepVertices: 1
-  m_KeepIndices: 1
-  m_IndexFormat: 0
-  m_IndexBuffer: 000002000100000003000200
-  m_VertexData:
-    serializedVersion: 3
-    m_VertexCount: 4
-    m_Channels:
-    - stream: 0
-      offset: 0
-      format: 0
-      dimension: 3
-    - stream: 0
-      offset: 0
-      format: 0
-      dimension: 0
-    - stream: 0
-      offset: 0
-      format: 0
-      dimension: 0
-    - stream: 0
-      offset: 0
-      format: 0
-      dimension: 0
-    - stream: 0
-      offset: 12
-      format: 0
-      dimension: 2
-    - stream: 0
-      offset: 0
-      format: 0
-      dimension: 0
-    - stream: 0
-      offset: 0
-      format: 0
-      dimension: 0
-    - stream: 0
-      offset: 0
-      format: 0
-      dimension: 0
-    - stream: 0
-      offset: 0
-      format: 0
-      dimension: 0
-    - stream: 0
-      offset: 0
-      format: 0
-      dimension: 0
-    - stream: 0
-      offset: 0
-      format: 0
-      dimension: 0
-    - stream: 0
-      offset: 0
-      format: 0
-      dimension: 0
-    - stream: 0
-      offset: 0
-      format: 0
-      dimension: 0
-    - stream: 0
-      offset: 0
-      format: 0
-      dimension: 0
-    m_DataSize: 80
-    _typelessdata: 000000bf000000bf0000000000000000000000000000003f000000bf000000000000803f000000000000003f0000003f000000000000803f0000803f000000bf0000003f00000000000000000000803f
-  m_CompressedMesh:
-    m_Vertices:
-      m_NumItems: 0
-      m_Range: 0
-      m_Start: 0
-      m_Data: 
-      m_BitSize: 0
-    m_UV:
-      m_NumItems: 0
-      m_Range: 0
-      m_Start: 0
-      m_Data: 
-      m_BitSize: 0
-    m_Normals:
-      m_NumItems: 0
-      m_Range: 0
-      m_Start: 0
-      m_Data: 
-      m_BitSize: 0
-    m_Tangents:
-      m_NumItems: 0
-      m_Range: 0
-      m_Start: 0
-      m_Data: 
-      m_BitSize: 0
-    m_Weights:
-      m_NumItems: 0
-      m_Data: 
-      m_BitSize: 0
-    m_NormalSigns:
-      m_NumItems: 0
-      m_Data: 
-      m_BitSize: 0
-    m_TangentSigns:
-      m_NumItems: 0
-      m_Data: 
-      m_BitSize: 0
-    m_FloatColors:
-      m_NumItems: 0
-      m_Range: 0
-      m_Start: 0
-      m_Data: 
-      m_BitSize: 0
-    m_BoneIndices:
-      m_NumItems: 0
-      m_Data: 
-      m_BitSize: 0
-    m_Triangles:
-      m_NumItems: 0
-      m_Data: 
-      m_BitSize: 0
-    m_UVInfo: 0
-  m_LocalAABB:
-    m_Center: {x: 0, y: 0, z: 0}
-    m_Extent: {x: 100, y: 100, z: 100}
-  m_MeshUsageFlags: 0
-  m_CookingOptions: 30
-  m_BakedConvexCollisionMesh: 
-  m_BakedTriangleCollisionMesh: 
-  'm_MeshMetrics[0]': 1
-  'm_MeshMetrics[1]': 1
-  m_MeshOptimizationFlags: 1
-  m_StreamData:
-    serializedVersion: 2
-    offset: 0
-    size: 0
-    path: 
-  m_MeshLodInfo:
-    serializedVersion: 2
-    m_LodSelectionCurve:
-      serializedVersion: 1
-      m_LodSlope: 0
-      m_LodBias: 0
-    m_NumLevels: 1
-    m_SubMeshes:
-    - serializedVersion: 2
-      m_Levels:
-      - serializedVersion: 1
-        m_IndexStart: 0
-        m_IndexCount: 0
 --- !u!1001 &459682338
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -11674,8 +11590,8 @@ Transform:
   m_GameObject: {fileID: 470923321}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0, z: -44}
-  m_LocalScale: {x: 25.848934, y: 15.8875, z: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 1.001}
+  m_LocalScale: {x: 27.161703, y: 15.8875, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 1036047260}
@@ -11751,7 +11667,7 @@ MeshFilter:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 470923321}
-  m_Mesh: {fileID: 455717422}
+  m_Mesh: {fileID: 612085688}
 --- !u!1001 &473834881
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -15694,6 +15610,184 @@ Transform:
   m_CorrespondingSourceObject: {fileID: 864425855094305257, guid: 7255f6718c6e22f4b8f5abd08a073bc9, type: 3}
   m_PrefabInstance: {fileID: 611999698}
   m_PrefabAsset: {fileID: 0}
+--- !u!43 &612085688
+Mesh:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: AtmosphereGradeQuad
+  serializedVersion: 12
+  m_SubMeshes:
+  - serializedVersion: 2
+    firstByte: 0
+    indexCount: 6
+    topology: 0
+    baseVertex: 0
+    firstVertex: 0
+    vertexCount: 4
+    localAABB:
+      m_Center: {x: 0, y: 0, z: 0}
+      m_Extent: {x: 0.5, y: 0.5, z: 0}
+  m_Shapes:
+    vertices: []
+    shapes: []
+    channels: []
+    fullWeights: []
+  m_BindPose: []
+  m_BoneNameHashes: 
+  m_RootBoneNameHash: 0
+  m_BonesAABB: []
+  m_VariableBoneCountWeights:
+    m_Data: 
+  m_MeshCompression: 0
+  m_IsReadable: 1
+  m_KeepVertices: 1
+  m_KeepIndices: 1
+  m_IndexFormat: 0
+  m_IndexBuffer: 000002000100000003000200
+  m_VertexData:
+    serializedVersion: 3
+    m_VertexCount: 4
+    m_Channels:
+    - stream: 0
+      offset: 0
+      format: 0
+      dimension: 3
+    - stream: 0
+      offset: 0
+      format: 0
+      dimension: 0
+    - stream: 0
+      offset: 0
+      format: 0
+      dimension: 0
+    - stream: 0
+      offset: 0
+      format: 0
+      dimension: 0
+    - stream: 0
+      offset: 12
+      format: 0
+      dimension: 2
+    - stream: 0
+      offset: 0
+      format: 0
+      dimension: 0
+    - stream: 0
+      offset: 0
+      format: 0
+      dimension: 0
+    - stream: 0
+      offset: 0
+      format: 0
+      dimension: 0
+    - stream: 0
+      offset: 0
+      format: 0
+      dimension: 0
+    - stream: 0
+      offset: 0
+      format: 0
+      dimension: 0
+    - stream: 0
+      offset: 0
+      format: 0
+      dimension: 0
+    - stream: 0
+      offset: 0
+      format: 0
+      dimension: 0
+    - stream: 0
+      offset: 0
+      format: 0
+      dimension: 0
+    - stream: 0
+      offset: 0
+      format: 0
+      dimension: 0
+    m_DataSize: 80
+    _typelessdata: 000000bf000000bf0000000000000000000000000000003f000000bf000000000000803f000000000000003f0000003f000000000000803f0000803f000000bf0000003f00000000000000000000803f
+  m_CompressedMesh:
+    m_Vertices:
+      m_NumItems: 0
+      m_Range: 0
+      m_Start: 0
+      m_Data: 
+      m_BitSize: 0
+    m_UV:
+      m_NumItems: 0
+      m_Range: 0
+      m_Start: 0
+      m_Data: 
+      m_BitSize: 0
+    m_Normals:
+      m_NumItems: 0
+      m_Range: 0
+      m_Start: 0
+      m_Data: 
+      m_BitSize: 0
+    m_Tangents:
+      m_NumItems: 0
+      m_Range: 0
+      m_Start: 0
+      m_Data: 
+      m_BitSize: 0
+    m_Weights:
+      m_NumItems: 0
+      m_Data: 
+      m_BitSize: 0
+    m_NormalSigns:
+      m_NumItems: 0
+      m_Data: 
+      m_BitSize: 0
+    m_TangentSigns:
+      m_NumItems: 0
+      m_Data: 
+      m_BitSize: 0
+    m_FloatColors:
+      m_NumItems: 0
+      m_Range: 0
+      m_Start: 0
+      m_Data: 
+      m_BitSize: 0
+    m_BoneIndices:
+      m_NumItems: 0
+      m_Data: 
+      m_BitSize: 0
+    m_Triangles:
+      m_NumItems: 0
+      m_Data: 
+      m_BitSize: 0
+    m_UVInfo: 0
+  m_LocalAABB:
+    m_Center: {x: 0, y: 0, z: 0}
+    m_Extent: {x: 100, y: 100, z: 100}
+  m_MeshUsageFlags: 0
+  m_CookingOptions: 30
+  m_BakedConvexCollisionMesh: 
+  m_BakedTriangleCollisionMesh: 
+  'm_MeshMetrics[0]': 1
+  'm_MeshMetrics[1]': 1
+  m_MeshOptimizationFlags: 1
+  m_StreamData:
+    serializedVersion: 2
+    offset: 0
+    size: 0
+    path: 
+  m_MeshLodInfo:
+    serializedVersion: 2
+    m_LodSelectionCurve:
+      serializedVersion: 1
+      m_LodSlope: 0
+      m_LodBias: 0
+    m_NumLevels: 1
+    m_SubMeshes:
+    - serializedVersion: 2
+      m_Levels:
+      - serializedVersion: 1
+        m_IndexStart: 0
+        m_IndexCount: 0
 --- !u!1001 &613056663
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -47934,6 +48028,7 @@ MonoBehaviour:
   inputHandler: {fileID: 1984839224}
   impulseFeedback: {fileID: 1984839223}
   occlusionBroadcaster: {fileID: 1984839222}
+  contextDirector: {fileID: 0}
 --- !u!114 &1984839221
 MonoBehaviour:
   m_ObjectHideFlags: 0
