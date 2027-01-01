@@ -1,0 +1,52 @@
+---
+description: How to add PixelPass vertex VFX without breaking SRP Batcher, outlines, shadows, or cluster lighting.
+globs: Assets/PixelPass/**/*.hlsl,Assets/PixelPass/**/*.shader,Assets/PixelPass/**/*.cs
+alwaysApply: false
+---
+
+# PixelPass vertex VFX recipe
+
+Every PixelPass lit pass (ForwardLit, ShadowCaster, DepthOnly, DepthNormals) runs object-space position through `PixelPassApplyVertexEffects`. Outlines read depth/normals, so a VFX that skips those passes desyncs the silhouette.
+
+## Add a VFX
+
+```hlsl
+// PixelPassApplyVertexEffects
+positionOS = PixelPassApplySmear(positionOS);
+positionOS = PixelPassApplyYourEffect(positionOS);
+```
+
+- Put math in its own header. Strength `0` must be a no-op.
+- Append uniforms to `PIXELPASS_VERTEX_EFFECT_PROPERTIES` (must stay inside `UnityPerMaterial`, same order in both `*Input.hlsl` files).
+- Copy matching `[HideInInspector]` Properties into **both** `CelCharacterLit.shader` and `StylizedToonLit.shader` or `HasProperty` / MPB fails.
+- Drive per renderer with `MaterialPropertyBlock`. Create it in `Awake`, never a MonoBehaviour field initializer (`CreateImpl` exception).
+- Include children when the skinned mesh is not on the moving root. CPU mesh cloning cannot smear `SkinnedMeshRenderer`.
+
+## Never
+
+```hlsl
+// BAD — UsePass cannot run the hook; shadows/outlines stay unsmeared
+UsePass "Universal Render Pipeline/Lit/ShadowCaster"
+```
+
+```csharp
+// BAD
+readonly MaterialPropertyBlock _block = new MaterialPropertyBlock();
+```
+
+- Do not duplicate `UnityPerMaterial` per pass; include `CelCharacterLitInput.hlsl` / `StylizedToonLitInput.hlsl`.
+- Do not put VFX constants in a second CBUFFER; MPB overrides only reach `UnityPerMaterial`.
+- Do not `[ExecuteAlways]` deform `sharedMesh` (bakes runtime meshes into the scene).
+- `UsePass .../Meta` is intentional (lightmap bake, no VFX).
+
+## Cluster lights
+
+URP 17 `_CLUSTER_LIGHT_LOOP` forces `_ADDITIONAL_LIGHTS` and `LIGHT_LOOP_BEGIN` reads `inputData`. Call `PixelPassInitForwardInputData` at the top of every lit `Frag` before any light loop. Dropping it pinks both character shaders.
+
+## Weak spots — do not “clean up” unless asked
+
+- Cel and Toon **Frag** light loops are duplicated on purpose (per-shader look).
+- `StylizedToonLit` keeps a large URP-compat Properties block so imported Lit materials remap.
+- Pixel size lives on `PixelPerfectGrid`; the volume only multiplies it by whole steps.
+- Smear tracks the mover pivot by default, not bone motion.
+- Shared pass files replace URP Lit geometry passes; keep shadow bias via `ApplyShadowBias` + `ApplyShadowClamping`.

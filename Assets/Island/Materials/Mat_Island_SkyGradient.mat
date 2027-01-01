@@ -1,0 +1,40 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Mat_Island_SkyGradient
+  m_Shader: {fileID: 4800000, guid: a3a8a63dd29aadc4b8dde5b26ba3bfe0, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs: []
+    m_Ints: []
+    m_Floats:
+    - _CloudWispStrength: 0.62
+    - _StarStrength: 0.85
+    m_Colors:
+    - _HeatHorizonColor: {r: 0.941, g: 0.851, b: 0.6589999, a: 1}
+    - _HeatMidColor: {r: 0.76899993, g: 0.6589999, b: 0.50999993, a: 1}
+    - _HorizonColor: {r: 0.847, g: 0.933, b: 0.97999996, a: 1}
+    - _MidColor: {r: 0.624, g: 0.827, b: 0.961, a: 1}
+    - _NightColor: {r: 0.027, g: 0.024, b: 0.10999996, a: 1}
+    - _StormTopColor: {r: 0.101999976, g: 0.14099997, b: 0.21999997, a: 1}
+    - _SunGlowColor: {r: 1, g: 0.925, b: 0.745, a: 1}
+    - _TopColor: {r: 0.43499997, g: 0.714, b: 0.91800004, a: 1}
+  m_BuildTextureStacks: []
+  m_AllowLocking: 1

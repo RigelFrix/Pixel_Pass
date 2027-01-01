@@ -1,0 +1,37 @@
+---
+description: Mandatory session preflight, skill routing hard gate, verification workflow, and end-of-turn local session handoff for Pixel_Pass.
+alwaysApply: true
+---
+
+# Agent Session Preflight & Skill Routing (`Pixel_Pass`)
+
+Follow this 3-step lifecycle on every conversation and task.
+
+## 1. Preflight (Turn 1, before planning or editing)
+1. **Inspect live local state:**
+   - Run `git status -sb` and `git log -n 5 --oneline`.
+   - Read `Logs/local-session-state.md` if it exists (and `Logs/dev-session.log` whenever debugging Play Mode or editor actions).
+2. **Route to the right skills:**
+   - Read `.agents/rules/core-memory.md` and match the user's task against its **Task → Skill Routing Table**.
+3. **Hard Gate:**
+   - Open and read every matching `.agents/skills/<skill>/SKILL.md` *before* writing code, running Blender scripts, or editing Unity assets.
+   - State in 1 brief line which skill(s) were loaded.
+
+## 2. During Execution
+- After any C# script or shader change, follow `.agents/skills/pixelpass-unity-verify/SKILL.md`:
+  - Run `powershell -ExecutionPolicy Bypass -File Tools\compile-check.ps1` (exit `0` on both assemblies).
+  - Run HLSL `D3DCompile` validation on edited shaders and run/update relevant EditMode tests.
+  - Report honestly what was verified offline vs. what still requires Unity Editor focus or Play Mode eye-checks.
+
+## 3. End-of-Turn Local Handoff
+- Update `Logs/local-session-state.md` (keep strictly under 25 lines; `[Ll]ogs/` is already gitignored) with:
+  - Timestamp
+  - Modified/untracked files (explicitly noting binary `.blend`, `.fbx`, `.prefab`, and `.mat` changes)
+  - What was fixed/implemented and what was verified
+  - Exact next pending verification or follow-up step
+- Only patch `.agents/rules/core-memory.md` in-place for lasting architectural decisions. Never modify handoff `.md` files unless explicitly requested.
+- **Self-Improving Skill Loop (Only on Real Self-Corrections):**
+  If an internal audit, render check, or compile check caught a **reusable, non-obvious failure** that required a retry (skip one-off typos):
+  1. Prefer encoding the invariant as a permanent assertion in the relevant script or EditMode test.
+  2. If it cannot be enforced purely in code, append 1 concise bullet (`Symptom -> Root Cause -> Rule`) under `## Learned Pitfalls` in the active `.agents/skills/<skill>/SKILL.md` (max 15 bullets; consolidate or prune any rule already enforced by tests).
+  3. Mention the newly learned rule in 1 line in your final reply so the user can veto it if it's too narrow.

@@ -1,0 +1,51 @@
+[Ll]ibrary/
+[Tt]emp/
+[Oo]bj/
+[Bb]uild/
+[Bb]uilds/
+[Ll]ogs/
+[Uu]ser[Ss]ettings/
+[Mm]emoryCaptures/
+
+# Visual Studio / JetBrains
+.vs/
+.vscode/
+.idea/
+*.csproj
+*.unityproj
+*.sln
+*.suo
+*.tmp
+*.user
+*.userprefs
+*.pidb
+*.booproj
+*.svd
+*.pdb
+*.mdb
+*.opendb
+*.VC.db
+
+# Unity generated metadata
+sysinfo.txt
+
+# Crash reports
+crashlytics-build.properties
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Blender autosave backups & Unity crash recovery temp
+*.blend1
+*.blend2
+Assets/_Recovery/
+Assets/_Recovery.meta
+
+# Large reference archives (keep local only; GitHub 100MB limit)
+Dylearn-3D-Pixel-Art-Grass-Demo-main.zip
+3DPixelArt_Tutorial_Vegetation.7z
+
+# Python bytecode cache
+__pycache__/
+*.pyc

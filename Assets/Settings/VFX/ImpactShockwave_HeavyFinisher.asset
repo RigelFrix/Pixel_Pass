@@ -1,0 +1,34 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 8e01a25712d1e5644b71390487fcfa17, type: 3}
+  m_Name: ImpactShockwave_HeavyFinisher
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Vfx.ImpactShockwavePreset
+  worldScale: 1.15
+  orientationMode: 2
+  renderOnTopOfTarget: 1
+  anchorToTargetHitArea: 1
+  cameraAngleBias: 1
+  contactSurfaceOffset: 0
+  coreColor: {r: 1, g: 1, b: 1, a: 1}
+  ringBodyColor: {r: 0.9, g: 0.93, b: 0.98, a: 1}
+  inkColor: {r: 0.043, g: 0.043, b: 0.063, a: 1}
+  outerSpectralTint: {r: 0.56, g: 0.8, b: 1, a: 1}
+  innerSpectralTint: {r: 1, g: 0.8, b: 0.56, a: 1}
+  chromaticRimStrength: 0.022
+  chromaticPulseIntensity: 0.5
+  chromaticPulsePeakTimeSec: 0.05
+  chromaticPulseEndTimeSec: 0.33
+  useScreenImpactFrame: 1
+  screenImpactDelaySec: 0.025
+  screenImpactPreset: {fileID: 11400000, guid: b1d73e040cb69eb43af1377818384094, type: 2}
+  cameraShakeStrength: 0.3
+  cameraVerticalImpulse: 0.085

@@ -1,0 +1,103 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: bd4abb90f32488443ab774d5e8e72ba6, type: 3}
+  m_Name: DefaultColossusBossConfig
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Boss.ColossusBossConfig
+  runSpeed: 3.1
+  attackRange: 1.89
+  pursuitStopDist: 1.6
+  engageMaxRange: 14
+  homeReturnDist: 0.4
+  allowAttackLungeMovement: 0
+  preSwingPushSpeed: 2.6
+  preSwingStopDist: 1.45
+  idleTurnSpeedDeg: 72
+  pursuitTurnSpeedDeg: 82
+  windupTurnSpeedDeg: 38
+  recoveryTurnSpeedDeg: 22
+  yawAccelDegPerSec2: 220
+  attackStartMaxAngleDeg: 42
+  giantAttackSpeedScale: 1
+  swingSpeedMultiplier: 1
+  drill: 0
+  highWindup: 0.44
+  stompWindup: 0.64
+  slamWindup: 0.78
+  followUpWindupScale: 0.46
+  dodgeLead: 0.22
+  comboCooldown: 0.35
+  enableSecondHit: 1
+  highHeight: 1.66
+  clawRadius: 0.36
+  eruptionDelay: 0.4
+  eruptionRadius: 1.15
+  spikeHeight: 2.15
+  spikeStone: {fileID: 2100000, guid: 39d57d94ab98b9e4c92558d2e475b3b6, type: 2}
+  fissureGlow: {fileID: 2100000, guid: 74de65fd458cffc49990610a077da0bc, type: 2}
+  seismicWavePreset: {fileID: 11400000, guid: a4c91e6b3f284d719c05e8b24f17a36d, type: 2}
+  enableSeismicWaveVfx: 1
+  colliderRadius: 0.85
+  colliderHeight: 2.45
+  lockOnFocusHeight: 1.65
+  hit1CameraShake: 0.25
+  hit2CameraShake: 0.28
+  impactPushbackDistance: 8.2
+  impactPushbackDecay: 2.65
+  idleArmorResistance: 0.12
+  activeSwingArmorResistance: 0.5
+  recoilTorsoRadians: 0.58
+  recoilHeadRadians: 0.8
+  recoilShoulderRadians: 0.56
+  impactHitFreezeSec: 0.055
+  enableHeavyStagger: 1
+  allowHeavyStaggerInterruptDuringSwing: 1
+  staggerDuration: 1.75
+  staggerImpulseThreshold: 0.72
+  staggerPoseIntensity: 1.08
+  staggerRecoveryCooldown: 0.4
+  enableGroundSkidVfx: 1
+  skidMinSpeed: 1.8
+  skidMarkWidth: 1.55
+  skidBermHeight: 0.34
+  skidMarkHoldSec: 3.4
+  skidMarkFadeSec: 2
+  skidRockSpawnRate: 26
+  skidRockSizeScale: 1
+  skidRockLaunchSpeed: 6.2
+  knockbackSmearPreset: {fileID: 11400000, guid: 9c7d2e5a4b1f4803a6e8d3c9f2b14750, type: 2}
+  enableKnockbackSmearAndStreaks: 1
+  knockbackMotionMinSpeed: 2
+  knockbackSmearPeakSpeed: 16.5
+  knockbackSmearMaxLength: 3.25
+  knockbackSmearLagRate: 4.2
+  knockbackSmearStretch: 1.48
+  knockbackSmearNoiseScale: 9.2
+  knockbackSmearNoisePower: 2.85
+  knockbackSmearIrregularity: 0.9
+  knockbackSmearTaperPinch: 0.24
+  knockbackBreakupStrength: 0.78
+  knockbackSketchInkMix: 0.82
+  knockbackSheenStrength: 0.58
+  knockbackSmearOpacity: 0.96
+  knockbackStreakCoreColor: {r: 1, g: 0.72, b: 0.36, a: 1}
+  knockbackStreakEdgeColor: {r: 0.05, g: 0.04, b: 0.07, a: 1}
+  enableKnockbackMotionBlur: 1
+  knockbackMotionBlurSpan: 1.35
+  knockbackMotionBlurIntensity: 0.9
+  knockbackMotionBlurBodyMix: 0.78
+  knockbackMotionBlurWakeTail: 0.9
+  knockbackMotionBlurTailOpacity: 0.85
+  smearLagWeight: 6.8
+  smearStretch: 1.48
+  smearNoiseScale: 8.5
+  smearNoisePower: 2.35
+  smearSheenColor: {r: 0.28, g: 0.09, b: 0.02, a: 1}
