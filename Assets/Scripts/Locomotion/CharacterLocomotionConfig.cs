@@ -103,6 +103,34 @@ namespace EtherealStar.Locomotion
         [Tooltip("Total duration (seconds) of the Perfect Dodge Follow-Up opening meter after landing a Perfect Dodge; any follow-up action can be triggered until this meter drains.")]
         [Range(0.30f, 3.00f)] public float perfectDodgeFollowUpWindow = 1.45f;
 
+        [Header("Directional Step-Dodge (Sekiro Profile — Non-Destructive Toggle)")]
+        [Tooltip("When true, standard directional dodge (SHIFT + WASD outside Perfect Dodge / Dodge Drive) and lock-on directional Space route into Sekiro-inspired 60fps directional step-dodges instead of DodgeRoll. Toggle false to restore directional DodgeRoll cleanly.")]
+        public bool useDirectionalStepDodge = true;
+        [Tooltip("Forward directional step-dodge horizontal travel distance (meters, ~3.50 m by f36 / 0.60s; scaled by stance groundDodgeDistanceMultiplier).")]
+        [Range(1.5f, 5.5f)] public float stepDodgeForwardDist = 3.70f;
+        [Tooltip("Lateral (Left/Right) directional step-dodge horizontal travel distance (meters, ~3.50 m by f36 / 0.60s; scaled by stance groundDodgeDistanceMultiplier).")]
+        [Range(1.5f, 5.5f)] public float stepDodgeSideDist = 3.70f;
+        [Tooltip("Backward directional step-dodge horizontal travel distance (meters, ~3.45 m by f36 / 0.60s; scaled by stance groundDodgeDistanceMultiplier).")]
+        [Range(1.5f, 5.5f)] public float stepDodgeBackDist = 3.65f;
+        [Tooltip("Entry pose-inertia blend duration (seconds) launching into a directional step-dodge.")]
+        [Range(0.01f, 0.12f)] public float stepDodgeBlendIn = 0.045f;
+        [Tooltip("Exit pose-inertia blend duration (seconds) settling back into idle/strafe/run.")]
+        [Range(0.04f, 0.22f)] public float stepDodgeBlendOut = 0.11f;
+        [Tooltip("Normalized clip end of active evade i-frames for Forward step-dodge (18/56 = 0.321 -> 0.300s @ 60fps, matching Sekiro c0000 forward step).")]
+        [Range(0.10f, 0.70f)] public float stepDodgeForwardInvulnNorm = 0.321f;
+        [Tooltip("Normalized clip end of active evade i-frames for Side and Back step-dodges (12/56 = 0.214 -> 0.200s @ 60fps, matching Sekiro c0000 side/back step).")]
+        [Range(0.10f, 0.60f)] public float stepDodgeSideBackInvulnNorm = 0.214f;
+        [Tooltip("Normalized clip progress after which Parry/Deflect can cancel a directional step-dodge (12/56 = 0.214 -> 0.200s).")]
+        [Range(0.15f, 0.75f)] public float stepDodgeParryCancelNorm = 0.214f;
+        [Tooltip("Normalized clip progress after which Attack, Jump, or a fresh Perfect Dodge can cancel a directional step-dodge (24/56 = 0.429 -> 0.400s).")]
+        [Range(0.25f, 0.85f)] public float stepDodgeActionCancelNorm = 0.429f;
+        [Tooltip("Normalized clip progress after which holding SHIFT + direction exits a forward step-dodge seamlessly into Run/Sprint (18/56 = 0.321 -> 0.300s).")]
+        [Range(0.20f, 0.85f)] public float stepDodgeSprintHoldExitNorm = 0.321f;
+        [Tooltip("Normalized clip progress after which directional walk/strafe or a chained step-dodge cancels late settle (36/56 = 0.643 -> 0.600s).")]
+        [Range(0.35f, 0.92f)] public float stepDodgeMoveCancelNorm = 0.643f;
+        [Tooltip("Optional extra post-dodge cooldown (seconds) after recovery; 0 matches Sekiro where f36 move-cancel gates chained quicksteps cleanly with zero dropped presses.")]
+        [Range(0.0f, 0.60f)] public float stepDodgeCooldown = 0.00f;
+
         [Header("Direction Classifier (move-direction.js)")]
         public float dirChangeDot = 0.96f;
         public float dirDirectReverseDot = -0.5f;

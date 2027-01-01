@@ -1,3 +1,4 @@
+using EtherealStar.Combat;
 using UnityEngine;
 
 namespace EtherealStar.Vfx
@@ -17,11 +18,20 @@ namespace EtherealStar.Vfx
     public sealed class WindMove1VoronoiFracture : MonoBehaviour
     {
         private static readonly int BaseMapStId = Shader.PropertyToID("_BaseMap_ST");
+        private static readonly int SkidOpacityId = Shader.PropertyToID("_Opacity");
+        private static readonly int SkidFadeId = Shader.PropertyToID("_Fade");
+        private static readonly int SkidSeedId = Shader.PropertyToID("_Seed");
+
+        private const int SkidTrackCount = 2;
+        private const int SkidStationsPerTrack = 18;
+        private const int SkidVertsPerTrack = SkidStationsPerTrack * 2;
+        private const int SkidIndicesPerTrack = (SkidStationsPerTrack - 1) * 6;
 
         [Header("Child References")]
         [SerializeField] private WindMove1DecalDriver corridorDecal;
         [SerializeField] private Transform[] voronoiPlates;
         [SerializeField] private ParticleSystem[] particleSystems;
+        [SerializeField] private MeshRenderer[] skidTrackRenderers;
 
         [Header("Flush Voronoi Micro-Relief Bounds")]
         [SerializeField, Min(0.02f)] private float platePopUpSec = 0.08f;
@@ -29,6 +39,16 @@ namespace EtherealStar.Vfx
         [SerializeField, Min(0.08f)] private float plateSinkSec = 0.45f;
         [SerializeField, Range(0.02f, 0.10f)] private float maxVerticalLiftMeters = 0.085f;
         [SerializeField, Range(4f, 14f)] private float maxMicroTiltDegrees = 13.5f;
+
+        [Header("Restrained Ground Skid / Scour Marks")]
+        [Tooltip("Paints two narrow, feathered abrasion tracks along the corridor so speed blitzes feel grounded without overtaking the Voronoi cracks or dust.")]
+        [SerializeField] private bool enableSubtleSkidMarks = true;
+        [SerializeField, Range(0f, 0.85f)] private float skidMarkOpacity = 0.42f;
+        [SerializeField, Range(0.08f, 0.45f)] private float skidMarkWidth = 0.23f;
+        [SerializeField, Min(0.04f)] private float skidMarkRevealSec = 0.17f;
+        [SerializeField, Min(0.2f)] private float skidMarkHoldSec = 1.35f;
+        [SerializeField, Min(0.1f)] private float skidMarkFadeSec = 0.65f;
+        [SerializeField, Range(0.005f, 0.04f)] private float skidSurfaceOffset = 0.015f;
 
         private struct PlateAnim
         {
@@ -45,7 +65,27 @@ namespace EtherealStar.Vfx
             public float HoldDuration;
         }
 
+        private sealed class SkidTrackRuntime
+        {
+            public MeshFilter Filter;
+            public MeshRenderer Renderer;
+            public Mesh Mesh;
+            public MaterialPropertyBlock Mpb;
+            public Vector3[] Verts;
+            public Vector2[] Uvs;
+            public Color[] Colors;
+            public int[] Tris;
+            public float[] StationNormZ;
+            public float[] BasePressures;
+            public float Seed;
+            public float ColorSeed01;
+            public float HoldDuration;
+            public bool Valid;
+            public bool FullyRevealed;
+        }
+
         private PlateAnim[] plateAnims;
+        private SkidTrackRuntime[] skidTracks;
         private MaterialPropertyBlock mpb;
         private readonly RaycastHit[] rayHits = new RaycastHit[12];
         private bool initialized;
@@ -59,17 +99,38 @@ namespace EtherealStar.Vfx
         public WindMove1DecalDriver CorridorDecal => corridorDecal;
         public int PlateSlotCount => voronoiPlates != null ? voronoiPlates.Length : 0;
         public int ActivePlateCount { get; private set; }
+        public int SkidTrackSlotCount => skidTrackRenderers != null ? skidTrackRenderers.Length : 0;
+        public int ActiveSkidTrackCount { get; private set; }
+        public float ConfiguredSkidOpacity => skidMarkOpacity;
         public float MaxConfiguredLift => maxVerticalLiftMeters;
         public float MaxConfiguredTiltDeg => maxMicroTiltDegrees;
 
         public void ConfigureReferences(
             WindMove1DecalDriver decal,
             Transform[] plates,
-            ParticleSystem[] systems)
+            ParticleSystem[] systems,
+            MeshRenderer[] skidRenderers = null)
         {
             corridorDecal = decal;
             voronoiPlates = plates;
             particleSystems = systems;
+            skidTrackRenderers = skidRenderers;
+        }
+
+        private void OnDestroy()
+        {
+            if (skidTracks != null)
+            {
+                for (int i = 0; i < skidTracks.Length; i++)
+                {
+                    if (skidTracks[i]?.Mesh != null)
+                    {
+                        if (Application.isPlaying) Destroy(skidTracks[i].Mesh);
+                        else DestroyImmediate(skidTracks[i].Mesh);
+                        skidTracks[i].Mesh = null;
+                    }
+                }
+            }
         }
 
         private void EnsureInitialized()
@@ -88,8 +149,69 @@ namespace EtherealStar.Vfx
                 plateAnims[i].Root = t;
                 plateAnims[i].Renderer = t != null ? t.GetComponentInChildren<MeshRenderer>(true) : null;
             }
+            InitializeSkidTracks();
             mpb = new MaterialPropertyBlock();
             initialized = true;
+        }
+
+        private void InitializeSkidTracks()
+        {
+            int count = skidTrackRenderers != null ? Mathf.Min(SkidTrackCount, skidTrackRenderers.Length) : 0;
+            skidTracks = new SkidTrackRuntime[count];
+            for (int i = 0; i < count; i++)
+            {
+                MeshRenderer mr = skidTrackRenderers[i];
+                if (mr == null) continue;
+                MeshFilter mf = mr.GetComponent<MeshFilter>();
+                if (mf == null) mf = mr.gameObject.AddComponent<MeshFilter>();
+
+                Mesh m = new Mesh
+                {
+                    name = $"WindMove1_SkidTrack_{i}_Runtime",
+                    hideFlags = HideFlags.DontSave
+                };
+                m.MarkDynamic();
+
+                int[] tris = new int[SkidIndicesPerTrack];
+                int tIdx = 0;
+                for (int s = 0; s < SkidStationsPerTrack - 1; s++)
+                {
+                    int v0 = s * 2;
+                    int v1 = v0 + 1;
+                    int v2 = v0 + 2;
+                    int v3 = v0 + 3;
+                    tris[tIdx++] = v0;
+                    tris[tIdx++] = v2;
+                    tris[tIdx++] = v1;
+                    tris[tIdx++] = v1;
+                    tris[tIdx++] = v2;
+                    tris[tIdx++] = v3;
+                }
+
+                Vector3[] verts = new Vector3[SkidVertsPerTrack];
+                Vector2[] uvs = new Vector2[SkidVertsPerTrack];
+                Color[] colors = new Color[SkidVertsPerTrack];
+                m.vertices = verts;
+                m.uv = uvs;
+                m.colors = colors;
+                m.triangles = tris;
+                mf.sharedMesh = m;
+                mr.enabled = false;
+
+                skidTracks[i] = new SkidTrackRuntime
+                {
+                    Filter = mf,
+                    Renderer = mr,
+                    Mesh = m,
+                    Mpb = new MaterialPropertyBlock(),
+                    Verts = verts,
+                    Uvs = uvs,
+                    Colors = colors,
+                    Tris = tris,
+                    StationNormZ = new float[SkidStationsPerTrack],
+                    BasePressures = new float[SkidStationsPerTrack],
+                };
+            }
         }
 
         /// <summary>
@@ -226,7 +348,10 @@ namespace EtherealStar.Vfx
                 UpdatePlate(in anim, 0f);
             }
 
-            // 3. Play continuous shear dust, gravel chips, and Beat 4 lingering mist & 34 floating motes
+            // 2B. Build 2 restrained, narrow, ground-conforming abrasion skid tracks flanking the fracture spine
+            BuildSubtleSkidTracks(feetOrigin, fwd, right, corridorLen, s, groundLayers, ignoreRoot, castSeed);
+
+            // 3. Play continuous shear dust, flying ground chunks, gravel chips, and Beat 4 lingering mist & 34 floating motes
             if (particleSystems != null)
             {
                 for (int i = 0; i < particleSystems.Length; i++)
@@ -262,11 +387,21 @@ namespace EtherealStar.Vfx
             earlyRetracting = false;
             elapsed = 0f;
             ActivePlateCount = 0;
+            ActiveSkidTrackCount = 0;
             corridorDecal?.StopAndReset();
             for (int i = 0; i < plateAnims.Length; i++)
             {
                 plateAnims[i].Valid = false;
                 SetPlateVisible(in plateAnims[i], false);
+            }
+            if (skidTracks != null)
+            {
+                for (int i = 0; i < skidTracks.Length; i++)
+                {
+                    if (skidTracks[i] == null) continue;
+                    skidTracks[i].Valid = false;
+                    if (skidTracks[i].Renderer != null) skidTracks[i].Renderer.enabled = false;
+                }
             }
             if (particleSystems != null)
             {
@@ -299,6 +434,8 @@ namespace EtherealStar.Vfx
             corridorDecal?.Tick(deltaTime);
             bool decalAlive = corridorDecal != null && corridorDecal.IsActive;
 
+            bool anySkidAlive = UpdateSkidTracks(elapsed);
+
             bool psAlive = false;
             if (particleSystems != null)
             {
@@ -313,10 +450,207 @@ namespace EtherealStar.Vfx
                 }
             }
 
-            if (!anyPlateAlive && !decalAlive && !psAlive)
+            if (!anyPlateAlive && !decalAlive && !anySkidAlive && !psAlive)
             {
                 active = false;
             }
+        }
+
+        private void BuildSubtleSkidTracks(
+            Vector3 feetOrigin,
+            Vector3 fwd,
+            Vector3 right,
+            float corridorLen,
+            float scale,
+            LayerMask groundLayers,
+            Transform ignoreRoot,
+            int castSeed)
+        {
+            ActiveSkidTrackCount = 0;
+            if (skidTracks == null || skidTracks.Length == 0) return;
+
+            if (!enableSubtleSkidMarks || skidMarkOpacity <= 0.005f)
+            {
+                for (int i = 0; i < skidTracks.Length; i++)
+                {
+                    if (skidTracks[i] == null) continue;
+                    skidTracks[i].Valid = false;
+                    if (skidTracks[i].Renderer != null) skidTracks[i].Renderer.enabled = false;
+                }
+                return;
+            }
+
+            for (int t = 0; t < skidTracks.Length; t++)
+            {
+                SkidTrackRuntime track = skidTracks[t];
+                if (track == null || track.Mesh == null || track.Renderer == null) continue;
+
+                float sideSign = (t == 0) ? -1f : 1f;
+                float r0 = Hash01(castSeed * 67 + t * 29 + 13);
+                float r1 = Hash01(castSeed * 109 + t * 47 + 31);
+                float r2 = Hash01(castSeed * 149 + t * 73 + 59);
+
+                // Asymmetric staggered start/end & lateral spacing so the two scuff tracks feel hand-drawn & organic
+                float zStart = Mathf.Lerp(0.05f, 0.55f, r0) * scale;
+                float zEnd = Mathf.Max(zStart + 1.8f * scale, corridorLen - Mathf.Lerp(0.25f, 1.10f, r1) * scale);
+                float baseLateral = Mathf.Lerp(0.26f, 0.42f, r2) * scale * sideSign;
+                float halfWidthBase = Mathf.Clamp(skidMarkWidth * 0.5f, 0.04f, 0.24f) * scale;
+
+                track.Seed = 1.0f + r0 * 47.0f + t * 19.3f;
+                track.ColorSeed01 = r1;
+                track.HoldDuration = skidMarkHoldSec + Mathf.Lerp(-0.10f, 0.14f, r2);
+                track.FullyRevealed = false;
+
+                float accumDist = 0f;
+                Vector3 prevCenter = Vector3.zero;
+                bool anyValidSample = false;
+
+                for (int s = 0; s < SkidStationsPerTrack; s++)
+                {
+                    float u = s / (float)(SkidStationsPerTrack - 1);
+                    float zDist = Mathf.Lerp(zStart, zEnd, u);
+                    float waveLat = Mathf.Sin(u * Mathf.PI * 2.15f + r0 * 6.28f) * (0.075f * scale);
+                    float flareOut = Mathf.Pow(u, 1.4f) * (0.14f * scale) * sideSign;
+                    float xOff = baseLateral + waveLat + flareOut;
+
+                    Vector3 probe = feetOrigin + fwd * zDist + right * xOff;
+                    if (!TrySampleFloor(probe, groundLayers, ignoreRoot, out Vector3 floorPos, out Vector3 floorNorm))
+                    {
+                        floorPos = new Vector3(probe.x, feetOrigin.y, probe.z);
+                        floorNorm = Vector3.up;
+                    }
+                    else
+                    {
+                        anyValidSample = true;
+                    }
+
+                    Vector3 centerWS = floorPos + floorNorm * skidSurfaceOffset;
+                    if (s > 0) accumDist += Vector3.Distance(prevCenter, centerWS);
+                    prevCenter = centerWS;
+
+                    Vector3 trackFwd = Vector3.ProjectOnPlane(fwd, floorNorm);
+                    if (trackFwd.sqrMagnitude < 1e-5f) trackFwd = fwd;
+                    trackFwd.Normalize();
+                    Vector3 trackRight = Vector3.Cross(floorNorm, trackFwd).normalized;
+
+                    // Slightly firmer scuff at takeoff push-off (u ~ 0.08..0.28) and landing dig-in (u ~ 0.78..0.94),
+                    // deliberately lighter across the mid-corridor so the Voronoi cracks stay the hero read!
+                    float entryFade = Mathf.Clamp01(u / 0.09f);
+                    float exitFade = Mathf.Clamp01((1f - u) / 0.11f);
+                    float kickoffBoost = Mathf.Exp(-Mathf.Pow((u - 0.14f) / 0.14f, 2f)) * 0.34f;
+                    float brakeBoost = Mathf.Exp(-Mathf.Pow((u - 0.86f) / 0.12f, 2f)) * 0.30f;
+                    float basePressure = Mathf.Clamp01((0.46f + kickoffBoost + brakeBoost) * entryFade * exitFade);
+
+                    float hw = halfWidthBase * Mathf.Lerp(0.76f, 1.18f, basePressure);
+                    Vector3 leftLS = transform.InverseTransformPoint(centerWS - trackRight * hw);
+                    Vector3 rightLS = transform.InverseTransformPoint(centerWS + trackRight * hw);
+
+                    int vi = s * 2;
+                    track.Verts[vi] = leftLS;
+                    track.Verts[vi + 1] = rightLS;
+                    track.Uvs[vi] = new Vector2(accumDist, 0f);
+                    track.Uvs[vi + 1] = new Vector2(accumDist, 1f);
+                    track.StationNormZ[s] = Mathf.Clamp01(zDist / Mathf.Max(0.5f, corridorLen));
+                    track.BasePressures[s] = basePressure;
+
+                    // Start unrevealed (pressure = 0) so the skid unzips dynamically with the wavefront
+                    Color c0 = new Color(0f, 0f, track.ColorSeed01, 1f);
+                    track.Colors[vi] = c0;
+                    track.Colors[vi + 1] = c0;
+                }
+
+                track.Valid = anyValidSample;
+                if (!track.Valid)
+                {
+                    track.Renderer.enabled = false;
+                    continue;
+                }
+
+                track.Mesh.vertices = track.Verts;
+                track.Mesh.uv = track.Uvs;
+                track.Mesh.colors = track.Colors;
+                track.Mesh.RecalculateBounds();
+
+                track.Renderer.enabled = true;
+                track.Renderer.GetPropertyBlock(track.Mpb);
+                track.Mpb.SetFloat(SkidOpacityId, skidMarkOpacity);
+                track.Mpb.SetFloat(SkidFadeId, 1f);
+                track.Mpb.SetFloat(SkidSeedId, track.Seed);
+                track.Renderer.SetPropertyBlock(track.Mpb);
+                ActiveSkidTrackCount++;
+            }
+        }
+
+        private bool UpdateSkidTracks(float tGlobal)
+        {
+            ActiveSkidTrackCount = 0;
+            if (skidTracks == null || skidTracks.Length == 0) return false;
+
+            float revealT = Mathf.Clamp01(tGlobal / Mathf.Max(0.02f, skidMarkRevealSec));
+            float revealHead = revealT >= 1f ? 1.15f : (1f - Mathf.Pow(2f, -7.8f * revealT)) * 1.12f;
+
+            bool anyAlive = false;
+            for (int t = 0; t < skidTracks.Length; t++)
+            {
+                SkidTrackRuntime track = skidTracks[t];
+                if (track == null || !track.Valid || track.Renderer == null || track.Mesh == null) continue;
+
+                float fade;
+                if (earlyRetracting)
+                {
+                    float ru = Mathf.Clamp01(earlyRetractElapsed / earlyRetractDuration);
+                    fade = 1f - ru * ru;
+                }
+                else
+                {
+                    float fadeStart = skidMarkRevealSec + track.HoldDuration;
+                    if (tGlobal < fadeStart)
+                    {
+                        fade = 1f;
+                    }
+                    else
+                    {
+                        float ft = Mathf.Clamp01((tGlobal - fadeStart) / Mathf.Max(0.05f, skidMarkFadeSec));
+                        fade = 1f - ft * ft;
+                    }
+                }
+
+                if (fade <= 0.004f)
+                {
+                    track.Valid = false;
+                    track.Renderer.enabled = false;
+                    continue;
+                }
+
+                if (!track.FullyRevealed)
+                {
+                    bool allDone = true;
+                    for (int s = 0; s < SkidStationsPerTrack; s++)
+                    {
+                        float stationRev = Mathf.Clamp01((revealHead - track.StationNormZ[s]) / 0.14f);
+                        if (stationRev < 0.999f) allDone = false;
+                        float p = track.BasePressures[s] * stationRev;
+                        Color c = new Color(p, 0f, track.ColorSeed01, 1f);
+                        int vi = s * 2;
+                        track.Colors[vi] = c;
+                        track.Colors[vi + 1] = c;
+                    }
+                    track.Mesh.colors = track.Colors;
+                    if (allDone && revealT >= 1f) track.FullyRevealed = true;
+                }
+
+                track.Renderer.enabled = true;
+                track.Renderer.GetPropertyBlock(track.Mpb);
+                track.Mpb.SetFloat(SkidOpacityId, skidMarkOpacity);
+                track.Mpb.SetFloat(SkidFadeId, fade);
+                track.Mpb.SetFloat(SkidSeedId, track.Seed);
+                track.Renderer.SetPropertyBlock(track.Mpb);
+
+                anyAlive = true;
+                ActiveSkidTrackCount++;
+            }
+
+            return anyAlive;
         }
 
         private bool UpdatePlate(in PlateAnim anim, float tGlobal)
@@ -387,6 +721,13 @@ namespace EtherealStar.Vfx
                 Collider col = rayHits[i].collider;
                 if (col == null) continue;
                 if (ignoreRoot != null && col.transform.IsChildOf(ignoreRoot)) continue;
+                if (col is CharacterController ||
+                    col.GetComponentInParent<ICombatTarget>() != null ||
+                    col.GetComponentInParent<ICombatImpactReceiver>() != null)
+                {
+                    continue;
+                }
+                if (rayHits[i].normal.y < 0.45f) continue;
                 if (rayHits[i].distance < bestDist)
                 {
                     bestDist = rayHits[i].distance;

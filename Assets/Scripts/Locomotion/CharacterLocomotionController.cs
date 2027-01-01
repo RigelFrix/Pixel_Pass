@@ -458,6 +458,35 @@ namespace EtherealStar.Locomotion
         }
 
         /// <summary>
+        /// True when locomotion is not inside a locked (pre-cancel) dodge or roll window,
+        /// allowing Sekiro-style precision parry to cancel late step-dodge recovery with zero queued input.
+        /// </summary>
+        public bool CanCancelLocomotionForParry()
+        {
+            if (state == null) return true;
+            if (state.Dodging && dodgeLoco != null && !dodgeLoco.CanCancelForParry()) return false;
+            if (state.Rolling && rollLoco != null && !rollLoco.CanCancelRecovery()) return false;
+            return true;
+        }
+
+        /// <summary>
+        /// Called by <see cref="CharacterParryController"/> when a parry cleanly raises during cancelable
+        /// dodge/roll recovery so the remaining recovery frames hand off immediately into parry stance.
+        /// </summary>
+        public void NotifyParryRaised()
+        {
+            if (state == null) return;
+            if (state.Dodging && (dodgeLoco == null || dodgeLoco.CanCancelForParry()))
+            {
+                dodgeLoco?.CancelForAction(rigController);
+            }
+            if (state.Rolling && (rollLoco == null || rollLoco.CanCancelRecovery()))
+            {
+                rollLoco?.CancelForAction(rigController);
+            }
+        }
+
+        /// <summary>
         /// Deterministic EditMode test seam allowing unit tests to validate stance transition safety
         /// and state cleanup rules without booting a full PlayableGraph or Animator.
         /// </summary>
@@ -1443,9 +1472,15 @@ namespace EtherealStar.Locomotion
                         if (state.Dodging) dodgeLoco.CancelForAction(rigController);
                         jumpLoco.Request(rigController, transform, Vector3.zero, hasLockTarget: true);
                     }
+                    else if (config != null && config.useDirectionalStepDodge && dodgeLoco.HasDirectionalStepDodgeClip())
+                    {
+                        // Directional WASD + Space in Lock-On -> Sekiro-profile directional step-dodge when toggle is enabled
+                        if (state.Rolling && rollLoco.CanCancelRecovery()) rollLoco.CancelForAction(rigController);
+                        dodgeLoco.RequestLockOnDirectionalStep(rigController, transform, dodgeFocusTarget, liveInput, cameraImpulse, footDustVfx);
+                    }
                     else if (rollLoco.RejectReason(hasLockTarget: true) == null)
                     {
-                        // Directional WASD + Space in Lock-On -> standard directional combat roll
+                        // Directional WASD + Space in Lock-On -> standard directional combat roll (when step-dodge toggle is off)
                         if (state.Rolling && rollLoco.CanCancelRecovery()) rollLoco.CancelForAction(rigController);
                         if (state.Dodging) dodgeLoco.CancelForAction(rigController);
                         rollLoco.Request(rigController, transform, liveInput, hasLockTarget: true, cameraImpulse, footDustVfx);

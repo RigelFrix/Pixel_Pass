@@ -1,6 +1,7 @@
 using System.Collections.Generic;
-using UnityEngine;
+using EtherealStar.Combat;
 using EtherealStar.Diagnostics;
+using UnityEngine;
 
 namespace EtherealStar.Vfx
 {
@@ -49,11 +50,11 @@ namespace EtherealStar.Vfx
         [SerializeField] private LayerMask groundLayers = (1 << 0) | (1 << 3);
         [SerializeField, Min(0f)] private float torsoHeightOffset = 1.02f;
         [SerializeField] private float thrustOriginForwardOffset = 0.25f;
-        [SerializeField, Min(0f)] private float windupDelaySec = 0.098f;
+        [SerializeField, Min(0f)] private float windupDelaySec = 0.092f;
         [SerializeField, Min(2f)] private float wavefrontRangeMeters = 9.6f;
         [SerializeField, Min(0.05f)] private float wavefrontDurationSec = 0.17f;
-        [SerializeField] private float[] shockRingSpawnDistances = { 1.65f, 4.35f };
-        [SerializeField] private float[] shockRingScales = { 0.96f, 1.18f };
+        [SerializeField] private float[] shockRingSpawnDistances = { 2.55f, 5.45f };
+        [SerializeField] private float[] shockRingScales = { 0.85f, 1.02f };
 
         private sealed class WavefrontSlot
         {
@@ -132,6 +133,7 @@ namespace EtherealStar.Vfx
         public int ActiveInstanceCount => CountActiveWavefronts();
         public int ActiveShockCollarCount => CountActiveCollars();
         public int ActiveGroundFractureCount => CountActiveFractures();
+        public int TotalTriggeredCount => castCounter;
         public float LastWavefrontTravelDistance { get; private set; }
         public int LastGroundPlatesSpawned { get; private set; }
         public int LastShockRingsSpawned { get; private set; }
@@ -325,6 +327,22 @@ namespace EtherealStar.Vfx
                 if (fracturePool[i].InUse) RecycleFracture(fracturePool[i]);
         }
 
+        /// <summary>
+        /// Cancels any wind-up slot whose Beat 2 wavefront has not launched yet (e.g. actor staggered
+        /// during Beat 1 intake) while leaving already-launched wavefronts and floor fractures to finish naturally.
+        /// </summary>
+        public void CancelUnlaunchedWavefronts()
+        {
+            for (int i = 0; i < wavefrontPool.Count; i++)
+            {
+                WavefrontSlot slot = wavefrontPool[i];
+                if (slot.InUse && !slot.WavefrontStarted)
+                {
+                    RecycleWavefront(slot);
+                }
+            }
+        }
+
         private void UpdateWavefront(WavefrontSlot slot)
         {
             if (slot.Age < windupDelaySec) return;
@@ -493,6 +511,7 @@ namespace EtherealStar.Vfx
                 Collider col = raycastHits[i].collider;
                 if (col == null) continue;
                 if (ignoreRoot != null && col.transform.IsChildOf(ignoreRoot)) continue;
+                if (IsDynamicActorCollider(col)) continue;
                 if (raycastHits[i].distance < best) best = raycastHits[i].distance;
             }
             if (best < float.MaxValue)
@@ -502,6 +521,13 @@ namespace EtherealStar.Vfx
             }
             hitDistance = maxDistance;
             return false;
+        }
+
+        private static bool IsDynamicActorCollider(Collider col)
+        {
+            return col is CharacterController ||
+                   col.GetComponentInParent<ICombatTarget>() != null ||
+                   col.GetComponentInParent<ICombatImpactReceiver>() != null;
         }
 
         private WavefrontSlot AcquireWavefrontSlot()

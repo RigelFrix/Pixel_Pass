@@ -492,7 +492,7 @@ namespace EtherealStar.Combat.Tests
             Assert.IsTrue(fx.LocoState.ActiveCapabilities.canDodgeDriveSprintEvolution);
 
             fx.LocoState.Dodging = true;
-            fx.LocoState.DodgeMode = DodgeMode.DirectionalStep;
+            fx.LocoState.DodgeMode = DodgeMode.PerfectSkid;
             fx.LocoState.OpenPerfectDodgeFollowUp(fx.LocoConfig.perfectDodgeFollowUpWindow);
 
             bool evolved = fx.DodgeLoco.CancelIntoEvolvedSprint(null, fx.PlayerGo.transform, Vector3.forward, null, null);
@@ -921,6 +921,70 @@ namespace EtherealStar.Combat.Tests
             finally
             {
                 Object.DestroyImmediate(customArmed);
+            }
+        }
+
+        // 22. Armed with useDirectionalStepDodge=true uses compact grounded step-dodge with zero Perfect Dodge / Dodge Drive / Evolved Sprint leakage.
+        [Test]
+        public void T22_Armed_WithDirectionalStepDodgeEnabled_UsesCompactGroundedStepDodgeOnly()
+        {
+            using var fx = new DisciplineRigFixture();
+            AnimationClip stepClip = new() { name = "Niko_DodgeStepFwd" };
+            try
+            {
+                stepClip.SetCurve("Hips", typeof(Transform), "localPosition.y", AnimationCurve.Linear(0f, 0.5f, 56f / 60f, 0.5f));
+                fx.AnimLibrary.dodgeStepFwd = stepClip;
+                fx.AnimLibrary.dodgeStepBack = stepClip;
+                fx.AnimLibrary.dodgeStepLeft = stepClip;
+                fx.AnimLibrary.dodgeStepRight = stepClip;
+                fx.LocoConfig.useDirectionalStepDodge = true;
+
+                fx.PressTab();
+                CombatStanceCapabilities armed = fx.LocoState.ActiveCapabilities;
+                Assert.IsFalse(armed.canPerfectDodge);
+                Assert.IsFalse(armed.canDodgeDrive);
+                Assert.IsFalse(armed.canEvolvedSprint);
+
+                var threat = new MockDodgeThreat();
+                int perfectEvents = 0;
+                fx.DodgeLoco.PerfectDodgeConfirmed += _ => perfectEvents++;
+
+                Assert.IsTrue(fx.DodgeLoco.Request(null, fx.PlayerGo.transform, Vector3.forward * 4f, Vector3.forward, false, threat, null, null));
+                Assert.AreEqual(DodgeMode.DirectionalStep, fx.LocoState.DodgeMode,
+                    "Armed directional dodge with step-dodge clips enabled must execute grounded DirectionalStep.");
+                Assert.IsFalse(fx.LocoState.DodgeIsPerfect);
+                Assert.IsFalse(fx.LocoState.HasPerfectDodgeFollowUp);
+                Assert.AreEqual(0, perfectEvents, "Armed step-dodge must NEVER fire PerfectDodgeConfirmed.");
+                Assert.AreEqual(0, threat.NotifiedDodgedCount);
+
+                // Measure total Armed step-dodge distance (no Shift hold -> full clip travel)
+                Vector3 armedTravel = Vector3.zero;
+                bool still = true;
+                for (int f = 0; f < 65 && still; f++)
+                {
+                    armedTravel += fx.DodgeLoco.StepHorizontalDelta(null, fx.PlayerGo.transform, 1f / 60f, Vector3.zero, out still);
+                }
+                float expectedArmedDist = fx.LocoConfig.stepDodgeForwardDist * armed.groundDodgeDistanceMultiplier;
+                Assert.AreEqual(expectedArmedDist, armedTravel.magnitude, 0.10f,
+                    "Armed directional step-dodge must respect groundDodgeDistanceMultiplier for compact spacing.");
+
+                // Holding Shift + Forward during Armed step-dodge exits into Armed-capped Run, never Evolved Sprint
+                fx.LocoState.DodgeStepCooldownT = 0f;
+                fx.LocoState.ShiftHeld = true;
+                Assert.IsTrue(fx.DodgeLoco.Request(null, fx.PlayerGo.transform, Vector3.forward * 4f, Vector3.forward, false, null, null, null));
+                still = true;
+                for (int f = 0; f < 56 && still; f++)
+                {
+                    fx.DodgeLoco.StepHorizontalDelta(null, fx.PlayerGo.transform, 1f / 60f, Vector3.forward, out still);
+                }
+                Assert.IsFalse(still);
+                Assert.IsFalse(fx.LocoState.GaitEvolved, "Armed step-dodge Shift-hold exit must NEVER leak Evolved Sprint.");
+                Assert.LessOrEqual(fx.LocoState.SpeedMeter, fx.LocoConfig.runSpeed * armed.runSpeedMultiplier + 0.05f,
+                    "Armed step-dodge Shift-hold exit speed must stay within Armed run cap.");
+            }
+            finally
+            {
+                Object.DestroyImmediate(stepClip);
             }
         }
     }

@@ -1,0 +1,56 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: M_RadialWindWave_OuterHeavy
+  m_Shader: {fileID: 4800000, guid: 1fb712e8b1fc7a24592e642b41efe936, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: 3024
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs:
+    - _MainTex:
+        m_Texture: {fileID: 2800000, guid: ec00af15ffeaaad43b5e00bafdb4b560, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    m_Ints: []
+    m_Floats:
+    - _AlphaMul: 1
+    - _BackFaceAlphaMul: 0.68
+    - _BackFaceShadowShift: 0.14
+    - _BaseFadeEnd: 0.18
+    - _CurlAmount: 0.28
+    - _DepthFadeDistance: 0.16
+    - _EdgeSoftness: 0.08
+    - _Opacity: 0.45
+    - _OutlineStrength: 0.34
+    - _OutlineWidth: 0.022
+    - _PreviewCurl: 0.35
+    - _PreviewErosion: 0.14
+    - _PreviewPhase: 0
+    - _PreviewWobble: 0.14
+    - _TopGuardStart: 0.82
+    - _USwirlAmount: -0.06
+    - _UseMpbOverride: 0
+    - _VScrollAmount: 0.26
+    - _WhiteBoost: 1.14
+    m_Colors:
+    - _HighlightColor: {r: 0.98, g: 0.99, b: 1, a: 1}
+    - _OutlineColor: {r: 0.4, g: 0.43, b: 0.48, a: 1}
+    - _ShadowColor: {r: 0.76, g: 0.79, b: 0.84, a: 1}
+  m_BuildTextureStacks: []
+  m_AllowLocking: 1

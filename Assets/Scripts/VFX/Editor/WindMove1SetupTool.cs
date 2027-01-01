@@ -94,8 +94,11 @@ namespace EtherealStar.Vfx.Editor
         public const string RendererAssetPath = "Assets/Settings/PC_Renderer.asset";
         public const string MovementGymScenePath = "Assets/Scenes/MovementGym.unity";
         private const string GymFloorMatPath = "Assets/DevGym/Materials/Gym_Floor.mat";
-        private const string SetupMarkerPath = RootDir + "/.move1-pierce-v8";
-        private const string SessionKey = "WindMove1SetupTool.Move1Pierce.V8";
+        private const string SetupMarkerPath = RootDir + "/.move1-pierce-v10";
+        private const string SessionKey = "WindMove1SetupTool.Move1Pierce.V10";
+
+        private static bool pendingAutoSetup;
+        private static bool isRunning;
 
         public static readonly string[] RequiredMeshPaths =
         {
@@ -158,18 +161,53 @@ namespace EtherealStar.Vfx.Editor
 
         static WindMove1SetupTool()
         {
-            if (SessionState.GetBool(SessionKey, false) &&
-                File.Exists(SetupMarkerPath) &&
-                File.Exists(Move1PrefabPath) &&
-                File.Exists(ShockCollarPrefabPath) &&
-                File.Exists(GroundFracturePrefabPath))
+            EditorSceneManager.sceneOpened -= OnSceneOpened;
+            EditorSceneManager.sceneOpened += OnSceneOpened;
+            EditorApplication.playModeStateChanged -= OnPlayModeStateChanged;
+            EditorApplication.playModeStateChanged += OnPlayModeStateChanged;
+            ScheduleAutoSetup();
+        }
+
+        public static void ScheduleAutoSetup()
+        {
+            if (pendingAutoSetup || isRunning) return;
+            pendingAutoSetup = true;
+            EditorApplication.update -= PollAutoSetup;
+            EditorApplication.update += PollAutoSetup;
+        }
+
+        private static void OnPlayModeStateChanged(PlayModeStateChange state)
+        {
+            if (state == PlayModeStateChange.EnteredEditMode)
+            {
+                ScheduleAutoSetup();
+            }
+        }
+
+        private static void OnSceneOpened(Scene scene, OpenSceneMode mode)
+        {
+            if (!scene.IsValid() || scene.path != MovementGymScenePath)
             {
                 return;
             }
-            EditorApplication.delayCall += TryAutoSetupOnce;
+            ScheduleAutoSetup();
         }
 
-        private static void TryAutoSetupOnce()
+        public static bool IsSetupUpToDate()
+        {
+            if (!File.Exists(SetupMarkerPath)) return false;
+            GameObject move1Prefab = AssetDatabase.LoadAssetAtPath<GameObject>(Move1PrefabPath);
+            GameObject shockCollarPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(ShockCollarPrefabPath);
+            GameObject groundFracturePrefab = AssetDatabase.LoadAssetAtPath<GameObject>(GroundFracturePrefabPath);
+            if (move1Prefab == null || shockCollarPrefab == null || groundFracturePrefab == null) return false;
+            if (!HasConfiguredDecalFeature()) return false;
+
+            Material surfaceMat = AssetDatabase.LoadAssetAtPath<Material>(MaterialsDir + "/M_WindMove1_SurfaceGust.mat");
+            if (surfaceMat == null || surfaceMat.GetColor("_OuterColor").r < 0.70f) return false;
+            return true;
+        }
+
+        private static void PollAutoSetup()
         {
             if (Application.isPlaying || EditorApplication.isPlayingOrWillChangePlaymode ||
                 EditorApplication.isCompiling || EditorApplication.isUpdating)
@@ -177,19 +215,88 @@ namespace EtherealStar.Vfx.Editor
                 return;
             }
 
-            bool ready = File.Exists(SetupMarkerPath) &&
-                         AssetDatabase.LoadAssetAtPath<GameObject>(Move1PrefabPath) != null &&
-                         AssetDatabase.LoadAssetAtPath<GameObject>(ShockCollarPrefabPath) != null &&
-                         AssetDatabase.LoadAssetAtPath<GameObject>(GroundFracturePrefabPath) != null &&
-                         HasConfiguredDecalFeature();
-            if (ready)
+            EditorApplication.update -= PollAutoSetup;
+            pendingAutoSetup = false;
+
+            if (IsSetupUpToDate())
             {
+                GameObject move1Prefab = AssetDatabase.LoadAssetAtPath<GameObject>(Move1PrefabPath);
+                GameObject shockCollarPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(ShockCollarPrefabPath);
+                GameObject groundFracturePrefab = AssetDatabase.LoadAssetAtPath<GameObject>(GroundFracturePrefabPath);
+                EnsureActiveMovementGymWired(move1Prefab, shockCollarPrefab, groundFracturePrefab);
                 SessionState.SetBool(SessionKey, true);
                 return;
             }
 
             SetupMove1Pierce(interactive: false, useLimeReferencePalette: false);
             SessionState.SetBool(SessionKey, true);
+        }
+
+        private static void EnsureActiveMovementGymWired(
+            GameObject move1Prefab,
+            GameObject shockCollarPrefab,
+            GameObject groundFracturePrefab)
+        {
+            Scene activeScene = SceneManager.GetActiveScene();
+            if (!activeScene.IsValid() || activeScene.path != MovementGymScenePath)
+            {
+                return;
+            }
+
+            if (IsMovementGymWired(activeScene))
+            {
+                return;
+            }
+
+            WireMovementGymScene(move1Prefab, shockCollarPrefab, groundFracturePrefab, interactive: false);
+        }
+
+        private static bool IsMovementGymWired(Scene gymScene)
+        {
+            bool hasTrigger = false;
+            bool hasRunnerWithPrefabs = false;
+            bool hasFloorMesh = false;
+            bool allFloorsTagged = true;
+
+            GameObject[] roots = gymScene.GetRootGameObjects();
+            for (int i = 0; i < roots.Length; i++)
+            {
+                GameObject root = roots[i];
+                if (root == null) continue;
+
+                if (!hasTrigger && root.GetComponentInChildren<WindMove1GymTrigger>(true) != null)
+                {
+                    hasTrigger = true;
+                }
+
+                if (!hasRunnerWithPrefabs)
+                {
+                    WindMove1Runner runner = root.GetComponentInChildren<WindMove1Runner>(true);
+                    if (runner != null &&
+                        runner.Move1Prefab != null &&
+                        runner.ShockCollarPrefab != null &&
+                        runner.GroundFracturePrefab != null)
+                    {
+                        hasRunnerWithPrefabs = true;
+                    }
+                }
+
+                if (root.name == "GymEnvironment")
+                {
+                    MeshRenderer[] envRenderers = root.GetComponentsInChildren<MeshRenderer>(true);
+                    for (int r = 0; r < envRenderers.Length; r++)
+                    {
+                        hasFloorMesh = true;
+                        if ((envRenderers[r].renderingLayerMask & GroundDecalRenderingLayerBit) == 0u)
+                        {
+                            allFloorsTagged = false;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            return hasTrigger && hasRunnerWithPrefabs && (!hasFloorMesh || allFloorsTagged);
         }
 
         [MenuItem("Tools/Ethereal Star/VFX/Setup Wind Move 1 (Piercing Thrust)")]
@@ -212,35 +319,51 @@ namespace EtherealStar.Vfx.Editor
 
         public static void SetupMove1Pierce(bool interactive, bool useLimeReferencePalette = false)
         {
-            EnsureFolder(MaterialsDir);
-            EnsureFolder(PaletteVariantsDir);
-            EnsureFolder(PrefabsDir);
+            if (Application.isPlaying || EditorApplication.isPlayingOrWillChangePlaymode)
+            {
+                ScheduleAutoSetup();
+                return;
+            }
+            if (isRunning) return;
+            isRunning = true;
+            try
+            {
+                EnsureFolder(MaterialsDir);
+                EnsureFolder(PaletteVariantsDir);
+                EnsureFolder(PrefabsDir);
 
-            CleanupObsoleteArtifacts();
-            EnsureImportSettings();
-            ConfigureDecalRendererFeature();
+                CleanupObsoleteArtifacts();
+                EnsureImportSettings();
+                ConfigureDecalRendererFeature();
 
-            MaterialSet defaultMats = BuildMaterials(out MaterialSet limeRefMats);
-            MaterialSet activeMats = useLimeReferencePalette ? limeRefMats : defaultMats;
+                MaterialSet defaultMats = BuildMaterials(out MaterialSet limeRefMats);
+                MaterialSet activeMats = useLimeReferencePalette ? limeRefMats : defaultMats;
 
-            GameObject piercePrefab = BuildMove1PiercePrefab(activeMats);
-            GameObject collarPrefab = BuildShockCollarPrefab(activeMats);
-            GameObject fracturePrefab = BuildGroundFracturePrefab(activeMats);
+                GameObject piercePrefab = BuildMove1PiercePrefab(activeMats);
+                GameObject collarPrefab = BuildShockCollarPrefab(activeMats);
+                GameObject fracturePrefab = BuildGroundFracturePrefab(activeMats);
 
-            WireMovementGymScene(piercePrefab, collarPrefab, fracturePrefab, interactive);
+                WireMovementGymScene(piercePrefab, collarPrefab, fracturePrefab, interactive);
 
-            File.WriteAllText(SetupMarkerPath, useLimeReferencePalette ? "move1-pierce-v8-limeref\n" : "move1-pierce-v8-volumetricwhite\n");
-            AssetDatabase.SaveAssets();
-            AssetDatabase.Refresh();
+                File.WriteAllText(SetupMarkerPath, useLimeReferencePalette ? "move1-pierce-v10-limeref\n" : "move1-pierce-v10-purewhite-unified\n");
+                AssetDatabase.SaveAssets();
+                AssetDatabase.Refresh();
 
-            string paletteLabel = useLimeReferencePalette ? "Lime-Green Reference" : "Stylized Volumetric White / Grey-White Default";
-            Debug.Log($"[WindMove1SetupTool] Move 1 v8 ready ({paletteLabel}): Coherent 3-track volumetric BroadGust + Whitecap + Slipstream path strokes with live URP sun scattering + foot SurfaceGust + CondensationMist + curving trails + sheared dust + preserved Voronoi fracture.");
+                string paletteLabel = useLimeReferencePalette ? "Lime-Green Reference" : "Unified Pure Anime White / Neutral Silver";
+                Debug.Log($"[WindMove1SetupTool] Move 1 v10 ready ({paletteLabel}): UV2-aligned Custom1.xyzw, inward Beat 1 intake, vertical aligned compression/shock rings, neutral white palette (zero dark blue), Voronoi fracture + subtle flying floor chunks + restrained skid scuffs.");
+            }
+            finally
+            {
+                isRunning = false;
+            }
         }
 
         private static void CleanupObsoleteArtifacts()
         {
             string[] legacyFiles =
             {
+                RootDir + "/.move1-pierce-v9",
+                RootDir + "/.move1-pierce-v8",
                 RootDir + "/.move1-pierce-v7",
                 RootDir + "/.move1-pierce-v6",
                 RootDir + "/.move1-pierce-v5",
@@ -478,6 +601,7 @@ namespace EtherealStar.Vfx.Editor
             public Material CrackDecal;
             public Material VoronoiPlate;
             public Material DebrisRock;
+            public Material GroundSkid;
         }
 
         private static Shader ResolveShader(string assetPath, string shaderName)
@@ -496,6 +620,7 @@ namespace EtherealStar.Vfx.Editor
             Shader matteDustShader = ResolveShader(ShadersDir + "/StylizedMatteDustFlipbook.shader", "Stylized/Matte Dust Flipbook");
             Shader crackDecalShader = ResolveShader(ShadersDir + "/StylizedGroundCrackDecal.shader", "Stylized/Ground Crack Decal");
             Shader geoRockShader = ResolveShader("Assets/Shaders/Stylized/StylizedGeoRockLit.shader", "Stylized/Geo Rock Lit");
+            Shader groundSkidShader = ResolveShader("Assets/Shaders/Stylized/StylizedGroundSkidMark.shader", "Stylized/Ground Skid Mark");
 
             Texture2D texShockRing = AssetDatabase.LoadAssetAtPath<Texture2D>(TexturesDir + "/T_WindShockRing_Flipbook_4x4.png");
             Texture2D texSlashArch = AssetDatabase.LoadAssetAtPath<Texture2D>(TexturesDir + "/T_WindSlashArch_Flipbook_4x4.png");
@@ -507,10 +632,10 @@ namespace EtherealStar.Vfx.Editor
             Texture2D texVoronoiCorridor = AssetDatabase.LoadAssetAtPath<Texture2D>(TexturesDir + "/T_GroundCrack_VoronoiCorridor.png");
             Texture2D texStarCross = AssetDatabase.LoadAssetAtPath<Texture2D>(TexturesDir + "/T_ImpactStar_Cross.png");
 
-            // Stylized Volumetric White / Grey-White Default Palette (pure sunlit white crests + cool silver-grey volumetric underside depth!)
-            Color gwCore = new Color(1.00f, 1.00f, 1.00f, 1f);
-            Color gwBody = new Color(0.88f, 0.91f, 0.94f, 1f);
-            Color gwShadow = new Color(0.40f, 0.45f, 0.52f, 1f);
+            // Unified Pure Anime White / Neutral Silver Default Palette (zero dark-blue cast in Linear + SplitToning!)
+            Color gwCore = new Color(1.00f, 1.00f, 0.99f, 1f);
+            Color gwBody = new Color(0.95f, 0.95f, 0.94f, 1f);
+            Color gwShadow = new Color(0.76f, 0.76f, 0.76f, 1f);
 
             // Optional Lime-Green Reference Palette (1-click toggle preserved)
             Color lgCore = new Color(0.96f, 1.00f, 0.94f, 1f);
@@ -519,32 +644,32 @@ namespace EtherealStar.Vfx.Editor
 
             MaterialSet set = new MaterialSet();
 
-            // Beat 1: Mid-torso wispy ribbon & ground-skimming foot SurfaceGust ring (volumetric grey-white!)
+            // Beat 1: Mid-torso wispy intake ribbon & inward-contracting foot SurfaceGust ring (pure airy white!)
             set.TorsoRibbon = LoadOrCreateMaterial(MaterialsDir + "/M_WindMove1_TorsoRibbon.mat", windMeshShader);
             ConfigureWindMeshMat(set.TorsoRibbon, texSlashMask, texStreamTile, gwCore, gwBody, gwShadow,
-                additive: false, cull: 0f, mode: 1f, hdr: 1.50f, opacity: 0.40f, volLight: 0.80f, wobble: 0.0f, tapStart: 0.35f, tapEnd: 0.65f, scroll: 5.5f, stretch: 4.5f, fresnel: 1.0f);
+                additive: false, cull: 0f, mode: 1f, hdr: 1.45f, opacity: 0.36f, volLight: 0.80f, wobble: 0.0f, tapStart: 0.35f, tapEnd: 0.65f, scroll: 5.5f, stretch: 4.5f, fresnel: 1.0f);
 
             set.SurfaceGust = LoadOrCreateMaterial(MaterialsDir + "/M_WindMove1_SurfaceGust.mat", windMeshShader);
             ConfigureWindMeshMat(set.SurfaceGust, texSlashMask, texStreamTile, gwCore, gwBody, gwShadow,
-                additive: false, cull: 0f, mode: 1f, hdr: 1.65f, opacity: 0.46f, volLight: 0.82f, wobble: 0.0f, tapStart: 0.35f, tapEnd: 0.65f, scroll: 6.2f, stretch: 5.0f, fresnel: 1.0f);
+                additive: false, cull: 0f, mode: 1f, hdr: 1.50f, opacity: 0.34f, volLight: 0.82f, wobble: 0.0f, tapStart: 0.35f, tapEnd: 0.65f, scroll: 6.2f, stretch: 5.0f, fresnel: 1.0f);
 
-            // Beat 2A: Asymmetric directional air-compression crescents (zero plasma orb!)
+            // Beat 2A: Vertically aligned forward air-compression crescents (zero plasma orb, zero tilted dark-blue discs!)
             set.StrikeCompression2D = LoadOrCreateMaterial(MaterialsDir + "/M_WindMove1_StrikeCompression2D.mat", flipbookShader);
             ConfigureFlipbookMat(set.StrikeCompression2D, texSlashArch, texStreamTile, gwCore, gwBody, gwShadow,
-                additive: false, mode: 0f, opacity: 0.44f, hdr: 1.55f, volLight: 0.78f, scroll: 4.5f, tileU: 1.4f, tileV: 2.2f, noiseStr: 0.22f, depthFade: 0.08f);
+                additive: false, mode: 0f, opacity: 0.42f, hdr: 1.50f, volLight: 0.78f, scroll: 4.5f, tileU: 1.4f, tileV: 2.2f, noiseStr: 0.22f, depthFade: 0.08f);
 
             set.OriginArch2D = LoadOrCreateMaterial(MaterialsDir + "/M_WindMove1_OriginArch2D.mat", flipbookShader);
             ConfigureFlipbookMat(set.OriginArch2D, texSlashArch, texStreamTile, gwCore, gwBody, gwShadow,
-                additive: false, mode: 0f, opacity: 0.38f, hdr: 1.40f, volLight: 0.75f, scroll: 3.5f, tileU: 1.5f, tileV: 2.5f, noiseStr: 0.26f, depthFade: 0.08f);
+                additive: false, mode: 0f, opacity: 0.34f, hdr: 1.38f, volLight: 0.75f, scroll: 3.5f, tileU: 1.5f, tileV: 2.5f, noiseStr: 0.26f, depthFade: 0.08f);
 
             // Beat 2B HERO — Coherent 3-Track Volumetric Path Strokes (ParticleFX BroadGust + Whitecap + Slipstream in true 3D!)
             set.PathBroadGust = LoadOrCreateMaterial(MaterialsDir + "/M_WindMove1_PathBroadGust.mat", windMeshShader);
             ConfigureWindMeshMat(set.PathBroadGust, texSlashMask, texStreamTile, gwCore, gwBody, gwShadow,
-                additive: false, cull: 0f, mode: 5f, hdr: 1.45f, opacity: 0.36f, volLight: 0.88f, wobble: 0.065f, tapStart: 0.32f, tapEnd: 0.68f, scroll: 6.5f, stretch: 4.5f, fresnel: 1.2f);
+                additive: false, cull: 0f, mode: 5f, hdr: 1.45f, opacity: 0.38f, volLight: 0.88f, wobble: 0.065f, tapStart: 0.32f, tapEnd: 0.68f, scroll: 6.5f, stretch: 4.5f, fresnel: 1.2f);
 
             set.PathWhitecap = LoadOrCreateMaterial(MaterialsDir + "/M_WindMove1_PathWhitecap.mat", windMeshShader);
-            ConfigureWindMeshMat(set.PathWhitecap, texSlashMask, texStreamTile, gwCore, new Color(0.95f, 0.97f, 0.99f, 1f), new Color(0.58f, 0.63f, 0.70f, 1f),
-                additive: false, cull: 0f, mode: 5f, hdr: 1.92f, opacity: 0.76f, volLight: 0.90f, wobble: 0.055f, tapStart: 0.38f, tapEnd: 0.72f, scroll: 7.4f, stretch: 5.0f, fresnel: 1.0f);
+            ConfigureWindMeshMat(set.PathWhitecap, texSlashMask, texStreamTile, gwCore, new Color(0.98f, 0.98f, 0.97f, 1f), new Color(0.84f, 0.84f, 0.84f, 1f),
+                additive: false, cull: 0f, mode: 5f, hdr: 1.85f, opacity: 0.78f, volLight: 0.90f, wobble: 0.055f, tapStart: 0.38f, tapEnd: 0.72f, scroll: 7.4f, stretch: 5.0f, fresnel: 1.0f);
 
             set.PathSlipstream = LoadOrCreateMaterial(MaterialsDir + "/M_WindMove1_PathSlipstream.mat", windMeshShader);
             ConfigureWindMeshMat(set.PathSlipstream, texSlashMask, texStreamTile, gwCore, gwBody, gwShadow,
@@ -577,12 +702,12 @@ namespace EtherealStar.Vfx.Editor
             ConfigureFlipbookMat(set.WakeWisp2D, texSlashArch, texStreamTile, gwCore, gwBody, gwShadow,
                 additive: false, mode: 0f, opacity: 0.20f, hdr: 1.24f, volLight: 0.70f, scroll: 3.0f, tileU: 1.2f, tileV: 2.0f, noiseStr: 0.35f, depthFade: 0.14f);
 
-            // Beat 2D: Soft Volumetric Sunlit Condensation Mist wrapping the crisp wind strokes (ParticleFX Condensation layer!)
+            // Beat 2D: Soft Volumetric Sunlit Condensation Mist wrapping the crisp wind strokes (neutral pure white/silver!)
             set.CondensationMist = LoadOrCreateMaterial(MaterialsDir + "/M_WindMove1_CondensationMist.mat", matteDustShader);
             set.CondensationMist.SetTexture("_MainTex", texLingeringMist);
-            set.CondensationMist.SetColor("_HighlightColor", new Color(0.98f, 0.99f, 1.00f, 1f));
-            set.CondensationMist.SetColor("_MidColor", new Color(0.84f, 0.87f, 0.91f, 1f));
-            set.CondensationMist.SetColor("_ShadowColor", new Color(0.56f, 0.60f, 0.66f, 1f));
+            set.CondensationMist.SetColor("_HighlightColor", new Color(1.00f, 1.00f, 0.99f, 1f));
+            set.CondensationMist.SetColor("_MidColor", new Color(0.92f, 0.92f, 0.91f, 1f));
+            set.CondensationMist.SetColor("_ShadowColor", new Color(0.78f, 0.78f, 0.78f, 1f));
             set.CondensationMist.SetFloat("_Opacity", 0.18f);
             set.CondensationMist.SetFloat("_AlphaCutoff", 0.14f);
             set.CondensationMist.SetFloat("_EdgeSoftness", 0.76f);
@@ -610,12 +735,12 @@ namespace EtherealStar.Vfx.Editor
             set.MatteDust.SetFloat("_DepthFade", 0.34f);
             EditorUtility.SetDirty(set.MatteDust);
 
-            // Beat 4 (PRESERVED 8x8 Sunlit Silver-White Rising Vapor)
+            // Beat 4 (PRESERVED 8x8 Sunlit Silver-White Rising Vapor — neutral non-blue silver!)
             set.LingeringMist = LoadOrCreateMaterial(MaterialsDir + "/M_WindMove1_LingeringMist.mat", matteDustShader);
             set.LingeringMist.SetTexture("_MainTex", texLingeringMist);
-            set.LingeringMist.SetColor("_HighlightColor", new Color(0.95f, 0.96f, 0.98f, 1f));
-            set.LingeringMist.SetColor("_MidColor", new Color(0.78f, 0.81f, 0.85f, 1f));
-            set.LingeringMist.SetColor("_ShadowColor", new Color(0.54f, 0.58f, 0.63f, 1f));
+            set.LingeringMist.SetColor("_HighlightColor", new Color(0.98f, 0.98f, 0.97f, 1f));
+            set.LingeringMist.SetColor("_MidColor", new Color(0.88f, 0.88f, 0.88f, 1f));
+            set.LingeringMist.SetColor("_ShadowColor", new Color(0.76f, 0.76f, 0.76f, 1f));
             set.LingeringMist.SetFloat("_Opacity", 0.15f);
             set.LingeringMist.SetFloat("_AlphaCutoff", 0.16f);
             set.LingeringMist.SetFloat("_EdgeSoftness", 0.68f);
@@ -664,6 +789,15 @@ namespace EtherealStar.Vfx.Editor
             set.DebrisRock.SetFloat("_CrackGlow", 0.0f);
             set.DebrisRock.SetFloat("_AscendFlash", 0.0f);
             EditorUtility.SetDirty(set.DebrisRock);
+
+            set.GroundSkid = LoadOrCreateMaterial(MaterialsDir + "/M_WindMove1_GroundSkid.mat", groundSkidShader);
+            set.GroundSkid.SetColor("_CoreColor", new Color(0.16f, 0.155f, 0.155f, 0.54f));
+            set.GroundSkid.SetColor("_EdgeColor", new Color(0.31f, 0.30f, 0.29f, 0.26f));
+            set.GroundSkid.SetFloat("_Opacity", 0.42f);
+            set.GroundSkid.SetFloat("_Fade", 1.0f);
+            set.GroundSkid.SetFloat("_Seed", 1.0f);
+            set.GroundSkid.renderQueue = 3002;
+            EditorUtility.SetDirty(set.GroundSkid);
 
             // Optional Lime-Green Reference Palette Variants
             limeRef = set;
@@ -885,11 +1019,12 @@ namespace EtherealStar.Vfx.Editor
                 main.simulationSpace = ParticleSystemSimulationSpace.World;
                 main.scalingMode = ParticleSystemScalingMode.Hierarchy;
                 main.startDelay = 0.0f;
-                main.startLifetime = 0.30f;
+                main.startLifetime = 0.28f;
                 main.startSpeed = 23.0f;
-                main.startSize = 5.0f;
+                main.startSize = 3.6f;
                 main.startRotation3D = true;
-                main.startRotationX = -30f * Mathf.Deg2Rad;
+                // Strictly vertical perpendicular to +Z blitz trajectory (matches hero RadialWindWave Mach cone!)
+                main.startRotationX = 0f;
                 main.startRotationY = 0f;
                 main.startRotationZ = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
                 main.startColor = Color.white;
@@ -1001,12 +1136,39 @@ namespace EtherealStar.Vfx.Editor
                     plates[i] = pGo.transform;
                 }
 
+                MeshRenderer[] skidRenderers = new MeshRenderer[2];
+                string[] skidNames = { "GroundSkid_Left", "GroundSkid_Right" };
+                for (int i = 0; i < skidRenderers.Length; i++)
+                {
+                    GameObject skidGo = new GameObject(skidNames[i]);
+                    skidGo.transform.SetParent(root.transform, false);
+                    skidGo.transform.localPosition = Vector3.zero;
+                    skidGo.transform.localRotation = Quaternion.identity;
+                    skidGo.transform.localScale = Vector3.one;
+                    skidGo.AddComponent<MeshFilter>();
+                    MeshRenderer smr = skidGo.AddComponent<MeshRenderer>();
+                    smr.sharedMaterial = mats.GroundSkid;
+                    smr.shadowCastingMode = ShadowCastingMode.Off;
+                    smr.receiveShadows = false;
+                    smr.renderingLayerMask = 1u;
+                    smr.enabled = false;
+                    skidRenderers[i] = smr;
+                }
+
                 ParticleSystem shearDust = BuildBeat3ContinuousShearDust(root.transform, mats.MatteDust);
+                ParticleSystem flyingChunks = BuildBeat3FlyingGroundChunks(
+                    root.transform,
+                    new[] { plateMeshes[0], plateMeshes[1], plateMeshes[2], plateMeshes[3], rockA, rockB },
+                    mats.VoronoiPlate);
                 ParticleSystem gravelChips = BuildBeat3GravelChips(root.transform, new[] { rockA, rockB, rockChip }, mats.DebrisRock);
                 ParticleSystem lingeringMist = BuildBeat4LingeringMist(root.transform, mats.LingeringMist);
                 ParticleSystem floatingMotes = BuildBeat4FloatingMotes(root.transform, mats.FloatingMotes);
 
-                fracture.ConfigureReferences(decalDriver, plates, new[] { shearDust, gravelChips, lingeringMist, floatingMotes });
+                fracture.ConfigureReferences(
+                    decalDriver,
+                    plates,
+                    new[] { shearDust, flyingChunks, gravelChips, lingeringMist, floatingMotes },
+                    skidRenderers);
 
                 return PrefabUtility.SaveAsPrefabAsset(root, GroundFracturePrefabPath);
             }
@@ -1106,9 +1268,10 @@ namespace EtherealStar.Vfx.Editor
             ParticleSystem.ShapeModule shape = ps.shape;
             shape.enabled = false;
 
+            // Beat 1 Inhale: contracts INWARD toward the crouching dummy so all Beat 1 elements visually pull air in!
             ParticleSystem.SizeOverLifetimeModule sol = ps.sizeOverLifetime;
             sol.enabled = true;
-            sol.size = new ParticleSystem.MinMaxCurve(1f, MakeCurve((0.00f, 0.55f), (0.35f, 1.08f), (1.00f, 1.48f)));
+            sol.size = new ParticleSystem.MinMaxCurve(1f, MakeCurve((0.00f, 1.35f), (0.45f, 0.96f), (1.00f, 0.58f)));
 
             ParticleSystem.RotationOverLifetimeModule rol = ps.rotationOverLifetime;
             rol.enabled = true;
@@ -1213,11 +1376,12 @@ namespace EtherealStar.Vfx.Editor
             main.startDelay = 0.092f;
             main.startLifetime = 0.185f;
             main.startSpeed = 7.5f;
-            main.startSize = 3.70f;
+            main.startSize = 3.10f;
             main.startRotation3D = true;
-            main.startRotationX = 64f * Mathf.Deg2Rad;
+            // Aligned vertically perpendicular to +Z launch axis (no flat 64-deg tilted puddle!)
+            main.startRotationX = 0f;
             main.startRotationY = 0f;
-            main.startRotationZ = 14f * Mathf.Deg2Rad;
+            main.startRotationZ = 10f * Mathf.Deg2Rad;
             main.startColor = Color.white;
             main.maxParticles = 2;
 
@@ -1276,12 +1440,13 @@ namespace EtherealStar.Vfx.Editor
             main.playOnAwake = false;
             main.simulationSpace = ParticleSystemSimulationSpace.World;
             main.scalingMode = ParticleSystemScalingMode.Hierarchy;
-            main.startDelay = 0.102f;
-            main.startLifetime = 0.285f;
+            main.startDelay = 0.100f;
+            main.startLifetime = 0.255f;
             main.startSpeed = 4.6f;
-            main.startSize = 5.60f;
+            main.startSize = 3.90f;
             main.startRotation3D = true;
-            main.startRotationX = 72f * Mathf.Deg2Rad;
+            // Aligned vertically perpendicular to +Z launch axis (no flat 72-deg tilted floor overlay!)
+            main.startRotationX = 0f;
             main.startRotationY = 0f;
             main.startRotationZ = -8f * Mathf.Deg2Rad;
             main.startColor = Color.white;
@@ -1882,36 +2047,140 @@ namespace EtherealStar.Vfx.Editor
             return ps;
         }
 
-        private static ParticleSystem BuildBeat3GravelChips(Transform parent, Mesh[] rockMeshes, Material mat)
+        private static ParticleSystem BuildBeat3FlyingGroundChunks(Transform parent, Mesh[] chunkMeshes, Material mat)
         {
-            ParticleSystem ps = CreateChildParticleSystem(parent, "PS_Beat3_GravelChips", new Vector3(0f, 0.06f, 0f), Quaternion.Euler(-90f, 0f, 0f));
+            ParticleSystem ps = CreateChildParticleSystem(parent, "PS_Beat3_FlyingGroundChunks", new Vector3(0f, 0.08f, 0f), Quaternion.identity);
             ParticleSystem.MainModule main = ps.main;
-            main.duration = 0.40f;
+            main.duration = 0.28f;
             main.loop = false;
             main.playOnAwake = false;
             main.simulationSpace = ParticleSystemSimulationSpace.World;
             main.scalingMode = ParticleSystemScalingMode.Hierarchy;
-            main.startDelay = 0.02f;
-            main.startLifetime = new ParticleSystem.MinMaxCurve(0.65f, 1.05f);
-            main.startSpeed = new ParticleSystem.MinMaxCurve(2.8f, 5.4f);
-            main.startSize = new ParticleSystem.MinMaxCurve(0.06f, 0.14f);
+            main.startDelay = 0.01f;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(0.78f, 1.24f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(1.4f, 2.8f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.19f, 0.34f);
             main.startRotation3D = true;
             main.startRotationX = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
             main.startRotationY = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
             main.startRotationZ = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
-            main.gravityModifier = 2.65f;
+            main.gravityModifier = 2.15f;
             main.startColor = Color.white;
-            main.maxParticles = 10;
+            main.maxParticles = 16;
 
             ParticleSystem.EmissionModule emission = ps.emission;
             emission.enabled = true;
             emission.rateOverTime = 0f;
-            emission.SetBursts(new[] { new ParticleSystem.Burst(0.0f, 5) });
+            emission.SetBursts(new[]
+            {
+                new ParticleSystem.Burst(0.000f, 5),
+                new ParticleSystem.Burst(0.045f, 5),
+                new ParticleSystem.Burst(0.095f, 3),
+            });
 
             ParticleSystem.ShapeModule shape = ps.shape;
             shape.enabled = true;
             shape.shapeType = ParticleSystemShapeType.Box;
-            shape.scale = new Vector3(1.8f, 6.2f, 0.1f);
+            shape.scale = new Vector3(1.85f, 0.08f, 6.80f);
+
+            ParticleSystem.VelocityOverLifetimeModule vol = ps.velocityOverLifetime;
+            vol.enabled = true;
+            vol.space = ParticleSystemSimulationSpace.Local;
+            vol.x = ZeroCurve();
+            vol.y = new ParticleSystem.MinMaxCurve(1f, MakeCurve((0.00f, 3.40f), (0.28f, 1.15f), (1.00f, 0.00f)));
+            vol.z = new ParticleSystem.MinMaxCurve(1f, MakeCurve((0.00f, 5.80f), (0.30f, 2.40f), (1.00f, 0.20f)));
+            vol.orbitalX = ZeroCurve();
+            vol.orbitalY = ZeroCurve();
+            vol.orbitalZ = ZeroCurve();
+            vol.radial = new ParticleSystem.MinMaxCurve(1f, MakeCurve((0.00f, 2.35f), (0.35f, 1.10f), (1.00f, 0.15f)));
+
+            ParticleSystem.LimitVelocityOverLifetimeModule lim = ps.limitVelocityOverLifetime;
+            lim.enabled = true;
+            lim.dampen = 0f;
+            lim.limit = 999f;
+            lim.drag = new ParticleSystem.MinMaxCurve(1.85f);
+            lim.multiplyDragByParticleSize = false;
+            lim.multiplyDragByParticleVelocity = false;
+
+            ParticleSystem.RotationOverLifetimeModule rol = ps.rotationOverLifetime;
+            rol.enabled = true;
+            rol.separateAxes = true;
+            rol.x = new ParticleSystem.MinMaxCurve(-280f * Mathf.Deg2Rad, 280f * Mathf.Deg2Rad);
+            rol.y = new ParticleSystem.MinMaxCurve(-240f * Mathf.Deg2Rad, 240f * Mathf.Deg2Rad);
+            rol.z = new ParticleSystem.MinMaxCurve(-280f * Mathf.Deg2Rad, 280f * Mathf.Deg2Rad);
+
+            ParticleSystem.CollisionModule collision = ps.collision;
+            collision.enabled = true;
+            collision.type = ParticleSystemCollisionType.World;
+            collision.mode = ParticleSystemCollisionMode.Collision3D;
+            collision.bounce = 0.26f;
+            collision.dampen = 0.50f;
+            collision.radiusScale = 0.65f;
+            collision.collidesWith = (1 << 0) | (1 << 3);
+
+            ParticleSystem.SizeOverLifetimeModule sol = ps.sizeOverLifetime;
+            sol.enabled = true;
+            sol.size = new ParticleSystem.MinMaxCurve(1f, MakeCurve((0.00f, 0.68f), (0.10f, 1.00f), (0.76f, 0.96f), (1.00f, 0.00f)));
+
+            ParticleSystemRenderer psr = ps.GetComponent<ParticleSystemRenderer>();
+            psr.renderMode = ParticleSystemRenderMode.Mesh;
+            List<Mesh> validMeshes = new List<Mesh>(6);
+            for (int i = 0; i < chunkMeshes.Length; i++)
+                if (chunkMeshes[i] != null) validMeshes.Add(chunkMeshes[i]);
+            if (validMeshes.Count > 0) psr.SetMeshes(validMeshes.ToArray());
+            psr.sharedMaterial = mat;
+            psr.shadowCastingMode = ShadowCastingMode.On;
+            psr.receiveShadows = true;
+            psr.renderingLayerMask = 1u;
+            return ps;
+        }
+
+        private static ParticleSystem BuildBeat3GravelChips(Transform parent, Mesh[] rockMeshes, Material mat)
+        {
+            ParticleSystem ps = CreateChildParticleSystem(parent, "PS_Beat3_GravelChips", new Vector3(0f, 0.06f, 0f), Quaternion.identity);
+            ParticleSystem.MainModule main = ps.main;
+            main.duration = 0.32f;
+            main.loop = false;
+            main.playOnAwake = false;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.scalingMode = ParticleSystemScalingMode.Hierarchy;
+            main.startDelay = 0.015f;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(0.62f, 1.02f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(1.8f, 3.8f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.06f, 0.13f);
+            main.startRotation3D = true;
+            main.startRotationX = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
+            main.startRotationY = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
+            main.startRotationZ = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
+            main.gravityModifier = 2.35f;
+            main.startColor = Color.white;
+            main.maxParticles = 16;
+
+            ParticleSystem.EmissionModule emission = ps.emission;
+            emission.enabled = true;
+            emission.rateOverTime = 0f;
+            emission.SetBursts(new[]
+            {
+                new ParticleSystem.Burst(0.000f, 5),
+                new ParticleSystem.Burst(0.045f, 5),
+                new ParticleSystem.Burst(0.095f, 3),
+            });
+
+            ParticleSystem.ShapeModule shape = ps.shape;
+            shape.enabled = true;
+            shape.shapeType = ParticleSystemShapeType.Box;
+            shape.scale = new Vector3(1.85f, 0.08f, 6.40f);
+
+            ParticleSystem.VelocityOverLifetimeModule vol = ps.velocityOverLifetime;
+            vol.enabled = true;
+            vol.space = ParticleSystemSimulationSpace.Local;
+            vol.x = ZeroCurve();
+            vol.y = new ParticleSystem.MinMaxCurve(1f, MakeCurve((0.00f, 2.85f), (0.30f, 0.90f), (1.00f, 0.00f)));
+            vol.z = new ParticleSystem.MinMaxCurve(1f, MakeCurve((0.00f, 6.40f), (0.32f, 2.60f), (1.00f, 0.30f)));
+            vol.orbitalX = ZeroCurve();
+            vol.orbitalY = ZeroCurve();
+            vol.orbitalZ = ZeroCurve();
+            vol.radial = new ParticleSystem.MinMaxCurve(1f, MakeCurve((0.00f, 2.05f), (0.35f, 0.90f), (1.00f, 0.15f)));
 
             ParticleSystem.RotationOverLifetimeModule rol = ps.rotationOverLifetime;
             rol.enabled = true;
@@ -2128,12 +2397,14 @@ namespace EtherealStar.Vfx.Editor
 
         private static void ApplyVolumetricVertexStreams(ParticleSystemRenderer psr)
         {
+            // UV2 fills TEXCOORD0.zw (4/4) so Custom1XYZW ALWAYS aligns cleanly to TEXCOORD1.xyzw without splitting!
             psr.SetActiveVertexStreams(new List<ParticleSystemVertexStream>
             {
                 ParticleSystemVertexStream.Position,
                 ParticleSystemVertexStream.Normal,
                 ParticleSystemVertexStream.Color,
                 ParticleSystemVertexStream.UV,
+                ParticleSystemVertexStream.UV2,
                 ParticleSystemVertexStream.Custom1XYZW,
             });
         }

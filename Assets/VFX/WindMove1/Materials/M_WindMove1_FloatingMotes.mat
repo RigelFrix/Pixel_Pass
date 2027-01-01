@@ -51,9 +51,9 @@ Material:
     - _VolumetricLight: 0
     - _WobbleAmp: 0
     m_Colors:
-    - _AccentColor: {r: 0.88, g: 0.91, b: 0.94, a: 1}
+    - _AccentColor: {r: 0.95, g: 0.95, b: 0.94, a: 1}
     - _ContrastEdgeColor: {r: 0.16, g: 0.18, b: 0.24, a: 1}
     - _CoreColor: {r: 1, g: 1, b: 1, a: 1}
-    - _OuterColor: {r: 0.4, g: 0.45, b: 0.52, a: 1}
+    - _OuterColor: {r: 0.76, g: 0.76, b: 0.76, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

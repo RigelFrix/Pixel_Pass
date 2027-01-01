@@ -108,7 +108,7 @@ namespace EtherealStar.Vfx.Editor
         public const string PreviewHostObjectName = "AnimePunchImpactPreview";
 
         private const string SetupMarkerPath = RootDir + "/.anime-punch-impact-v1";
-        private const string SessionKey = "AnimePunchImpactSetupTool.V1";
+        private const string SessionKey = "AnimePunchImpactSetupTool.V1b";
 
         public static readonly string[] RequiredMeshPaths =
         {
@@ -135,9 +135,19 @@ namespace EtherealStar.Vfx.Editor
 
         static AnimePunchImpactSetupTool()
         {
-            if (SessionState.GetBool(SessionKey, false) &&
-                File.Exists(SetupMarkerPath) &&
-                File.Exists(PrefabPath))
+            EditorSceneManager.sceneOpened -= OnSceneOpened;
+            EditorSceneManager.sceneOpened += OnSceneOpened;
+            EditorApplication.delayCall += TryAutoSetupOnce;
+        }
+
+        private static void OnSceneOpened(Scene scene, OpenSceneMode mode)
+        {
+            if (Application.isPlaying || EditorApplication.isPlayingOrWillChangePlaymode ||
+                EditorApplication.isCompiling || EditorApplication.isUpdating)
+            {
+                return;
+            }
+            if (!scene.IsValid() || scene.path != MovementGymScenePath)
             {
                 return;
             }
@@ -152,16 +162,61 @@ namespace EtherealStar.Vfx.Editor
                 return;
             }
 
-            bool ready = File.Exists(SetupMarkerPath) &&
-                         AssetDatabase.LoadAssetAtPath<GameObject>(PrefabPath) != null;
-            if (ready)
+            GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabPath);
+            bool assetsReady = File.Exists(SetupMarkerPath) && prefab != null;
+            if (assetsReady)
             {
+                EnsureActiveMovementGymWired(prefab);
                 SessionState.SetBool(SessionKey, true);
+                return;
+            }
+
+            if (SessionState.GetBool(SessionKey, false))
+            {
                 return;
             }
 
             SetupAnimePunchImpact(interactive: false);
             SessionState.SetBool(SessionKey, true);
+        }
+
+        private static void EnsureActiveMovementGymWired(GameObject prefab)
+        {
+            Scene activeScene = SceneManager.GetActiveScene();
+            if (!activeScene.IsValid() || activeScene.path != MovementGymScenePath)
+            {
+                return;
+            }
+
+            if (IsMovementGymWired(activeScene))
+            {
+                return;
+            }
+
+            WireMovementGymPreview(prefab, interactive: false);
+        }
+
+        private static bool IsMovementGymWired(Scene gymScene)
+        {
+            bool hasTrigger = false;
+            bool hasRunner = false;
+            GameObject[] roots = gymScene.GetRootGameObjects();
+            for (int i = 0; i < roots.Length; i++)
+            {
+                if (!hasTrigger && roots[i].GetComponentInChildren<AnimePunchImpactGymTrigger>(true) != null)
+                {
+                    hasTrigger = true;
+                }
+                if (!hasRunner && roots[i].GetComponentInChildren<AnimePunchImpactRunner>(true) != null)
+                {
+                    hasRunner = true;
+                }
+                if (hasTrigger && hasRunner)
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
         [MenuItem("Tools/Ethereal Star/VFX/Setup Anime Punch Impact VFX")]

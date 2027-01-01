@@ -37,10 +37,10 @@ Material:
     - _Cull: 0
     - _DstBlend: 10
     - _FresnelPower: 1
-    - _HDRIntensity: 1.92
+    - _HDRIntensity: 1.85
     - _Mode: 5
     - _NoiseStretch: 5
-    - _Opacity: 0.76
+    - _Opacity: 0.78
     - _PreviewErosion: 0.12
     - _PreviewSweep: 0.88
     - _ScrollSpeed: 7.4
@@ -50,8 +50,8 @@ Material:
     - _VolumetricLight: 0.9
     - _WobbleAmp: 0.055
     m_Colors:
-    - _AccentColor: {r: 0.95, g: 0.97, b: 0.99, a: 1}
-    - _CoreColor: {r: 1, g: 1, b: 1, a: 1}
-    - _OuterColor: {r: 0.58, g: 0.63, b: 0.7, a: 1}
+    - _AccentColor: {r: 0.98, g: 0.98, b: 0.97, a: 1}
+    - _CoreColor: {r: 1, g: 1, b: 0.99, a: 1}
+    - _OuterColor: {r: 0.84, g: 0.84, b: 0.84, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

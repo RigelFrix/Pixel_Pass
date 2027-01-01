@@ -29,6 +29,26 @@ namespace EtherealStar.Npc
         ChargedSpinCleave = 3
     }
 
+    public enum NpcAttackFacingRequirement
+    {
+        FrontOnly = 0,
+        RearOrFlank = 1,
+        AnyAngle = 2
+    }
+
+    /// <summary>
+    /// Sekiro TAE Type=224 style normalized turn-tracking window. Outside active windows
+    /// (such as during the live blade swing &amp; zanshin recovery), yaw tracking locks to 0 deg/s
+    /// so well-timed dodges and parries remain fair and readable.
+    /// </summary>
+    [Serializable]
+    public sealed class NpcTurnTrackingWindow
+    {
+        [Range(0f, 1f)] public float startNorm01 = 0f;
+        [Range(0f, 1f)] public float endNorm01 = 0.28f;
+        [Min(0f)] public float turnRateDegPerSec = 360f;
+    }
+
     /// <summary>
     /// Individual strike window inside a single-hit or multi-hit chained attack animation.
     /// Normalized [0..1] times map directly onto the authored clip duration so chained combos
@@ -92,6 +112,14 @@ namespace EtherealStar.Npc
         [Min(0.25f)] public float attackDecisionMaxSec = 1.30f;
         [Range(0f, 1f)] public float strafePauseChance = 0.24f;
 
+        [Header("Rear-Target Response (Sekiro AI_DIR_TYPE_B)")]
+        [Tooltip("Minimum angle off forward (degrees) treated as the rear/flank zone eligible for turnaround attacks.")]
+        [Range(75f, 150f)] public float rearAttackMinAngleDeg = 95f;
+        [Tooltip("Minimum reaction delay (sec) before committing a turnaround attack once an engaged player slips behind.")]
+        [Min(0.06f)] public float rearAttackDecisionMinSec = 0.10f;
+        [Tooltip("Maximum reaction delay (sec) before committing a turnaround attack once an engaged player slips behind.")]
+        [Min(0.08f)] public float rearAttackDecisionMaxSec = 0.18f;
+
         [Header("Grounding & Arena Bounds")]
         [Min(0.3f)] public float personalSpaceRadius = 1.15f;
         [Tooltip("Optional tether radius around spawn position (0 disables tether for open-world NPCs).")]
@@ -138,6 +166,16 @@ namespace EtherealStar.Npc
         [Tooltip("Degrees/sec target tracking allowed during early windup (locks direction before release).")]
         [Min(0f)] public float windupTurnTrackingDeg = 220f;
         [Range(0.2f, 0.95f)] public float trackingCutoffNormOfAnticipation = 0.72f;
+
+        [Header("Facing Zone & Sekiro TAE Turn-Tracking Windows")]
+        [Tooltip("Determines whether this attack fires only when facing the target, only when the target is behind/flanking, or at any angle.")]
+        public NpcAttackFacingRequirement facingRequirement = NpcAttackFacingRequirement.FrontOnly;
+        [Range(0f, 180f)] public float minRelativeAngleDeg = 0f;
+        [Range(15f, 180f)] public float maxRelativeAngleDeg = 36f;
+        [Tooltip("Optional Sekiro TAE Type=224 normalized turn-speed intervals. When non-empty, replaces legacy tracking cutoff and locks yaw strictly to 0 deg/s outside listed windows.")]
+        public List<NpcTurnTrackingWindow> turnTrackingWindows = new();
+        [Tooltip("When the target starts directly behind (>= 145 deg), force clockwise (+1) pivot rotation to match right-shoulder turnaround choreography.")]
+        public bool preferClockwiseTurnOnDirectRear = false;
 
         [Header("Contact & Threat Properties")]
         [Tooltip("Controls Sekiro parry interaction: normal deflect, heavy posture deflect, or undeflectable perilous strike.")]
@@ -206,6 +244,34 @@ namespace EtherealStar.Npc
         [Range(0.5f, 3.5f)] public float blitzGroundBreakWidth = 1.52f;
         [Range(0.10f, 0.65f)] public float blitzGroundBreakSlabHeight = 0.28f;
 
+        [Header("Wind Piercing Thrust VFX (Multi-Layer Wind Wavefront + Voronoi Floor Fracture)")]
+        [Tooltip("Triggers the 4-beat multi-layer Piercing Wind Thrust VFX (foot surface gust & spiral intake, volumetric 3-track wind ribbons, traveling vortex rings, curving air trails, flush Voronoi floor fracture, subtle flying ground chunks, restrained skid scuffs, and lingering mist) synchronized to a speed-blitz thrust.")]
+        public bool enableWindThrustVfx = false;
+        [Range(0f, 1f)] public float windThrustTriggerNorm01 = 30.2f / 102f;
+        [Range(0.5f, 2.0f)] public float windThrustScale = 1.05f;
+        [Range(0f, 0.30f)] public float windThrustLaunchShake = 0.11f;
+
+        [Header("2D-Strip-to-3D Anime Radial Wind Wave VFX (Takeoff Mach Cone & Landing Brake)")]
+        [Tooltip("Triggers an explosive vertical pure-white 3D Mach shock cone (leading lip +blitzDir, flared skirt -blitzDir) on blitz takeoff.")]
+        public bool enableTakeoffRadialWindWave = false;
+        [Range(0f, 1f)] public float takeoffRadialWindWaveNorm01 = 35.5f / 102f;
+        [Range(0.4f, 2.5f)] public float takeoffRadialWindWaveXzScale = 1.12f;
+        [Range(0.3f, 2.0f)] public float takeoffRadialWindWaveYScale = 1.00f;
+
+        [Tooltip("Triggers a sleek compact aerodynamic 3D brake shock collar when the actor slams down and halts the blitz.")]
+        public bool enableLandingRadialWindWave = false;
+        [Range(0f, 1f)] public float landingRadialWindWaveNorm01 = 49.5f / 102f;
+        [Range(0.3f, 2.0f)] public float landingRadialWindWaveXzScale = 0.66f;
+        [Range(0.25f, 1.5f)] public float landingRadialWindWaveYScale = 0.68f;
+
+        [Header("Speed-Blitz Localized Directional Blur & Spiky Mesh Smear")]
+        [Tooltip("Drives SpeedBlitzSmearDriver (spiky velocity-extruded trailing smear + 4 directional blur echoes) during supersonic dash travel.")]
+        public bool enableSpeedBlitzSmear = false;
+        [Range(0f, 1f)] public float speedBlitzSmearStartNorm01 = 35.5f / 102f;
+        [Range(0f, 1f)] public float speedBlitzSmearEndNorm01 = 48.5f / 102f;
+        [Range(0.6f, 3.2f)] public float speedBlitzSmearLength = 2.05f;
+        [Range(0.35f, 1.6f)] public float speedBlitzSmearIntensity = 1.00f;
+
         public float TotalDuration => overrideClip != null && overrideClip.length > 0.15f
             ? overrideClip.length
             : Mathf.Max(0.1f, anticipationSec + activeSec + recoverySec);
@@ -258,12 +324,14 @@ namespace EtherealStar.Npc
             attacks.Clear();
 
             // Dedicated 2H Odachi Greatsword sparring moveset:
-            //   1. DoubleSpinSlash (144f = 2.40s @ 60fps): close-to-mid soaring 720-degree double cleave.
-            //   2. ChargedPierce   (102f = 1.70s @ 60fps): readable grounded 2H rail-lance coil (zero slide)
+            //   1. DoubleSpinSlash     (144f = 2.40s @ 60fps): close-to-mid soaring 720-degree double cleave.
+            //   2. ChargedPierce       (102f = 1.70s @ 60fps): readable grounded 2H rail-lance coil (zero slide)
             //      -> airborne speed-blitz jousting dash -> drop-in full-extension contact impale -> 2H flourish.
+            //   3. TurnaroundBackSlash ( 96f = 1.60s @ 60fps): Sekiro-inspired rear/flank turnaround 2H horizontal cleave.
             // Previous 1H AnimeInwardSlash remains intentionally disabled from the active sparring roster.
             attacks.Add(CreateDoubleSpinSlashDefinition());
             attacks.Add(CreateChargedPierceDefinition());
+            attacks.Add(CreateTurnaroundBackSlashDefinition());
         }
 
         public static NpcAttackDefinition CreateAnimeInwardSlashDefinition()
@@ -512,11 +580,130 @@ namespace EtherealStar.Npc
                 speedLinesLeadNorm01 = 0.015f,
                 speedLinesTailNorm01 = 0.025f,
                 speedLinesIsBlitzRush = true,
-                enableBlitzGroundBreak = true,
+                enableBlitzGroundBreak = false,
                 blitzGroundBreakStartNorm01 = 35f / 102f,
                 blitzGroundBreakEndNorm01 = 53f / 102f,
                 blitzGroundBreakWidth = 1.54f,
-                blitzGroundBreakSlabHeight = 0.28f
+                blitzGroundBreakSlabHeight = 0.28f,
+                enableWindThrustVfx = true,
+                windThrustTriggerNorm01 = 30.2f / 102f,
+                windThrustScale = 1.05f,
+                windThrustLaunchShake = 0.11f,
+                enableTakeoffRadialWindWave = true,
+                takeoffRadialWindWaveNorm01 = 35.5f / 102f,
+                takeoffRadialWindWaveXzScale = 1.12f,
+                takeoffRadialWindWaveYScale = 1.00f,
+                enableLandingRadialWindWave = true,
+                landingRadialWindWaveNorm01 = 49.5f / 102f,
+                landingRadialWindWaveXzScale = 0.66f,
+                landingRadialWindWaveYScale = 0.68f,
+                enableSpeedBlitzSmear = true,
+                speedBlitzSmearStartNorm01 = 35.5f / 102f,
+                speedBlitzSmearEndNorm01 = 48.5f / 102f,
+                speedBlitzSmearLength = 2.05f,
+                speedBlitzSmearIntensity = 1.00f
+            };
+        }
+
+        public static NpcAttackDefinition CreateTurnaroundBackSlashDefinition()
+        {
+            // 96f (1.600s @ 60fps) Sekiro Owl 3028 / Isshin 3076 inspired 2H Odachi rear-punish cleave:
+            //   - f0..f8   : crisp shoulder-check drop & left-flank coil (140 deg/s start pivot)
+            //   - f8..f27.5: rapid 540 deg/s turnaround pivot onto rear target (clockwise when directly behind)
+            //   - f28..f38 : motor yaw HARD-LOCKS to 0 deg/s while 2H Odachi rips a 215-deg horizontal cleave!
+            //   - f38..f96 : grounded crouched zanshin punish window + 1-foot-at-a-time 2H guard reset (0 m/s slide)
+            AnimationCurve stepInCurve = new(
+                new Keyframe(0.000f, 0.000f, 0f, 0f),
+                new Keyframe(15f / 96f, 0.050f, 0.25f, 0.55f),
+                new Keyframe(27f / 96f, 0.550f, 2.40f, 2.80f),
+                new Keyframe(36f / 96f, 0.960f, 1.40f, 0.35f),
+                new Keyframe(42f / 96f, 1.000f, 0.10f, 0f),
+                new Keyframe(1.000f, 1.000f, 0f, 0f));
+
+            return new NpcAttackDefinition
+            {
+                attackId = "TurnaroundBackSlash",
+                archetype = NpcAttackArchetype.HorizontalSlash,
+                handlingStyle = NpcWeaponHandlingStyle.TwoHanded,
+                isSpecialAbility = false,
+                useTwoHandedGripIk = false,
+                facingRequirement = NpcAttackFacingRequirement.RearOrFlank,
+                minRelativeAngleDeg = 95f,
+                maxRelativeAngleDeg = 180f,
+                preferClockwiseTurnOnDirectRear = true,
+                minRange = 0.85f,
+                maxRange = 4.65f,
+                idealRange = 2.40f,
+                cooldownSec = 2.05f,
+                selectionWeight = 2.20f,
+                anticipationSec = 28f / 60f,  // 0.467s (f0..f28 @ 60fps)
+                activeSec = 10f / 60f,        // 0.167s (f28..f38 @ 60fps)
+                recoverySec = 58f / 60f,      // 0.967s (f38..f96 @ 60fps)
+                dodgeWindowLeadSec = 0.23f,
+                hitWindows = new List<NpcHitWindow>
+                {
+                    new()
+                    {
+                        startNorm01 = 28f / 96f,
+                        endNorm01 = 38f / 96f,
+                        dodgeLeadNorm01 = 0.145f,
+                        hitHand = NpcHitHand.RightHand,
+                        hitRadiusScale = 1.12f,
+                        cameraHitShake = 0.082f,
+                        requiresDodgeDisplacement = false,
+                        preferMirrorDodge = true,
+                        slashStartNorm01 = 27.5f / 96f,
+                        overrideSlashSweepDirection = true,
+                        slashSweepClockwise = true,
+                        slashRadiusScale = 1.0f,
+                        slashLocalOriginOffset = new Vector3(0.00f, 0.94f, 0.36f),
+                        slashLocalPlaneEuler = new Vector3(2f, 0f, -3f)
+                    }
+                },
+                turnTrackingWindows = new List<NpcTurnTrackingWindow>
+                {
+                    new() { startNorm01 = 0.000f, endNorm01 = 8f / 96f, turnRateDegPerSec = 140f },
+                    new() { startNorm01 = 8f / 96f, endNorm01 = 27.5f / 96f, turnRateDegPerSec = 540f }
+                },
+                lungeDistance = 0.95f,
+                displacementCurve = stepInCurve,
+                allowSignedDisplacement = false,
+                windupTurnTrackingDeg = 540f,
+                trackingCutoffNormOfAnticipation = 0.96f,
+                deflectability = IncomingAttackDeflectability.Deflectable,
+                bladeHitRadius = 0.115f,
+                fallbackMeleeReach = 3.15f,
+                requiresDodgeDisplacement = false,
+                preferMirrorDodge = true,
+                cameraHitShake = 0.082f,
+                enableAnimeSquashStretch = false,
+                windupSquashY = 1.00f,
+                windupTrembleDeg = 0.00f,
+                swingStretchBodyY = 1.00f,
+                swingStretchArmLength = 1.00f,
+                catchSquashY = 1.00f,
+                enableSwordSlashVfx = true,
+                enableHitConfirmedSlashVfx = true,
+                slashDirectionProfile = SwordSlashDirectionProfile.Horizontal,
+                slashMirrorDirection = false,
+                slashStartNorm01 = 27.5f / 96f,
+                slashDurationSec = 0.24f,
+                slashRadius = 2.45f,
+                slashSweepClockwise = true,
+                slashLocalOriginOffset = new Vector3(0.00f, 0.94f, 0.36f),
+                slashLocalPlaneEuler = new Vector3(2f, 0f, -3f),
+                enableAttackMotionBlur = false,
+                motionBlurIntensity = 0.95f,
+                motionBlurLeadNorm01 = 0.015f,
+                motionBlurTailNorm01 = 0.040f,
+                motionBlurEnableArmSmear = false,
+                motionBlurEnableSwordSmear = false,
+                enableAttackSpeedLines = true,
+                speedLinesIntensity = 1.22f,
+                speedLinesLeadNorm01 = 0.015f,
+                speedLinesTailNorm01 = 0.035f,
+                speedLinesIsBlitzRush = false,
+                enableBlitzGroundBreak = false
             };
         }
 

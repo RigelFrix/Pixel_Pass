@@ -58,6 +58,7 @@ namespace EtherealStar.Npc
         private int strafeSign = 1; // -1 left, 0 pause, +1 right
         private float strafeDecisionTimer;
         private float attackDecisionTimer;
+        private float rearAttackDecisionTimer;
         private string lastSelectedAttackId = string.Empty;
         private uint rngState = 0x51A7F31Bu;
         private bool initialized;
@@ -234,6 +235,7 @@ namespace EtherealStar.Npc
                 {
                     aiState = dist > loco.preferredMaxDistance ? NpcAiState.Approach : NpcAiState.CombatSpacing;
                     attackDecisionTimer = NextRange(loco.attackDecisionMinSec, loco.attackDecisionMaxSec);
+                    rearAttackDecisionTimer = NextRange(loco.rearAttackDecisionMinSec, loco.rearAttackDecisionMaxSec);
                 }
                 else
                 {
@@ -250,7 +252,33 @@ namespace EtherealStar.Npc
 
             float angleToTarget = Vector3.Angle(transform.forward, dirToTarget);
 
-            // 4. Turn-in-place when off-angle and not actively sprinting/approaching
+            // 4. Sekiro AI_DIR_TYPE_B rear-target response: punish close flanking/back-circling with a turnaround attack
+            if (angleToTarget >= loco.rearAttackMinAngleDeg)
+            {
+                rearAttackDecisionTimer -= dt;
+                if (rearAttackDecisionTimer <= 0f)
+                {
+                    NpcAttackDefinition rearAttack = SelectBestAttackForTarget(dist, angleToTarget);
+                    if (rearAttack != null && combatExecutor.TryStartAttack(rearAttack, activeTarget))
+                    {
+                        lastSelectedAttackId = rearAttack.attackId;
+                        attackDecisionTimer = NextRange(loco.attackDecisionMinSec, loco.attackDecisionMaxSec);
+                        rearAttackDecisionTimer = NextRange(loco.rearAttackDecisionMinSec, loco.rearAttackDecisionMaxSec);
+                        aiState = rearAttack.isSpecialAbility ? NpcAiState.SpecialAbility : NpcAiState.Attacking;
+                        animationDriver.SetWeaponHandlingStyle(rearAttack.handlingStyle);
+                        animationDriver.SetCombatStance(true);
+                        animationDriver.StepPresentation(dt);
+                        return;
+                    }
+                    rearAttackDecisionTimer = 0.16f;
+                }
+            }
+            else
+            {
+                rearAttackDecisionTimer = NextRange(loco.rearAttackDecisionMinSec, loco.rearAttackDecisionMaxSec);
+            }
+
+            // 4b. Turn-in-place when off-angle and not actively sprinting/approaching (or when rear attack is on cooldown / out of range)
             if (angleToTarget >= loco.turnInPlaceThresholdDeg && dist <= loco.preferredMaxDistance + 1.2f && motor.PlanarSpeed < 0.75f)
             {
                 aiState = NpcAiState.TurnInPlace;
@@ -260,11 +288,11 @@ namespace EtherealStar.Npc
                 return;
             }
 
-            // 5. Evaluate Soulslike attack / special ability commitment when facing target
+            // 5. Evaluate Soulslike front-cone attack / special ability commitment when facing target
             attackDecisionTimer -= dt;
             if (attackDecisionTimer <= 0f && angleToTarget <= 36f)
             {
-                NpcAttackDefinition chosen = SelectBestAttackForDistance(dist);
+                NpcAttackDefinition chosen = SelectBestAttackForTarget(dist, angleToTarget);
                 if (chosen != null && combatExecutor.TryStartAttack(chosen, activeTarget))
                 {
                     lastSelectedAttackId = chosen.attackId;
@@ -392,7 +420,32 @@ namespace EtherealStar.Npc
             return false;
         }
 
-        private NpcAttackDefinition SelectBestAttackForDistance(float dist)
+        private static bool IsAttackCompatibleWithAngle(NpcAttackDefinition atk, float angleToTargetDeg)
+        {
+            if (atk == null) return false;
+            switch (atk.facingRequirement)
+            {
+                case NpcAttackFacingRequirement.RearOrFlank:
+                {
+                    float minA = Mathf.Clamp(atk.minRelativeAngleDeg, 0f, 180f);
+                    float maxA = Mathf.Clamp(Mathf.Max(minA, atk.maxRelativeAngleDeg), 0f, 180f);
+                    return angleToTargetDeg >= minA && angleToTargetDeg <= maxA;
+                }
+                case NpcAttackFacingRequirement.AnyAngle:
+                {
+                    float minA = Mathf.Clamp(atk.minRelativeAngleDeg, 0f, 180f);
+                    float maxA = atk.maxRelativeAngleDeg > 0.01f ? Mathf.Clamp(atk.maxRelativeAngleDeg, minA, 180f) : 180f;
+                    return angleToTargetDeg >= minA && angleToTargetDeg <= maxA;
+                }
+                default: // FrontOnly
+                {
+                    float frontMax = atk.maxRelativeAngleDeg > 1f ? Mathf.Clamp(atk.maxRelativeAngleDeg, 15f, 180f) : 36f;
+                    return angleToTargetDeg <= frontMax;
+                }
+            }
+        }
+
+        private NpcAttackDefinition SelectBestAttackForTarget(float dist, float angleToTargetDeg)
         {
             if (config == null || config.attacks == null || config.attacks.Count == 0) return null;
 
@@ -403,6 +456,7 @@ namespace EtherealStar.Npc
             {
                 NpcAttackDefinition atk = config.attacks[i];
                 if (!IsAttackCompatibleWithWeaponStyle(atk)) continue;
+                if (!IsAttackCompatibleWithAngle(atk, angleToTargetDeg)) continue;
                 if (dist < atk.minRange || dist > atk.maxRange) continue;
                 if (!combatExecutor.IsAttackOffCooldown(atk)) continue;
 

@@ -53,6 +53,9 @@ namespace EtherealStar.DevGym
         [Tooltip("Press near the sparring dummy in Play Mode to immediately trigger the 2H Charged Pierce rocket thrust for testing.")]
         [SerializeField] private Key testChargedPierceKey = Key.P;
 
+        [Tooltip("Press near the sparring dummy in Play Mode to immediately trigger the 2H Turnaround Back-Slash (rear-punish cleave) for testing.")]
+        [SerializeField] private Key testTurnaroundBackSlashKey = Key.L;
+
         [Min(2f)]
         [SerializeField] private float shortcutRange = 16.0f;
 
@@ -189,7 +192,8 @@ namespace EtherealStar.DevGym
             bool primaryAttackPressed = testAnimeSlashKey != Key.None && kb[testAnimeSlashKey].wasPressedThisFrame;
             bool doubleSpinPressed = testDoubleSpinKey != Key.None && kb[testDoubleSpinKey].wasPressedThisFrame;
             bool chargedPiercePressed = testChargedPierceKey != Key.None && kb[testChargedPierceKey].wasPressedThisFrame;
-            if (!cyclePressed && !togglePressed && !primaryAttackPressed && !doubleSpinPressed && !chargedPiercePressed) return;
+            bool turnaroundPressed = testTurnaroundBackSlashKey != Key.None && kb[testTurnaroundBackSlashKey].wasPressedThisFrame;
+            if (!cyclePressed && !togglePressed && !primaryAttackPressed && !doubleSpinPressed && !chargedPiercePressed && !turnaroundPressed) return;
 
             ResolvePlayerIfNeeded();
             if (playerTarget != null)
@@ -201,7 +205,11 @@ namespace EtherealStar.DevGym
 
             if (cyclePressed) CycleWeaponLoadout();
             if (togglePressed) ToggleSparringAi();
-            if (chargedPiercePressed)
+            if (turnaroundPressed)
+            {
+                TryTriggerNamedAttack("TurnaroundBackSlash");
+            }
+            else if (chargedPiercePressed)
             {
                 TryTriggerNamedAttack("ChargedPierce");
             }

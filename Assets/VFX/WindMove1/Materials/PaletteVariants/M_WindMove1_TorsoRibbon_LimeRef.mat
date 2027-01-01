@@ -37,10 +37,10 @@ Material:
     - _Cull: 0
     - _DstBlend: 10
     - _FresnelPower: 1
-    - _HDRIntensity: 1.5
+    - _HDRIntensity: 1.45
     - _Mode: 1
     - _NoiseStretch: 4.5
-    - _Opacity: 0.4
+    - _Opacity: 0.36
     - _PreviewErosion: 0.12
     - _PreviewSweep: 0.88
     - _ScrollSpeed: 5.5

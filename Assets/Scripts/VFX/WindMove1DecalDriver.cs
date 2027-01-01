@@ -28,7 +28,7 @@ namespace EtherealStar.Vfx
 
         [Header("Fracture Unzip Shaping")]
         [SerializeField, Range(0.8f, 1.25f)] private float revealEndValue = 1.15f;
-        [SerializeField, Range(0f, 1.5f)] private float frontGlintPeak = 0.45f;
+        [SerializeField, Range(0f, 1.5f)] private float frontGlintPeak = 0.66f;
         [SerializeField, Min(0.05f)] private float frontGlintDurationSec = 0.22f;
 
         private Material runtimeMaterial;

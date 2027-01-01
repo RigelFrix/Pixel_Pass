@@ -101,6 +101,11 @@ namespace EtherealStar.Locomotion
         PerfectCounterThrowMirror = 92,
         PerfectCounterSlip = 93,
         PerfectCounterSlipMirror = 94,
+        DodgeStepLeft = 95,
+        DodgeStepRight = 96,
+        DodgeSkidBackDiag = 97,
+        DodgeSkidBackDiagMirror = 98,
+        DodgeStepFreeFwd = 99,
     }
 
     [Serializable]
@@ -359,6 +364,11 @@ namespace EtherealStar.Locomotion
         public int dodgeSkidFwdLastFrame = 78;
         public int dodgeSkidFwdCancelFrame = 10;
         public Vector2[] dodgeSkidFwdRoot;
+        public AnimationClip dodgeSkidBackDiag;
+        public AnimationClip dodgeSkidBackDiagMirror;
+        public int dodgeSkidBackDiagLastFrame = 78;
+        public int dodgeSkidBackDiagCancelFrame = 10;
+        public Vector2[] dodgeSkidBackDiagRoot;
         public AnimationClip dodgeMacaco;
         public AnimationClip dodgeMacacoMirror;
         public int dodgeMacacoLastFrame = 55;
@@ -419,14 +429,23 @@ namespace EtherealStar.Locomotion
         public Vector2[] dodgeStepRoot;
         public AnimationClip dodgeStepBack;
         public AnimationClip dodgeStepBackMirror;
-        public int dodgeStepBackLastFrame = 80;
-        public int dodgeStepBackCancelFrame = 10;
+        public int dodgeStepBackLastFrame = 38;
+        public int dodgeStepBackCancelFrame = 18;
         public Vector2[] dodgeStepBackRoot;
         public AnimationClip dodgeStepFwd;
         public AnimationClip dodgeStepFwdMirror;
-        public int dodgeStepFwdLastFrame = 35;
-        public int dodgeStepFwdCancelFrame = 24;
+        public int dodgeStepFwdLastFrame = 38;
+        public int dodgeStepFwdCancelFrame = 18;
         public Vector2[] dodgeStepFwdRoot;
+        public AnimationClip dodgeStepFreeFwd;
+        public int dodgeStepFreeFwdLastFrame = 38;
+        public int dodgeStepFreeFwdCancelFrame = 18;
+        public Vector2[] dodgeStepFreeFwdRoot;
+        public AnimationClip dodgeStepLeft;
+        public AnimationClip dodgeStepRight;
+        public int dodgeStepLeftLastFrame = 38;
+        public int dodgeStepLeftCancelFrame = 18;
+        public Vector2[] dodgeStepLeftRoot;
         public AnimationClip dodgeStepFwdDiag;
         public AnimationClip dodgeStepFwdDiagMirror;
         public int dodgeStepFwdDiagLastFrame = 39;
@@ -513,6 +532,8 @@ namespace EtherealStar.Locomotion
                 case CharacterClipId.DodgeSkidAltMirror: return dodgeSkidAltMirror;
                 case CharacterClipId.DodgeSkidFwd: return dodgeSkidFwd;
                 case CharacterClipId.DodgeSkidFwdMirror: return dodgeSkidFwdMirror;
+                case CharacterClipId.DodgeSkidBackDiag: return dodgeSkidBackDiag;
+                case CharacterClipId.DodgeSkidBackDiagMirror: return dodgeSkidBackDiagMirror;
                 case CharacterClipId.DodgeMacaco: return dodgeMacaco;
                 case CharacterClipId.DodgeMacacoMirror: return dodgeMacacoMirror;
                 case CharacterClipId.LockDiveRoll: return lockDiveRoll;
@@ -535,6 +556,9 @@ namespace EtherealStar.Locomotion
                 case CharacterClipId.DodgeStepBackMirror: return dodgeStepBackMirror;
                 case CharacterClipId.DodgeStepFwd: return dodgeStepFwd;
                 case CharacterClipId.DodgeStepFwdMirror: return dodgeStepFwdMirror;
+                case CharacterClipId.DodgeStepFreeFwd: return dodgeStepFreeFwd;
+                case CharacterClipId.DodgeStepLeft: return dodgeStepLeft;
+                case CharacterClipId.DodgeStepRight: return dodgeStepRight;
                 case CharacterClipId.DodgeStepFwdDiag: return dodgeStepFwdDiag;
                 case CharacterClipId.DodgeStepFwdDiagMirror: return dodgeStepFwdDiagMirror;
                 default: return null;

@@ -36,12 +36,12 @@ Material:
     - _Additive: 0
     - _DepthFade: 0.08
     - _DstBlend: 10
-    - _HDRIntensity: 1.4
+    - _HDRIntensity: 1.38
     - _Mode: 0
     - _NoiseStrength: 0.26
     - _NoiseTilingU: 1.5
     - _NoiseTilingV: 2.5
-    - _Opacity: 0.38
+    - _Opacity: 0.34
     - _ScrollSpeed: 3.5
     - _SrcBlend: 5
     - _VolumetricLight: 0.75

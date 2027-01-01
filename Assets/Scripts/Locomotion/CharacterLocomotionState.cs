@@ -88,6 +88,7 @@ namespace EtherealStar.Locomotion
         PerfectSkid = 6,
         PerfectMacaco = 7,
         DodgeRoll = 8,
+        PerfectSkidFwd = 9,
     }
 
     public enum DodgeStepDirection
@@ -373,8 +374,10 @@ namespace EtherealStar.Locomotion
         public Vector3 DodgeRight = Vector3.right;
         public DodgeStepDirection DodgeStepKind = DodgeStepDirection.Back;
         public bool DodgeStepUseFwdDiag;
+        public bool DodgeStepUseFreeRoam;
         public bool DodgeSkidUseAlt;
         public bool DodgeSkidUseFwd;
+        public bool DodgeSkidUseBackDiag;
         public Vector3 DodgeStepDir = Vector3.back;
         public Vector3 DodgeStepAlignedFwd = Vector3.forward;
         public float DodgeStepFaceYawRad;

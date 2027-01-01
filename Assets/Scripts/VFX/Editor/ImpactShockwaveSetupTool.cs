@@ -69,7 +69,7 @@ namespace EtherealStar.Vfx.Editor
 
         private const string SetupMarkerPath = RootDir + "/.impact-shockwave-v2";
         private const string LegacyMarkerPathV1 = RootDir + "/.impact-shockwave-v1";
-        private const string SessionKey = "ImpactShockwaveSetupTool.V2";
+        private const string SessionKey = "ImpactShockwaveSetupTool.V2b";
 
         public static readonly string[] RequiredTexturePaths =
         {
@@ -87,12 +87,19 @@ namespace EtherealStar.Vfx.Editor
 
         static ImpactShockwaveSetupTool()
         {
-            if (SessionState.GetBool(SessionKey, false) &&
-                File.Exists(SetupMarkerPath) &&
-                File.Exists(PrefabPath) &&
-                File.Exists(LightPresetPath) &&
-                File.Exists(MediumPresetPath) &&
-                File.Exists(HeavyPresetPath))
+            EditorSceneManager.sceneOpened -= OnSceneOpened;
+            EditorSceneManager.sceneOpened += OnSceneOpened;
+            EditorApplication.delayCall += TryAutoSetupOnce;
+        }
+
+        private static void OnSceneOpened(Scene scene, OpenSceneMode mode)
+        {
+            if (Application.isPlaying || EditorApplication.isPlayingOrWillChangePlaymode ||
+                EditorApplication.isCompiling || EditorApplication.isUpdating)
+            {
+                return;
+            }
+            if (!scene.IsValid() || scene.path != MovementGymScenePath)
             {
                 return;
             }
@@ -107,19 +114,71 @@ namespace EtherealStar.Vfx.Editor
                 return;
             }
 
-            bool ready = File.Exists(SetupMarkerPath) &&
-                         AssetDatabase.LoadAssetAtPath<GameObject>(PrefabPath) != null &&
-                         AssetDatabase.LoadAssetAtPath<ImpactShockwavePreset>(LightPresetPath) != null &&
-                         AssetDatabase.LoadAssetAtPath<ImpactShockwavePreset>(MediumPresetPath) != null &&
-                         AssetDatabase.LoadAssetAtPath<ImpactShockwavePreset>(HeavyPresetPath) != null;
-            if (ready)
+            GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabPath);
+            ImpactShockwavePreset lightPreset = AssetDatabase.LoadAssetAtPath<ImpactShockwavePreset>(LightPresetPath);
+            ImpactShockwavePreset mediumPreset = AssetDatabase.LoadAssetAtPath<ImpactShockwavePreset>(MediumPresetPath);
+            ImpactShockwavePreset heavyPreset = AssetDatabase.LoadAssetAtPath<ImpactShockwavePreset>(HeavyPresetPath);
+
+            bool assetsReady = File.Exists(SetupMarkerPath) &&
+                               prefab != null &&
+                               lightPreset != null &&
+                               mediumPreset != null &&
+                               heavyPreset != null;
+            if (assetsReady)
             {
+                EnsureActiveMovementGymWired(prefab, lightPreset, mediumPreset, heavyPreset);
                 SessionState.SetBool(SessionKey, true);
+                return;
+            }
+
+            if (SessionState.GetBool(SessionKey, false))
+            {
                 return;
             }
 
             SetupImpactShockwave(interactive: false);
             SessionState.SetBool(SessionKey, true);
+        }
+
+        private static void EnsureActiveMovementGymWired(
+            GameObject prefab,
+            ImpactShockwavePreset lightPreset,
+            ImpactShockwavePreset mediumPreset,
+            ImpactShockwavePreset heavyPreset)
+        {
+            Scene activeScene = SceneManager.GetActiveScene();
+            if (!activeScene.IsValid() || activeScene.path != MovementGymScenePath)
+            {
+                return;
+            }
+
+            if (IsMovementGymWired(activeScene))
+            {
+                return;
+            }
+
+            WireMovementGymScene(prefab, lightPreset, mediumPreset, heavyPreset, interactive: false);
+        }
+
+        private static bool IsMovementGymWired(Scene gymScene)
+        {
+            GameObject[] roots = gymScene.GetRootGameObjects();
+            bool foundAnyPlayer = false;
+            for (int i = 0; i < roots.Length; i++)
+            {
+                CharacterLocomotionController[] locos = roots[i].GetComponentsInChildren<CharacterLocomotionController>(true);
+                for (int j = 0; j < locos.Length; j++)
+                {
+                    foundAnyPlayer = true;
+                    ImpactShockwaveRunner runner = locos[j].GetComponentInChildren<ImpactShockwaveRunner>(true);
+                    ImpactShockwaveHitDriver driver = locos[j].GetComponentInChildren<ImpactShockwaveHitDriver>(true);
+                    if (runner == null || runner.ShockwavePrefab == null || driver == null)
+                    {
+                        return false;
+                    }
+                }
+            }
+            return foundAnyPlayer;
         }
 
         [MenuItem("Tools/Ethereal Star/VFX/Setup Impact Shockwave VFX")]

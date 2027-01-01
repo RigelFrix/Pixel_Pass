@@ -160,7 +160,7 @@ namespace EtherealStar.Locomotion.Editor
 
         #endregion
 
-        private const string SessionVerifiedKey = "NikoJsonClipImporter.VerifiedV122";
+        private const string SessionVerifiedKey = "NikoJsonClipImporter.VerifiedV139";
         private static bool bootstrapScheduled;
 
         private static bool IsLibraryNewerThanLocalJsonData()
@@ -343,6 +343,12 @@ namespace EtherealStar.Locomotion.Editor
                     existingLib.dodgeSkidFwdLastFrame == 78 &&
                     existingLib.dodgeSkidFwdCancelFrame == 10 &&
                     existingLib.dodgeSkidFwdRoot?.Length > 1 &&
+                    existingLib.dodgeSkidBackDiag != null &&
+                    existingLib.dodgeSkidBackDiagMirror != null &&
+                    Mathf.Abs(existingLib.dodgeSkidBackDiag.length - 1.3000f) < 0.05f &&
+                    existingLib.dodgeSkidBackDiagLastFrame == 78 &&
+                    existingLib.dodgeSkidBackDiagCancelFrame == 10 &&
+                    existingLib.dodgeSkidBackDiagRoot?.Length > 1 &&
                     existingLib.dodgeMacaco != null &&
                     existingLib.dodgeMacacoMirror != null &&
                     Mathf.Abs(existingLib.dodgeMacaco.length - 0.9167f) < 0.05f &&
@@ -410,21 +416,33 @@ namespace EtherealStar.Locomotion.Editor
                     existingLib.dodgeStepRoot?.Length > 1 &&
                     existingLib.dodgeStepBack != null &&
                     existingLib.dodgeStepBackMirror != null &&
-                    Mathf.Abs(existingLib.dodgeStepBack.length - 1.3333f) < 0.05f &&
-                    existingLib.dodgeStepBackLastFrame == 80 &&
-                    existingLib.dodgeStepBackCancelFrame == 10 &&
+                    Mathf.Abs(existingLib.dodgeStepBack.length - 0.6333f) < 0.04f &&
+                    existingLib.dodgeStepBackLastFrame == 38 &&
+                    existingLib.dodgeStepBackCancelFrame == 18 &&
                     existingLib.dodgeStepBackRoot?.Length > 1 &&
                     existingLib.dodgeStepFwd != null &&
                     existingLib.dodgeStepFwdMirror != null &&
-                    Mathf.Abs(existingLib.dodgeStepFwd.length - 0.5833f) < 0.04f &&
-                    existingLib.dodgeStepFwdLastFrame == 35 &&
-                    existingLib.dodgeStepFwdCancelFrame == 24 &&
+                    Mathf.Abs(existingLib.dodgeStepFwd.length - 0.6333f) < 0.04f &&
+                    existingLib.dodgeStepFwdLastFrame == 38 &&
+                    existingLib.dodgeStepFwdCancelFrame == 18 &&
                     existingLib.dodgeStepFwdRoot?.Length > 1 &&
+                    existingLib.dodgeStepFreeFwd != null &&
+                    Mathf.Abs(existingLib.dodgeStepFreeFwd.length - 0.6333f) < 0.04f &&
+                    existingLib.dodgeStepFreeFwdLastFrame == 38 &&
+                    existingLib.dodgeStepFreeFwdCancelFrame == 18 &&
+                    existingLib.dodgeStepFreeFwdRoot?.Length > 1 &&
+                    existingLib.dodgeStepLeft != null &&
+                    existingLib.dodgeStepRight != null &&
+                    Mathf.Abs(existingLib.dodgeStepLeft.length - 0.6333f) < 0.04f &&
+                    Mathf.Abs(existingLib.dodgeStepRight.length - 0.6333f) < 0.04f &&
+                    existingLib.dodgeStepLeftLastFrame == 38 &&
+                    existingLib.dodgeStepLeftCancelFrame == 18 &&
+                    existingLib.dodgeStepLeftRoot?.Length > 1 &&
                     existingLib.dodgeStepFwdDiag != null &&
                     existingLib.dodgeStepFwdDiagMirror != null &&
-                    Mathf.Abs(existingLib.dodgeStepFwdDiag.length - 0.6500f) < 0.04f &&
-                    existingLib.dodgeStepFwdDiagLastFrame == 39 &&
-                    existingLib.dodgeStepFwdDiagCancelFrame == 20 &&
+                    Mathf.Abs(existingLib.dodgeStepFwdDiag.length - 0.6333f) < 0.04f &&
+                    existingLib.dodgeStepFwdDiagLastFrame == 38 &&
+                    existingLib.dodgeStepFwdDiagCancelFrame == 18 &&
                     existingLib.dodgeStepFwdDiagRoot?.Length > 1 &&
                     existingLib.lockIdle != null &&
                     Mathf.Abs(existingLib.lockIdle.length - 2.0000f) < 0.05f &&
@@ -642,6 +660,7 @@ namespace EtherealStar.Locomotion.Editor
             ClipFileDto dodgeSkidDto = LoadClipDto(localDataDir, "dodge-skid.json");
             ClipFileDto dodgeSkidAltDto = LoadClipDto(localDataDir, "dodge-skid-alt.json");
             ClipFileDto dodgeSkidFwdDto = LoadClipDto(localDataDir, "dodge-skid-fwd.json");
+            ClipFileDto dodgeSkidBackDiagDto = LoadClipDto(localDataDir, "dodge-skid-back-diag.json");
             ClipFileDto dodgeMacacoDto = LoadClipDto(localDataDir, "dodge-macaco.json");
             ClipFileDto lockDiveRollDto = LoadClipDto(localDataDir, "lock-dive-roll.json");
             ClipFileDto lockDiveTwistFlipDto = LoadClipDto(localDataDir, "lock-dive-twist-flip.json");
@@ -657,6 +676,9 @@ namespace EtherealStar.Locomotion.Editor
             ClipFileDto dodgeStepDto = LoadClipDto(localDataDir, "dodge-step.json");
             ClipFileDto dodgeStepBackDto = LoadClipDto(localDataDir, "dodge-step-back.json");
             ClipFileDto dodgeStepFwdDto = LoadClipDto(localDataDir, "dodge-step-fwd.json");
+            ClipFileDto dodgeStepFreeFwdDto = LoadClipDto(localDataDir, "dodge-step-free-fwd.json");
+            ClipFileDto dodgeStepLeftDto = LoadClipDto(localDataDir, "dodge-step-left.json");
+            ClipFileDto dodgeStepRightDto = LoadClipDto(localDataDir, "dodge-step-right.json");
             ClipFileDto dodgeStepFwdDiagDto = LoadClipDto(localDataDir, "dodge-step-fwd-diag.json");
 
             // 4. Convert all 41 clips (33 authored + 8 sagittal mirrors) in memory
@@ -752,6 +774,8 @@ namespace EtherealStar.Locomotion.Editor
             AddClip(CharacterClipId.DodgeSkidAltMirror, "Niko_DodgeSkidAltMirror", dodgeSkidAltDto, loop: false, mirror: true);
             AddClip(CharacterClipId.DodgeSkidFwd, "Niko_DodgeSkidFwd", dodgeSkidFwdDto, loop: false, mirror: false);
             AddClip(CharacterClipId.DodgeSkidFwdMirror, "Niko_DodgeSkidFwdMirror", dodgeSkidFwdDto, loop: false, mirror: true);
+            AddClip(CharacterClipId.DodgeSkidBackDiag, "Niko_DodgeSkidBackDiag", dodgeSkidBackDiagDto, loop: false, mirror: false);
+            AddClip(CharacterClipId.DodgeSkidBackDiagMirror, "Niko_DodgeSkidBackDiagMirror", dodgeSkidBackDiagDto, loop: false, mirror: true);
             AddClip(CharacterClipId.DodgeMacaco, "Niko_DodgeMacaco", dodgeMacacoDto, loop: false, mirror: false);
             AddClip(CharacterClipId.DodgeMacacoMirror, "Niko_DodgeMacacoMirror", dodgeMacacoDto, loop: false, mirror: true);
             AddClip(CharacterClipId.LockDiveRoll, "Niko_LockDiveRoll", lockDiveRollDto, loop: false, mirror: false);
@@ -775,9 +799,13 @@ namespace EtherealStar.Locomotion.Editor
             AddClip(CharacterClipId.DodgeStepBackMirror, "Niko_DodgeStepBackMirror", dodgeStepBackDto, loop: false, mirror: true);
             AddClip(CharacterClipId.DodgeStepFwd, "Niko_DodgeStepFwd", dodgeStepFwdDto, loop: false, mirror: false);
             AddClip(CharacterClipId.DodgeStepFwdMirror, "Niko_DodgeStepFwdMirror", dodgeStepFwdDto, loop: false, mirror: true);
-            // Corkscrew Evade.fbx natively leans/corkscrews Right: un-mirrored -> DodgeStepFwdDiagMirror (W+D+F Right), sagittal mirror -> DodgeStepFwdDiag (W+A+F Left)
-            AddClip(CharacterClipId.DodgeStepFwdDiag, "Niko_DodgeStepFwdDiag", dodgeStepFwdDiagDto, loop: false, mirror: true);
-            AddClip(CharacterClipId.DodgeStepFwdDiagMirror, "Niko_DodgeStepFwdDiagMirror", dodgeStepFwdDiagDto, loop: false, mirror: false);
+            AddClip(CharacterClipId.DodgeStepFreeFwd, "Niko_DodgeStepFreeFwd", dodgeStepFreeFwdDto, loop: false, mirror: false);
+            AddClip(CharacterClipId.DodgeStepLeft, "Niko_DodgeStepLeft", dodgeStepLeftDto, loop: false, mirror: false);
+            AddClip(CharacterClipId.DodgeStepRight, "Niko_DodgeStepRight", dodgeStepRightDto ?? dodgeStepLeftDto, loop: false, mirror: dodgeStepRightDto == null);
+            // Original 60fps Forward-Diagonal Anime Carve Dash natively carves Forward-Right (W+D):
+            // un-mirrored -> DodgeStepFwdDiag (W+D Right), sagittal mirror -> DodgeStepFwdDiagMirror (W+A Left)
+            AddClip(CharacterClipId.DodgeStepFwdDiag, "Niko_DodgeStepFwdDiag", dodgeStepFwdDiagDto, loop: false, mirror: false);
+            AddClip(CharacterClipId.DodgeStepFwdDiagMirror, "Niko_DodgeStepFwdDiagMirror", dodgeStepFwdDiagDto, loop: false, mirror: true);
 
             // 5. Cross-clip quaternion hemisphere matching (1:1 with world-niko.js lines 1805-1865)
             MatchHemispherePair(converted, CharacterClipId.Jog, CharacterClipId.Idle);
@@ -852,6 +880,8 @@ namespace EtherealStar.Locomotion.Editor
             MatchHemispherePair(converted, CharacterClipId.DodgeSkidAltMirror, CharacterClipId.LockIdle);
             MatchHemispherePair(converted, CharacterClipId.DodgeSkidFwd, CharacterClipId.LockIdle);
             MatchHemispherePair(converted, CharacterClipId.DodgeSkidFwdMirror, CharacterClipId.LockIdle);
+            MatchHemispherePair(converted, CharacterClipId.DodgeSkidBackDiag, CharacterClipId.LockIdle);
+            MatchHemispherePair(converted, CharacterClipId.DodgeSkidBackDiagMirror, CharacterClipId.LockIdle);
             MatchHemispherePair(converted, CharacterClipId.DodgeMacaco, CharacterClipId.LockIdle);
             MatchHemispherePair(converted, CharacterClipId.DodgeMacacoMirror, CharacterClipId.LockIdle);
             MatchHemispherePair(converted, CharacterClipId.LockDiveRoll, CharacterClipId.LockIdle);
@@ -874,6 +904,9 @@ namespace EtherealStar.Locomotion.Editor
             MatchHemispherePair(converted, CharacterClipId.DodgeStepBackMirror, CharacterClipId.LockIdle);
             MatchHemispherePair(converted, CharacterClipId.DodgeStepFwd, CharacterClipId.LockIdle);
             MatchHemispherePair(converted, CharacterClipId.DodgeStepFwdMirror, CharacterClipId.LockIdle);
+            MatchHemispherePair(converted, CharacterClipId.DodgeStepFreeFwd, CharacterClipId.Idle);
+            MatchHemispherePair(converted, CharacterClipId.DodgeStepLeft, CharacterClipId.LockIdle);
+            MatchHemispherePair(converted, CharacterClipId.DodgeStepRight, CharacterClipId.LockIdle);
             MatchHemispherePair(converted, CharacterClipId.DodgeStepFwdDiag, CharacterClipId.LockIdle);
             MatchHemispherePair(converted, CharacterClipId.DodgeStepFwdDiagMirror, CharacterClipId.LockIdle);
 
@@ -1100,6 +1133,11 @@ namespace EtherealStar.Locomotion.Editor
             library.dodgeSkidFwdLastFrame = dodgeSkidFwdDto != null && dodgeSkidFwdDto.lastFrame > 0 ? dodgeSkidFwdDto.lastFrame : 78;
             library.dodgeSkidFwdCancelFrame = dodgeSkidFwdDto != null && dodgeSkidFwdDto.cancelFrame > 0 ? dodgeSkidFwdDto.cancelFrame : 10;
             library.dodgeSkidFwdRoot = ExtractRoot2D(dodgeSkidFwdDto?.root);
+            library.dodgeSkidBackDiag = GetSaved(savedClips, CharacterClipId.DodgeSkidBackDiag);
+            library.dodgeSkidBackDiagMirror = GetSaved(savedClips, CharacterClipId.DodgeSkidBackDiagMirror);
+            library.dodgeSkidBackDiagLastFrame = dodgeSkidBackDiagDto != null && dodgeSkidBackDiagDto.lastFrame > 0 ? dodgeSkidBackDiagDto.lastFrame : 78;
+            library.dodgeSkidBackDiagCancelFrame = dodgeSkidBackDiagDto != null && dodgeSkidBackDiagDto.cancelFrame > 0 ? dodgeSkidBackDiagDto.cancelFrame : 10;
+            library.dodgeSkidBackDiagRoot = ExtractRoot2D(dodgeSkidBackDiagDto?.root);
             library.dodgeMacaco = GetSaved(savedClips, CharacterClipId.DodgeMacaco);
             library.dodgeMacacoMirror = GetSaved(savedClips, CharacterClipId.DodgeMacacoMirror);
             library.dodgeMacacoLastFrame = dodgeMacacoDto != null && dodgeMacacoDto.lastFrame > 0 ? dodgeMacacoDto.lastFrame : 55;
@@ -1160,18 +1198,27 @@ namespace EtherealStar.Locomotion.Editor
             library.dodgeStepRoot = ExtractRoot2D(dodgeStepDto?.root);
             library.dodgeStepBack = GetSaved(savedClips, CharacterClipId.DodgeStepBack);
             library.dodgeStepBackMirror = GetSaved(savedClips, CharacterClipId.DodgeStepBackMirror);
-            library.dodgeStepBackLastFrame = dodgeStepBackDto != null && dodgeStepBackDto.lastFrame > 0 ? dodgeStepBackDto.lastFrame : 80;
-            library.dodgeStepBackCancelFrame = dodgeStepBackDto != null && dodgeStepBackDto.cancelFrame > 0 ? dodgeStepBackDto.cancelFrame : 10;
+            library.dodgeStepBackLastFrame = dodgeStepBackDto != null && dodgeStepBackDto.lastFrame > 0 ? dodgeStepBackDto.lastFrame : 38;
+            library.dodgeStepBackCancelFrame = dodgeStepBackDto != null && dodgeStepBackDto.cancelFrame > 0 ? dodgeStepBackDto.cancelFrame : 18;
             library.dodgeStepBackRoot = ExtractRoot2D(dodgeStepBackDto?.root);
             library.dodgeStepFwd = GetSaved(savedClips, CharacterClipId.DodgeStepFwd);
             library.dodgeStepFwdMirror = GetSaved(savedClips, CharacterClipId.DodgeStepFwdMirror);
-            library.dodgeStepFwdLastFrame = dodgeStepFwdDto != null && dodgeStepFwdDto.lastFrame > 0 ? dodgeStepFwdDto.lastFrame : 35;
-            library.dodgeStepFwdCancelFrame = dodgeStepFwdDto != null && dodgeStepFwdDto.cancelFrame > 0 ? dodgeStepFwdDto.cancelFrame : 24;
+            library.dodgeStepFwdLastFrame = dodgeStepFwdDto != null && dodgeStepFwdDto.lastFrame > 0 ? dodgeStepFwdDto.lastFrame : 38;
+            library.dodgeStepFwdCancelFrame = dodgeStepFwdDto != null && dodgeStepFwdDto.cancelFrame > 0 ? dodgeStepFwdDto.cancelFrame : 18;
             library.dodgeStepFwdRoot = ExtractRoot2D(dodgeStepFwdDto?.root);
+            library.dodgeStepFreeFwd = GetSaved(savedClips, CharacterClipId.DodgeStepFreeFwd);
+            library.dodgeStepFreeFwdLastFrame = dodgeStepFreeFwdDto != null && dodgeStepFreeFwdDto.lastFrame > 0 ? dodgeStepFreeFwdDto.lastFrame : 38;
+            library.dodgeStepFreeFwdCancelFrame = dodgeStepFreeFwdDto != null && dodgeStepFreeFwdDto.cancelFrame > 0 ? dodgeStepFreeFwdDto.cancelFrame : 18;
+            library.dodgeStepFreeFwdRoot = ExtractRoot2D(dodgeStepFreeFwdDto?.root);
+            library.dodgeStepLeft = GetSaved(savedClips, CharacterClipId.DodgeStepLeft);
+            library.dodgeStepRight = GetSaved(savedClips, CharacterClipId.DodgeStepRight);
+            library.dodgeStepLeftLastFrame = dodgeStepLeftDto != null && dodgeStepLeftDto.lastFrame > 0 ? dodgeStepLeftDto.lastFrame : 38;
+            library.dodgeStepLeftCancelFrame = dodgeStepLeftDto != null && dodgeStepLeftDto.cancelFrame > 0 ? dodgeStepLeftDto.cancelFrame : 18;
+            library.dodgeStepLeftRoot = ExtractRoot2D(dodgeStepLeftDto?.root);
             library.dodgeStepFwdDiag = GetSaved(savedClips, CharacterClipId.DodgeStepFwdDiag);
             library.dodgeStepFwdDiagMirror = GetSaved(savedClips, CharacterClipId.DodgeStepFwdDiagMirror);
-            library.dodgeStepFwdDiagLastFrame = dodgeStepFwdDiagDto != null && dodgeStepFwdDiagDto.lastFrame > 0 ? dodgeStepFwdDiagDto.lastFrame : 39;
-            library.dodgeStepFwdDiagCancelFrame = dodgeStepFwdDiagDto != null && dodgeStepFwdDiagDto.cancelFrame > 0 ? dodgeStepFwdDiagDto.cancelFrame : 20;
+            library.dodgeStepFwdDiagLastFrame = dodgeStepFwdDiagDto != null && dodgeStepFwdDiagDto.lastFrame > 0 ? dodgeStepFwdDiagDto.lastFrame : 38;
+            library.dodgeStepFwdDiagCancelFrame = dodgeStepFwdDiagDto != null && dodgeStepFwdDiagDto.cancelFrame > 0 ? dodgeStepFwdDiagDto.cancelFrame : 18;
             library.dodgeStepFwdDiagRoot = ExtractRoot2D(dodgeStepFwdDiagDto?.root);
 
             library.poseSamples = poseTables;

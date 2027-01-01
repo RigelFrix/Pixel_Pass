@@ -4,7 +4,9 @@ using EtherealStar.Combat;
 using EtherealStar.Locomotion;
 using EtherealStar.Npc;
 using EtherealStar.Vfx;
+using EtherealStar.Vfx.Editor;
 using NUnit.Framework;
+using UnityEditor;
 using UnityEngine;
 
 namespace EtherealStar.Npc.Tests
@@ -614,22 +616,44 @@ namespace EtherealStar.Npc.Tests
         }
 
         [Test]
-        public void Npc_ExecutesChargedPierce_WithCoiledBackStep_SpeedLines_AndBlitzGroundBreak()
+        public void Npc_ExecutesChargedPierce_WithCoiledBackStep_SpeedLines_AndWindThrustVfx()
         {
             var (npcGo, brain, motor, exec, _, cfg) = CreateTestNpc(Vector3.zero, Quaternion.identity);
             CombatSpeedLinesVfx speedLines = npcGo.AddComponent<CombatSpeedLinesVfx>();
-            BlitzGroundBreakVfx groundBreak = npcGo.AddComponent<BlitzGroundBreakVfx>();
+            WindMove1Runner windRunner = npcGo.AddComponent<WindMove1Runner>();
+            RadialWindWaveRunner radialRunner = npcGo.AddComponent<RadialWindWaveRunner>();
             speedLines.Configure();
-            groundBreak.Configure(~0, 1.08f);
-            exec.Configure(cfg, motor, null, null, null, null, null, speedLines, groundBreak);
+            windRunner.Move1Prefab = AssetDatabase.LoadAssetAtPath<GameObject>(WindMove1SetupTool.Move1PrefabPath);
+            windRunner.ShockCollarPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(WindMove1SetupTool.ShockCollarPrefabPath);
+            windRunner.GroundFracturePrefab = AssetDatabase.LoadAssetAtPath<GameObject>(WindMove1SetupTool.GroundFracturePrefabPath);
+            GameObject radialPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(RadialWindWaveSetupTool.PrefabPath)
+                                   ?? RadialWindWaveSetupTool.SetupRadialWindWave(interactive: false);
+            radialRunner.Configure(radialPrefab);
+            Assert.IsNotNull(windRunner.Move1Prefab, "Expected Wind Move 1 pierce prefab on disk.");
+            Assert.IsNotNull(windRunner.ShockCollarPrefab, "Expected Wind Move 1 shock collar prefab on disk.");
+            Assert.IsNotNull(windRunner.GroundFracturePrefab, "Expected Wind Move 1 ground fracture prefab on disk.");
+            Assert.IsNotNull(radialRunner.RadialWindWavePrefab, "Expected Radial Wind Wave prefab on disk.");
+            SpeedBlitzSmearDriver blitzSmear = npcGo.AddComponent<SpeedBlitzSmearDriver>();
+            Material blitzSmearMat = AssetDatabase.LoadAssetAtPath<Material>(RadialWindWaveSetupTool.BlitzSmearMaterialPath)
+                                  ?? RadialWindWaveSetupTool.EnsureSpeedBlitzSmearMaterial();
+            blitzSmear.Configure(blitzSmearMat);
+            exec.Configure(cfg, motor, null, null, null, null, null, speedLines, null, windRunner, radialRunner, blitzSmear);
 
             GameObject floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
             floor.name = "TestBlitzFloor";
             floor.transform.position = new Vector3(0f, -0.5f, 5f);
-            floor.transform.localScale = new Vector3(30f, 1f, 30f);
+            floor.transform.localScale = new Vector3(40f, 1f, 40f);
+            floor.layer = 0;
 
+            // Give the player a CharacterController on layer 0 directly in the blitz corridor to prove
+            // Wind Move 1 passes cleanly through combat actors instead of clamping early on the player.
             GameObject player = new("TestPlayer");
-            player.transform.position = new Vector3(0f, 0f, 11.0f);
+            player.layer = 0;
+            player.transform.position = new Vector3(0f, 0f, 5.5f);
+            CharacterController playerCc = player.AddComponent<CharacterController>();
+            playerCc.height = 1.8f;
+            playerCc.center = new Vector3(0f, 0.9f, 0f);
+            Physics.SyncTransforms();
 
             try
             {
@@ -646,7 +670,13 @@ namespace EtherealStar.Npc.Tests
                 Assert.IsTrue(pierce.enableHitConfirmedSlashVfx);
                 Assert.IsFalse(pierce.enableAttackMotionBlur, "ChargedPierce must disable mesh smear in favor of speed lines.");
                 Assert.IsTrue(pierce.enableAttackSpeedLines && pierce.speedLinesIsBlitzRush, "ChargedPierce must enable full-body blitz speed lines.");
-                Assert.IsTrue(pierce.enableBlitzGroundBreak, "ChargedPierce must enable speed-blitz ground break.");
+                Assert.IsFalse(pierce.enableBlitzGroundBreak, "ChargedPierce must disable legacy skid-mark ground break.");
+                Assert.IsTrue(pierce.enableWindThrustVfx, "ChargedPierce must enable Wind Move 1 piercing thrust VFX.");
+                Assert.IsTrue(pierce.enableTakeoffRadialWindWave, "ChargedPierce must enable f35.5 takeoff radial wind wave.");
+                Assert.GreaterOrEqual(pierce.takeoffRadialWindWaveXzScale, 1.08f, "v7 explosive takeoff scale multiplier must be >= 1.08.");
+                Assert.IsTrue(pierce.enableLandingRadialWindWave, "ChargedPierce must enable f49.5 landing brake radial wind wave.");
+                Assert.LessOrEqual(pierce.landingRadialWindWaveXzScale, 0.70f, "Landing brake ring must remain compact (<= 0.70x) relative to explosive takeoff.");
+                Assert.IsTrue(pierce.enableSpeedBlitzSmear, "ChargedPierce must enable localized directional blur & spiky blitz smear.");
                 Assert.AreEqual(IncomingAttackDeflectability.HeavyDeflectable, pierce.deflectability);
                 Assert.AreEqual(1, pierce.hitWindows.Count);
 
@@ -665,7 +695,7 @@ namespace EtherealStar.Npc.Tests
                 bool sawActive = false;
                 bool sawRecovery = false;
                 bool sawDisplacementDodge = false;
-                bool brokeGroundDuringEarlyWindup = false;
+                bool triggeredDuringEarlyWindup = false;
 
                 for (int i = 0; i < 210; i++)
                 {
@@ -675,9 +705,9 @@ namespace EtherealStar.Npc.Tests
                     float z = npcGo.transform.position.z;
                     if (z < minZ) minZ = z;
 
-                    if (i < 30 && (groundBreak.TotalGougeStripsCreated > 0 || speedLines.TotalSpawnedCount > 0))
+                    if (i < 30 && (windRunner.TotalTriggeredCount > 0 || radialRunner.TotalTriggeredCount > 0 || speedLines.TotalSpawnedCount > 0 || blitzSmear.TotalBlitzTriggers > 0))
                     {
-                        brokeGroundDuringEarlyWindup = true;
+                        triggeredDuringEarlyWindup = true;
                     }
 
                     if (exec.Phase == NpcCombatPhase.Active)
@@ -698,7 +728,7 @@ namespace EtherealStar.Npc.Tests
                     if (!exec.IsBusy && sawRecovery) break;
                 }
 
-                Assert.IsFalse(brokeGroundDuringEarlyWindup, "Wind-up frames must stay 100% crisp with zero early speed lines or ground fractures.");
+                Assert.IsFalse(triggeredDuringEarlyWindup, "Early wind-up frames (f0..f29) must stay 100% crisp with zero premature wind thrust or speed lines.");
                 Assert.Less(minZ, -0.40f, "ChargedPierce must step backward during the coiled 2H rail-lance anticipation.");
                 Assert.IsTrue(sawActive, "ChargedPierce must enter Active rocket pierce window.");
                 Assert.IsTrue(sawRecovery, "ChargedPierce must enter punishable Recovery phase.");
@@ -707,12 +737,24 @@ namespace EtherealStar.Npc.Tests
                 Assert.Greater(npcGo.transform.position.z, 7.5f, "ChargedPierce rocket surge + drift-brake must cover long-range distance.");
                 Assert.Greater(speedLines.TotalBlitzSpawnedCount, 10, "ChargedPierce speed blitz must stream anime blitz speed lines.");
                 Assert.Greater(speedLines.TotalInkSpawnedCount, 0, "Speed lines must include #0b0b10 dark ink contrast needles.");
-                Assert.GreaterOrEqual(groundBreak.TotalGougeStripsCreated, 1, "ChargedPierce speed blitz must rip open a ground fracture furrow.");
-                Assert.Greater(groundBreak.TotalLiftedCubesSpawned, 6, "ChargedPierce speed blitz must erupt 3D lifted broken floor slabs.");
-                Assert.Greater(groundBreak.TotalRocksSpawned, 6, "ChargedPierce speed blitz must eject chiseled 3D ground rocks.");
 
-                // Regression: reusing ChargedPierce at a separated world position must start an independent furrow
-                // and NEVER bridge/connect back to the previous skill's skid mark!
+                Assert.AreEqual(1, windRunner.TotalTriggeredCount, "ChargedPierce must trigger Wind Move 1 exactly once per thrust.");
+                Assert.GreaterOrEqual(windRunner.LastWavefrontTravelDistance, 8.5f,
+                    $"Wind Move 1 blitz wavefront must pass through the player collider and span the full ~9.6-10 m thrust corridor (got {windRunner.LastWavefrontTravelDistance:F2} m).");
+                Assert.AreEqual(2, windRunner.LastShockRingsSpawned, "Wind Move 1 must emit both staggered traveling 2D vortex rings along the thrust.");
+                Assert.GreaterOrEqual(windRunner.LastGroundPlatesSpawned, 5, "Wind Move 1 must spawn its flush Voronoi floor fracture plates.");
+                Assert.AreEqual(1, blitzSmear.TotalBlitzTriggers, "ChargedPierce must trigger SpeedBlitzSmearDriver once during supersonic dash travel.");
+                Assert.IsFalse(blitzSmear.IsBlitzActive, "SpeedBlitzSmearDriver must snap cleanly back to inactive once ChargedPierce finishes.");
+                Assert.AreEqual(0f, blitzSmear.CurrentSmearLength, 1e-4f, "Smear extrusion must reset to 0 after attack completion.");
+
+                Assert.AreEqual(2, radialRunner.TotalTriggeredCount, "ChargedPierce must trigger both the f35.5 takeoff Mach cone and the f49.5 landing brake collar.");
+                Assert.Greater(Vector3.Dot(radialRunner.LastSpawnRotation * Vector3.forward, Vector3.forward), 0.99f,
+                    "ChargedPierce landing brake wave (+Z skirt) must flare forward along the thrust direction.");
+                Assert.AreEqual(pierce.landingRadialWindWaveXzScale, radialRunner.LastSpawnScale.x, 0.01f, "Second radial wind wave must use the compact landing brake vertical ring radius scale.");
+                Assert.AreEqual(pierce.landingRadialWindWaveYScale, radialRunner.LastSpawnScale.z, 0.01f, "Second radial wind wave must use the landing brake axial depth scale.");
+
+                // Second cast with landing collar disabled must fire ONLY the takeoff wave (independent toggle proof)
+                pierce.enableLandingRadialWindWave = false;
                 for (int c = 0; c < 185; c++)
                 {
                     exec.StepCombat(1f / 60f, player.transform);
@@ -722,6 +764,7 @@ namespace EtherealStar.Npc.Tests
                 Vector3 secondOrigin = new(10f, 0f, -4f);
                 npcGo.transform.SetPositionAndRotation(secondOrigin, Quaternion.identity);
                 player.transform.position = secondOrigin + new Vector3(0f, 0f, 11f);
+                Physics.SyncTransforms();
                 Assert.IsTrue(exec.TryStartAttack(pierce, player.transform), "Second ChargedPierce must start cleanly after cooldown.");
 
                 for (int i = 0; i < 210; i++)
@@ -731,16 +774,203 @@ namespace EtherealStar.Npc.Tests
                     if (!exec.IsBusy && i > 60) break;
                 }
 
-                Assert.GreaterOrEqual(groundBreak.TotalGougeStripsCreated, 2, "Second ChargedPierce must allocate a separate gouge strip.");
-                Assert.IsTrue(groundBreak.UnderlyingSkidVfx.TryGetLatestStripBounds(out Vector3 strip2Start, out Vector3 strip2End, out float strip2Len));
-                Assert.Less(Vector3.Distance(new Vector3(strip2Start.x, 0f, strip2Start.z), new Vector3(secondOrigin.x, 0f, secondOrigin.z)), 2.2f,
-                    $"Second skill's skid mark must start near the new launch origin {secondOrigin}, not bridged from the previous skill's skid mark (got start={strip2Start}).");
-                Assert.Less(strip2Len, 13.5f, $"Second skill's furrow length must stay local to its own blitz (~9-10 m), not span across the arena (got {strip2Len:F2} m).");
-                Assert.Greater(strip2End.z - strip2Start.z, 6.0f, "Second skill's furrow must still carve cleanly along the new blitz direction.");
+                Assert.AreEqual(2, windRunner.TotalTriggeredCount, "Second ChargedPierce must fire an independent Wind Move 1 thrust.");
+                Assert.AreEqual(3, radialRunner.TotalTriggeredCount, "Disabling enableLandingRadialWindWave must fire only the takeoff radial wave.");
+                Assert.Greater(Vector3.Dot(radialRunner.LastSpawnRotation * Vector3.forward, Vector3.forward), 0.99f,
+                    "Takeoff 3D anime shock cone (+Z flared skirt) must open FORWARD (+blitzDir) in the direction of the speed blitz.");
+                Assert.AreEqual(pierce.takeoffRadialWindWaveXzScale, radialRunner.LastSpawnScale.x, 0.01f);
             }
             finally
             {
                 Object.DestroyImmediate(floor);
+                Object.DestroyImmediate(player);
+                Object.DestroyImmediate(npcGo);
+                Object.DestroyImmediate(cfg);
+            }
+        }
+
+        [Test]
+        public void BlitzGroundBreakVfx_StandaloneReuse_CarvesIndependentFurrowsWithoutBridging()
+        {
+            var (npcGo, brain, motor, exec, _, cfg) = CreateTestNpc(Vector3.zero, Quaternion.identity);
+            BlitzGroundBreakVfx groundBreak = npcGo.AddComponent<BlitzGroundBreakVfx>();
+            groundBreak.Configure(~0, 1.08f);
+            exec.Configure(cfg, motor, null, null, null, null, null, null, groundBreak);
+
+            NpcAttackDefinition blitz = cfg.attacks.Find(a => a != null && a.attackId == "ChargedPierce");
+            blitz.enableWindThrustVfx = false;
+            blitz.enableBlitzGroundBreak = true;
+
+            GameObject floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            floor.name = "TestBlitzReuseFloor";
+            floor.transform.position = new Vector3(0f, -0.5f, 5f);
+            floor.transform.localScale = new Vector3(30f, 1f, 30f);
+
+            GameObject player = new("TestPlayer");
+            player.transform.position = new Vector3(0f, 0f, 11.0f);
+
+            try
+            {
+                brain.SetTarget(player.transform);
+                Assert.IsTrue(exec.TryStartAttack(blitz, player.transform));
+                for (int i = 0; i < 210; i++)
+                {
+                    brain.StepNpc(1f / 60f);
+                    exec.StepAttackPresentationVfx(1f / 60f);
+                    if (!exec.IsBusy && i > 60) break;
+                }
+
+                Assert.GreaterOrEqual(groundBreak.TotalGougeStripsCreated, 1);
+                Assert.Greater(groundBreak.TotalLiftedCubesSpawned, 6);
+                Assert.Greater(groundBreak.TotalRocksSpawned, 6);
+
+                for (int c = 0; c < 185; c++)
+                {
+                    exec.StepCombat(1f / 60f, player.transform);
+                    exec.StepAttackPresentationVfx(1f / 60f);
+                }
+
+                Vector3 secondOrigin = new(10f, 0f, -4f);
+                npcGo.transform.SetPositionAndRotation(secondOrigin, Quaternion.identity);
+                player.transform.position = secondOrigin + new Vector3(0f, 0f, 11f);
+                Assert.IsTrue(exec.TryStartAttack(blitz, player.transform));
+                for (int i = 0; i < 210; i++)
+                {
+                    brain.StepNpc(1f / 60f);
+                    exec.StepAttackPresentationVfx(1f / 60f);
+                    if (!exec.IsBusy && i > 60) break;
+                }
+
+                Assert.GreaterOrEqual(groundBreak.TotalGougeStripsCreated, 2);
+                Assert.IsTrue(groundBreak.UnderlyingSkidVfx.TryGetLatestStripBounds(out Vector3 strip2Start, out Vector3 strip2End, out float strip2Len));
+                Assert.Less(Vector3.Distance(new Vector3(strip2Start.x, 0f, strip2Start.z), new Vector3(secondOrigin.x, 0f, secondOrigin.z)), 2.2f);
+                Assert.Less(strip2Len, 13.5f);
+                Assert.Greater(strip2End.z - strip2Start.z, 6.0f);
+            }
+            finally
+            {
+                Object.DestroyImmediate(floor);
+                Object.DestroyImmediate(player);
+                Object.DestroyImmediate(npcGo);
+                Object.DestroyImmediate(cfg);
+            }
+        }
+
+        [Test]
+        public void Npc_RearTarget_TriggersTurnaroundBackSlash_PivotsOntoPlayer_AndLocksYawDuringActiveCleave()
+        {
+            var (npcGo, brain, motor, exec, _, cfg) = CreateTestNpc(Vector3.zero, Quaternion.identity);
+            GameObject player = new("TestPlayer");
+            // Engage facing forward first so NPC enters active combat spacing, then flank directly behind (180 deg)
+            player.transform.position = new Vector3(0f, 0f, 3.0f);
+
+            try
+            {
+                brain.SetTarget(player.transform);
+                for (int i = 0; i < 6; i++) brain.StepNpc(1f / 60f);
+
+                // Verify TurnaroundBackSlash exists in default 2H Odachi roster with RearOrFlank gating & TAE tracking windows
+                NpcAttackDefinition turnaround = cfg.attacks.Find(a => a != null && a.attackId == "TurnaroundBackSlash");
+                Assert.IsNotNull(turnaround, "Default 2H Odachi moveset must include TurnaroundBackSlash.");
+                Assert.AreEqual(NpcAttackFacingRequirement.RearOrFlank, turnaround.facingRequirement);
+                Assert.AreEqual(NpcWeaponHandlingStyle.TwoHanded, turnaround.handlingStyle);
+                Assert.GreaterOrEqual(turnaround.turnTrackingWindows.Count, 2, "TurnaroundBackSlash must define Sekiro TAE turn-tracking windows.");
+                Assert.IsTrue(turnaround.preferClockwiseTurnOnDirectRear);
+                Assert.IsFalse(turnaround.enableAttackMotionBlur);
+                Assert.IsTrue(turnaround.enableAttackSpeedLines);
+
+                // Move player directly behind the NPC within melee rear-response range (2.4 m behind = -Z)
+                player.transform.position = npcGo.transform.position - npcGo.transform.forward * 2.4f;
+
+                bool triggeredTurnaround = false;
+                for (int i = 0; i < 24; i++)
+                {
+                    brain.StepNpc(1f / 60f);
+                    if (exec.IsAttacking && exec.ActiveAttack != null && exec.ActiveAttack.attackId == "TurnaroundBackSlash")
+                    {
+                        triggeredTurnaround = true;
+                        break;
+                    }
+                }
+                Assert.IsTrue(triggeredTurnaround, "Player positioned directly behind an engaged NPC must trigger TurnaroundBackSlash.");
+
+                bool sawActive = false;
+                bool sawDodgeWindow = false;
+                float yawAtActiveEntry = 0f;
+                float maxYawDriftDuringActive = 0f;
+                bool teleportedPlayerSideways = false;
+
+                for (int i = 0; i < 120; i++)
+                {
+                    brain.StepNpc(1f / 60f);
+
+                    if (!sawDodgeWindow && brain.TryQueryPerfectDodgeWindow(player.transform.position, 10f, out _))
+                    {
+                        sawDodgeWindow = true;
+                    }
+
+                    if (exec.Phase == NpcCombatPhase.Active)
+                    {
+                        if (!sawActive)
+                        {
+                            sawActive = true;
+                            yawAtActiveEntry = npcGo.transform.eulerAngles.y;
+
+                            Vector3 toRearPlayer = player.transform.position - npcGo.transform.position;
+                            toRearPlayer.y = 0f;
+                            float angleAtRelease = Vector3.Angle(npcGo.transform.forward, toRearPlayer.normalized);
+                            Assert.Less(angleAtRelease, 12f, $"540 deg/s TAE turnaround pivot must align NPC onto the rear player before active swing (got {angleAtRelease:F1} deg).");
+                        }
+
+                        // Move player sharply sideways mid-swing to prove active cleave hard-locks yaw to 0 deg/s!
+                        if (!teleportedPlayerSideways)
+                        {
+                            teleportedPlayerSideways = true;
+                            player.transform.position = npcGo.transform.position + npcGo.transform.right * 2.6f;
+                        }
+
+                        float drift = Mathf.Abs(Mathf.DeltaAngle(yawAtActiveEntry, npcGo.transform.eulerAngles.y));
+                        if (drift > maxYawDriftDuringActive) maxYawDriftDuringActive = drift;
+                    }
+
+                    if (!exec.IsBusy && sawActive) break;
+                }
+
+                Assert.IsTrue(sawActive, "TurnaroundBackSlash must pass through Active cleave phase.");
+                Assert.IsTrue(sawDodgeWindow, "TurnaroundBackSlash must open a Perfect Dodge / deflectable threat window.");
+                Assert.Less(maxYawDriftDuringActive, 0.25f, $"TurnaroundBackSlash must hard-lock yaw to 0 deg/s during active cleave so late dodges stay fair (got {maxYawDriftDuringActive:F2} deg).");
+                Assert.IsFalse(exec.IsBusy, "TurnaroundBackSlash must recover cleanly back to idle/spacing.");
+            }
+            finally
+            {
+                Object.DestroyImmediate(player);
+                Object.DestroyImmediate(npcGo);
+                Object.DestroyImmediate(cfg);
+            }
+        }
+
+        [Test]
+        public void Npc_FrontTarget_NeverSelectsRearOnlyTurnaroundBackSlash()
+        {
+            var (npcGo, brain, _, exec, _, cfg) = CreateTestNpc(Vector3.zero, Quaternion.identity);
+            GameObject player = new("TestPlayer");
+            player.transform.position = new Vector3(0f, 0f, 2.5f);
+
+            try
+            {
+                // Disable front-only moves so ONLY TurnaroundBackSlash remains off cooldown — front target must NOT trigger it!
+                cfg.attacks.RemoveAll(a => a != null && a.attackId != "TurnaroundBackSlash");
+                Assert.AreEqual(1, cfg.attacks.Count);
+
+                brain.SetTarget(player.transform);
+                for (int i = 0; i < 120; i++)
+                {
+                    brain.StepNpc(1f / 60f);
+                    Assert.IsFalse(exec.IsAttacking, "RearOrFlank-only TurnaroundBackSlash must never fire against a target standing directly in front.");
+                }
+            }
+            finally
+            {
                 Object.DestroyImmediate(player);
                 Object.DestroyImmediate(npcGo);
                 Object.DestroyImmediate(cfg);

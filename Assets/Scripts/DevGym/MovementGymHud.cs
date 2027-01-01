@@ -266,12 +266,6 @@ namespace EtherealStar.DevGym
                 armText.color = GoldAccent;
                 armText.fontStyle = FontStyle.Bold;
             }
-            else if (s.IsDirectionalStepping)
-            {
-                armText.text = "ACROBATIC BIG-STEP!";
-                armText.color = GoldAccent;
-                armText.fontStyle = FontStyle.Bold;
-            }
             else if (s.Dodging && s.DodgeMode == DodgeMode.PerfectMacaco)
             {
                 armText.text = "HANDSTAND DIVE (DODGE DRIVE)";
@@ -361,11 +355,19 @@ namespace EtherealStar.DevGym
                 tag = s.DodgeMode switch
                 {
                     DodgeMode.CenterBlock => "CENTER BLOCK",
+                    DodgeMode.DirectionalStep => s.DodgeStepKind switch
+                    {
+                        DodgeStepDirection.Forward => "STEP FWD",
+                        DodgeStepDirection.Back => "STEP BACK",
+                        DodgeStepDirection.Left => "STEP LEFT",
+                        DodgeStepDirection.Right => "STEP RIGHT",
+                        _ => "STEP DODGE",
+                    },
                     DodgeMode.DodgeRoll => s.DodgeIsPerfect ? "PERFECT DODGE ROLL" : "DODGE ROLL",
-                    DodgeMode.DirectionalStep => s.DodgeMirror ? "CORKSCREW EVADE (R)" : "CORKSCREW EVADE (L)",
                     DodgeMode.PerfectSkid => s.DodgeMirror ? "PERFECT SKID (R)" : "PERFECT SKID (L)",
                     DodgeMode.PerfectMacaco => "HANDSTAND DIVE",
                     DodgeMode.PerfectLimbo => s.DodgeMirror ? "DODGE BACK (R)" : "DODGE BACK (L)",
+                    DodgeMode.PerfectSkidFwd => s.DodgeMirror ? "DODGE LEAN-BACK (R)" : "DODGE LEAN-BACK (L)",
                     DodgeMode.PerfectDuckAlt => s.DodgeMirror ? "DODGE FRONT-HAND (R)" : "DODGE FRONT-HAND (L)",
                     _ => s.DodgeMirror ? "DODGE FRONT (R)" : "DODGE FRONT (L)",
                 };

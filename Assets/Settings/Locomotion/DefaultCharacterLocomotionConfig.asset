@@ -57,6 +57,19 @@ MonoBehaviour:
   dodgeStepInputDeadzone: 0.25
   dodgeStepCooldown: 0.42
   perfectDodgeFollowUpWindow: 1.45
+  useDirectionalStepDodge: 1
+  stepDodgeForwardDist: 3.7
+  stepDodgeSideDist: 3.7
+  stepDodgeBackDist: 3.65
+  stepDodgeBlendIn: 0.045
+  stepDodgeBlendOut: 0.11
+  stepDodgeForwardInvulnNorm: 0.321
+  stepDodgeSideBackInvulnNorm: 0.214
+  stepDodgeParryCancelNorm: 0.214
+  stepDodgeActionCancelNorm: 0.429
+  stepDodgeSprintHoldExitNorm: 0.321
+  stepDodgeMoveCancelNorm: 0.643
+  stepDodgeCooldown: 0
   dirChangeDot: 0.96
   dirDirectReverseDot: -0.5
   dirChordSkewSec: 0.04

@@ -19,8 +19,8 @@ namespace EtherealStar.Vfx
     {
         private const int PoolSize = 72;
 
-        private static readonly Color WhiteHiDay = new(1.00f, 1.00f, 1.00f, 1f);
-        private static readonly Color WhiteLoDay = new(0.80f, 0.86f, 0.94f, 1f);
+        private static readonly Color WhiteHiDay = new(1.00f, 1.00f, 0.99f, 1f);
+        private static readonly Color WhiteLoDay = new(0.92f, 0.92f, 0.91f, 1f);
         private static readonly Color WhiteHiNight = new(0.92f, 0.96f, 1.00f, 1f);
         private static readonly Color WhiteLoNight = new(0.56f, 0.66f, 0.84f, 1f);
         private static readonly Color InkHi = new(0.11f, 0.12f, 0.16f, 1f);
@@ -61,7 +61,7 @@ namespace EtherealStar.Vfx
         [Range(0.35f, 2.5f)] [SerializeField] private float lengthScale = 1.0f;
         [Range(0f, 0.65f)]
         [Tooltip("Fraction of dark #0b0b10 anime ink lines mixed with bright white streaks so speed blitzes pop sharply on bright daytime floors.")]
-        [SerializeField] private float inkContrastRatio = 0.30f;
+        [SerializeField] private float inkContrastRatio = 0.22f;
 
         [Tooltip("Body horizontal speed (m/s) above which full-body linear speed-blitz lines stream along the rush corridor.")]
         [Min(2f)] [SerializeField] private float blitzBodySpeedThreshold = 7.5f;

@@ -5,6 +5,7 @@ using EtherealStar.Combat;
 using EtherealStar.Locomotion;
 using EtherealStar.Npc;
 using EtherealStar.Vfx;
+using EtherealStar.Vfx.Editor;
 using UnityEditor;
 using UnityEditor.Animations;
 using UnityEditor.SceneManagement;
@@ -208,6 +209,7 @@ namespace EtherealStar.DevGym.Editor
         public const string Clip1HAnimeInwardSlashPath = DummyClipsDir + "/Npc_1H_AnimeInwardSlash.fbx";
         public const string Clip2HDoubleSpinSlashPath = DummyClipsDir + "/Npc_2H_DoubleSpinSlash.fbx";
         public const string Clip2HChargedPiercePath = DummyClipsDir + "/Npc_2H_ChargedPierce.fbx";
+        public const string Clip2HTurnaroundBackSlashPath = DummyClipsDir + "/Npc_2H_TurnaroundBackSlash.fbx";
         public const string ClipDeflectedRecoilPath = DummyClipsDir + "/Npc_DeflectedRecoil.fbx";
 
         private const string MaleAnimRoot = "Assets/Kevin Iglesias/Human Animations/Animations/Male";
@@ -231,7 +233,7 @@ namespace EtherealStar.DevGym.Editor
         public const float DummyColliderRadius = 0.32f;
         public const float DummyLockOnFocusHeight = 1.24f;
 
-        private const string SessionVerifiedKey = "CombatDummySetupTool.VerifiedV42";
+        private const string SessionVerifiedKey = "CombatDummySetupTool.VerifiedV50";
 
         private static bool pendingAutoSetup;
         private static bool isRunning;
@@ -239,6 +241,8 @@ namespace EtherealStar.DevGym.Editor
         static CombatDummySetupTool()
         {
             EditorSceneManager.sceneOpened += OnSceneOpened;
+            EditorApplication.playModeStateChanged -= OnPlayModeStateChanged;
+            EditorApplication.playModeStateChanged += OnPlayModeStateChanged;
             if (!SessionState.GetBool(SessionVerifiedKey, false) ||
                 !File.Exists(DummyPrefabPath) ||
                 !File.Exists(DefaultNpcConfigPath) ||
@@ -265,6 +269,15 @@ namespace EtherealStar.DevGym.Editor
             }
         }
 
+        private static void OnPlayModeStateChanged(PlayModeStateChange state)
+        {
+            if (state == PlayModeStateChange.EnteredEditMode &&
+                !SessionState.GetBool(SessionVerifiedKey, false))
+            {
+                ScheduleAutoSetup();
+            }
+        }
+
         public static Avatar LoadXBotAvatar()
         {
             return LoadAvatarFromModel(DummyModelPath);
@@ -280,7 +293,11 @@ namespace EtherealStar.DevGym.Editor
 
         private static void OnSceneOpened(Scene scene, OpenSceneMode mode)
         {
-            if (isRunning || mode != OpenSceneMode.Single) return;
+            if (isRunning || mode != OpenSceneMode.Single ||
+                Application.isPlaying || EditorApplication.isPlayingOrWillChangePlaymode)
+            {
+                return;
+            }
             if (scene.path == MovementGymPath && File.Exists(DummyPrefabPath))
             {
                 EnsureDummyInScene(scene, saveScene: false);
@@ -289,7 +306,8 @@ namespace EtherealStar.DevGym.Editor
 
         private static void PollAutoSetup()
         {
-            if (EditorApplication.isCompiling || EditorApplication.isUpdating || EditorApplication.isPlayingOrWillChangePlaymode)
+            if (Application.isPlaying || EditorApplication.isCompiling ||
+                EditorApplication.isUpdating || EditorApplication.isPlayingOrWillChangePlaymode)
             {
                 return;
             }
@@ -334,6 +352,11 @@ namespace EtherealStar.DevGym.Editor
 
         public static void BuildAndPlaceInMovementGym(bool interactive)
         {
+            if (Application.isPlaying || EditorApplication.isPlayingOrWillChangePlaymode)
+            {
+                ScheduleAutoSetup();
+                return;
+            }
             if (isRunning) return;
             isRunning = true;
             try
@@ -418,9 +441,9 @@ namespace EtherealStar.DevGym.Editor
                         if (npcConfig.attacks[i].overrideClip != null) boundAttacks++;
                     }
                 }
-                if (boundAttacks < 2)
+                if (boundAttacks < 3)
                 {
-                    Debug.LogError($"[CombatDummySetupTool] Only {boundAttacks}/2 full-body attack clips bound! Re-run Tools/generate-combat-dummy-attacks.py or check FBX rig import.");
+                    Debug.LogError($"[CombatDummySetupTool] Only {boundAttacks}/3 full-body attack clips bound! Re-run Tools/generate-combat-dummy-attacks.py or check FBX rig import.");
                 }
 
                 // 5. X Bot Sparring Dummy prefab matched to Miorine_Sample scale + modular NPC stack + separate Main/Hit Slash
@@ -477,6 +500,7 @@ namespace EtherealStar.DevGym.Editor
                 Clip1HAnimeInwardSlashPath,
                 Clip2HDoubleSpinSlashPath,
                 Clip2HChargedPiercePath,
+                Clip2HTurnaroundBackSlashPath,
                 ClipDeflectedRecoilPath
             };
 
@@ -551,6 +575,7 @@ namespace EtherealStar.DevGym.Editor
                 bool hasAnimeInward = cfg.attacks != null && cfg.attacks.Exists(a => a != null && a.attackId == "AnimeInwardSlash");
                 bool hasDoubleSpin = cfg.attacks != null && cfg.attacks.Exists(a => a != null && a.attackId == "DoubleSpinSlash");
                 bool hasChargedPierce = cfg.attacks != null && cfg.attacks.Exists(a => a != null && a.attackId == "ChargedPierce");
+                bool hasTurnaroundBackSlash = cfg.attacks != null && cfg.attacks.Exists(a => a != null && a.attackId == "TurnaroundBackSlash");
                 bool hasLegacyAttacks = cfg.attacks != null && cfg.attacks.Exists(a => a != null &&
                     (a.attackId == "HeavyWideSlash" ||
                      a.attackId == "AnimeBackhandSlash" ||
@@ -577,14 +602,31 @@ namespace EtherealStar.DevGym.Editor
                      existingPierce.enableAttackMotionBlur ||
                      !existingPierce.enableAttackSpeedLines ||
                      !existingPierce.speedLinesIsBlitzRush ||
-                     !existingPierce.enableBlitzGroundBreak ||
+                     existingPierce.enableBlitzGroundBreak ||
+                     !existingPierce.enableWindThrustVfx ||
+                     existingPierce.windThrustLaunchShake <= 0.001f ||
+                     !existingPierce.enableTakeoffRadialWindWave ||
+                     !existingPierce.enableLandingRadialWindWave ||
+                     !existingPierce.enableSpeedBlitzSmear ||
+                     existingPierce.takeoffRadialWindWaveXzScale < 1.08f ||
+                     existingPierce.windThrustTriggerNorm01 > 30.5f / 102f ||
+                     existingPierce.takeoffRadialWindWaveNorm01 > 36.0f / 102f ||
                      existingPierce.anticipationSec < 0.50f ||
                      existingPierce.lungeDistance > 10.0f ||
                      existingPierce.hitWindows == null ||
                      existingPierce.hitWindows.Count == 0 ||
                      existingPierce.hitWindows[0].hitHand != NpcHitHand.BothHands);
 
-                if (hasAnimeInward || !hasDoubleSpin || !hasChargedPierce || hasLegacyAttacks || spinNeedsOdachiUpgrade || pierceNeedsUpgrade)
+                NpcAttackDefinition existingTurnaround = cfg.attacks != null ? cfg.attacks.Find(a => a != null && a.attackId == "TurnaroundBackSlash") : null;
+                bool turnaroundNeedsUpgrade = existingTurnaround != null &&
+                    (existingTurnaround.facingRequirement != NpcAttackFacingRequirement.RearOrFlank ||
+                     existingTurnaround.turnTrackingWindows == null ||
+                     existingTurnaround.turnTrackingWindows.Count == 0 ||
+                     existingTurnaround.useTwoHandedGripIk ||
+                     existingTurnaround.enableAttackMotionBlur ||
+                     !existingTurnaround.enableAttackSpeedLines);
+
+                if (hasAnimeInward || !hasDoubleSpin || !hasChargedPierce || !hasTurnaroundBackSlash || hasLegacyAttacks || spinNeedsOdachiUpgrade || pierceNeedsUpgrade || turnaroundNeedsUpgrade)
                 {
                     cfg.PopulateDefaultSparringMoveset();
                     createdOrUpgraded = true;
@@ -594,6 +636,7 @@ namespace EtherealStar.DevGym.Editor
             // Wire authored full-body Humanoid clips & sword slash preset whenever not manually overridden
             bool boundAny = TryBindAttackClip(cfg, "DoubleSpinSlash", Clip2HDoubleSpinSlashPath);
             boundAny |= TryBindAttackClip(cfg, "ChargedPierce", Clip2HChargedPiercePath);
+            boundAny |= TryBindAttackClip(cfg, "TurnaroundBackSlash", Clip2HTurnaroundBackSlashPath);
 
             if (defaultEnemySlashPreset == null)
             {
@@ -605,6 +648,12 @@ namespace EtherealStar.DevGym.Editor
                 if (doubleSpin != null && doubleSpin.slashVfxPreset == null)
                 {
                     doubleSpin.slashVfxPreset = defaultEnemySlashPreset;
+                    boundAny = true;
+                }
+                NpcAttackDefinition turnaround = cfg.attacks.Find(a => a != null && a.attackId == "TurnaroundBackSlash");
+                if (turnaround != null && turnaround.slashVfxPreset == null)
+                {
+                    turnaround.slashVfxPreset = defaultEnemySlashPreset;
                     boundAny = true;
                 }
             }
@@ -1397,10 +1446,11 @@ namespace EtherealStar.DevGym.Editor
 
             // Dedicated named full-body attack states (zero runtime AnimatorOverrideController rebind stutter!)
             // Previous 1H Attack_AnimeInwardSlash is disabled from the active sparring controller;
-            // CombatDummy fights with the dedicated 2H OdachiGreatsword DoubleSpinSlash & ChargedPierce moveset.
+            // CombatDummy fights with the dedicated 2H OdachiGreatsword DoubleSpinSlash, ChargedPierce, & TurnaroundBackSlash moveset.
             AddNamedAttackState(sm, "Attack_DoubleSpinSlash", LoadFirstClip(Clip2HDoubleSpinSlashPath), new Vector3(540f, 210f, 0f));
             AddNamedAttackState(sm, "Attack_ChargedPierce", LoadFirstClip(Clip2HChargedPiercePath), new Vector3(540f, 275f, 0f));
-            AddNamedAttackState(sm, "React_Deflected", LoadFirstClip(ClipDeflectedRecoilPath), new Vector3(540f, 340f, 0f));
+            AddNamedAttackState(sm, "Attack_TurnaroundBackSlash", LoadFirstClip(Clip2HTurnaroundBackSlashPath), new Vector3(540f, 340f, 0f));
+            AddNamedAttackState(sm, "React_Deflected", LoadFirstClip(ClipDeflectedRecoilPath), new Vector3(540f, 405f, 0f));
 
             // --- LAYER 1: Upper-Body Weapon Stance Guard Layer (1H / 2H / Dual-Wield) ---
             AnimatorStateMachine stanceSm = new()
@@ -1593,18 +1643,44 @@ namespace EtherealStar.DevGym.Editor
                 hitSlashVfx.ConfigureTemplates(hitDefaultPreset, hitCritGoldPreset, hitMainMat, hitEdgeMat, hitWindMat, hitSparkMat, hitImpactMat);
 
                 // Keep CombatDummy mesh & Odachi 100% razor-crisp (no mesh smear); use dual-polarity anime
-                // speed lines for fast attacks + fractured ground break (furrow + 3D lifted slabs + rocks) on speed blitzes!
+                // speed lines for fast attacks + Wind Move 1 multi-layer Piercing Wind Thrust on ChargedPierce speed blitzes!
                 CombatSpeedLinesVfx speedLinesVfx = root.AddComponent<CombatSpeedLinesVfx>();
                 speedLinesVfx.Configure(weaponMount);
 
-                BlitzGroundBreakVfx blitzGroundBreakVfx = root.AddComponent<BlitzGroundBreakVfx>();
-                LayerMask groundMask = npcConfig != null && npcConfig.locomotion != null
-                    ? npcConfig.locomotion.groundLayers
-                    : (LayerMask)(~0);
-                blitzGroundBreakVfx.Configure(groundMask, DummyModelScale);
+                if (!WindMove1SetupTool.IsSetupUpToDate())
+                {
+                    WindMove1SetupTool.SetupMove1Pierce(interactive: false, useLimeReferencePalette: false);
+                }
+                WindMove1Runner windThrustVfx = root.AddComponent<WindMove1Runner>();
+                GameObject windMove1Prefab = AssetDatabase.LoadAssetAtPath<GameObject>(WindMove1SetupTool.Move1PrefabPath);
+                GameObject windShockCollarPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(WindMove1SetupTool.ShockCollarPrefabPath);
+                GameObject windGroundFracturePrefab = AssetDatabase.LoadAssetAtPath<GameObject>(WindMove1SetupTool.GroundFracturePrefabPath);
+                windThrustVfx.Move1Prefab = windMove1Prefab;
+                windThrustVfx.ShockCollarPrefab = windShockCollarPrefab;
+                windThrustVfx.GroundFracturePrefab = windGroundFracturePrefab;
+                if (windMove1Prefab == null || windShockCollarPrefab == null || windGroundFracturePrefab == null)
+                {
+                    Debug.LogWarning("[CombatDummySetupTool] One or more Wind Move 1 prefabs are missing; run Tools -> Ethereal Star -> VFX -> Setup Wind Move 1 (Piercing Thrust) and re-run dummy setup.");
+                }
+
+                // 2D-Strip-to-3D Anime Radial Wind Wave (v7 explosive f35.5 takeoff Mach cone + f49.5 landing brake collar)
+                RadialWindWaveRunner radialWindWaveVfx = root.AddComponent<RadialWindWaveRunner>();
+                GameObject radialWavePrefab = RadialWindWaveSetupTool.IsSetupUpToDate()
+                    ? AssetDatabase.LoadAssetAtPath<GameObject>(RadialWindWaveSetupTool.PrefabPath)
+                    : RadialWindWaveSetupTool.SetupRadialWindWave(interactive: false);
+                if (radialWavePrefab == null)
+                {
+                    radialWavePrefab = RadialWindWaveSetupTool.SetupRadialWindWave(interactive: false);
+                }
+                radialWindWaveVfx.Configure(radialWavePrefab);
+
+                // Localized speed-blitz directional blur & spiky velocity-extruded anime mesh smear (f35.5 -> f48.5)
+                SpeedBlitzSmearDriver speedBlitzSmear = root.AddComponent<SpeedBlitzSmearDriver>();
+                Material blitzSmearMat = RadialWindWaveSetupTool.EnsureSpeedBlitzSmearMaterial();
+                speedBlitzSmear.Configure(blitzSmearMat);
 
                 HumanoidNpcCombatExecutor combatExec = root.AddComponent<HumanoidNpcCombatExecutor>();
-                combatExec.Configure(npcConfig, npcMotor, animDriver, weaponMount, slashVfx, hitSlashVfx, null, speedLinesVfx, blitzGroundBreakVfx);
+                combatExec.Configure(npcConfig, npcMotor, animDriver, weaponMount, slashVfx, hitSlashVfx, null, speedLinesVfx, null, windThrustVfx, radialWindWaveVfx, speedBlitzSmear);
 
                 HumanoidNpcBrain npcBrain = root.AddComponent<HumanoidNpcBrain>();
                 npcBrain.Configure(npcConfig, npcMotor, combatExec, animDriver, lockFocus.transform);
@@ -1644,7 +1720,11 @@ namespace EtherealStar.DevGym.Editor
 
         private static void EnsureDummyInMovementGymAsset()
         {
-            if (!File.Exists(MovementGymPath)) return;
+            if (!File.Exists(MovementGymPath) ||
+                Application.isPlaying || EditorApplication.isPlayingOrWillChangePlaymode)
+            {
+                return;
+            }
 
             Scene active = SceneManager.GetActiveScene();
             if (active.path == MovementGymPath)
@@ -1780,6 +1860,7 @@ namespace EtherealStar.DevGym.Editor
 
         private static void EnsureDummyInScene(Scene scene, bool saveScene)
         {
+            if (Application.isPlaying || EditorApplication.isPlayingOrWillChangePlaymode) return;
             GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(DummyPrefabPath);
             if (prefab == null) return;
 

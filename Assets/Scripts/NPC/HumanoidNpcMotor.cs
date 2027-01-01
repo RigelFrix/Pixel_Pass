@@ -168,7 +168,8 @@ namespace EtherealStar.Npc
             Vector3 optionalFacingDir,
             float optionalTurnRateDeg,
             Transform separationTarget,
-            float dt)
+            float dt,
+            int forcedTurnSign = 0)
         {
             if (dt <= 0f) return;
             EnsureInitialized();
@@ -185,7 +186,7 @@ namespace EtherealStar.Npc
 
             if (optionalTurnRateDeg > 0.01f && optionalFacingDir.sqrMagnitude > 1e-4f)
             {
-                StepFacing(optionalFacingDir, optionalTurnRateDeg, allowTurnInPlaceState: false, dt);
+                StepFacing(optionalFacingDir, optionalTurnRateDeg, allowTurnInPlaceState: false, dt, forcedTurnSign);
             }
             else
             {
@@ -222,7 +223,7 @@ namespace EtherealStar.Npc
         /// <summary>
         /// Smoothly turns the NPC toward <paramref name="desiredFacingDir"/> without moving horizontally.
         /// </summary>
-        public void StepFacing(Vector3 desiredFacingDir, float turnRateDegPerSec, bool allowTurnInPlaceState, float dt)
+        public void StepFacing(Vector3 desiredFacingDir, float turnRateDegPerSec, bool allowTurnInPlaceState, float dt, int forcedTurnSign = 0)
         {
             if (dt <= 0f) return;
             EnsureInitialized();
@@ -257,8 +258,20 @@ namespace EtherealStar.Npc
                     turnInPlaceDirection = 0;
                 }
 
-                Quaternion targetRot = Quaternion.LookRotation(desiredFacingDir, Vector3.up);
-                transform.rotation = Quaternion.RotateTowards(transform.rotation, targetRot, Mathf.Max(0f, turnRateDegPerSec) * dt);
+                float maxStep = Mathf.Max(0f, turnRateDegPerSec) * dt;
+                if (forcedTurnSign != 0 && absAngle > 1.5f)
+                {
+                    float directionalAngle = forcedTurnSign > 0
+                        ? (signedAngle >= 0f ? signedAngle : 360f + signedAngle)
+                        : (signedAngle <= 0f ? -signedAngle : 360f - signedAngle);
+                    float stepDeg = Mathf.Min(directionalAngle, maxStep);
+                    transform.rotation = Quaternion.AngleAxis(forcedTurnSign > 0 ? stepDeg : -stepDeg, Vector3.up) * transform.rotation;
+                }
+                else
+                {
+                    Quaternion targetRot = Quaternion.LookRotation(desiredFacingDir, Vector3.up);
+                    transform.rotation = Quaternion.RotateTowards(transform.rotation, targetRot, maxStep);
+                }
             }
             else
             {

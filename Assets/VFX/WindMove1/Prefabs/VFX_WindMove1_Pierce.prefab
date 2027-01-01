@@ -4946,7 +4946,7 @@ ParticleSystemRenderer:
   m_FreeformStretching: 0
   m_RotateWithStretchDirection: 1
   m_UseCustomVertexStreams: 1
-  m_VertexStreams: 0001030422
+  m_VertexStreams: 000103040522
   m_UseCustomTrailVertexStreams: 0
   m_TrailVertexStreams: 00010304
   m_Mesh: {fileID: 6499558320668298179, guid: d11d59679b5103c41bae865e52f4a3b1, type: 3}
@@ -9939,7 +9939,7 @@ ParticleSystemRenderer:
   m_FreeformStretching: 0
   m_RotateWithStretchDirection: 1
   m_UseCustomVertexStreams: 1
-  m_VertexStreams: 0001030422
+  m_VertexStreams: 000103040522
   m_UseCustomTrailVertexStreams: 0
   m_TrailVertexStreams: 00010304
   m_Mesh: {fileID: -5810966483514065284, guid: 127ed200b0b7f7d4ebe6ea7f5c2238e8, type: 3}
@@ -16171,27 +16171,27 @@ ParticleSystem:
         m_Curve:
         - serializedVersion: 3
           time: 0
-          value: 0.55
-          inSlope: 1.5142858
-          outSlope: 1.5142858
+          value: 1.35
+          inSlope: -0.8666668
+          outSlope: -0.8666668
           tangentMode: 35
           weightedMode: 0
           inWeight: 0
           outWeight: 0.33333334
         - serializedVersion: 3
-          time: 0.35
-          value: 1.08
-          inSlope: 1.0648352
-          outSlope: 1.0648352
+          time: 0.45
+          value: 0.96
+          inSlope: -0.778788
+          outSlope: -0.778788
           tangentMode: 35
           weightedMode: 0
           inWeight: 0.33333334
           outWeight: 0.33333334
         - serializedVersion: 3
           time: 1
-          value: 1.48
-          inSlope: 0.6153846
-          outSlope: 0.6153846
+          value: 0.58
+          inSlope: -0.6909091
+          outSlope: -0.6909091
           tangentMode: 35
           weightedMode: 0
           inWeight: 0.33333334
@@ -20045,7 +20045,7 @@ ParticleSystemRenderer:
   m_FreeformStretching: 0
   m_RotateWithStretchDirection: 1
   m_UseCustomVertexStreams: 1
-  m_VertexStreams: 0001030422
+  m_VertexStreams: 000103040522
   m_UseCustomTrailVertexStreams: 0
   m_TrailVertexStreams: 00010304
   m_Mesh: {fileID: 1794995706341333721, guid: 48c02ee1bee4e064ea82a7910dc6af73, type: 3}
@@ -24975,7 +24975,7 @@ ParticleSystemRenderer:
   m_FreeformStretching: 0
   m_RotateWithStretchDirection: 1
   m_UseCustomVertexStreams: 1
-  m_VertexStreams: 0001030422
+  m_VertexStreams: 000103040522
   m_UseCustomTrailVertexStreams: 0
   m_TrailVertexStreams: 00010304
   m_Mesh: {fileID: 1794995706341333721, guid: 48c02ee1bee4e064ea82a7910dc6af73, type: 3}
@@ -29932,7 +29932,7 @@ ParticleSystemRenderer:
   m_FreeformStretching: 0
   m_RotateWithStretchDirection: 1
   m_UseCustomVertexStreams: 1
-  m_VertexStreams: 0001030422
+  m_VertexStreams: 000103040522
   m_UseCustomTrailVertexStreams: 0
   m_TrailVertexStreams: 00010304
   m_Mesh: {fileID: -3683743999084879700, guid: f174f19ef5b160a408c1a861e7d69ab8, type: 3}
@@ -39971,7 +39971,7 @@ ParticleSystemRenderer:
   m_FreeformStretching: 0
   m_RotateWithStretchDirection: 1
   m_UseCustomVertexStreams: 1
-  m_VertexStreams: 0001030422
+  m_VertexStreams: 000103040522
   m_UseCustomTrailVertexStreams: 0
   m_TrailVertexStreams: 00010304
   m_Mesh: {fileID: 5902275927395979903, guid: ff50386280cc8d54685e9e79d64b8ea1, type: 3}
@@ -49926,7 +49926,7 @@ ParticleSystemRenderer:
   m_FreeformStretching: 0
   m_RotateWithStretchDirection: 1
   m_UseCustomVertexStreams: 1
-  m_VertexStreams: 0001030422
+  m_VertexStreams: 000103040522
   m_UseCustomTrailVertexStreams: 0
   m_TrailVertexStreams: 00010304
   m_Mesh: {fileID: 1384839183947987603, guid: e0db1b346792afc40af4ddd852975ebc, type: 3}
@@ -54954,7 +54954,7 @@ ParticleSystem:
   startDelay:
     serializedVersion: 2
     minMaxState: 0
-    scalar: 0.102
+    scalar: 0.1
     minScalar: 0
     maxCurve:
       serializedVersion: 2
@@ -55014,7 +55014,7 @@ ParticleSystem:
     startLifetime:
       serializedVersion: 2
       minMaxState: 0
-      scalar: 0.285
+      scalar: 0.255
       minScalar: 5
       maxCurve:
         serializedVersion: 2
@@ -55185,7 +55185,7 @@ ParticleSystem:
     startSize:
       serializedVersion: 2
       minMaxState: 0
-      scalar: 5.6
+      scalar: 3.9
       minScalar: 1
       maxCurve:
         serializedVersion: 2
@@ -55344,14 +55344,14 @@ ParticleSystem:
     startRotationX:
       serializedVersion: 2
       minMaxState: 0
-      scalar: 1.2566371
+      scalar: 0
       minScalar: 0
       maxCurve:
         serializedVersion: 2
         m_Curve:
         - serializedVersion: 3
           time: 0
-          value: 1
+          value: 0
           inSlope: 0
           outSlope: 0
           tangentMode: 0
@@ -55360,7 +55360,7 @@ ParticleSystem:
           outWeight: 0.33333334
         - serializedVersion: 3
           time: 1
-          value: 1
+          value: 0
           inSlope: 0
           outSlope: 0
           tangentMode: 0
@@ -60106,7 +60106,7 @@ ParticleSystem:
     startSize:
       serializedVersion: 2
       minMaxState: 0
-      scalar: 3.7
+      scalar: 3.1
       minScalar: 1
       maxCurve:
         serializedVersion: 2
@@ -60265,14 +60265,14 @@ ParticleSystem:
     startRotationX:
       serializedVersion: 2
       minMaxState: 0
-      scalar: 1.1170107
+      scalar: 0
       minScalar: 0
       maxCurve:
         serializedVersion: 2
         m_Curve:
         - serializedVersion: 3
           time: 0
-          value: 1
+          value: 0
           inSlope: 0
           outSlope: 0
           tangentMode: 0
@@ -60281,7 +60281,7 @@ ParticleSystem:
           outWeight: 0.33333334
         - serializedVersion: 3
           time: 1
-          value: 1
+          value: 0
           inSlope: 0
           outSlope: 0
           tangentMode: 0
@@ -60371,7 +60371,7 @@ ParticleSystem:
     startRotation:
       serializedVersion: 2
       minMaxState: 0
-      scalar: 0.2443461
+      scalar: 0.17453292
       minScalar: 0
       maxCurve:
         serializedVersion: 2

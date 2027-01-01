@@ -26,8 +26,6 @@ namespace EtherealStar.Vfx
         private const int SmokeWispPoolCount = 6;
         private const int SmokePoolCount = SmokeCollarPoolCount + SmokeWispPoolCount;
         private const int RadialWavePoolCount = 2;
-        private const int RadialWaveCircumSegments = 48;
-        private const int RadialWaveProfileSegments = 16;
 
         private static readonly int TintColorId = Shader.PropertyToID("_TintColor");
         private static readonly int HeadId = Shader.PropertyToID("_Head");
@@ -45,6 +43,14 @@ namespace EtherealStar.Vfx
         private static readonly int SeedId = Shader.PropertyToID("_Seed");
         private static readonly int ModeId = Shader.PropertyToID("_Mode");
         private static readonly int AspectStretchId = Shader.PropertyToID("_AspectStretch");
+
+        // 2D-Strip-to-3D Stylized/Radial Smoke Ring MPB property IDs (replaces legacy Mode 2 procedural shell)
+        private static readonly int UseMpbOverrideId = Shader.PropertyToID("_UseMpbOverride");
+        private static readonly int PreviewErosionId = Shader.PropertyToID("_PreviewErosion");
+        private static readonly int PreviewCurlId = Shader.PropertyToID("_PreviewCurl");
+        private static readonly int PreviewWobbleId = Shader.PropertyToID("_PreviewWobble");
+        private static readonly int PreviewPhaseId = Shader.PropertyToID("_PreviewPhase");
+        private static readonly int AlphaMulId = Shader.PropertyToID("_AlphaMul");
 
         public struct RadialWaveSettings
         {
@@ -64,7 +70,7 @@ namespace EtherealStar.Vfx
                 StartRadius = 0.42f,
                 EndRadius = 2.45f,
                 Thickness = 0.115f,
-                Opacity = 0.86f,
+                Opacity = 0.96f,
                 DelaySec = 0.085f,
                 EnableConnectingLine = true,
                 ConnectingLineWidth = 0.34f,
@@ -194,6 +200,9 @@ namespace EtherealStar.Vfx
         private Material ribbonMaterial;
         private Material ringMaterial;
         private Material smokeMaterial;
+        private Material radialWaveInnerMaterial;
+        private Material radialWaveOuterMaterial;
+        private Material ownedRadialWaveFallbackMaterial;
         private bool disposed;
         private int triggerSeed;
         private int smokeTriggerSeed;
@@ -225,6 +234,15 @@ namespace EtherealStar.Vfx
         public Quaternion PrimaryRadialWaveWorldRotation => radialWaves[0] != null ? radialWaves[0].LastWorldRotation : Quaternion.identity;
         public bool Has3DRadialWaveMesh => radialWaveMesh3D != null && radialWaveMesh3D.bounds.size.z > 0.5f;
         public float RadialWaveMeshLocalDepth => radialWaveMesh3D != null ? radialWaveMesh3D.bounds.size.z : 0f;
+        public bool UsesStylizedRadialWindWaveShader
+        {
+            get
+            {
+                Material m = radialWaveOuterMaterial != null ? radialWaveOuterMaterial
+                    : (radialWaveInnerMaterial != null ? radialWaveInnerMaterial : ownedRadialWaveFallbackMaterial);
+                return m != null && m.shader != null && m.shader.name == "Stylized/Radial Smoke Ring";
+            }
+        }
         public float PrimaryRadialWaveProgress => radialWaves[0] != null && radialWaves[0].Alive ? radialWaves[0].LastProgress : 0f;
         public float PrimaryRadialWaveRadius => radialWaves[0] != null && radialWaves[0].Alive ? radialWaves[0].LastDiameter * 0.5f : 0f;
         public float PrimaryRadialWaveDuration => radialWaves[0] != null ? radialWaves[0].Life : 0f;
@@ -295,8 +313,19 @@ namespace EtherealStar.Vfx
             }
             connectingLine = CreateConnectingLineSlot();
             unitQuad = BuildUnitQuad();
-            radialWaveMesh3D = BuildRadialWave3DMesh();
+            radialWaveMesh3D = RadialStripRingMeshBuilder.BuildVerticalFlaredRingMesh(meshName: "CombatImpactRadialWindWave3D");
             EnsureMaterials();
+        }
+
+        /// <summary>
+        /// Binds the authored bright-white 2D-Strip-to-3D Anime Radial Wind Wave materials
+        /// (<c>M_RadialWindWave_InnerFast.mat</c> &amp; <c>M_RadialWindWave_OuterHeavy.mat</c>) used for
+        /// confirmed punch radial shockwaves.
+        /// </summary>
+        public void ConfigureRadialWaveMaterials(Material innerFastMat, Material outerHeavyMat)
+        {
+            if (innerFastMat != null) radialWaveInnerMaterial = innerFastMat;
+            if (outerHeavyMat != null) radialWaveOuterMaterial = outerHeavyMat;
         }
 
         /// <summary>
@@ -381,8 +410,8 @@ namespace EtherealStar.Vfx
             primary.Life = duration;
             primary.StartDiameter = startDiam;
             primary.EndDiameter = endDiam;
-            primary.StartAxialDepth = Mathf.Clamp(startDiam * 0.38f, 0.26f, 0.58f);
-            primary.EndAxialDepth = Mathf.Clamp(endDiam * 0.145f, 0.52f, 0.92f);
+            primary.StartAxialDepth = Mathf.Clamp(startDiam * 0.34f, 0.26f, 0.52f);
+            primary.EndAxialDepth = Mathf.Clamp(endDiam * 0.16f, 0.55f, 0.95f);
             primary.ForwardOffset0 = 0.16f * tgtScale;
             primary.ForwardOffset1 = 0.52f * tgtScale;
             primary.SpinSpeedDeg = 32f;
@@ -410,13 +439,13 @@ namespace EtherealStar.Vfx
             innerCollar.Life = duration * 0.78f;
             innerCollar.StartDiameter = startDiam * 0.78f;
             innerCollar.EndDiameter = endDiam * 0.56f;
-            innerCollar.StartAxialDepth = primary.StartAxialDepth * 0.72f;
-            innerCollar.EndAxialDepth = primary.EndAxialDepth * 0.65f;
+            innerCollar.StartAxialDepth = primary.StartAxialDepth * 0.85f;
+            innerCollar.EndAxialDepth = primary.EndAxialDepth * 0.92f;
             innerCollar.ForwardOffset0 = 0.0f;
             innerCollar.ForwardOffset1 = 0.14f * tgtScale;
             innerCollar.SpinSpeedDeg = -46f;
             innerCollar.Thickness = thickness * 0.94f;
-            innerCollar.BaseAlpha = opacity * 0.72f;
+            innerCollar.BaseAlpha = Mathf.Clamp01(opacity * 0.94f);
             innerCollar.Seed = seed * 5.3f + radialWaveSeed * 11.3f + 19f;
             innerCollar.RollDeg = primary.RollDeg + 115f;
             innerCollar.Origin = contactWorldPos;
@@ -820,10 +849,11 @@ namespace EtherealStar.Vfx
                     lightProbeUsage: LightProbeUsage.Off);
             }
 
-            // Step & Render Compact 3D Calligraphic Radial Smoke Waves (Mode 2)
+            // Step & Render Vertical 2D-Strip-to-3D Anime Radial Wind Waves
             // Locked strictly to the world-space impact contact plane (never camera-billboarded)
             Mesh waveMesh = radialWaveMesh3D != null ? radialWaveMesh3D : unitQuad;
-            float waveMode = radialWaveMesh3D != null ? 2f : 1f;
+            float meshCrestDiam = Mathf.Max(0.1f, RadialStripRingMeshBuilder.CrestRadius * 2f);
+            float meshCrestDepth = Mathf.Max(0.1f, RadialStripRingMeshBuilder.CrestHeight);
             for (int i = 0; i < RadialWavePoolCount; i++)
             {
                 CircularRadialWave w = radialWaves[i];
@@ -840,9 +870,13 @@ namespace EtherealStar.Vfx
                     continue;
                 }
 
-                float expand = Mathf.Pow(u, 0.66f);
+                // Snappy EaseOutExpo radial burst + axial punch-and-flatten squash
+                float expand = u >= 1f ? 1f : (1f - Mathf.Pow(2f, -6.5f * u));
                 float diam = Mathf.Lerp(w.StartDiameter, w.EndDiameter, expand);
-                float axialDepth = Mathf.Lerp(w.StartAxialDepth, w.EndAxialDepth, expand);
+                float axialPunch = u < 0.16f
+                    ? Mathf.Lerp(0.45f, 1.15f, u / 0.16f)
+                    : Mathf.Lerp(1.15f, 0.55f, (u - 0.16f) / 0.84f);
+                float axialDepth = Mathf.Lerp(w.StartAxialDepth, w.EndAxialDepth, expand) * axialPunch;
                 Quaternion rot = w.BaseRotation * Quaternion.AngleAxis(u * w.SpinSpeedDeg, Vector3.forward);
                 Vector3 wavePos = w.Origin + w.PunchDir * Mathf.Lerp(w.ForwardOffset0, w.ForwardOffset1, expand);
 
@@ -850,27 +884,34 @@ namespace EtherealStar.Vfx
                 w.LastDiameter = diam;
                 w.LastWorldRotation = rot;
 
-                if (!canDrawRings || waveMesh == null) continue;
+                Material waveMat = w.IsHarmonicEcho
+                    ? (radialWaveInnerMaterial != null ? radialWaveInnerMaterial : ownedRadialWaveFallbackMaterial)
+                    : (radialWaveOuterMaterial != null ? radialWaveOuterMaterial : ownedRadialWaveFallbackMaterial);
+                if (activeCamera == null || waveMesh == null || waveMat == null) continue;
 
-                float fadeIn = Smoothstep(0f, 0.06f, u);
-                float fadeOut = 1f - Smoothstep(0.62f, 1f, u);
-                float alpha = w.BaseAlpha * fadeIn * fadeOut;
-                if (alpha <= 0.008f) continue;
+                float fadeIn = Smoothstep(0f, 0.05f, u);
+                float fadeOut = 1f - Smoothstep(0.20f, 0.94f, u);
+                float alpha = Mathf.Clamp01(w.BaseAlpha * fadeIn * fadeOut);
+                if (alpha <= 0.001f) continue;
 
-                Matrix4x4 mtx = Matrix4x4.TRS(wavePos, rot, new Vector3(diam, diam, axialDepth));
-                w.Mpb.SetColor(HiColorId, w.HiColor);
-                w.Mpb.SetColor(LoColorId, w.LoColor);
-                w.Mpb.SetColor(RimColorId, w.RimColor);
-                w.Mpb.SetFloat(AlphaId, alpha);
-                w.Mpb.SetFloat(ProgressId, expand);
-                w.Mpb.SetFloat(ThicknessId, w.Thickness);
-                w.Mpb.SetFloat(SeedId, w.Seed);
-                w.Mpb.SetFloat(ModeId, waveMode);
+                float xyScale = diam / meshCrestDiam;
+                float zScale = Mathf.Max(0.15f, axialDepth / meshCrestDepth);
+                Matrix4x4 mtx = Matrix4x4.TRS(wavePos, rot, new Vector3(xyScale, xyScale, zScale));
+
+                float erosion = Mathf.Lerp(0.08f, 1.08f, Mathf.Pow(u, 1.15f));
+                float wobbleAmp = w.IsHarmonicEcho ? Mathf.Lerp(0.09f, 0.16f, u) : Mathf.Lerp(0.14f, 0.26f, u);
+
+                w.Mpb.SetFloat(UseMpbOverrideId, 1f);
+                w.Mpb.SetFloat(PreviewErosionId, erosion);
+                w.Mpb.SetFloat(PreviewCurlId, u);
+                w.Mpb.SetFloat(PreviewWobbleId, wobbleAmp);
+                w.Mpb.SetFloat(PreviewPhaseId, w.Seed);
+                w.Mpb.SetFloat(AlphaMulId, alpha);
 
                 Graphics.DrawMesh(
                     waveMesh,
                     mtx,
-                    ringMaterial,
+                    waveMat,
                     renderLayer,
                     activeCamera,
                     0,
@@ -1065,11 +1106,15 @@ namespace EtherealStar.Vfx
             if (ribbonMaterial != null) SafeDestroy(ribbonMaterial);
             if (ringMaterial != null) SafeDestroy(ringMaterial);
             if (smokeMaterial != null) SafeDestroy(smokeMaterial);
+            if (ownedRadialWaveFallbackMaterial != null) SafeDestroy(ownedRadialWaveFallbackMaterial);
             unitQuad = null;
             radialWaveMesh3D = null;
             ribbonMaterial = null;
             ringMaterial = null;
             smokeMaterial = null;
+            radialWaveInnerMaterial = null;
+            radialWaveOuterMaterial = null;
+            ownedRadialWaveFallbackMaterial = null;
         }
 
         private void EnsureMaterials()
@@ -1096,6 +1141,22 @@ namespace EtherealStar.Vfx
                 if (sh != null)
                 {
                     smokeMaterial = new Material(sh) { name = "Runtime_PunchContactSmoke", renderQueue = 3011 };
+                }
+            }
+            if (ownedRadialWaveFallbackMaterial == null)
+            {
+                Shader sh = Shader.Find("Stylized/Radial Smoke Ring");
+                if (sh != null)
+                {
+                    ownedRadialWaveFallbackMaterial = new Material(sh) { name = "Runtime_PunchRadialWindWaveFallback", renderQueue = 3025 };
+                    ownedRadialWaveFallbackMaterial.SetColor("_HighlightColor", new Color(1.00f, 1.00f, 0.99f, 1f));
+                    ownedRadialWaveFallbackMaterial.SetColor("_ShadowColor", new Color(0.91f, 0.91f, 0.90f, 1f));
+                    ownedRadialWaveFallbackMaterial.SetColor("_OutlineColor", new Color(0.50f, 0.50f, 0.50f, 1f));
+                    ownedRadialWaveFallbackMaterial.SetFloat("_OutlineWidth", 0.024f);
+                    ownedRadialWaveFallbackMaterial.SetFloat("_OutlineStrength", 0.34f);
+                    ownedRadialWaveFallbackMaterial.SetFloat("_WhiteBoost", 1.21f);
+                    ownedRadialWaveFallbackMaterial.SetFloat("_Opacity", 1.0f);
+                    ownedRadialWaveFallbackMaterial.SetFloat("_DepthFadeDistance", 0.06f);
                 }
             }
         }
@@ -1197,71 +1258,6 @@ namespace EtherealStar.Vfx
                 new Vector2(0f, 1f),
             };
             m.triangles = new[] { 0, 2, 1, 0, 3, 2 };
-            m.RecalculateBounds();
-            return m;
-        }
-
-        /// <summary>
-        /// Builds a curved 3D volumetric shockwave shell encircling local +Z (diameter 1.0 in XY,
-        /// axial depth 1.0 across Z in [-0.5 .. +0.5]). The rounded outer crown arches outward at s=0
-        /// (r=0.50) and curves smoothly inward to r=0.35 at both wake lips (s=+-1) with continuous
-        /// outward 3D normals, so the wave holds volume from front, oblique, and 90-degree side views.
-        /// </summary>
-        private static Mesh BuildRadialWave3DMesh()
-        {
-            int cols = RadialWaveCircumSegments + 1;
-            int rows = RadialWaveProfileSegments + 1;
-            Vector3[] verts = new Vector3[rows * cols];
-            Vector3[] norms = new Vector3[rows * cols];
-            Vector2[] uvs = new Vector2[rows * cols];
-            int[] tris = new int[RadialWaveProfileSegments * RadialWaveCircumSegments * 6];
-
-            for (int r = 0; r < rows; r++)
-            {
-                float v = r / (float)RadialWaveProfileSegments;
-                float s = v * 2f - 1f;
-                float radius = 0.50f - 0.15f * (s * s);
-                float z = 0.50f * s;
-
-                Vector2 profNorm = new Vector2(0.50f, 0.30f * s).normalized;
-
-                for (int c = 0; c < cols; c++)
-                {
-                    float u = c / (float)RadialWaveCircumSegments;
-                    float ang = u * Mathf.PI * 2f;
-                    float ca = Mathf.Cos(ang);
-                    float sa = Mathf.Sin(ang);
-
-                    int idx = r * cols + c;
-                    verts[idx] = new Vector3(ca * radius, sa * radius, z);
-                    norms[idx] = new Vector3(ca * profNorm.x, sa * profNorm.x, profNorm.y);
-                    uvs[idx] = new Vector2(u, v);
-                }
-            }
-
-            int ti = 0;
-            for (int r = 0; r < RadialWaveProfileSegments; r++)
-            {
-                for (int c = 0; c < RadialWaveCircumSegments; c++)
-                {
-                    int a = r * cols + c;
-                    int b = a + 1;
-                    int d = (r + 1) * cols + c;
-                    int e = d + 1;
-                    tris[ti++] = a;
-                    tris[ti++] = b;
-                    tris[ti++] = d;
-                    tris[ti++] = b;
-                    tris[ti++] = e;
-                    tris[ti++] = d;
-                }
-            }
-
-            Mesh m = new() { name = "CombatImpactRadialWave3DShell" };
-            m.vertices = verts;
-            m.normals = norms;
-            m.uv = uvs;
-            m.triangles = tris;
             m.RecalculateBounds();
             return m;
         }

@@ -1,15 +1,52 @@
 # Pixel_Pass Migration — Session Export & Machine Handoff
 
-- **Updated** 2026-12-29 (Joint handoff merging Thread A `b287d30d-1c71-45e8-9bac-8580a380f739` *"Migrating RigelFrix Game Project"* & Thread B `f8cf58d2-a6af-44b9-b7b0-2b9203125d7d` *"Review Remote Conversations And Context"*)
-- **Repository:** `Pixel_Pass` (`https://github.com/RigelFrix/Pixel_Pass.git`), branch `main`
+- **Updated:** 2027-01-01 (Conversation `6c6d475e-b15c-450e-a100-71a55e205729` — Complete Niko Dodge & Directional Dash Suite + Radial Wind Wave v7 + Wind Move 1 Blitz + Sekiro Rear-Target Turnaround + Agent Preflight Governance)
+- **Repository:** `Pixel_Pass` (`https://github.com/titemalaaaki/Pixel_Pass.git`), branches `main` (full project) & `code-only` (orphan read-only AI context snapshot < 25 MB)
 - **Source Reference Repo:** sibling folder `../RigelFrix.github.io` (Three.js Niko game prototype)
-- **Local Sekiro Timing Reference (Read-Only):** `D:\Games\Sekiro - Shadows Die Twice` (strictly timing/pose/root-motion reference; all shipped `Pixel_Pass` clips are authored originally in Blender 5.2)
+- **Local Sekiro Timing Reference (Read-Only):** `D:\Games\Sekiro - Shadows Die Twice` (strictly timing/pose/root-motion/AI design reference; all shipped `Pixel_Pass` clips are authored originally in Blender 5.2)
 - **Unity Version:** `6000.3.10f1` (URP `17.5.0`, Cinemachine `3.1.7`, Input System `1.20.0`, Test Framework `1.7.0`)
 - **Blender Version (Authoring & Audit Pipeline):** Blender `5.2.3 LTS` (`C:\Program Files\Blender Foundation\Blender 5.2\blender.exe`)
 
 ---
 
-## 0. Current Joint Handoff (2026-12-29) — Exact Starting Point for Next Agent
+## 0. Current Session Handoff (2027-01-01) — Exact Starting Point for Next Agent
+
+Read `AGENTS.md`, `.agents/rules/core-memory.md`, `.agents/rules/anim-migration-memory.md`, and `Docs/full-context-export-6c6d475e.md` first. All work from **2026-12-31 through 2027-01-01** has been committed and pushed cleanly to both `origin/main` and `origin/code-only`.
+
+### A. Completed & User-Approved in This Push (`2026-12-31` → `2027-01-01`)
+1. **Finalized Niko Dodge & 60fps Directional Step-Dash Suite (User-Approved in Unity Play Mode):**
+   - **Perfect Dodge Cleanup & Pools (`MoveDodgeController.cs`):**
+     - Removed Standing Corkscrew Evade (`DodgeStepFwdDiag`) and `DodgeSkidAlt` from Perfect Dodge completely. All grounded directional Perfect Dodges (`WASD` + Dodge during threat, both activating Dodge Drive and chaining while active) route strictly to **Directional Perfect Skid** (`DodgeSkid` / `DodgeSkidMirror` / `DodgeSkidBackDiag` / `DodgeSkidBackDiagMirror`).
+     - Removed `DodgeLimbo` from neutral Perfect Dodge and moved root-neutralized `DodgeSkidFwd` (`DodgeMode.PerfectSkidFwd`, `dodge-skid-fwd.json`) exclusively into the **neutral zero-WASD Perfect Dodge pool** `{PerfectDuck, PerfectDuckAlt, PerfectSkidFwd}` with non-repeating Hit 1 → Hit 2 style alternation.
+   - **Target-Locked Regular 8-Direction 60fps Dashes (`Tools/export-dodge-step-sekiro.py`, `39f / 0.6333 s @ 60fps`, `cancelFrame = 18`):**
+     - **`W` (`DodgeStepFwd`):** Original v15 wide-stretch anime jet-dash (`splitMax = 1.58 m`, `lean = 56.8°`, trailing fanned speed-hand + elevated forward-cutting knife-hand, `0.0°` wrists, grounded dual-foot slide brake, C² staggered recovery `< 0.1°` into `LockIdle`).
+     - **`W+D` / `W+A` (`DodgeStepFwdDiag` / `DodgeStepFwdDiagMirror`):** Original v15 45° flank-carving anime dive (`splitMax = 1.63 m`, `lean = 56.7°`, cornering roll `+14° → -12°`, target-locked gaze).
+     - **`A` / `D` (`DodgeStepLeft` / native unmirrored `DodgeStepRight`):** Original v15 wide-split lateral anime bursts (`splitMax = 1.55 m`, zero Sekiro foot-crossing, banked dive → counter-banked `1.22 m` grounded brake, native unmirrored `LockIdle` recovery on Right).
+     - **`S` / `S+D` / `S+A` (`DodgeStepBack` / `DodgeStepBackMirror`):** Repurposed user-circled `user-skid-alt-pose.json` into buttery-smooth 60fps C² drift (`splitMax = 1.29 m`, `brakeSoleDiff = 0.0003 m`, `launchRfLift = 0.081 m`, `step = 23.6°`).
+     - **Target-Orbiting Tangent & Sprint Exit:** Locked-on lateral/diagonal dashes curve around the enemy maintaining combat distance; holding `Shift` exits forward dashes seamlessly into Run at `f18`.
+   - **Free-Roam Unlocked Sekiro-Style Forward Dash (`DodgeStepFreeFwd = 99`, `dodge-step-free-fwd.json` → `Niko_DodgeStepFreeFwd.anim`):**
+     - Restored the Sekiro-style athletic forward quickstep **exclusively for Free-Roam camera without target lock** (`!hasLockTarget`, `state.DodgeStepUseFreeRoam`), refined with an exaggerated `45.71°` gameplay-camera forward dive (**`67.6°`** peak lean, `50.9°` brake lean, `hipZ = 0.77–0.82 m`, `neck = 52.5°`, `0` `depsgraph` violations).
+   - **Importer & Tests:** `NikoJsonClipImporter` bumped to `VerifiedV139` (`100` clips, `CharacterClipId` `0..99`); `LocomotionSystemTests.cs` covers locked-on 8-dir routing, Free-Roam `DodgeStepFreeFwd`, neutral Perfect Dodge pool, and Perfect Skid exclusivity.
+2. **Combat Dummy `ChargedPierce` (`[P]`) VFX Overhaul & Sekiro Rear-Target Handling (`[L]`):**
+   - **Wind Move 1 (`v10`) Blitz Replacement:** Replaced legacy skid-mark dash on `ChargedPierce` with `WindMove1Runner` (pure-white neutralized materials, subtle floor-matched flying ground chunks `PS_Beat3_FlyingGroundChunks`, feathered `M_WindMove1_GroundSkid.mat`, self-healing setup tools).
+   - **2D-Strip-to-3D Radial Wind Wave (`v7`, `Assets/VFX/RadialWindWave/`, `[3/O]`):** Image-generated strips packed via `Tools/pack-radial-wind-strips.py`, vertical aerodynamic Mach-cone ring (`SM_RadialWindWaveRing_Vertical.asset`, `Stylized/Radial Smoke Ring`), explosive frame-1 punch (`~3.17 m / 4.12 m` reach), smooth zero-pop fade, replaced old punch radial wave in `CombatImpactReleaseVfx`, plus pooled `SpeedBlitzSmearDriver` (`StylizedSpeedBlitzSmear.shader`) on `ChargedPierce` `f35.5–f48.5`.
+   - **Sekiro Rear-Target Turnaround (`Npc_2H_TurnaroundBackSlash`, `[L]`):** Authored 96f / 1.60 s 2H rear counter (`Tools/generate-combat-dummy-attacks.py` + `Art/Characters/CombatDummy/CombatDummy_TurnaroundBackSlash_Anim.blend`), wired Sekiro `AI_DIR_TYPE_B` rear-cone decision tree (`HumanoidNpcBrain.cs`), TAE `NpcTurnTrackingWindow` (`HumanoidNpcCombatExecutor.cs`), and rear-target + active-cleave yaw-lock EditMode tests (`HumanoidNpcTests.cs`).
+3. **Always-On Agent Preflight & Self-Correcting Animation Audits:**
+   - Added `.cursor/rules/agent-preflight.mdc`, mirrored preflight gate in `AGENTS.md` and `.agents/rules/core-memory.md` (Task → Skill Routing Table), encoded permanent per-frame `depsgraph` audit assertions in `Tools/generate-combat-dummy-attacks.py` and `Tools/export-dodge-step-sekiro.py`, and recorded reusable pitfalls in `.agents/skills/blender-mcp-humanoid-animation/SKILL.md`.
+
+### B. Verification Status & Immediate Next Milestones
+- **Verified:**
+  - All 6 Niko directional dash clips (`dodgeStepFwd`, `dodgeStepFreeFwd`, `dodgeStepFwdDiag`, `dodgeStepBack`, `dodgeStepLeft`, `dodgeStepRight`) passed Blender 5.2 per-frame `depsgraph` audit (`0` violations) + multi-view `45.71°` ortho & `0.72 m` hand close-up inspection; user approved Niko's dodge movements in Unity Play Mode.
+  - `powershell -ExecutionPolicy Bypass -File Tools\compile-check.ps1`: exit `0` (`Assembly-CSharp-check OK`, `Assembly-CSharp-Editor-check OK`).
+  - HLSL (`d3dcompiler_47.dll` `vs_5_0` / `ps_5_0`): `StylizedRadialSmokeRing`, `StylizedSpeedBlitzSmear`, `WindMove1` shaders, and `AnimePunchImpact` shaders passed `hr=0x00000000`.
+- **Next Milestones:**
+  1. Run Unity EditMode Test Runner (`LocomotionSystemTests`, `HumanoidNpcTests`, `RadialWindWaveVfxTests`, `WindMove1VfxTests`, `DualCombatDisciplineTests`, `CombatStanceAndInputRoutingTests`, `AnimePunchImpactVfxTests`) after `VerifiedV139` domain reload.
+  2. **Armed Discipline Animation Milestone:** Author dedicated Armed-stance animations in Blender 5.2 (sword-ready idle, deliberate Armed walk/combat stride, compact grounded defensive sidestep, draw/sheathe upper-body overlays) wired to `CharacterCombatStanceController.OnStanceChanged`.
+  3. **Anime Punch Impact VFX Gameplay Hookup & Optional Dummy Moveset Expansion:** Wire `AnimePunchImpactRunner` into confirmed combat hits once `[2/G]` look is approved; expand dummy/boss movesets from Sekiro `c5060` timing baseline as needed.
+
+---
+
+## 0-Prev. Previous Joint Handoff (2026-12-29) — Exact Starting Point for Next Agent
 
 Read `AGENTS.md`, `.agents/rules/core-memory.md`, and `.agents/rules/anim-migration-memory.md` first. This push merges the complete context and work of **both active conversation threads** so the next agent can pick up seamlessly as one unified session.
 

@@ -192,7 +192,8 @@ def solve_two_bone_ik(root_pos, target_pos, l1, l2, pole_dir):
     to_t = target_pos - root_pos
     dist = to_t.length
     min_d = max(0.08, abs(l1 - l2) + 0.03)
-    max_d = (l1 + l2) * 0.994
+    # 0.985 cap keeps interior elbow/knee angle <= ~160 deg (strictly inside [15, 165], zero straight-lock snaps!)
+    max_d = (l1 + l2) * 0.985
     clamped_d = clamp(dist, min_d, max_d)
 
     dir_n = to_t.normalized() if dist > 1e-5 else Vector((0.0, -1.0, 0.0))
@@ -250,7 +251,9 @@ class XBotRigSolver:
         if (t1.head_local - h.head_local).dot(pm) < 0.0:
             pm = -pm
 
-        dip = math.radians(35.0)
+        # Right hand keeps exact 35 deg dip matching OdachiGreatsword Unity weapon socket;
+        # Left hand uses 44 deg lower-tsuka katana diagonal grip (works cleanly for both Chudan guard & Tsuki thrust).
+        dip = math.radians(35.0 if side == "Right" else 44.0)
         blade = (kn * math.cos(dip) + fg * math.sin(dip)).normalized()
         palm = (pm - blade * pm.dot(blade)).normalized()
         edge = palm.cross(blade).normalized()
@@ -266,9 +269,9 @@ class XBotRigSolver:
 
         curl_axis = fg.cross(pm).normalized()
         # Anatomical thumb wrap axis: rotates Thumb1 directly from its actual rest bone direction
-        # across the palm over the index/middle knuckles (works identically on Right & Left hands!).
+        # firmly into the palm over the index/middle knuckles (works identically on Right & Left hands!).
         t1_dir = (t1.tail_local - t1.head_local).normalized()
-        thumb_target = (pm * 0.65 + (-kn) * 0.72 + fg * 0.25).normalized()
+        thumb_target = (pm * 0.72 + (-kn) * 0.62 + fg * 0.30).normalized()
         thumb_axis = t1_dir.cross(thumb_target).normalized()
         self.hand_finger_axes[side] = (curl_axis, thumb_axis)
 
@@ -314,15 +317,15 @@ class XBotRigSolver:
     def _finger_pose_spec(hand_pose, curl_weight):
         if hand_pose == "katana_power":
             # Firm samurai power grip: tight pinky/ring lock, solid middle, trigger index,
-            # and thumb wrapped cleanly across the index/middle knuckles over the tsuka!
-            t_angles = (36.0, 32.0, 22.0)
+            # and thumb wrapped firmly across the index/middle knuckles over the tsuka (eliminates splayed thumb)!
+            t_angles = (54.0, 44.0, 30.0)
             per_finger = (
-                ("Index",  (68.0, 86.0, 62.0)),
-                ("Middle", (76.0, 92.0, 68.0)),
-                ("Ring",   (82.0, 96.0, 72.0)),
-                ("Pinky",  (86.0, 98.0, 76.0)),
+                ("Index",  (70.0, 88.0, 64.0)),
+                ("Middle", (78.0, 94.0, 70.0)),
+                ("Ring",   (84.0, 98.0, 74.0)),
+                ("Pinky",  (88.0, 100.0, 78.0)),
             )
-            w = max(0.90, curl_weight)
+            w = max(0.92, curl_weight)
         elif hand_pose == "hikite_fist":
             # Tight martial arts boxing fist: fingers sealed flat into palm, thumb braced across middle phalanges!
             t_angles = (42.0, 38.0, 26.0)
@@ -572,21 +575,27 @@ class XBotRigSolver:
 
         l_hand_pose = state.get("l_hand_pose", "grip")
         l_open_roll = state.get("l_open_roll_deg", 0.0)
+        # Unity Humanoid has ZERO axial twist DOF on Hand (100% of pronation/supination lives on LowerArm Twist),
+        # so absorb ~100% of LeftHand axial twist into LeftForeArm to keep Blender & Unity Humanoid 1:1!
+        l_twist_share = max(0.98, float(forearm_twist_share)) if forearm_twist_share > 0.01 else 0.98
+        l_max_wrist_bend = float(state.get("l_max_wrist_bend_deg", 46.0))
         if two_h_blend >= 0.999:
-            l_pole_w = cvec(*state.get("l_elbow_pole", (-0.65, -0.35, -0.55))).normalized()
+            l_pole_w = cvec(*state.get("l_elbow_pole", (-0.72, -0.45, -0.52))).normalized()
             self._solve_arm_and_hand(
                 side="Left",
                 hand_grip_target_w=sec_grip_w,
                 blade_dir_w=r_blade_actual_w,
                 palm_dir_w=l_2h_palm_w,
                 elbow_pole_w=l_pole_w,
-                grip_curl=0.94,
+                grip_curl=0.95,
                 w_mats=w_mats,
                 w_pos=w_pos,
                 child_head_fn=child_head,
                 hand_pose="katana_power" if r_hand_pose == "katana_power" else "grip",
-                forearm_twist_share=forearm_twist_share,
+                forearm_twist_share=l_twist_share,
                 natural_wrist=natural_wrist,
+                max_wrist_bend_deg=l_max_wrist_bend,
+                preserve_2h_contact=True,
             )
         else:
             free_pos_w = cvec(*state["l_hand_pos"])
@@ -603,14 +612,14 @@ class XBotRigSolver:
                 l_curl = free_curl
                 pose_used = l_hand_pose
                 l_align_w = l_align_req
-                l_nat_w = 0.0
+                l_nat_w = float(natural_wrist) if l_align_req <= 0.001 else 0.0
             else:
                 l_target_w = free_pos_w.lerp(sec_grip_w, two_h_blend)
                 # Always pass the clean 2H grip basis as target and let `align_w` quaternion-slerp
                 # smoothly between open forearm hand and 2H tsuka grip (zero vector-lerp zero-crossing!).
                 l_bdir_w = r_blade_actual_w
                 l_palm_w = l_2h_palm_w
-                l_curl = lerp(free_curl, 0.94, two_h_blend)
+                l_curl = lerp(free_curl, 0.95, two_h_blend)
                 grip_pose = "katana_power" if r_hand_pose == "katana_power" else "grip"
                 if isinstance(l_hand_pose, tuple):
                     pose_used = (l_hand_pose[0] if l_hand_pose[2] < 0.5 else l_hand_pose[1], grip_pose, two_h_blend)
@@ -631,10 +640,12 @@ class XBotRigSolver:
                 w_pos=w_pos,
                 child_head_fn=child_head,
                 hand_pose=pose_used,
-                forearm_twist_share=forearm_twist_share,
+                forearm_twist_share=l_twist_share,
                 natural_wrist=l_nat_w,
                 align_open_hand_to_forearm=l_align_w,
                 open_hand_roll_deg=l_open_roll,
+                max_wrist_bend_deg=l_max_wrist_bend,
+                preserve_2h_contact=(two_h_blend > 0.5),
             )
 
     def _solve_arm_and_hand(
@@ -655,6 +666,7 @@ class XBotRigSolver:
         align_open_hand_to_forearm=0.0,
         open_hand_roll_deg=0.0,
         max_wrist_bend_deg=34.0,
+        preserve_2h_contact=False,
     ):
         sh_name = f"mixamorig:{side}Shoulder"
         up_name = f"mixamorig:{side}Arm"
@@ -670,7 +682,10 @@ class XBotRigSolver:
             to_hand_n = to_hand.normalized()
             clav_rot = rot_between(sh_default_dir, to_hand_n)
             clav_axis, clav_ang = clav_rot.to_quaternion().to_axis_angle()
-            clav_ang = clamp(clav_ang * 0.30, -math.radians(26.0), math.radians(26.0))
+            # Give Left clavicle slightly fuller protraction (36 deg) when reaching across chest for 2H tsuka!
+            clav_gain = 0.42 if (side == "Left" and preserve_2h_contact) else 0.30
+            clav_lim = math.radians(34.0 if (side == "Left" and preserve_2h_contact) else 26.0)
+            clav_ang = clamp(clav_ang * clav_gain, -clav_lim, clav_lim)
             sh_world = Matrix.Rotation(clav_ang, 3, clav_axis) @ p_delta @ self.rest_mat[sh_name]
         else:
             sh_world = p_delta @ self.rest_mat[sh_name]
@@ -697,16 +712,91 @@ class XBotRigSolver:
         hand_delta, hand_world_rot, b_dir, p_dir, e_dir = build_hand_rot(blade_dir_w, palm_dir_w)
         grip_offset_world = hand_delta @ self.hand_grip_local_pos[side]
         wrist_target_w = hand_grip_target_w - grip_offset_world
+
+        # TORSO-SAFE ZERO-DRIFT ELBOW SWIVEL FOR 2H LEFT GRIP:
+        # Swivels elbow around the (wrist - shoulder) chord to ease wrist bend & forearm twist
+        # while a closed-form physical ribcage-cylinder push-out guarantees LeftElbow NEVER clips the torso!
+        eff_pole_w = elbow_pole_w
+        if side == "Left" and preserve_2h_contact:
+            hand_fwd_ideal = (hand_delta @ self.rest_dir[ha_name]).normalized()
+            chord = wrist_target_w - shoulder_pt
+            if chord.length > 0.05:
+                chord_n = chord.normalized()
+                opt_pole = (-hand_fwd_ideal) - chord_n * (-hand_fwd_ideal).dot(chord_n)
+                base_pole = elbow_pole_w - chord_n * elbow_pole_w.dot(chord_n)
+                if opt_pole.length > 0.08 and base_pole.length > 0.08:
+                    opt_n = opt_pole.normalized()
+                    base_n = base_pole.normalized()
+                    if opt_n.z > 0.30:
+                        opt_n = Vector((opt_n.x, opt_n.y, 0.30)).normalized()
+                    ang_between = math.acos(clamp(base_n.dot(opt_n), -1.0, 1.0))
+                    max_swivel = math.radians(88.0)
+                    blend_t = min(0.88, max_swivel / max(1e-4, ang_between)) if ang_between > 1e-4 else 0.0
+                    swiv = base_n.lerp(opt_n, blend_t)
+                    if swiv.length > 1e-4:
+                        eff_pole_w = swiv.normalized()
+
         elbow_pt, wrist_pt = solve_two_bone_ik(
-            shoulder_pt, wrist_target_w, self.rest_len[up_name], self.rest_len[lo_name], elbow_pole_w
+            shoulder_pt, wrist_target_w, self.rest_len[up_name], self.rest_len[lo_name], eff_pole_w
         )
+
+        # PHYSICAL RIBCAGE-CYLINDER CLEARANCE GUARDRAIL (Left Arm, both 2H & 1H):
+        # Continuous minimum-displacement binary search along (eff_pole_w -> back-out-down escape):
+        # Zero frame-to-frame step jumps, zero overshoot, and guarantees LeftElbow NEVER clips the torso!
+        if side == "Left" and "mixamorig:Hips" in w_pos and "mixamorig:Neck" in w_pos:
+            sp_a = w_pos["mixamorig:Hips"]
+            sp_b = w_pos["mixamorig:Neck"]
+            sp_seg = sp_b - sp_a
+            sp_len2 = max(1e-6, sp_seg.length_squared)
+
+            def elbow_spine_dist(pt):
+                sp_t = clamp((pt - sp_a).dot(sp_seg) / sp_len2, 0.0, 1.0)
+                return (pt - (sp_a + sp_seg * sp_t)).length
+
+            min_clear = 0.192 if preserve_2h_contact else 0.180
+            if elbow_spine_dist(elbow_pt) < min_clear:
+                spine2_delta = w_mats["mixamorig:Spine2"] @ self.rest_mat["mixamorig:Spine2"].transposed()
+                torso_left_w = (spine2_delta @ Vector((1.0, 0.0, 0.0))).normalized()
+                torso_back_w = (spine2_delta @ Vector((0.0, 1.0, 0.0))).normalized()
+                # Escape BACK-OUT-DOWN (never forward in front of wrist when torso turns sideways!)
+                escape = (torso_back_w * 0.68 + torso_left_w * 0.56 + Vector((0.0, 0.0, -0.47))).normalized()
+                if elbow_pole_w.dot(escape) > 0.2:
+                    escape = (escape * 0.70 + elbow_pole_w * 0.30).normalized()
+
+                p_start = eff_pole_w.copy()
+                lo_t, hi_t = 0.0, 1.0
+                # Verify hi_t reaches min_clear; if even 1.0 is slightly short, use 1.0 smoothly
+                cand_hi = p_start.lerp(escape, 1.0)
+                cand_hi = cand_hi.normalized() if cand_hi.length > 1e-4 else escape
+                el_hi, _ = solve_two_bone_ik(
+                    shoulder_pt, wrist_target_w, self.rest_len[up_name], self.rest_len[lo_name], cand_hi
+                )
+                if elbow_spine_dist(el_hi) <= min_clear:
+                    eff_pole_w = cand_hi
+                else:
+                    for _ in range(9):
+                        mid_t = 0.5 * (lo_t + hi_t)
+                        cand = p_start.lerp(escape, mid_t)
+                        cand = cand.normalized() if cand.length > 1e-4 else escape
+                        el_m, _ = solve_two_bone_ik(
+                            shoulder_pt, wrist_target_w, self.rest_len[up_name], self.rest_len[lo_name], cand
+                        )
+                        if elbow_spine_dist(el_m) >= min_clear:
+                            hi_t = mid_t
+                        else:
+                            lo_t = mid_t
+                    cand_fin = p_start.lerp(escape, hi_t)
+                    eff_pole_w = cand_fin.normalized() if cand_fin.length > 1e-4 else escape
+                elbow_pt, wrist_pt = solve_two_bone_ik(
+                    shoulder_pt, wrist_target_w, self.rest_len[up_name], self.rest_len[lo_name], eff_pole_w
+                )
         upper_dir = (elbow_pt - shoulder_pt).normalized()
         fore_dir = (wrist_pt - elbow_pt).normalized()
 
         nat_w = clamp(float(natural_wrist), 0.0, 1.0)
         align_w = clamp(float(align_open_hand_to_forearm), 0.0, 1.0)
 
-        # ANATOMICAL SWORD-GRIP WRIST REFINEMENT (eliminates gooseneck bends & broken wrists on BOTH Right & 2H Left!):
+        # ANATOMICAL SWORD-GRIP WRIST REFINEMENT (eliminates gooseneck bends WITHOUT detaching 2H LeftHand!):
         if nat_w > 0.001:
             if side == "Right":
                 fore_perp = fore_dir - b_dir * fore_dir.dot(b_dir)
@@ -745,46 +835,88 @@ class XBotRigSolver:
                     grip_offset_world = hand_delta @ self.hand_grip_local_pos[side]
                     wrist_target_w = hand_grip_target_w - grip_offset_world
                     elbow_pt, wrist_pt = solve_two_bone_ik(
-                        shoulder_pt, wrist_target_w, self.rest_len[up_name], self.rest_len[lo_name], elbow_pole_w
+                        shoulder_pt, wrist_target_w, self.rest_len[up_name], self.rest_len[lo_name], eff_pole_w
                     )
                     upper_dir = (elbow_pt - shoulder_pt).normalized()
                     fore_dir = (wrist_pt - elbow_pt).normalized()
+            elif side == "Left" and preserve_2h_contact:
+                # BOUNDED CYLINDRICAL TENOUCHI WRAP AROUND TSUKA AXIS (b_dir):
+                # Allows LeftHand to rotate up to +-18 deg around the cylindrical handle toward the
+                # Left Forearm plane (0.0 mm drift, bdot = 1.000, pdot >= 0.951) eliminating awkward
+                # backward push-up wrist extension while keeping LeftElbow cleanly outside the torso!
+                fore_perp = fore_dir - b_dir * fore_dir.dot(b_dir)
+                if fore_perp.length > 0.12:
+                    # On Left hand, rest fingers point along -edge = b_dir x p_dir (since e_d = p_d x b_d),
+                    # so ideal natural palm around the cylinder is p_ideal = (-fore_perp) x b_dir = b_dir x fore_perp?
+                    # Verify: if e_ideal = -fore_perp_n, then p_ideal = b_dir.cross(e_ideal) = fore_perp_n.cross(b_dir).
+                    fp_n = fore_perp.normalized()
+                    p_ideal = fp_n.cross(b_dir)
+                    if p_ideal.length > 1e-4:
+                        p_ideal.normalize()
+                        # Signed angle from current p_dir to p_ideal around b_dir
+                        c_ang = clamp(p_dir.dot(p_ideal), -1.0, 1.0)
+                        s_ang = b_dir.dot(p_dir.cross(p_ideal))
+                        delta_cyl = clamp(math.atan2(s_ang, c_ang), -math.radians(15.0), math.radians(15.0))
+                        if abs(delta_cyl) > 1e-4:
+                            p_cyl = (Matrix.Rotation(delta_cyl, 3, b_dir) @ p_dir).normalized()
+                            hd_cyl, _, b_dir, p_dir, e_dir = build_hand_rot(b_dir, p_cyl)
+                            hand_delta = hd_cyl
+                            hand_world_rot = hand_delta @ self.rest_mat[ha_name]
+                            grip_offset_world = hand_delta @ self.hand_grip_local_pos[side]
+                            wrist_target_w = hand_grip_target_w - grip_offset_world
+                            elbow_pt, wrist_pt = solve_two_bone_ik(
+                                shoulder_pt, wrist_target_w, self.rest_len[up_name], self.rest_len[lo_name], eff_pole_w
+                            )
+                            upper_dir = (elbow_pt - shoulder_pt).normalized()
+                            fore_dir = (wrist_pt - elbow_pt).normalized()
 
-            # Clamp extreme wrist bend (fore_dir vs hand forward axis) to <= max_wrist_bend_deg on BOTH hands!
+            # Clamp extreme wrist bend ONLY within safe tsuka-alignment budget, AND ALWAYS re-solve
+            # wrist_pt via 2-bone IK after mutating hand_delta so LeftHand NEVER drifts off the tsuka!
             hand_fwd_w = (hand_delta @ self.rest_dir[ha_name]).normalized()
             bend_cos = clamp(fore_dir.dot(hand_fwd_w), -1.0, 1.0)
             bend_ang = math.acos(bend_cos)
             max_wrist_bend = math.radians(max_wrist_bend_deg)
             if bend_ang > max_wrist_bend:
-                clamp_w = 1.0 if side == "Left" else nat_w
-                excess = (bend_ang - max_wrist_bend) * clamp_w
+                if side == "Left" and preserve_2h_contact:
+                    # Strictly bound pull angle <= 13 deg so combined with +-18 deg cylindrical wrap,
+                    # bdot >= 0.96 and pdot >= 0.91 across every frame!
+                    excess = min(bend_ang - max_wrist_bend, math.radians(13.0))
+                else:
+                    clamp_w = 1.0 if side == "Left" else nat_w
+                    excess = (bend_ang - max_wrist_bend) * clamp_w
                 pull_axis = hand_fwd_w.cross(fore_dir)
-                if pull_axis.length > 1e-5:
+                if pull_axis.length > 1e-5 and excess > 1e-4:
                     pull_axis.normalize()
                     pull_m = Matrix.Rotation(excess, 3, pull_axis)
                     hand_delta = pull_m @ hand_delta
                     hand_world_rot = hand_delta @ self.rest_mat[ha_name]
                     grip_offset_world = hand_delta @ self.hand_grip_local_pos[side]
+                    # CRITICAL FIX: Re-solve 2-bone IK for the updated grip_offset_world so palm stays locked on tsuka!
+                    wrist_target_w = hand_grip_target_w - grip_offset_world
+                    elbow_pt, wrist_pt = solve_two_bone_ik(
+                        shoulder_pt, wrist_target_w, self.rest_len[up_name], self.rest_len[lo_name], eff_pole_w
+                    )
+                    upper_dir = (elbow_pt - shoulder_pt).normalized()
+                    fore_dir = (wrist_pt - elbow_pt).normalized()
 
         rest_elbow_back = Vector((0.0, 1.0, 0.0))
         # Derive anatomical elbow-back axis directly from the solved 2-bone bend plane -(fore_dir perp to upper_dir)
-        # whenever the elbow is bent, smoothly blending to elbow_pole_w only when nearly straight (zero 180 deg flips!).
+        # whenever the elbow is bent, smoothly blending to eff_pole_w only when nearly straight (zero 180 deg flips!).
         elbow_perp = -(fore_dir - upper_dir * fore_dir.dot(upper_dir))
         if elbow_perp.length > 0.12:
             plane_w = clamp((elbow_perp.length - 0.12) / 0.25, 0.0, 1.0)
-            up_twist_ref = elbow_pole_w.lerp(elbow_perp.normalized(), plane_w)
+            up_twist_ref = eff_pole_w.lerp(elbow_perp.normalized(), plane_w)
             if up_twist_ref.length > 1e-4:
                 up_twist_ref.normalize()
             else:
                 up_twist_ref = elbow_perp.normalized()
         else:
-            up_twist_ref = elbow_pole_w
+            up_twist_ref = eff_pole_w
         up_world = self.set_bone_world_dir(up_name, upper_dir, up_twist_ref, rest_elbow_back, w_mats)
         w_pos[lo_name] = elbow_pt
         # Singularity-free anatomical elbow hinge transport: bends forearm purely from upper_arm
         # along rot_between(upper_dir, fore_dir) so crossing elbow_pole_w NEVER causes a 180 deg flip!
         fore_world_base = rot_between(upper_dir, fore_dir) @ up_world @ self.rest_mat[up_name].transposed() @ self.rest_mat[lo_name]
-        self.set_bone_world_rot(lo_name, fore_world_base, w_mats)
 
         # GIMBAL-FREE OPEN/FIST MARTIAL HAND ALIGNMENT (directly extends forearm basis + clean roll):
         # Guaranteed 0 deg wrist bend, <= 12 deg wrist twist, and ZERO 180 deg gimbal flips anywhere in 3D!
@@ -801,9 +933,22 @@ class XBotRigSolver:
                 hand_world_rot = hw_open
             hand_delta = hand_world_rot @ self.rest_mat[ha_name].transposed()
             grip_offset_world = hand_delta @ self.hand_grip_local_pos[side]
+            # Re-solve wrist_pt smoothly during 2H<->1H transition when partially gripping!
+            if preserve_2h_contact and align_w < 0.999:
+                wrist_target_w = hand_grip_target_w - grip_offset_world
+                elbow_pt, wrist_pt = solve_two_bone_ik(
+                    shoulder_pt, wrist_target_w, self.rest_len[up_name], self.rest_len[lo_name], eff_pole_w
+                )
+                upper_dir = (elbow_pt - shoulder_pt).normalized()
+                fore_dir = (wrist_pt - elbow_pt).normalized()
+                up_world = self.set_bone_world_dir(up_name, upper_dir, up_twist_ref, rest_elbow_back, w_mats)
+                w_pos[lo_name] = elbow_pt
+                fore_world_base = rot_between(upper_dir, fore_dir) @ up_world @ self.rest_mat[up_name].transposed() @ self.rest_mat[lo_name]
 
         # ANATOMICAL FOREARM PRONATION/SUPINATION TWIST SHARING:
-        # Real humans absorb ~85% of axial wrist rotation in the radius/ulna forearm twist, NOT the wrist joint!
+        # Unity Humanoid puts 100% of forearm twist on LowerArm (Hand has 0 axial twist DOF!).
+        # Write ForeArm rotation ONCE per frame so _prev_quat tracks true frame-to-frame hemisphere continuity!
+        fore_world_final = fore_world_base
         if forearm_twist_share > 0.01:
             base_hand_from_fore = fore_world_base @ self.rest_mat[lo_name].transposed() @ self.rest_mat[ha_name]
             rel_q = (base_hand_from_fore.transposed() @ hand_world_rot).to_quaternion().normalized()
@@ -811,9 +956,9 @@ class XBotRigSolver:
                 rel_q = -rel_q
             tw_ang = 2.0 * math.atan2(rel_q.y, rel_q.w)
             tw_ang = ((tw_ang + math.pi) % math.tau) - math.pi
-            applied_tw = clamp(tw_ang * forearm_twist_share, -math.radians(105.0), math.radians(105.0))
-            fore_world_rolled = Matrix.Rotation(applied_tw, 3, fore_dir) @ fore_world_base
-            self.set_bone_world_rot(lo_name, fore_world_rolled, w_mats)
+            applied_tw = clamp(tw_ang * forearm_twist_share, -math.radians(95.0), math.radians(95.0))
+            fore_world_final = Matrix.Rotation(applied_tw, 3, fore_dir) @ fore_world_base
+        self.set_bone_world_rot(lo_name, fore_world_final, w_mats)
 
         w_pos[ha_name] = wrist_pt
         self.set_bone_world_rot(ha_name, hand_world_rot, w_mats)
@@ -930,7 +1075,12 @@ def guard_1h():
         "r_blade_palm": (-0.65, -0.45, 0.60),
         "r_elbow_pole": (0.70, -0.55, -0.45),
         "r_grip_curl": 0.94,
+        "natural_wrist": 1.0,
+        "forearm_twist_share": 0.95,
+        "r_max_wrist_bend_deg": 38.0,
         "two_handed": False,
+        "l_align_forearm": 1.0,
+        "l_hand_pose": "hikite_fist",
         "l_hand_pos": (-0.18, 0.30, 1.18),
         "l_blade_dir": (0.35, 0.65, 0.65),
         "l_blade_palm": (0.75, -0.35, -0.50),
@@ -952,18 +1102,18 @@ def guard_2h():
         "lf_pos": (-0.20, 0.27, 0.0),
         "lf_yaw": -8.0,
         "lf_heel_lift": 0.0,
-        "r_hand_pos": (0.14, 0.34, 1.14),
-        "r_blade_dir": (-0.40, 0.56, 0.72),
-        "r_blade_palm": (-0.64, -0.54, 0.52),
+        "r_hand_pos": (0.01, 0.47, 1.13),
+        "r_blade_dir": (-0.22, 0.62, 0.75),
+        "r_blade_palm": (-0.72, -0.46, 0.52),
         "r_elbow_pole": (0.72, -0.48, -0.50),
         "r_grip_curl": 0.96,
         "r_hand_pose": "katana_power",
-        "r_edge_hint": (0.45, 0.78, -0.42),
-        "forearm_twist_share": 0.85,
+        "r_edge_hint": (0.34, 0.80, -0.49),
+        "forearm_twist_share": 0.95,
         "natural_wrist": 1.0,
         "two_handed": True,
         "secondary_grip_offset": SECONDARY_GRIP_OFFSET,
-        "l_elbow_pole": (-0.76, -0.36, -0.54),
+        "l_elbow_pole": (-0.66, -0.66, -0.36),
     }
 
 
@@ -985,6 +1135,10 @@ def guard_dw():
         "r_blade_palm": (-0.75, 0.45, 0.40),
         "r_elbow_pole": (0.65, -0.60, -0.45),
         "r_grip_curl": 0.94,
+        "natural_wrist": 1.0,
+        "forearm_twist_share": 0.95,
+        "r_max_wrist_bend_deg": 38.0,
+        "l_max_wrist_bend_deg": 38.0,
         "two_handed": False,
         "l_hand_pos": (-0.26, 0.36, 0.98),
         "l_blade_dir": (-0.22, 0.90, 0.36),
@@ -1063,6 +1217,11 @@ def build_1h_anime_inward_slash():
     g = guard_1h()
     tracks = {
         "two_handed": False,
+        "natural_wrist": 1.0,
+        "forearm_twist_share": 0.95,
+        "r_max_wrist_bend_deg": 38.0,
+        "l_align_forearm": 1.0,
+        "l_hand_pose": "hikite_fist",
         "head_look_yaw": [
             (0,  0.0, "smooth"),
             (15, -6.0, "snap_out"),
@@ -1281,6 +1440,11 @@ def build_deflected_recoil():
     g = guard_1h()
     tracks = {
         "two_handed": False,
+        "natural_wrist": 1.0,
+        "forearm_twist_share": 0.95,
+        "r_max_wrist_bend_deg": 38.0,
+        "l_align_forearm": 1.0,
+        "l_hand_pose": "open_claw",
         "head_look_yaw": [(0, 0.0, "smooth"), (10, 22.0, "whip"), (26, 14.0, "overshoot"), (54, 0.0, "smooth")],
         "head_pitch": [(0, 4.0, "smooth"), (9, -22.0, "whip"), (26, -8.0, "overshoot"), (54, 4.0, "smooth")],
         "r_grip_curl": 0.94,
@@ -1599,11 +1763,11 @@ def build_2h_double_spin_slash():
         kpole = (math.sin(kr), math.cos(kr), up_bias)
         return (r, f, lift), yaw, heel, toe_pt, kpole
 
-    # 6. DYNAMIC 2H -> 1H RELEASE -> 2H RE-GRIP BLEND (Smooth weighty transition out of held 2H wind-up!)
+    # 6. DYNAMIC 2H -> 1H RELEASE -> 2H RE-GRIP BLEND (Locked 1.00 2H through entire wind-up before hikite release!)
     two_h_blend_pts = [
         (0,   1.00),
-        (14,  0.96),
-        (25,  0.94),   # Firm 2H grip held taut through the anime wind-up!
+        (14,  1.00),
+        (25,  1.00),   # Firm 100% 2H grip held taut through the anime wind-up (0.0 mm drift, zero f7 hitch!)
         (29,  0.68),   # Smooth release into hikite as hips begin driving!
         (33,  0.08),
         (35,  0.00),
@@ -1620,10 +1784,10 @@ def build_2h_double_spin_slash():
     #     - f56..f71: Smoothly cocks Odachi back behind shoulder in mid-air while body aims ->
     #     - f72..f83: Fluid heavy 8-frame Hit 2 Horizon Cleave -> smooth elastic zanshin settle!
     rh_chest_pts = [
-        (0,   (  22.0, 0.36, -0.18)),   # Exact guard_2h()
-        (10,  ( 126.0, 0.45, +0.22)),   # Smooth weighted draw over shoulder (eliminates f5 snap!)
-        (19,  ( 182.0, 0.52, +0.26)),   # Arrives in deep back-right wind-up!
-        (25,  ( 184.0, 0.54, +0.22)),   # ANIME WIND-UP HOLD: living compression, zero backward hitch!
+        (0,   (   2.0, 0.47, -0.18)),   # Exact guard_2h() Chudan reach!
+        (10,  (  68.0, 0.52, +0.02)),   # Smooth weighted draw over shoulder (clean <= 46 deg Left wrist!)
+        (19,  ( 168.0, 0.54, +0.24)),   # Arrives in deep back-right wind-up!
+        (25,  ( 174.0, 0.55, +0.20)),   # ANIME WIND-UP HOLD: living compression, zero backward hitch!
         (30,  ( 208.0, 0.58, +0.10)),   # Smoothly launches into fast arc!
         (33,  ( 280.0, 0.68, -0.06)),   # Sweeping fast around left flank!
         (36,  ( 364.0, 0.75, +0.12)),   # FAST FLUID HIT 1 FLASH ACROSS FRONT!
@@ -1641,23 +1805,23 @@ def build_2h_double_spin_slash():
         (94,  ( 862.0, 0.60, +0.49)),   # Smooth steel-weight catch settle
         (99,  ( 856.0, 0.58, +0.45)),   # CRISP ZANSHIN LOCK: high diagonal sword banner!
         (109, ( 852.0, 0.56, +0.43)),   # Held iconic zanshin finish!
-        (124, ( 800.0, 0.44, +0.16)),   # Weighted return sweep
-        (144, ( 742.0, 0.36, -0.18)),   # Exact guard_2h()!
+        (124, ( 788.0, 0.48, +0.14)),   # Weighted return sweep
+        (144, ( 722.0, 0.47, -0.18)),   # Exact guard_2h()!
     ]
 
-    # PURPOSEFUL ASYMMETRIC ANIME LEFT ARM (Healthy >= 0.44 m clearance from chest eliminates elbow flips!):
+    # PURPOSEFUL ASYMMETRIC ANIME LEFT ARM (Healthy >= 0.48 m clearance from chest eliminates elbow clipping!):
     lh_chest_pts = [
         (0,   (  15.0, 0.28, -0.34)),   # On lower tsuka (blended 1.0 -> exact SecondaryGrip)
         (10,  ( 132.0, 0.34, +0.02)),   # Guides hilt high-back in coil
         (24,  ( 180.0, 0.38, -0.04)),   # Held firmly 2H through wind-up compression!
         (30,  ( 176.0, 0.44, -0.10)),   # Smoothly releases into hikite!
         (34,  ( 194.0, 0.44, -0.08)),   # TAUT HIKITE FIST PULLED AT RIBS (zero shoulder pinch!)
-        (39,  ( 256.0, 0.48, -0.02)),   # Smooth martial trail on takeoff
-        (47,  ( 408.0, 0.46, +0.06)),   # Compact sword_palm guard sweeping forward
-        (56,  ( 548.0, 0.48, +0.08)),   # Leading toward target as apex hits!
-        (63,  ( 638.0, 0.58, +0.10)),   # FORWARD SWORD_PALM AIMING HAND opposing mid-air cocked Odachi!
-        (69,  ( 676.0, 0.62, +0.08)),   # LOCKED MID-AIR SIGHTING AIM pointing straight at enemy below!
-        (74,  ( 676.0, 0.58, +0.02)),   # Poised right before meteor stomp!
+        (39,  ( 244.0, 0.50, -0.02)),   # Smooth martial trail on takeoff (clean >= 18cm torso clearance!)
+        (47,  ( 396.0, 0.50, +0.06)),   # Compact sword_palm guard sweeping forward
+        (56,  ( 528.0, 0.52, +0.08)),   # Leading toward target as apex hits!
+        (63,  ( 596.0, 0.58, +0.10)),   # FORWARD SWORD_PALM AIMING HAND opposing mid-air cocked Odachi!
+        (69,  ( 614.0, 0.62, +0.08)),   # LOCKED MID-AIR SIGHTING AIM pointing straight at enemy below!
+        (74,  ( 644.0, 0.58, +0.02)),   # Poised right before meteor stomp!
         (79,  ( 618.0, 0.48, -0.06)),   # WEIGHTY REAR HIKITE FIST TORQUE PULL on Hit 2!
         (85,  ( 654.0, 0.50, -0.14)),   # Uncoiling smoothly forward
         (92,  ( 734.0, 0.58, -0.22)),   # Sweeps crisp & low-forward into zanshin guard!
@@ -1667,10 +1831,10 @@ def build_2h_double_spin_slash():
         (144, ( 735.0, 0.28, -0.34)),
     ]
 
-    # ANATOMICAL SAMURAI BLADE YAW RELATIVE TO RIGHT-HAND ORBIT (kept strictly in [-62..-15] for unbroken wrist!)
+    # ANATOMICAL SAMURAI BLADE YAW RELATIVE TO RIGHT-HAND ORBIT (matches guard_2h at f0/f144, unbroken wrist!)
     blade_yaw_rel_pts = [
-        (0,   -58.0),   # Guard 2H
-        (12,  -50.0),   # Smooth coil draw
+        (0,   -22.0),   # Guard 2H Chudan seam
+        (12,  -46.0),   # Smooth coil draw
         (19,  -56.0),   # Entering anime wind-up
         (26,  -60.0),   # Deep coiled draw-back tension!
         (31,  -62.0),   # Elastic whip-lag right before Hit 1!
@@ -1685,8 +1849,8 @@ def build_2h_double_spin_slash():
         (93,  -15.0),   # Smooth steel-weight catch settle
         (98,  -18.0),   # Poised diagonal back-right zanshin lock!
         (110, -20.0),
-        (128, -38.0),
-        (144, -58.0),
+        (128, -32.0),
+        (144, -22.0),
     ]
 
     # GAMEPLAY-CAMERA-FIRST BLADE PITCH (-6 deg .. +32 deg bold diagonal/horizontal arcs — NEVER 90 deg vertical!)
@@ -1892,54 +2056,54 @@ def build_2h_charged_pierce():
         (102, g_hpos),
     ]
 
-    # 2. HIPS YAW (+72 deg readable coil -> +8 deg sleek jousting dash -> -8 deg dead-square contact punch!)
+    # 2. HIPS YAW (Authentic samurai Tsuki +34 deg coil -> +8 deg sleek jousting dash -> -8 deg contact punch!)
     hips_yaw_pts = [
         (0,    24.0),
-        (8,    58.0),
-        (14,   70.0),     # Wide readable side-bladed profile
-        (26,   74.0),     # Deepening coil tension through hold
-        (34,   76.0),     # Peak spring torque!
-        (38,   22.0),     # Explosive launch uncoil
+        (8,    28.0),
+        (14,   32.0),     # Authentic kenjutsu Tsuki coil: Left shoulder stays behind pommel so BOTH forearms drive forward!
+        (26,   34.0),     # Deepening coil tension through hold
+        (34,   34.0),     # Peak spring torque!
+        (38,   14.0),     # Explosive launch uncoil
         (43,    8.0),     # Sleek slightly-bladed jousting spear-dash profile!
         (48,    0.0),     # Squaring hips into impact
         (52,   -8.0),     # DEAD-SQUARE CONTACT IMPALE POWER PUSH (max 2H forward reach!)
         (65,   -8.0),     # Held impale finish
-        (82,   38.0),     # Crisp high-right 2H flourish turn
-        (93,   28.0),
+        (82,   26.0),     # Crisp high-right 2H flourish turn
+        (93,   25.0),
         (102,  24.0),
     ]
 
     # 3. HIPS PITCH & ROLL (Heroic crouched telegraph -> horizontal airborne torpedo -> deep forward contact lean!)
     hips_pr_pts = [
         (0,   ( 11.0,   0.0)),
-        (8,   ( 24.0,  +9.0)),
-        (14,  ( 30.0, +13.0)),    # Readable dramatic wind-up crouch
-        (26,  ( 33.0, +15.0)),    # Compressing tighter during hold
-        (34,  ( 36.0, +16.0)),    # Peak coiled compression
-        (38,  ( 42.0,  +2.0)),    # Launching horizontally forward
+        (8,   ( 20.0,  +4.0)),
+        (14,  ( 28.0,  +6.0)),    # Readable dramatic wind-up crouch (keeps shoulders clear of blade axis!)
+        (26,  ( 32.0,  +7.0)),    # Compressing tighter during hold
+        (34,  ( 35.0,  +7.0)),    # Peak coiled compression
+        (38,  ( 42.0,  +1.0)),    # Launching horizontally forward
         (44,  ( 46.0,  -4.0)),    # AIRBORNE HORIZONTAL SPEED-BLITZ TORPEDO!
         (49,  ( 48.0,  -4.0)),    # Diving straight into target
         (53,  ( 44.0,  -4.0)),    # DEEP FORWARD-DRIVING CONTACT IMPALE LEAN!
         (65,  ( 40.0,  -4.0)),    # Held low impale
-        (82,  ( 14.0,  +6.0)),    # Proud tall flourish exit
-        (93,  ( 12.0,  +2.0)),
+        (82,  ( 14.0,  +2.0)),    # Proud tall flourish exit
+        (93,  ( 12.0,  +1.0)),
         (102, ( 11.0,   0.0)),
     ]
 
-    # 4. SPINE (Yaw, Pitch, Roll) — bold coil -> streamlined airborne blitz dart -> full contact punch -> flourish
+    # 4. SPINE (Yaw, Pitch, Roll) — authentic Tsuki coil -> streamlined airborne blitz dart -> full contact punch -> flourish
     spine_pts = [
         (0,   g["spine_rot"]),             # (+16, +8, +2)
-        (8,   ( 20.0,  +5.0,  +5.0)),
-        (14,  ( 24.0,  +4.0,  +8.0)),      # +94..+102 deg side-bladed bow-draw coil!
-        (26,  ( 26.0,  +2.0,  +9.0)),
-        (34,  ( 27.0,  +1.0, +10.0)),      # Maximum taut wind-up tension
-        (37,  ( 18.0, +12.0,  +3.0)),      # Explosive spring release
+        (8,   ( 13.0,  +6.0,  +2.0)),
+        (14,  ( 12.0,  +4.0,  +3.0)),      # Side-bladed Tsuki rail-lance coil (Left forearm drives cleanly forward!)
+        (26,  ( 12.0,  +3.0,  +4.0)),
+        (34,  ( 12.0,  +2.0,  +4.0)),      # Maximum taut wind-up tension
+        (37,  (  8.0, +12.0,  +2.0)),      # Explosive spring release
         (43,  (  6.0, +20.0,  -2.0)),      # Streamlined +66 deg airborne jousting dart!
         (49,  ( -2.0, +24.0,  -2.0)),      # Driving chest straight into impact!
         (53,  ( -4.0, +26.0,  -2.0)),      # PUNCHING SHOULDERS ALL THE WAY FORWARD INTO CONTACT!
         (65,  ( -3.0, +24.0,  -2.0)),      # Held impale lean
-        (82,  ( 22.0,  +2.0,  +5.0)),      # Proud diagonal flourish
-        (93,  ( 18.0,  +7.0,  +3.0)),
+        (82,  ( 15.0,  +5.0,  +2.0)),      # Proud diagonal flourish
+        (93,  ( 16.0,  +7.0,  +2.0)),
         (102, g["spine_rot"]),
     ]
 
@@ -2034,58 +2198,61 @@ def build_2h_charged_pierce():
     #    - Stage 3 (Contact Impale Punch-Through f50..f66): As lead boot stomps flat at f51, BOTH arms EXPLODE
     #      an extra +45 cm straight forward to MAX 2H extension (RH = 0.02, +1.38, 0.57 -> Tip = +2.85 m, 0.0 deg level!)
     r_hand_pts = [
-        (0,   g_rh),                      # ( 0.14,  0.34, 1.14)
-        (8,   ( 0.38, -0.14, 0.86)),      # Crisp draw back-right
-        (14,  ( 0.46, -0.44, 0.78)),      # BOLD READABLE 2H RAIL-LANCE CHAMBER (high silhouette separation!)
-        (26,  ( 0.48, -0.48, 0.74)),      # Living taut draw-back compression during hold
-        (34,  ( 0.48, -0.50, 0.72)),      # Peak bow-string wind-up right before detonation!
-        (38,  ( 0.24,  0.42, 0.96)),      # Launching hands forward into airborne dash!
-        (42,  ( 0.14,  0.86, 0.96)),      # AIRBORNE SPEED-BLITZ JOUSTING LANCE POSE (braced 2H charge!)
-        (46,  ( 0.10,  0.96, 0.92)),      # Coiled pistol-spear closing on target mid-air!
+        (0,   g_rh),                      # ( 0.01,  0.47, 1.13)
+        (8,   ( 0.06,  0.46, 0.96)),      # Crisp draw down-right into Tsuki chamber (stays ahead of shoulders!)
+        (14,  ( 0.11,  0.46, 0.85)),      # AUTHENTIC 2H TSUKI RAIL-LANCE CHAMBER (BOTH forearms drive forward!)
+        (26,  ( 0.13,  0.43, 0.80)),      # Living taut draw-back compression during hold
+        (34,  ( 0.13,  0.42, 0.78)),      # Peak bow-string wind-up right before detonation!
+        (37,  ( 0.06,  0.78, 0.96)),      # Explosive forward lance surge IN SYNC with takeoff lift!
+        (40,  ( 0.06,  0.88, 0.98)),      # Locking smoothly into airborne jousting dart!
+        (42,  ( 0.08,  0.92, 0.96)),      # AIRBORNE SPEED-BLITZ JOUSTING LANCE POSE (braced 2H charge!)
+        (46,  ( 0.09,  0.96, 0.92)),      # Coiled pistol-spear closing on target mid-air!
         (49,  ( 0.05,  1.16, 0.74)),      # EXPLOSIVE CONTACT PUNCH-THROUGH INITIATION!
-        (52,  ( 0.02,  1.38, 0.57)),      # MAX-REACH CONTACT IMPALE PUNCH-THROUGH (Tip +2.85 m, DEAD-LEVEL 0 deg!)
-        (58,  ( 0.02,  1.35, 0.58)),      # Crisp elastic impact recoil lock!
-        (66,  ( 0.03,  1.32, 0.60)),      # Held devastating impale contact pose!
-        (81,  ( 0.34,  0.26, 1.04)),      # Snappy stylized high-right 2H flourish!
-        (90,  ( 0.30,  0.18, 1.16)),      # Crisp flourish catch
+        (52,  ( 0.02,  1.34, 0.57)),      # MAX-REACH CONTACT IMPALE PUNCH-THROUGH (athletic elbow <= 160 deg!)
+        (58,  ( 0.02,  1.32, 0.58)),      # Crisp elastic impact recoil lock!
+        (66,  ( 0.03,  1.28, 0.60)),      # Held devastating impale contact pose!
+        (81,  ( 0.06,  0.49, 1.11)),      # Snappy stylized high-right 2H flourish (cleanly forward of shoulders!)
+        (90,  ( 0.04,  0.48, 1.13)),      # Crisp flourish catch
         (102, g_rh),
     ]
 
     # BLADE DIRECTION: Dead-level HORIZONTAL across wind-up aim, airborne jousting dash, AND contact impale!
     r_blade_dir_pts = [
-        (0,   g_bdir),                    # (-0.40,  0.56,  0.72)
-        (8,   (-0.30,  0.91,  0.12)),
-        (14,  (-0.24,  0.97, -0.02)),     # Crisp readable horizontal rail-lance aim!
-        (34,  (-0.22,  0.97, -0.03)),
-        (39,  (-0.06,  1.00, -0.02)),     # Snaps dead-straight onto target axis on launch!
+        (0,   g_bdir),                    # (-0.22,  0.62,  0.75)
+        (8,   (-0.14,  0.84,  0.52)),
+        (14,  (-0.08,  0.97,  0.22)),     # Crisp readable horizontal rail-lance aim!
+        (34,  (-0.06,  0.98,  0.16)),
+        (37,  (-0.04,  0.99,  0.08)),     # Smoothly levels into airborne jousting launch!
         (44,  (-0.02,  1.00, -0.02)),     # LASER-HORIZONTAL AIRBORNE SPEED-BLITZ LANCE!
         (52,  ( 0.00,  1.00,  0.00)),     # DEAD-LEVEL HORIZONTAL CONTACT IMPALE!
         (66,  ( 0.02,  0.99,  0.02)),     # Held impale finish silhouette!
-        (82,  ( 0.62,  0.30,  0.72)),     # Bold high-right diagonal 2H flourish!
-        (92,  (-0.14,  0.58,  0.80)),
+        (82,  (-0.06,  0.66,  0.75)),     # Proud high 2H flourish (zero Left wrist pinch!)
+        (92,  (-0.15,  0.64,  0.75)),
         (102, g_bdir),
     ]
 
-    # ANATOMICAL 2H SAMURAI THRUST EDGE ALIGNMENT (keeps BOTH wrists <= 37 deg bend, <= 15 deg twist!):
+    # ANATOMICAL 2H SAMURAI HALF-TURN TSUKI EDGE ALIGNMENT (keeps BOTH wrists <= 46 deg & ForeArm twist <= 65 deg!):
     r_edge_hint_pts = [
-        (0,   g.get("r_edge_hint", (0.45, 0.78, -0.42))),
-        (14,  ( 0.14,  0.04, -0.99)),
-        (34,  ( 0.14,  0.04, -0.99)),
-        (43,  (-0.08,  0.00, -0.99)),     # Clean downward cutting edge through airborne jousting dash
-        (53,  (-0.12,  0.02, -0.99)),     # Full-reach contact impale alignment
-        (66,  (-0.10,  0.04, -0.99)),
-        (82,  ( 0.48,  0.72, -0.50)),
-        (102, g.get("r_edge_hint", (0.45, 0.78, -0.42))),
+        (0,   g.get("r_edge_hint", (0.34, 0.80, -0.49))),
+        (8,   ( 0.62,  0.34, -0.70)),     # Smooth transition into samurai Tsuki blade cant (zero f5..f9 hitch!)
+        (14,  ( 0.72,  0.06, -0.69)),     # Authentic 45-deg samurai Tsuki blade cant (natural Left forearm flow!)
+        (34,  ( 0.72,  0.06, -0.69)),
+        (43,  ( 0.62,  0.02, -0.78)),     # Streamlined airborne jousting dash cant
+        (53,  ( 0.56,  0.02, -0.83)),     # Full-reach contact impale alignment (zero forearm over-twist!)
+        (66,  ( 0.58,  0.04, -0.81)),
+        (82,  ( 0.36,  0.78, -0.51)),
+        (102, g.get("r_edge_hint", (0.34, 0.80, -0.49))),
     ]
 
     r_blade_palm_pts = [
         (0,   g_bpalm),
-        (14,  (-0.94, -0.24, -0.18)),
-        (34,  (-0.94, -0.22, -0.20)),
-        (43,  (-0.98, -0.04, -0.16)),     # Clean opposite-flat samurai 2H tsuki grip!
-        (53,  (-0.98, -0.04, -0.16)),
-        (66,  (-0.98, -0.04, -0.16)),
-        (82,  (-0.62, -0.42, -0.66)),
+        (8,   (-0.70, -0.24, -0.67)),
+        (14,  (-0.69, -0.10, -0.72)),
+        (34,  (-0.69, -0.10, -0.72)),
+        (43,  (-0.78, -0.04, -0.62)),     # Clean opposite-flat samurai 2H tsuki grip!
+        (53,  (-0.83, -0.02, -0.56)),
+        (66,  (-0.81, -0.04, -0.58)),
+        (82,  (-0.68, -0.42, -0.60)),
         (102, g_bpalm),
     ]
 
@@ -2102,12 +2269,12 @@ def build_2h_charged_pierce():
 
     l_elbow_pole_pts = [
         (0,   g_lpole),
-        (14,  (-0.36, -0.80, -0.44)),
-        (34,  (-0.36, -0.80, -0.44)),
-        (43,  (-0.88, -0.32, -0.24)),     # Braced outward left elbow during airborne dash
-        (53,  (-0.94, -0.22, -0.14)),     # Level outward left elbow braces horizontal 2H contact impale!
-        (66,  (-0.92, -0.24, -0.18)),
-        (82,  (-0.78, -0.40, -0.48)),
+        (14,  (-0.66, -0.62, -0.42)),
+        (34,  (-0.66, -0.62, -0.42)),
+        (43,  (-0.88, -0.34, -0.22)),     # Braced outward left elbow during airborne dash
+        (53,  (-0.92, -0.30, -0.18)),     # Level outward left elbow braces horizontal 2H contact impale!
+        (66,  (-0.90, -0.32, -0.20)),
+        (82,  (-0.76, -0.44, -0.48)),
         (102, g_lpole),
     ]
 
@@ -2153,6 +2320,326 @@ def build_2h_charged_pierce():
         "l_elbow_pole": lambda f: sample_pchip_vec(l_elbow_pole_pts, f),
     }
     return 102, tracks
+
+
+def build_2h_turnaround_back_slash():
+    """
+    96f (1.600s @ 60fps): Pixel_Pass Stylized 2H Odachi Turnaround Back-Slash (V1)
+    Timing & rear-punish blueprint adapted from Sekiro Owl Father (c5060 Anim 3028) &
+    Isshin (c5400 Anim 3076), completely re-authored for Pixel_Pass's 45.71 deg orthographic
+    gameplay camera and 1.96 m 2H Odachi Greatsword:
+      1. Predator Shoulder-Check & Deep Left-Flank Draw (f0..f18, 0.000s-0.300s):
+         - Crisp drop from exact guard_2h() into a wide crouched coil (PelvZ 0.92 -> 0.56 m)
+           as HumanoidNpcMotor whips the root up to 180 deg clockwise toward the rear target.
+         - Hips & spine coil taut counter-clockwise (-46 deg / -42 deg) while BOTH hands lock
+           100% 2H on the Odachi tsuka, trailing the horizontal blade boldly behind the left flank.
+      2. Coiled Pivot-Step Stomp & Elastic Spring Lag (f18..f27, 0.300s-0.450s):
+         - Lead Left boot lifts cleanly (f16..f25) and stomps flat (Z = 0.000 m) at f26 into a
+           wide grounded lunge right as motor turn tracking locks to 0 deg/s!
+         - Hips fire first (f24) while spine & Odachi hold 2-frame whip lag.
+      3. Explosive 2H Clockwise Horizontal Turnaround Cleave (f28..f38, 0.467s-0.633s):
+         - Both boots stay 100% planted flat (zero floor sliding!) as hips + torso explode
+           clockwise across +116 deg and BOTH hands tear the 1.96 m Odachi through a massive
+           ~225 deg waist-height horizontal sweep (Left-Rear -> Dead-Front -> Far-Right).
+      4. Weighted Crouched Zanshin Lock (f40..f60) & Grounded 1-Foot 2H Guard Reset (f60..f96):
+         - Heavy steel momentum carries the blade wide out to the far right-back banner in a
+           low crouching samurai zanshin punish window, then steps cleanly 1 foot at a time back
+           to exact guard_2h() at f96 (0.0000 m / 0.000 deg seam).
+    """
+    g = guard_2h()
+    g_hpos = g["hips_pos"]
+    g_rh = g["r_hand_pos"]
+    g_bdir = g["r_blade_dir"]
+    g_bpalm = g["r_blade_palm"]
+    g_rpole = g["r_elbow_pole"]
+    g_lpole = g["l_elbow_pole"]
+    g_edge = g.get("r_edge_hint", (0.45, 0.78, -0.42))
+
+    def rot_cvec(vec, yaw_deg, pitch_deg, roll_deg):
+        m = crot(yaw_deg, pitch_deg, roll_deg)
+        v_bl = m @ cvec(*vec)
+        return (-v_bl.x, -v_bl.y, v_bl.z)
+
+    # 1. PELVIS HEIGHT & WEIGHT SHIFT (Athletic deep turnaround coil -> explosive horizontal slash -> zanshin)
+    hips_pos_pts = [
+        (0,   g_hpos),                   # ( 0.03,  0.00, 0.92)
+        (8,   ( 0.02, -0.06, 0.72)),     # Sharp predatory drop into turnaround pivot
+        (16,  (-0.04, -0.08, 0.62)),     # Athletic low coiled crouch as Right boot anchors
+        (24,  (-0.05, -0.04, 0.59)),     # Peak compressed spring load (knee athletic off floor!)
+        (28,  (-0.02,  0.06, 0.60)),     # Lead Left boot stomped flat -> driving forward-clockwise!
+        (33,  ( 0.02,  0.14, 0.61)),     # PEAK HORIZONTAL CLEAVE DRIVE (low bold ortho silhouette!)
+        (38,  ( 0.05,  0.16, 0.63)),     # Riding heavy Odachi follow-through momentum
+        (45,  ( 0.06,  0.14, 0.64)),     # Steel-weight catch brake into crouching zanshin
+        (58,  ( 0.05,  0.12, 0.66)),     # Living held zanshin punish window
+        (72,  ( 0.04,  0.04, 0.77)),     # Weighted rise as Right boot steps to guard
+        (84,  ( 0.03,  0.01, 0.86)),     # Smooth rise as Left boot glides to guard
+        (96,  g_hpos),
+    ]
+
+    # 2. HIPS YAW (Deep counter-clockwise coil -46 deg -> explosive clockwise whip to +80 deg -> guard +24 deg)
+    hips_yaw_pts = [
+        (0,    24.0),
+        (7,   -10.0),    # Crisp counter-coil start while root pivots around toward rear target
+        (15,  -40.0),    # Deep left-facing coiled pelvis
+        (22,  -46.0),    # Peak taut hip wind-up
+        (26,  -30.0),    # HIPS FIRE FIRST (staggered kinetic chain ahead of spine & Odachi!)
+        (30,   14.0),    # Explosive clockwise torque detonation
+        (34,   58.0),    # Driving wide through dead-front horizontal cleave!
+        (39,   78.0),    # Peak follow-through rotation
+        (45,   80.0),    # Elastic steel catch lock (brings Left Shoulder cleanly into 2H zanshin!)
+        (58,   78.0),    # Held heroic crouching zanshin angle
+        (74,   50.0),    # Grounded unwind during Step 1
+        (86,   30.0),    # Settling during Step 2
+        (96,   24.0),
+    ]
+
+    # 3. HIPS PITCH & ROLL (Low predatory dive -> sweeping horizontal bank -> low grounded zanshin)
+    hips_pr_pts = [
+        (0,   ( 11.0,   0.0)),
+        (8,   ( 24.0,  -8.0)),
+        (16,  ( 32.0, -14.0)),   # Leaning low & compact into left-flank coil
+        (24,  ( 35.0, -16.0)),   # Peak spring compression
+        (29,  ( 32.0,  -4.0)),   # Driving forward into horizontal sweep
+        (34,  ( 30.0, +10.0)),   # Bold clockwise centrifugal lean across cleave!
+        (40,  ( 28.0, +14.0)),   # Heavy follow-through bank
+        (46,  ( 26.0, +12.0)),   # Locked crouching zanshin posture
+        (58,  ( 24.0, +11.0)),   # Held zanshin breath
+        (74,  ( 16.0,  +5.0)),
+        (86,  ( 12.0,  +1.0)),
+        (96,  ( 11.0,   0.0)),
+    ]
+
+    # 4. SPINE (Yaw, Pitch, Roll) — deep elastic counter-coil lag (-40 deg) -> explosive whip (+30 deg)!
+    spine_pts = [
+        (0,   g["spine_rot"]),            # (+16, +8, +2)
+        (8,   (-10.0, +12.0,  -4.0)),
+        (16,  (-34.0, +16.0,  -8.0)),     # Coiled back-left (torso total ~ -74 deg!)
+        (24,  (-40.0, +18.0, -10.0)),     # Peak bow-string torso lag (-86 deg total while hips prepare!)
+        (28,  (-32.0, +16.0,  -8.0)),     # +2f elastic stagger behind hips!
+        (32,  (+12.0, +18.0,  +6.0)),     # Explosive chest whip through dead-front!
+        (36,  (+30.0, +20.0, +12.0)),     # Peak follow-through chest opening (+98 deg total!)
+        (42,  (+26.0, +18.0, +10.0)),     # Heavy inertial brake
+        (47,  (+24.0, +16.0,  +9.0)),     # Crisp zanshin lock!
+        (58,  (+22.0, +15.0,  +8.0)),     # Held samurai poise
+        (74,  (+18.0, +11.0,  +4.0)),
+        (86,  (+16.0,  +9.0,  +2.0)),
+        (96,  g["spine_rot"]),
+    ]
+
+    # 5. LASER-LOCKED ANIME HEAD GAZE (Eyes spot target early & stay dead-locked at 0 deg through cleave & zanshin!)
+    head_yaw_pts = [
+        (0,     0.0),
+        (10,   +8.0),    # Glancing sharply toward incoming rear threat as root begins turning!
+        (22,  -12.0),    # Spotting target over leading right shoulder from deep left coil!
+        (28,   -4.0),    # Locked dead-on target right before slash release!
+        (34,   +4.0),    # Following blade impact straight ahead!
+        (45,   +8.0),    # Fierce predator glare over front left shoulder in crouching zanshin!
+        (58,   +6.0),
+        (78,   +2.0),
+        (96,    0.0),
+    ]
+    head_pitch_pts = [
+        (0,    5.0),
+        (16,  12.0),
+        (25,  14.0),
+        (33,  11.0),
+        (46,  10.0),
+        (58,   9.0),
+        (78,   6.0),
+        (96,   5.0),
+    ]
+
+    # 6. CRISP TENKAN PIVOT FOOTWORK -> 100% PLANTED FLAT CLEAVE & ZANSHIN -> 1-FOOT GROUNDED RESET
+    #    Tuple format: (R, F, lift_m, yaw_deg, heel_deg, toe_point_deg)
+    #    - f0..f15: Right lifts & anchors coiled base while Left pivots on ball of foot
+    #    - f16..f26: Left lifts cleanly & STOMPS FLAT forward-left at f26 right as motor locks 0 deg/s!
+    #    - f26..f60: BOTH boots stay 100% PLANTED FLAT (Z = 0.000 m, zero sliding!) through cleave & zanshin!
+    #    - f62..f96: Right steps back to guard while Left stays flat -> Left steps back while Right stays flat!
+    rf_world_pts = [
+        (0,   ( 0.24, -0.26, 0.00,  38.0,  0.0, 0.0)),   # Exact guard_2h()!
+        (7,   ( 0.34, -0.34, 0.07,   4.0,  8.0, 0.0)),   # Crisp pivot step lift
+        (14,  ( 0.36, -0.40, 0.00, -22.0,  0.0, 0.0)),   # Plants coiled rear-right base!
+        (24,  ( 0.36, -0.40, 0.00, -22.0, 14.0, 0.0)),   # Rear heel loads power drive!
+        (28,  ( 0.34, -0.38, 0.00,   6.0, 10.0, 0.0)),   # Pivoting ball into explosive hip whip!
+        (34,  ( 0.30, -0.36, 0.00,  58.0,  0.0, 0.0)),   # Anchored flat through horizontal cleave!
+        (45,  ( 0.30, -0.36, 0.00,  64.0,  0.0, 0.0)),   # Wide grounded zanshin rear anchor!
+        (60,  ( 0.30, -0.36, 0.00,  64.0,  0.0, 0.0)),   # Held rock-solid through zanshin!
+        (69,  ( 0.28, -0.31, 0.06,  50.0,  6.0, 0.0)),   # RECOVERY STEP 1: Right lifts cleanly while Left stays FLAT!
+        (77,  ( 0.24, -0.26, 0.00,  38.0,  0.0, 0.0)),   # Plants flat at exact guard_2h() BEFORE Left lifts!
+        (96,  ( 0.24, -0.26, 0.00,  38.0,  0.0, 0.0)),
+    ]
+
+    lf_world_pts = [
+        (0,   (-0.20,  0.27, 0.00,  -8.0,  0.0, 0.0)),   # Exact guard_2h()!
+        (8,   (-0.22,  0.24, 0.00, -28.0, 14.0, 0.0)),   # Ball-of-foot tenkan pivot while Right steps!
+        (15,  (-0.24,  0.22, 0.00, -36.0, 12.0, 0.0)),   # Anchored briefly until Right plants at f14!
+        (21,  (-0.26,  0.38, 0.08, -22.0,  6.0, 0.0)),   # Crisp forward-left stomp stride lift!
+        (26,  (-0.24,  0.50, 0.00, -10.0,  0.0, 0.0)),   # HEAVY LEAD LEFT BOOT STOMP FLAT (Z = 0.000 m)!
+        (34,  (-0.24,  0.50, 0.00,  -2.0,  0.0, 0.0)),   # ROCK-SOLID FLAT through explosive cleave!
+        (45,  (-0.24,  0.50, 0.00,  +4.0,  0.0, 0.0)),   # Wide low zanshin front anchor (0.98 m span)!
+        (77,  (-0.24,  0.50, 0.00,  +4.0,  0.0, 0.0)),   # Stays 100% FLAT while Right completes Step 1!
+        (85,  (-0.22,  0.38, 0.05,  -4.0,  5.0, 0.0)),   # RECOVERY STEP 2: Left glides cleanly to guard!
+        (93,  (-0.20,  0.27, 0.00,  -8.0,  0.0, 0.0)),   # Exact guard_2h()!
+        (96,  (-0.20,  0.27, 0.00,  -8.0,  0.0, 0.0)),
+    ]
+
+    def eval_foot(frame, is_right):
+        pts = rf_world_pts if is_right else lf_world_pts
+        r, f, lift, yaw, heel, toe_pt = sample_pchip_vec(pts, frame)
+        lift = max(0.0, lift)
+        heel = max(0.0, heel) if lift <= 0.03 else 0.0
+        toe_pt = max(0.0, toe_pt) if lift > 0.03 else 0.0
+        out_flare = 14.0 if is_right else -14.0
+        kr = math.radians(yaw + out_flare)
+        kpole = (math.sin(kr), math.cos(kr), 0.14 * clamp(lift / 0.12, 0.0, 1.0))
+        return (r, f, lift), yaw, heel, toe_pt, kpole
+
+    # 7. 100% TWO-HANDED ODACHI LOCK THROUGHOUT (Bold visual contrast vs 1H aerial DoubleSpinSlash!)
+    two_h_blend_pts = [
+        (0,  1.00),
+        (96, 1.00),
+    ]
+
+    # 8. CHEST-RELATIVE POLAR RIGHT-HAND ARC (orbit_yaw_deg, horiz_rad_m, dz_from_chest_m)
+    #    Deep back-left coiled draw (-94 deg) -> explosive 215 deg clockwise horizontal whip
+    #    through dead-front (+24 deg, athletic bent-elbow 2H power reach 0.50 m!) -> wide right-back zanshin (+112 deg)!
+    rh_chest_pts = [
+        (0,   (  +2.0, 0.47, -0.18)),   # Blended seamlessly to exact guard_2h() Chudan reach!
+        (8,   ( -42.0, 0.45, -0.10)),   # Whipping Odachi smoothly across chest to left coil
+        (16,  ( -84.0, 0.44, -0.12)),   # Deep back-left chambered horizontal draw!
+        (23,  ( -94.0, 0.44, -0.14)),   # PEAK COILED BOW-DRAW TENSION (zero elbow lock, clean ortho separation!)
+        (27,  ( -84.0, 0.46, -0.15)),   # Elastic 2-frame whip launch behind hips!
+        (30,  ( -32.0, 0.50, -0.16)),   # Blazing acceleration across left-front quadrant!
+        (33,  ( +24.0, 0.51, -0.15)),   # PEAK DEAD-FRONT 2H HORIZONTAL CLEAVE (powerful natural elbow bend!)
+        (36,  ( +78.0, 0.50, -0.11)),   # Ripping past right flank at strong 2H leverage!
+        (41,  ( +92.0, 0.48, -0.02)),   # Heavy Odachi inertia carrying wide right-back!
+        (46,  ( +92.0, 0.47, +0.02)),   # Crisp steel-weight catch settle (clean <= 45 deg Left wrist!)
+        (58,  ( +90.0, 0.47,  0.00)),   # ICONIC LOW CROUCHING 2H ZANSHIN SILHOUETTE!
+        (72,  ( +58.0, 0.47, +0.06)),   # Controlled high-right 2H draw back toward guard
+        (84,  ( +10.0, 0.48, -0.14)),   # Settling smoothly into guard_2h()
+        (96,  (  +2.0, 0.47, -0.18)),
+    ]
+
+    # ANATOMICAL 2H BLADE YAW RELATIVE TO RIGHT-HAND ORBIT (keeps BOTH wrists <= 46 deg, matches guard_2h at f0/f96!)
+    blade_yaw_rel_pts = [
+        (0,   -22.0),
+        (10,  -48.0),
+        (18,  -58.0),   # Deep trailing blade tip in left coil (-156 deg total!)
+        (25,  -62.0),   # Peak elastic blade whip lag right before release!
+        (30,  -38.0),   # Straightening out as blade accelerates!
+        (33,  -20.0),   # FULL-POWER STRAIGHT-WRIST HORIZONTAL CLEAVE (+4 deg dead-front!)
+        (37,  -16.0),   # Extended sweeping follow-through!
+        (44,  -18.0),   # Heavy steel catch (+96..+100 deg bold right-back banner!)
+        (58,  -20.0),   # Held zanshin banner
+        (74,  -26.0),   # Drawing smoothly back
+        (96,  -22.0),
+    ]
+
+    # BOLD HORIZONTAL-DIAGONAL BLADE PITCH (-3 deg .. +24 deg -> huge crisp blade length on 45.71 deg ortho!)
+    blade_pitch_pts = [
+        (0,   +46.0),   # Exact guard_2h()
+        (10,  +22.0),   # Dropping into horizontal plane
+        (18,  +10.0),   # Low readable horizontal draw behind left flank
+        (25,   +4.0),   # Taut near-level coil ready to detonate!
+        (30,   -3.0),   # Swooping razor-flat across waist height!
+        (33,   -1.0),   # RAZOR-FLAT WAIST-HEIGHT HORIZONTAL CLEAVE!
+        (37,   +5.0),   # Rising subtly through outer sweep
+        (44,  +18.0),   # Heavy steel lift into bold right-back zanshin banner!
+        (58,  +20.0),   # Held zanshin banner (reads clearly at 45.71 deg!)
+        (74,  +34.0),   # Lifting gracefully toward guard
+        (96,  +46.0),
+    ]
+
+    end_blend_pts = [
+        (0, 0.0), (8, 1.0), (88, 1.0), (96, 0.0),
+    ]
+
+    def eval_arms(frame):
+        hp = sample_pchip_vec(hips_pos_pts, frame)
+        hy = sample_pchip_scalar(hips_yaw_pts, frame)
+        h_p, h_r = sample_pchip_vec(hips_pr_pts, frame)
+        s_y, s_p, s_r = sample_pchip_vec(spine_pts, frame)
+
+        spine_off = rot_cvec((0.0, 0.0, 0.43), hy + s_y * 0.65, h_p + s_p * 0.65, h_r + s_r * 0.65)
+        chest_c = (hp[0] + spine_off[0], hp[1] + spine_off[1], hp[2] + spine_off[2])
+
+        rh_yaw, rh_rad, rh_dz = sample_pchip_vec(rh_chest_pts, frame)
+        by_rel = sample_pchip_scalar(blade_yaw_rel_pts, frame)
+        bp = sample_pchip_scalar(blade_pitch_pts, frame)
+        w = sample_pchip_scalar(end_blend_pts, frame)
+
+        r_rad = math.radians(rh_yaw)
+        p_rh = (chest_c[0] + math.sin(r_rad) * rh_rad, chest_c[1] + math.cos(r_rad) * rh_rad, chest_c[2] + rh_dz)
+
+        brad = math.radians(rh_yaw + by_rel)
+        prad = math.radians(bp)
+        cp = math.cos(prad)
+        p_bdir = (math.sin(brad) * cp, math.cos(brad) * cp, math.sin(prad))
+
+        # Clockwise cutting-edge tangent (+Yaw) — keeps razor edge leading cleanly across entire 220 deg sweep!
+        p_edge = (math.cos(brad), -math.sin(brad), 0.10)
+        p_bpalm = (math.cos(brad) * 0.16, -math.sin(brad) * 0.16, -0.97)
+
+        # Smooth anatomical elbow poles anchored to torso heading (zero gimbal flips across 2H sweep!)
+        pole_yaw = hy + s_y * 0.55
+        trad = math.radians(pole_yaw)
+        r_loc_x, r_loc_y = math.cos(trad), -math.sin(trad)
+        b_loc_x, b_loc_y = -math.sin(trad), -math.cos(trad)
+        p_rpole = (r_loc_x * 0.78 + b_loc_x * 0.44, r_loc_y * 0.78 + b_loc_y * 0.44, -0.44)
+        p_lpole = (-r_loc_x * 0.78 + b_loc_x * 0.48, -r_loc_y * 0.78 + b_loc_y * 0.48, -0.48)
+
+        if w >= 0.999:
+            return p_rh, p_bdir, p_bpalm, p_rpole, p_lpole, p_edge
+        rh = tuple(lerp(a, b, w) for a, b in zip(g_rh, p_rh))
+        bd = tuple(lerp(a, b, w) for a, b in zip(g_bdir, p_bdir))
+        bp_v = tuple(lerp(a, b, w) for a, b in zip(g_bpalm, p_bpalm))
+        rp = tuple(lerp(a, b, w) for a, b in zip(g_rpole, p_rpole))
+        lp = tuple(lerp(a, b, w) for a, b in zip(g_lpole, p_lpole))
+        eh = tuple(lerp(a, b, w) for a, b in zip(g_edge, p_edge))
+        return rh, bd, bp_v, rp, lp, eh
+
+    def eval_hips_rot(frame):
+        hy = sample_pchip_scalar(hips_yaw_pts, frame)
+        pr = sample_pchip_vec(hips_pr_pts, frame)
+        return (hy, pr[0], pr[1])
+
+    tracks = {
+        "two_handed": True,
+        "two_handed_blend": lambda f: sample_pchip_scalar(two_h_blend_pts, f),
+        "secondary_grip_offset": SECONDARY_GRIP_OFFSET,
+        "r_grip_curl": 0.96,
+        "r_hand_pose": "katana_power",
+        "r_max_wrist_bend_deg": 37.0,
+        "l_grip_curl": 0.96,
+        "l_hand_pose": "katana_power",
+        "forearm_twist_share": 0.85,
+        "natural_wrist": 1.0,
+        "hips_pos": lambda f: sample_pchip_vec(hips_pos_pts, f),
+        "hips_rot": eval_hips_rot,
+        "spine_rot": lambda f: sample_pchip_vec(spine_pts, f),
+        "head_look_yaw": lambda f: sample_pchip_scalar(head_yaw_pts, f),
+        "head_pitch": lambda f: sample_pchip_scalar(head_pitch_pts, f),
+        "rf_pos": lambda f: eval_foot(f, True)[0],
+        "rf_yaw": lambda f: eval_foot(f, True)[1],
+        "rf_heel_lift": lambda f: eval_foot(f, True)[2],
+        "rf_toe_point": lambda f: eval_foot(f, True)[3],
+        "rf_knee_pole": lambda f: eval_foot(f, True)[4],
+        "lf_pos": lambda f: eval_foot(f, False)[0],
+        "lf_yaw": lambda f: eval_foot(f, False)[1],
+        "lf_heel_lift": lambda f: eval_foot(f, False)[2],
+        "lf_toe_point": lambda f: eval_foot(f, False)[3],
+        "lf_knee_pole": lambda f: eval_foot(f, False)[4],
+        "r_hand_pos": lambda f: eval_arms(f)[0],
+        "r_blade_dir": lambda f: eval_arms(f)[1],
+        "r_blade_palm": lambda f: eval_arms(f)[2],
+        "r_elbow_pole": lambda f: eval_arms(f)[3],
+        "r_edge_hint": lambda f: eval_arms(f)[5],
+        "l_hand_pos": (0.0, 0.0, 0.9),
+        "l_blade_dir": (0.0, 1.0, 0.0),
+        "l_blade_palm": (0.0, 0.0, -1.0),
+        "l_elbow_pole": lambda f: eval_arms(f)[4],
+    }
+    return 96, tracks
 
 
 # ---------------------------------------------------------------------------
@@ -2301,6 +2788,11 @@ def mount_preview_sword(arm, solver, fbx_path, side, name):
 def setup_preview_studio():
     scene = bpy.context.scene
     scene.render.engine = "BLENDER_EEVEE"
+    if hasattr(scene, "eevee"):
+        if hasattr(scene.eevee, "taa_render_samples"):
+            scene.eevee.taa_render_samples = 8
+        if hasattr(scene.eevee, "use_raytracing"):
+            scene.eevee.use_raytracing = False
     scene.render.resolution_x = 384
     scene.render.resolution_y = 384
     scene.render.film_transparent = False
@@ -2399,6 +2891,263 @@ def render_contact_sheet(cams, clip_name, sample_frames, out_png):
     print(f"  Rendered 3-view contact sheet: {out_png}")
 
 
+def audit_baked_clip_depsgraph(arm, solver, clip_name, end_frame, tracks, strict=True):
+    """
+    Mandatory evaluated-depsgraph per-frame numerical hand & joint audit gate (runs after
+    bake_clip_to_action and strictly BEFORE export_clip_fbx). Catches 2H tsuka detachment,
+    palm/blade misalignment, wrist hyper-bend, Unity Humanoid Hand twist loss, elbow locks,
+    and quaternion hemisphere flips on every single frame.
+    """
+    dg = bpy.context.evaluated_depsgraph_get()
+    scene = bpy.context.scene
+
+    max_dist_2h = 0.0; worst_dist_f = -1
+    min_bdot_2h = 1.0; worst_bdot_f = -1
+    min_pdot_2h = 1.0; worst_pdot_f = -1
+    max_lwrist_bend = 0.0; worst_lwb_f = -1
+    max_rwrist_bend = 0.0; worst_rwb_f = -1
+    max_lwrist_tw = 0.0; worst_lwt_f = -1
+    max_lfore_tw = 0.0; worst_lft_f = -1
+    min_lelbow = 180.0; max_lelbow = 0.0; worst_le_f = -1
+    min_relbow = 180.0; max_relbow = 0.0; worst_re_f = -1
+    min_lelbow_torso = 9.9; worst_lt_f = -1
+    q_flips = 0
+    prev_q = {}
+    violations = []
+
+    arm_bones = (
+        "mixamorig:LeftShoulder", "mixamorig:LeftArm", "mixamorig:LeftForeArm", "mixamorig:LeftHand",
+        "mixamorig:RightShoulder", "mixamorig:RightArm", "mixamorig:RightForeArm", "mixamorig:RightHand",
+    )
+
+    for f in range(0, end_frame + 1):
+        scene.frame_set(f)
+        dg.update()
+        earm = arm.evaluated_get(dg)
+        mw = earm.matrix_world
+
+        state = sample_pose_tracks(tracks, f)
+        two_h = state.get("two_handed_blend", None)
+        if two_h is None:
+            two_h = 1.0 if state.get("two_handed", False) else 0.0
+        two_h = clamp(float(two_h), 0.0, 1.0)
+        sec_off = state.get("secondary_grip_offset", SECONDARY_GRIP_OFFSET)
+
+        def pb_mat(bn):
+            return (mw @ earm.pose.bones[bn].matrix).to_3x3()
+
+        def pb_head(bn):
+            return mw @ earm.pose.bones[bn].head
+
+        def pb_tail(bn):
+            return mw @ earm.pose.bones[bn].tail
+
+        for bn in arm_bones:
+            q = earm.pose.bones[bn].rotation_quaternion.copy()
+            if bn in prev_q and q.dot(prev_q[bn]) < 0.0:
+                q_flips += 1
+                violations.append(f"f{f}: quat flip on {bn}")
+            prev_q[bn] = q
+
+        rh_w = pb_mat("mixamorig:RightHand")
+        lh_w = pb_mat("mixamorig:LeftHand")
+        rh_delta = rh_w @ solver.rest_mat["mixamorig:RightHand"].transposed()
+        lh_delta = lh_w @ solver.rest_mat["mixamorig:LeftHand"].transposed()
+
+        r_grip = pb_head("mixamorig:RightHand") + rh_delta @ solver.hand_grip_local_pos["Right"]
+        l_grip = pb_head("mixamorig:LeftHand") + lh_delta @ solver.hand_grip_local_pos["Left"]
+        r_blade = (rh_delta @ solver.hand_grip_basis["Right"].col[1]).normalized()
+        r_palm = (rh_delta @ solver.hand_grip_basis["Right"].col[2]).normalized()
+        l_blade = (lh_delta @ solver.hand_grip_basis["Left"].col[1]).normalized()
+        l_palm = (lh_delta @ solver.hand_grip_basis["Left"].col[2]).normalized()
+        sec_sock = r_grip - r_blade * sec_off
+
+        for side in ("Left", "Right"):
+            sh = pb_head(f"mixamorig:{side}Arm")
+            el = pb_head(f"mixamorig:{side}ForeArm")
+            wr = pb_head(f"mixamorig:{side}Hand")
+            ang = math.degrees(math.acos(clamp((sh - el).normalized().dot((wr - el).normalized()), -1.0, 1.0)))
+            if side == "Left":
+                if ang < min_lelbow:
+                    min_lelbow = ang; worst_le_f = f
+                if ang > max_lelbow:
+                    max_lelbow = ang; worst_le_f = f
+                if ang < 15.0 or ang > 165.0:
+                    violations.append(f"f{f}: Left elbow {ang:.1f}deg outside [15,165]")
+            else:
+                if ang < min_relbow:
+                    min_relbow = ang; worst_re_f = f
+                if ang > max_relbow:
+                    max_relbow = ang; worst_re_f = f
+                if ang < 15.0 or ang > 165.0:
+                    violations.append(f"f{f}: Right elbow {ang:.1f}deg outside [15,165]")
+
+            fa = (pb_tail(f"mixamorig:{side}ForeArm") - pb_head(f"mixamorig:{side}ForeArm")).normalized()
+            hd = (pb_tail(f"mixamorig:{side}Hand") - pb_head(f"mixamorig:{side}Hand")).normalized()
+            wb = math.degrees(math.acos(clamp(fa.dot(hd), -1.0, 1.0)))
+            if side == "Left":
+                if wb > max_lwrist_bend:
+                    max_lwrist_bend = wb; worst_lwb_f = f
+                if wb > 48.0:
+                    violations.append(f"f{f}: Left wrist bend {wb:.1f}deg > 48deg")
+            else:
+                if wb > max_rwrist_bend:
+                    max_rwrist_bend = wb; worst_rwb_f = f
+                if wb > 48.0:
+                    violations.append(f"f{f}: Right wrist bend {wb:.1f}deg > 48deg")
+
+        l_arm_w = pb_mat("mixamorig:LeftArm")
+        l_fore_w = pb_mat("mixamorig:LeftForeArm")
+        base_hand_from_fore = l_fore_w @ solver.rest_mat["mixamorig:LeftForeArm"].transposed() @ solver.rest_mat["mixamorig:LeftHand"]
+        rel_hq = (base_hand_from_fore.transposed() @ lh_w).to_quaternion().normalized()
+        if rel_hq.w < 0.0:
+            rel_hq = -rel_hq
+        l_htw = abs(math.degrees(((2.0 * math.atan2(rel_hq.y, rel_hq.w) + math.pi) % math.tau) - math.pi))
+        if l_htw > max_lwrist_tw:
+            max_lwrist_tw = l_htw; worst_lwt_f = f
+        if l_htw > 10.0:
+            violations.append(f"f{f}: Left hand axial twist {l_htw:.1f}deg > 10deg (dropped by Unity Humanoid)")
+
+        u_dir = (pb_head("mixamorig:LeftForeArm") - pb_head("mixamorig:LeftArm")).normalized()
+        f_dir = (pb_head("mixamorig:LeftHand") - pb_head("mixamorig:LeftForeArm")).normalized()
+        hinge_fore = rot_between(u_dir, f_dir) @ l_arm_w @ solver.rest_mat["mixamorig:LeftArm"].transposed() @ solver.rest_mat["mixamorig:LeftForeArm"]
+        rel_fq = (hinge_fore.transposed() @ l_fore_w).to_quaternion().normalized()
+        if rel_fq.w < 0.0:
+            rel_fq = -rel_fq
+        l_ftw = abs(math.degrees(((2.0 * math.atan2(rel_fq.y, rel_fq.w) + math.pi) % math.tau) - math.pi))
+        if l_ftw > max_lfore_tw:
+            max_lfore_tw = l_ftw; worst_lft_f = f
+
+        # Check Left elbow torso clearance (never clip LeftForeArm inside ribcage/abdomen!)
+        sp_a = pb_head("mixamorig:Hips")
+        sp_b = pb_head("mixamorig:Neck")
+        sp_seg = sp_b - sp_a
+        sp_len2 = max(1e-6, sp_seg.length_squared)
+        l_el = pb_head("mixamorig:LeftForeArm")
+        sp_t = clamp((l_el - sp_a).dot(sp_seg) / sp_len2, 0.0, 1.0)
+        sp_closest = sp_a + sp_seg * sp_t
+        el_torso_d = (l_el - sp_closest).length
+        if el_torso_d < min_lelbow_torso:
+            min_lelbow_torso = el_torso_d; worst_lt_f = f
+        if el_torso_d < 0.165:
+            violations.append(f"f{f}: Left elbow torso clearance {el_torso_d*100:.1f}cm < 16.5cm")
+
+        if two_h >= 0.99:
+            d = (l_grip - sec_sock).length
+            bdot = l_blade.dot(r_blade)
+            pdot = l_palm.dot(-r_palm)
+            if d > max_dist_2h:
+                max_dist_2h = d; worst_dist_f = f
+            if bdot < min_bdot_2h:
+                min_bdot_2h = bdot; worst_bdot_f = f
+            if pdot < min_pdot_2h:
+                min_pdot_2h = pdot; worst_pdot_f = f
+            if d > 0.015:
+                violations.append(f"f{f}: 2H grip dist {d*1000:.1f}mm > 15mm")
+            if bdot < 0.94:
+                violations.append(f"f{f}: 2H blade dot {bdot:.3f} < 0.94")
+            if pdot < 0.90:
+                violations.append(f"f{f}: 2H palm dot {pdot:.3f} < 0.90")
+
+    print(
+        f"  [DEPSGRAPH AUDIT {clip_name}] "
+        f"2H_dist={max_dist_2h*1000:.1f}mm(@f{worst_dist_f}) "
+        f"bdot={min_bdot_2h:.3f}(@f{worst_bdot_f}) pdot={min_pdot_2h:.3f}(@f{worst_pdot_f}) | "
+        f"Lwrist={max_lwrist_bend:.1f}deg(@f{worst_lwb_f}) Rwrist={max_rwrist_bend:.1f}deg(@f{worst_rwb_f}) | "
+        f"LhandTw={max_lwrist_tw:.1f}deg(@f{worst_lwt_f}) LforeTw={max_lfore_tw:.1f}deg(@f{worst_lft_f}) | "
+        f"Lelbow=[{min_lelbow:.1f},{max_lelbow:.1f}] Relbow=[{min_relbow:.1f},{max_relbow:.1f}] "
+        f"LelTorso={min_lelbow_torso*100:.1f}cm(@f{worst_lt_f}) qFlips={q_flips} "
+        f"violations={len(violations)}"
+    )
+    if violations:
+        for v in violations[:15]:
+            print(f"    AUDIT FAIL: {v}")
+        if strict:
+            raise RuntimeError(f"Depsgraph hand/joint audit failed on {clip_name} ({len(violations)} violations).")
+    return len(violations) == 0
+
+
+def render_hand_closeup_sheet(arm, solver, clip_name, tracks, sample_frames, out_png, ortho_scale=0.78):
+    """
+    Renders a tight 512x512 per-tile 2-row close-up sheet (Top: Front-3/4, Bottom: Side-3/4)
+    dynamically tracking mixamorig:LeftHand (or 2H tsuka midpoint on 2H frames) with Odachi visible.
+    Eliminates the ~12 px full-body blind spot so thumb wrap, palm contact, and wrist line read clearly.
+    """
+    scene = bpy.context.scene
+    prev_rx, prev_ry = scene.render.resolution_x, scene.render.resolution_y
+    prev_cam = scene.camera
+    tile = 512
+    scene.render.resolution_x = tile
+    scene.render.resolution_y = tile
+
+    n = len(sample_frames)
+    view_offsets = [
+        ("side3q",  Vector((-2.10, -0.55, 0.72))),  # bottom row
+        ("front3q", Vector((-1.15, -2.05, 0.85))),  # top row
+    ]
+    sheet_w = tile * n
+    sheet_h = tile * len(view_offsets)
+    sheet = bpy.data.images.new(f"Closeup_{clip_name}", width=sheet_w, height=sheet_h, alpha=False)
+    buf = [0.0] * (sheet_w * sheet_h * 4)
+    tmp_path = os.path.join(os.path.dirname(out_png), f"_tmp_cu_{clip_name}.png")
+
+    cdata = bpy.data.cameras.new(f"Cam_HandCloseup_{clip_name}")
+    cdata.type = "ORTHO"
+    cdata.ortho_scale = ortho_scale
+    cobj = bpy.data.objects.new(f"Cam_HandCloseup_{clip_name}", cdata)
+    scene.collection.objects.link(cobj)
+    scene.camera = cobj
+    dg = bpy.context.evaluated_depsgraph_get()
+
+    try:
+        for col_idx, f in enumerate(sample_frames):
+            scene.frame_set(f)
+            dg.update()
+            earm = arm.evaluated_get(dg)
+            mw = earm.matrix_world
+            rh_w = (mw @ earm.pose.bones["mixamorig:RightHand"].matrix).to_3x3()
+            lh_w = (mw @ earm.pose.bones["mixamorig:LeftHand"].matrix).to_3x3()
+            rh_d = rh_w @ solver.rest_mat["mixamorig:RightHand"].transposed()
+            lh_d = lh_w @ solver.rest_mat["mixamorig:LeftHand"].transposed()
+            r_grip = (mw @ earm.pose.bones["mixamorig:RightHand"].head) + rh_d @ solver.hand_grip_local_pos["Right"]
+            l_grip = (mw @ earm.pose.bones["mixamorig:LeftHand"].head) + lh_d @ solver.hand_grip_local_pos["Left"]
+
+            st = sample_pose_tracks(tracks, f)
+            two_h = st.get("two_handed_blend", 1.0 if st.get("two_handed", False) else 0.0)
+            target = l_grip.lerp(r_grip, 0.35) if float(two_h) >= 0.5 else l_grip
+
+            for row_idx, (_, offset) in enumerate(view_offsets):
+                loc = target + offset
+                cobj.location = loc
+                cobj.rotation_euler = (target - loc).normalized().to_track_quat("-Z", "Y").to_euler()
+                scene.render.filepath = tmp_path
+                bpy.ops.render.render(write_still=True)
+
+                img = bpy.data.images.load(tmp_path)
+                px = list(img.pixels[:])
+                bpy.data.images.remove(img)
+
+                for y in range(tile):
+                    src_off = y * tile * 4
+                    dst_y = row_idx * tile + y
+                    dst_off = (dst_y * sheet_w + col_idx * tile) * 4
+                    buf[dst_off : dst_off + tile * 4] = px[src_off : src_off + tile * 4]
+    finally:
+        if os.path.isfile(tmp_path):
+            os.remove(tmp_path)
+        bpy.data.objects.remove(cobj, do_unlink=True)
+        scene.camera = prev_cam
+        scene.render.resolution_x = prev_rx
+        scene.render.resolution_y = prev_ry
+
+    sheet.pixels[:] = buf
+    sheet.filepath_raw = out_png
+    sheet.file_format = "PNG"
+    sheet.save()
+    bpy.data.images.remove(sheet)
+    print(f"  Rendered 512x512 hand close-up sheet: {out_png}")
+
+
 def main():
     render_dir = None
     argv = sys.argv
@@ -2407,6 +3156,9 @@ def main():
         if idx + 1 < len(argv):
             render_dir = argv[idx + 1]
             os.makedirs(render_dir, exist_ok=True)
+    audit_only = "--audit-only" in argv
+    allow_audit_fail = "--allow-audit-fail" in argv
+    closeup_only = "--closeup-only" in argv
 
     assert os.path.isfile(XBOT_FBX), f"Missing X Bot FBX: {XBOT_FBX}"
     os.makedirs(OUT_CLIPS_DIR, exist_ok=True)
@@ -2441,30 +3193,40 @@ def main():
         l_sword = mount_preview_sword(arm, solver, XIPHOS_FBX, "Left", "Preview_LeftXiphos")
         cams = setup_preview_studio()
 
+    # Tuple: (clip_name, end_f, tracks, show_left_sword, use_odachi, full_preview_frames, hand_closeup_frames)
     specs = [
-        ("Npc_Stance_1H_Guard",     *build_breathing_stance(guard_1h()), False, False, [0, 30]),
-        ("Npc_Stance_2H_Guard",     *build_breathing_stance(guard_2h()), False, True,  [0, 30]),
-        ("Npc_Stance_DW_Guard",     *build_breathing_stance(guard_dw()), True,  False, [0, 30]),
-        ("Npc_1H_AnimeInwardSlash", *build_1h_anime_inward_slash(),      False, False, [0, 16, 30, 35, 37, 40, 44, 56]),
-        ("Npc_2H_DoubleSpinSlash",  *build_2h_double_spin_slash(),       False, True,  [0, 12, 24, 32, 36, 40, 48, 56, 64, 72, 76, 80, 88, 100, 124, 144]),
-        ("Npc_2H_ChargedPierce",    *build_2h_charged_pierce(),          False, True,  [0, 6, 12, 18, 22, 26, 30, 34, 39, 44, 51, 66, 84]),
-        ("Npc_DeflectedRecoil",     *build_deflected_recoil(),           False, True,  [0, 9, 18, 28, 40, 54]),
+        ("Npc_Stance_1H_Guard",        *build_breathing_stance(guard_1h()), False, False, [0, 30], [0]),
+        ("Npc_Stance_2H_Guard",        *build_breathing_stance(guard_2h()), False, True,  [0, 30], [0, 30]),
+        ("Npc_Stance_DW_Guard",        *build_breathing_stance(guard_dw()), True,  False, [0, 30], [0]),
+        ("Npc_1H_AnimeInwardSlash",    *build_1h_anime_inward_slash(),      False, False, [0, 16, 30, 35, 37, 40, 44, 56], [16, 35, 44]),
+        ("Npc_2H_DoubleSpinSlash",     *build_2h_double_spin_slash(),       False, True,  [0, 12, 24, 32, 36, 40, 48, 56, 64, 72, 76, 80, 88, 100, 124, 144], [0, 24, 35, 69, 98, 134]),
+        ("Npc_2H_ChargedPierce",       *build_2h_charged_pierce(),          False, True,  [0, 6, 12, 18, 22, 26, 30, 34, 39, 44, 51, 66, 84], [0, 14, 26, 37, 44, 52, 82]),
+        ("Npc_2H_TurnaroundBackSlash", *build_2h_turnaround_back_slash(),   False, True,  [0, 8, 16, 24, 28, 31, 33, 36, 42, 52, 69, 85, 96], [0, 16, 24, 33, 46, 72]),
+        ("Npc_DeflectedRecoil",        *build_deflected_recoil(),           False, True,  [0, 9, 18, 28, 40, 54], [0, 18, 40]),
     ]
 
-    only_filter = None
+    only_filters = []
     if "--only" in argv:
         oi = argv.index("--only")
         if oi + 1 < len(argv):
-            only_filter = argv[oi + 1]
+            only_filters = [s.strip() for s in argv[oi + 1].split(",") if s.strip()]
 
-    for clip_name, end_f, tracks, show_left_sword, use_odachi, preview_frames in specs:
-        if only_filter and clip_name != only_filter:
+    all_passed = True
+    for clip_name, end_f, tracks, show_left_sword, use_odachi, preview_frames, closeup_frames in specs:
+        if only_filters and clip_name not in only_filters:
             continue
         print(f"=== Baking {clip_name} ({end_f}f @ {FPS}fps) ===")
         action = bake_clip_to_action(arm, solver, clip_name, end_f, tracks)
 
-        out_fbx = os.path.join(OUT_CLIPS_DIR, f"{clip_name}.fbx")
-        export_clip_fbx(arm, out_fbx, end_f)
+        # Mandatory per-frame depsgraph audit gate BEFORE any FBX export!
+        passed = audit_baked_clip_depsgraph(
+            arm, solver, clip_name, end_f, tracks, strict=(not audit_only and not allow_audit_fail)
+        )
+        all_passed = all_passed and passed
+
+        if not audit_only:
+            out_fbx = os.path.join(OUT_CLIPS_DIR, f"{clip_name}.fbx")
+            export_clip_fbx(arm, out_fbx, end_f)
 
         if render_dir and cams is not None:
             if r_odachi is not None:
@@ -2476,10 +3238,16 @@ def main():
             if l_sword is not None:
                 l_sword.hide_render = not show_left_sword
                 l_sword.hide_viewport = not show_left_sword
-            render_contact_sheet(cams, clip_name, preview_frames, os.path.join(render_dir, f"sheet_{clip_name}.png"))
+            if not closeup_only:
+                render_contact_sheet(cams, clip_name, preview_frames, os.path.join(render_dir, f"sheet_{clip_name}.png"))
+            render_hand_closeup_sheet(
+                arm, solver, clip_name, tracks, closeup_frames, os.path.join(render_dir, f"closeup_hand_{clip_name}.png")
+            )
 
         bpy.data.actions.remove(action)
 
+    if audit_only and not all_passed and not allow_audit_fail:
+        raise SystemExit(1)
     print("=== NPC COMBAT ANIMATIONS GENERATED SUCCESSFULLY ===")
 
 

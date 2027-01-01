@@ -31,6 +31,7 @@ ODACHI_FBX = os.path.join(REPO_ROOT, "Assets", "Weapons", "Models", "OdachiGreat
 ODACHI_TEX = os.path.join(REPO_ROOT, "Assets", "Weapons", "Textures", "OdachiGreatsword_Albedo.png")
 OUT_BLEND = os.path.join(REPO_ROOT, "Art", "Characters", "CombatDummy", "CombatDummy_DoubleSpinSlash_Anim.blend")
 OUT_PIERCE_BLEND = os.path.join(REPO_ROOT, "Art", "Characters", "CombatDummy", "CombatDummy_ChargedPierce_Anim.blend")
+OUT_TURNAROUND_BLEND = os.path.join(REPO_ROOT, "Art", "Characters", "CombatDummy", "CombatDummy_TurnaroundBackSlash_Anim.blend")
 
 spec = importlib.util.spec_from_file_location("gen_attacks", GEN_PATH)
 gen = importlib.util.module_from_spec(spec)
@@ -79,6 +80,25 @@ PIERCE_KEY_BEATS = [
     (82,  "Flourish_Peak"),
     (89,  "Step2_Left"),
     (102, "Guard_End"),
+]
+
+TURNAROUND_KEY_BEATS = [
+    (0,  "Guard_Start"),
+    (8,  "Drop_ShoulderCheck"),
+    (16, "LeftFlank_Coil"),
+    (24, "Spring_Compression"),
+    (26, "LeadFoot_Stomp"),
+    (28, "Cleave_Start"),
+    (31, "Cleave_Whip"),
+    (33, "Cleave_PeakFront"),
+    (36, "Cleave_OuterSweep"),
+    (42, "FollowThrough_Brake"),
+    (46, "Zanshin_Lock"),
+    (58, "Zanshin_End"),
+    (69, "Step1_Right"),
+    (77, "Right_Planted"),
+    (85, "Step2_Left"),
+    (96, "Guard_End"),
 ]
 
 
@@ -348,6 +368,14 @@ def main():
             PIERCE_KEY_BEATS,
             OUT_PIERCE_BLEND,
             initial_frame=43,
+        )
+    if only in ("TurnaroundBackSlash", "all"):
+        build_blend_workspace(
+            "Npc_2H_TurnaroundBackSlash",
+            gen.build_2h_turnaround_back_slash,
+            TURNAROUND_KEY_BEATS,
+            OUT_TURNAROUND_BLEND,
+            initial_frame=33,
         )
 
 

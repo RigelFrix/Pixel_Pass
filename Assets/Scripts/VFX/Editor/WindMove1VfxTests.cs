@@ -24,10 +24,7 @@ namespace EtherealStar.Vfx.Tests
         [OneTimeSetUp]
         public void EnsureSetupReady()
         {
-            if (AssetDatabase.LoadAssetAtPath<GameObject>(WindMove1SetupTool.Move1PrefabPath) == null ||
-                AssetDatabase.LoadAssetAtPath<GameObject>(WindMove1SetupTool.ShockCollarPrefabPath) == null ||
-                AssetDatabase.LoadAssetAtPath<GameObject>(WindMove1SetupTool.GroundFracturePrefabPath) == null ||
-                !WindMove1SetupTool.HasConfiguredDecalFeature())
+            if (!WindMove1SetupTool.IsSetupUpToDate())
             {
                 WindMove1SetupTool.SetupMove1Pierce(interactive: false, useLimeReferencePalette: false);
             }
@@ -216,12 +213,33 @@ namespace EtherealStar.Vfx.Tests
             Assert.GreaterOrEqual(dustPsr.sharedMaterial.GetFloat("_RadialFeather"), 0.5f);
             Assert.GreaterOrEqual(dustPsr.sharedMaterial.GetFloat("_EdgeSoftness"), 0.65f);
 
-            // Preservation Check: Flush Voronoi fracture web, 8 plates, 8x8 mist, 34 motes, URP Decal isolation
+            // Preservation Check: Flush Voronoi fracture web, 8 plates, subtle flying ground chunks, restrained skid scuffs, 8x8 mist, 34 motes, URP Decal isolation
             WindMove1VoronoiFracture fracture = fracturePrefab.GetComponent<WindMove1VoronoiFracture>();
             Assert.IsNotNull(fracture);
             Assert.GreaterOrEqual(fracture.PlateSlotCount, 6);
             Assert.LessOrEqual(fracture.MaxConfiguredLift, 0.10f);
             Assert.LessOrEqual(fracture.MaxConfiguredTiltDeg, 14.0f);
+            Assert.AreEqual(2, fracture.SkidTrackSlotCount, "Ground fracture prefab must include 2 restrained ground skid scuff tracks.");
+            Assert.LessOrEqual(fracture.ConfiguredSkidOpacity, 0.55f, "Subtle skid marks must stay restrained so they never overtake the Voronoi fracture or dust.");
+
+            Transform flyingChunksTr = fracturePrefab.transform.Find("PS_Beat3_FlyingGroundChunks");
+            Assert.IsNotNull(flyingChunksTr, "Missing subtle flying ground chunks ParticleSystem.");
+            ParticleSystem flyingChunksPs = flyingChunksTr.GetComponent<ParticleSystem>();
+            Assert.AreEqual(ParticleSystemSimulationSpace.World, flyingChunksPs.main.simulationSpace);
+            Assert.LessOrEqual(flyingChunksPs.main.maxParticles, 20, "Flying ground chunks must stay subtle and restrained.");
+            Assert.IsTrue(flyingChunksPs.collision.enabled, "Flying ground chunks must bounce lightly off the ground.");
+            Assert.AreEqual(ParticleSystemRenderMode.Mesh, flyingChunksTr.GetComponent<ParticleSystemRenderer>().renderMode);
+
+            foreach (string skidName in new[] { "GroundSkid_Left", "GroundSkid_Right" })
+            {
+                Transform skidTr = fracturePrefab.transform.Find(skidName);
+                Assert.IsNotNull(skidTr, $"Missing restrained ground skid renderer: {skidName}");
+                MeshRenderer smr = skidTr.GetComponent<MeshRenderer>();
+                Assert.IsNotNull(smr);
+                Assert.IsNotNull(smr.sharedMaterial);
+                Assert.AreEqual("Stylized/Ground Skid Mark", smr.sharedMaterial.shader.name);
+                Assert.LessOrEqual(smr.sharedMaterial.GetFloat("_Opacity"), 0.55f);
+            }
 
             DecalProjector decal = fracturePrefab.GetComponentInChildren<DecalProjector>(true);
             Assert.IsNotNull(decal);
@@ -248,6 +266,8 @@ namespace EtherealStar.Vfx.Tests
                     Assert.IsFalse(ShaderUtil.ShaderHasError(activeMat.shader));
                     if (psr.renderMode != ParticleSystemRenderMode.None && activeMat.shader.name == "Stylized/Wind Particle Mesh")
                     {
+                        Assert.GreaterOrEqual(activeMat.GetColor("_OuterColor").r, 0.70f,
+                            $"{pf.name}/{ps.name} must use clean neutral white-silver shading (never dark slate blue).");
                         streams.Clear();
                         psr.GetActiveVertexStreams(streams);
                         CollectionAssert.AreEqual(
@@ -257,6 +277,7 @@ namespace EtherealStar.Vfx.Tests
                                 ParticleSystemVertexStream.Normal,
                                 ParticleSystemVertexStream.Color,
                                 ParticleSystemVertexStream.UV,
+                                ParticleSystemVertexStream.UV2,
                                 ParticleSystemVertexStream.Custom1XYZW,
                             },
                             streams,

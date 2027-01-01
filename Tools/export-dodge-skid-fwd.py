@@ -1,21 +1,18 @@
 """
-Authors Niko's Forward Perfect Skid (`dodge-skid-fwd.json`, 79f / 1.3000s @ 60fps, cancelFrame=10)
-from `SourceFBX/dodge-lean-back.fbx`, heavily exaggerated specifically for high-speed FORWARD
-heel-skidding (`W+F`, `W+A+F`, `W+D+F` while in Dodge Drive):
-  - Keeps Cascadeur's rock-solid dual-foot ground contact (Hips pitch/roll = 0, both soles flat Z=0.006m)
-  - Drives an extreme anime Matrix lean-back skid arch (+44 deg extra Spine/Spine1/Spine2 back-arch
-    + deep low pelvic crouch drop) so Niko looks like he is sliding hard on his heels straight under
-    an incoming bullet/swing!
-  - Pushes lead Left leg far forward in an aggressive heel-braking lunge while bracing Right rear knee
-    deep & wide, with bisection-level flat soles (0.000m diff)!
-  - Asymmetric purposeful skid arms: Right hand reaches low-back toward the floor as a ground-grazing
-    skid brake with splayed fingers, Left arm flares wide-forward-up as a dynamic counterbalance silhouette
-    under the 45.71-deg orthographic gameplay camera (zero flapping!).
-  - Exact 2.55 m (`1.18` glTF) explosive forward skid root curve across f01..f28, braking to 0 velocity
-    at f28..f78 while rising cleanly into exact `lock-idle.json[f00]` (`0.0000 deg` seam).
+Authors Niko's Neutral (Directionless) Matrix Lean-Back Perfect Dodge (`dodge-skid-fwd.json`,
+79f / 1.3000s @ 60fps, cancelFrame=10) from `SourceFBX/dodge-lean-back.fbx`:
+  - Preserves the exact approved pose (`media_1798788354800_d6ce5e52.png`): dual-foot flat ground
+    lock (`Hips` pitch/roll = 0, both soles flat Z=0.006m via bisection knee leveling), sleek
+    Matrix lean-back spine arch with forward chin-tuck glare, and purposeful asymmetric open-hand
+    counterbalance arms.
+  - Neutral Root-Motion Hygiene: Exclusively triggered on directionless (zero-WASD) Perfect Dodge
+    alongside `dodge-duck.json` and `dodge-duck-alt.json`, so horizontal root drift is clamped to
+    a tight in-place Cascadeur hip-shift (`<= 0.055` glTF / `~12 cm`, easing cleanly back to `(0, 0)`
+    on stand-up) instead of sliding Niko 2.55 m forward out of position.
+  - Exact `< 0.1 deg` `lock-idle.json[f00]` seams at `f00` and `f78`.
 
 Usage (Blender 5.2 headless):
-  blender --background --python Tools/export-dodge-skid-fwd.py
+  blender --background --python-exit-code 1 --python Tools/export-dodge-skid-fwd.py
 """
 import importlib.util
 import json
@@ -57,9 +54,10 @@ def export_dodge_skid_fwd():
     order, parents, rest_local, rest_world, rest_pos, scale_factor = load_rest_pose()
     lock_idle_q, lock_idle_hp = load_clip_f0(LOCK_IDLE_JSON, order, rest_local, rest_pos["Hips"])
 
-    src_fps, f_start, f_end, raw_q, _ = extract_source_fbx(
+    src_fps, f_start, f_end, raw_q, raw_hips_bl = extract_source_fbx(
         LEAN_BACK_FBX, order, parents, rest_world, scale_factor
     )
+    hp0 = raw_hips_bl[0]
     src_span = f_end - f_start
     dur = src_span / src_fps  # 1.3000 s
     n_out = int(round(dur * FPS)) + 1  # 79 samples (0..78)
@@ -148,19 +146,39 @@ def export_dodge_skid_fwd():
         if f == 0 or f == n_out - 1:
             pin_z = lock_idle_hp.y * scale_factor
 
-        # Exact dodge-skid.json explosive 2.55 m ground-skid root travel (bursts f01..f10, brakes to halt at f28!)
-        if f <= 1:
-            skid_u = 0.0
-        elif f >= 28:
-            skid_u = 1.0
-        else:
-            u = (f - 1.0) / 27.0
-            skid_u = 1.0 - pow(1.0 - u, 2.5)
-        root_fwd_gltf = 1.18 * skid_u
+        # Tight in-place neutral Perfect Dodge slip matching `dodge-duck.json` / `dodge-duck-alt.json`
+        # (authentic scaled Cascadeur hip weight shift clamped strictly <= 0.055 glTF / ~12 cm and
+        # returning cleanly to (0, 0) at f00 & f78 so zero-WASD Perfect Dodge never slides Niko forward!)
+        t_sec = f / FPS
+        src_idx = clamp(t_sec * src_fps, 0.0, float(len(raw_hips_bl) - 1))
+        i0 = int(math.floor(src_idx))
+        i1 = min(len(raw_hips_bl) - 1, i0 + 1)
+        alpha = src_idx - i0
+        dh_bl = raw_hips_bl[i0].lerp(raw_hips_bl[i1], alpha) - hp0
+        w_in = smoothstep(0.0, 1.5, float(f))
+        w_out = 1.0 - smoothstep(float(n_out - 7), float(n_out - 1), float(f))
+        w_clip = clamp(w_in * w_out, 0.0, 1.0)
+        root_fwd_gltf = clamp((-dh_bl.y / scale_factor) * 0.65 * w_clip, -0.055, 0.055)
+        root_right_gltf = clamp((-dh_bl.x / scale_factor) * 0.65 * w_clip, -0.055, 0.055)
 
         frames_q.append(q_final)
         frames_hp.append(Vector((lock_idle_hp.x, pin_z / scale_factor, lock_idle_hp.z)))
-        frames_root.append((root_fwd_gltf, 0.0))
+        frames_root.append((root_fwd_gltf, root_right_gltf))
+
+    # Permanent neutral-dodge hygiene gate: flat dual-foot peak soles, tight in-place root, <0.1 deg LockIdle seams!
+    max_rfwd = max(abs(rx) for rx, _ in frames_root)
+    max_rlat = max(abs(ry) for _, ry in frames_root)
+    seam_err = max(
+        math.degrees(2.0 * math.acos(clamp(abs(frames_q[fi][bn].dot(lock_idle_q[bn])), 0.0, 1.0)))
+        for fi in (0, n_out - 1) for bn in order
+    )
+    if max_rfwd > 0.060 or max_rlat > 0.060:
+        raise RuntimeError(f"Neutral dodge-skid-fwd root drift too large: ({max_rfwd:.4f}, {max_rlat:.4f})")
+    if abs(frames_root[-1][0]) > 1e-4 or abs(frames_root[-1][1]) > 1e-4:
+        raise RuntimeError(f"Neutral dodge-skid-fwd failed to return to origin at last frame: {frames_root[-1]}")
+    if seam_err > 0.1:
+        raise RuntimeError(f"dodge-skid-fwd lock-idle seam error {seam_err:.4f}deg (>0.1deg)")
+    print(f"[AUDIT dodgeSkidFwd neutral] {n_out}f maxRoot=({max_rfwd:.4f},{max_rlat:.4f}) endRoot={frames_root[-1]} peakSoles=({lf_p:.4f},{rf_p:.4f}) seam={seam_err:.4f}deg | violations=0")
 
     times = [round(f / FPS, 5) for f in range(n_out)]
     bones_out = []

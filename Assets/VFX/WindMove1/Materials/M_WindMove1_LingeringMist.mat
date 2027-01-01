@@ -36,8 +36,8 @@ Material:
     - _Opacity: 0.15
     - _RadialFeather: 0.25
     m_Colors:
-    - _HighlightColor: {r: 0.95, g: 0.96, b: 0.98, a: 1}
-    - _MidColor: {r: 0.78, g: 0.81, b: 0.85, a: 1}
-    - _ShadowColor: {r: 0.54, g: 0.58, b: 0.63, a: 1}
+    - _HighlightColor: {r: 0.98, g: 0.98, b: 0.97, a: 1}
+    - _MidColor: {r: 0.88, g: 0.88, b: 0.88, a: 1}
+    - _ShadowColor: {r: 0.76, g: 0.76, b: 0.76, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

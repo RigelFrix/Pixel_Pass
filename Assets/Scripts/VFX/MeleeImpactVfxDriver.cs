@@ -111,7 +111,7 @@ namespace EtherealStar.Vfx
 
         [Range(0.25f, 1.00f)]
         [Tooltip("Peak opacity of the compact radial smoke wave.")]
-        [SerializeField] private float radialWaveOpacity = 0.86f;
+        [SerializeField] private float radialWaveOpacity = 0.96f;
 
         [Range(0.00f, 0.25f)]
         [Tooltip("Staggered delay (seconds) after contact before the radial wave visibly opens out of the impact core.")]
@@ -127,6 +127,12 @@ namespace EtherealStar.Vfx
         [Range(0.20f, 1.00f)]
         [Tooltip("Peak opacity of the directional impact connecting line.")]
         [SerializeField] private float connectingLineOpacity = 0.94f;
+
+        [Tooltip("Bright-white 2D-Strip-to-3D Inner Wind-Tear material (M_RadialWindWave_InnerFast.mat) replacing the legacy procedural radial ring.")]
+        [SerializeField] private Material radialWaveInnerMaterial;
+
+        [Tooltip("Bright-white 2D-Strip-to-3D Outer Air/Smoke Wave material (M_RadialWindWave_OuterHeavy.mat) replacing the legacy procedural radial ring.")]
+        [SerializeField] private Material radialWaveOuterMaterial;
 
         [Header("Bilateral Wind Tuning")]
         [Range(0.35f, 1.65f)]
@@ -202,6 +208,15 @@ namespace EtherealStar.Vfx
         public ScreenImpactPreset AssignedVefectsPreset => vefectsOverviewPreset;
         public ScreenImpactPreset AssignedHybridPreset => hybridImpactPreset;
         public ScreenImpactDirector AssignedDirector => screenImpactDirector;
+        public Material RadialWaveInnerMaterial => radialWaveInnerMaterial;
+        public Material RadialWaveOuterMaterial => radialWaveOuterMaterial;
+
+        public void ConfigureRadialWaveMaterials(Material innerFastMat, Material outerHeavyMat)
+        {
+            if (innerFastMat != null) radialWaveInnerMaterial = innerFastMat;
+            if (outerHeavyMat != null) radialWaveOuterMaterial = outerHeavyMat;
+            releaseVfx?.ConfigureRadialWaveMaterials(radialWaveInnerMaterial, radialWaveOuterMaterial);
+        }
         public MeleeImpactStyle ActiveImpactStyle
         {
             get => activeImpactStyle;
@@ -219,7 +234,7 @@ namespace EtherealStar.Vfx
             if (radialWaveStartRadius <= 0.05f) radialWaveStartRadius = 0.42f;
             if (radialWaveEndRadius <= 0.50f) radialWaveEndRadius = 2.45f;
             if (radialWaveThickness <= 0.02f) radialWaveThickness = 0.115f;
-            if (radialWaveOpacity <= 0.05f) radialWaveOpacity = 0.86f;
+            if (radialWaveOpacity <= 0.05f) radialWaveOpacity = 0.96f;
             if (connectingLineWidth <= 0.04f) connectingLineWidth = 0.34f;
             if (connectingLineOpacity <= 0.05f) connectingLineOpacity = 0.94f;
             if (rearWindIntensityScale <= 0.05f) rearWindIntensityScale = 1.0f;
@@ -597,7 +612,7 @@ namespace EtherealStar.Vfx
                     StartRadius = radialWaveStartRadius > 0.05f ? radialWaveStartRadius : 0.42f,
                     EndRadius = radialWaveEndRadius > 0.50f ? radialWaveEndRadius : 2.45f,
                     Thickness = radialWaveThickness > 0.02f ? radialWaveThickness : 0.115f,
-                    Opacity = radialWaveOpacity > 0.05f ? radialWaveOpacity : 0.86f,
+                    Opacity = radialWaveOpacity > 0.05f ? radialWaveOpacity : 0.96f,
                     DelaySec = isVefectsStage
                         ? Mathf.Max(radialWaveDelaySec, releaseDelaySec * 0.96f)
                         : Mathf.Max(radialWaveDelaySec, releaseDelaySec * 0.62f),
@@ -881,7 +896,10 @@ namespace EtherealStar.Vfx
         private void EnsureReleaseVfx()
         {
             if (releaseVfx == null)
+            {
                 releaseVfx = new CombatImpactReleaseVfx();
+            }
+            releaseVfx.ConfigureRadialWaveMaterials(radialWaveInnerMaterial, radialWaveOuterMaterial);
         }
 
         private void EnsureRadialWindVfx()

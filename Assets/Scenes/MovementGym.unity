@@ -2774,6 +2774,88 @@ MeshFilter:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 248429589}
   m_Mesh: {fileID: 10202, guid: 0000000000000000e000000000000000, type: 0}
+--- !u!1 &255964819
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 255964822}
+  - component: {fileID: 255964821}
+  - component: {fileID: 255964820}
+  m_Layer: 0
+  m_Name: WindMove1Showcase
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &255964820
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 255964819}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f083325ac98336f4d97cf4c79f105fe2, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.DevGym.WindMove1GymTrigger
+  runner: {fileID: 0}
+  locomotion: {fileID: 0}
+  showCompactHud: 1
+  retriggerCooldownSec: 0.2
+--- !u!114 &255964821
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 255964819}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: bdce06efc7e21524d8c12e02d0a38805, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Vfx.WindMove1Runner
+  move1Prefab: {fileID: 1720862886421557573, guid: a82a5cbe9cc3d534da76a0569dde4083, type: 3}
+  shockCollarPrefab: {fileID: 4012662005107686486, guid: 6870b9627b0634b4ab79fbb7f869c4c5, type: 3}
+  groundFracturePrefab: {fileID: 5383943563754606374, guid: bcfc3a81231a3fb45b31f1d1f99d098a, type: 3}
+  maxWavefrontPool: 4
+  maxShockCollarPool: 12
+  maxActiveFractures: 2
+  multiCastCrossFadeSec: 0.22
+  groundLayers:
+    serializedVersion: 2
+    m_Bits: 9
+  torsoHeightOffset: 1.02
+  thrustOriginForwardOffset: 0.25
+  windupDelaySec: 0.098
+  wavefrontRangeMeters: 9.6
+  wavefrontDurationSec: 0.17
+  shockRingSpawnDistances:
+  - 1.65
+  - 4.35
+  shockRingScales:
+  - 0.96
+  - 1.18
+--- !u!4 &255964822
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 255964819}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &278732910
 GameObject:
   m_ObjectHideFlags: 0
@@ -6655,6 +6737,80 @@ MeshFilter:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 710066117}
   m_Mesh: {fileID: 4300000, guid: 1ed1e194cc64d0c43819c3841f7c1034, type: 2}
+--- !u!1 &712337586
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 712337589}
+  - component: {fileID: 712337588}
+  - component: {fileID: 712337587}
+  m_Layer: 0
+  m_Name: RadialWindWavePreview
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &712337587
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 712337586}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ab8151894ed67b641bf93113b8700315, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.DevGym.RadialWindWaveGymTrigger
+  runner: {fileID: 712337588}
+  locomotion: {fileID: 987799862}
+  primaryPreviewKey: 43
+  secondaryPreviewKey: 29
+  showCompactHud: 1
+  retriggerCooldownSec: 0.16
+  takeoffBlastXzScale: 1.12
+  landingBrakeXzScale: 0.72
+  landingBrakeYScale: 0.6
+--- !u!114 &712337588
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 712337586}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b35a17cd0fce1fe498ced1249f3d2de3, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Vfx.RadialWindWaveRunner
+  radialWindWavePrefab: {fileID: 1068333586273144696, guid: 737134b72e938b74085100a40001ba26, type: 3}
+  maxPoolSize: 6
+  groundLayers:
+    serializedVersion: 2
+    m_Bits: 9
+  torsoHeightOffset: 1.15
+  forwardOriginOffset: 0.25
+  fallbackRecycleSec: 1.05
+--- !u!4 &712337589
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 712337586}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1001 &720994292
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -7462,6 +7618,240 @@ MeshFilter:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 832508316}
   m_Mesh: {fileID: 10202, guid: 0000000000000000e000000000000000, type: 0}
+--- !u!1 &838340698
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 838340699}
+  - component: {fileID: 838340705}
+  - component: {fileID: 838340700}
+  - component: {fileID: 838340704}
+  - component: {fileID: 838340703}
+  - component: {fileID: 838340702}
+  - component: {fileID: 838340701}
+  - component: {fileID: 838340707}
+  - component: {fileID: 838340706}
+  m_Layer: 0
+  m_Name: CombatVfxRig
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &838340699
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 838340698}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 987799864}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &838340700
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 838340698}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7b4e9c21d8a34f56b1c0e4a8d2f61935, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Vfx.MeleeImpactVfxDriver
+  originalAnimePreset: {fileID: 11400000, guid: c91d4a7e3f5b42809e6c1a2d8b4f7031, type: 2}
+  vefectsOverviewPreset: {fileID: 11400000, guid: e7f4b2c9a18d405e9c3b6f1d28a4e709, type: 2}
+  hybridImpactPreset: {fileID: 11400000, guid: a4c8d1f2e6b940379a5e2c8f71b3d604, type: 2}
+  activeImpactStyle: 2
+  enableStyleToggleKey: 1
+  styleToggleKey: 27
+  screenImpactDirector: {fileID: 838340701}
+  locomotion: {fileID: 987799862}
+  rigController: {fileID: 1238454752}
+  requireValidTargetHit: 1
+  strikeRadius: 0.6
+  strikeForwardReach: 0.5
+  strikeDownwardSweep: 0.68
+  targetLayers:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  enableMeleeImpactVfx: 1
+  enableReleasePressureVfx: 1
+  enableContactSmokeVfx: 1
+  enableRadialWaveVfx: 1
+  enableTargetWindVfx: 1
+  enableRearBackblastWind: 1
+  radialWaveDuration: 0.58
+  radialWaveStartRadius: 0.42
+  radialWaveEndRadius: 2.45
+  radialWaveThickness: 0.115
+  radialWaveOpacity: 0.96
+  radialWaveDelaySec: 0.085
+  enableImpactConnectingLine: 1
+  connectingLineWidth: 0.34
+  connectingLineOpacity: 0.94
+  radialWaveInnerMaterial: {fileID: 2100000, guid: d914a9e43026f3741b08c95396179b49, type: 2}
+  radialWaveOuterMaterial: {fileID: 2100000, guid: 03cedfb0167c1de46bd0bc0e81553c13, type: 2}
+  rearWindIntensityScale: 1
+--- !u!114 &838340701
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 838340698}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 826eaea18f2a45aca9794cf9695bc025, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.ScreenImpact.ScreenImpactDirector
+  impactCamera: {fileID: 1609824216}
+--- !u!114 &838340702
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 838340698}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d0ed1944c5e12134b9aef113081cabc9, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Vfx.HitConfirmedSlashVfx
+  defaultHitPreset: {fileID: 11400000, guid: b13e8cb6cf61bcf41b613bf4f861b61b, type: 2}
+  critHitPreset: {fileID: 11400000, guid: de45828f4b88eb54784f7506d0403765, type: 2}
+  hitMainMaterialTemplate: {fileID: 2100000, guid: c7c931f5523f2bd4e9424c60e363b998, type: 2}
+  hitEdgeMaterialTemplate: {fileID: 2100000, guid: 4cdfc82a7905fe94299c46735c1b63bf, type: 2}
+  hitWindMaterialTemplate: {fileID: 2100000, guid: c0bc768cd79d54d4b8a03393c4d268eb, type: 2}
+  hitSparkMaterialTemplate: {fileID: 2100000, guid: 5f7922f049d640044b74ffaaf30026b5, type: 2}
+  hitImpactMaterialTemplate: {fileID: 2100000, guid: 1baa69a579ad9d4419848cedab6ab8be, type: 2}
+  straightImpactLineOnly: 1
+  overlayOnTopOfCharacter: 1
+  overlayHighlightStrength: 0.85
+  anchorToTargetObjectSpace: 1
+  hitPointBlend: 0
+  surfaceNormalOffset: 0
+  verticalOffset: 0
+  orientationMode: 4
+  randomAngleJitterDegrees: 0
+  impactAngleOffsetDegrees: 0
+  impactCrossPitchDegrees: 0
+  maxEdgeOnReadabilityTiltDeg: 10
+  rollOffsetDegrees: 0
+  alignRollToAttack: 1
+  maxAttackRollDegrees: 90
+  scaleMode: 0
+  fixedWorldWidth: 1.65
+  minWidth: 1.05
+  maxWidth: 2.6
+  impactShapeScale: {x: 1, y: 1, z: 1}
+  sortingOrderOffset: 6
+  useUnscaledTime: 0
+  spawnOnBlockedHit: 0
+  spawnOnZeroDamageHit: 0
+--- !u!114 &838340703
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 838340698}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: aeb8c5b35c3cfc64c98e29373185eb7d, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Vfx.SwordSlashVfx
+  variantOverride: {fileID: 0}
+  defaultPreset: {fileID: 11400000, guid: 12ba21ded9e4b2f48a30a257c4b0ff18, type: 2}
+  mainMaterialTemplate: {fileID: 2100000, guid: dbf3e8b8a9c36df4a9777650a7884037, type: 2}
+  edgeMaterialTemplate: {fileID: 2100000, guid: e3ee2028598ac5947859deb850d792e5, type: 2}
+  windMaterialTemplate: {fileID: 2100000, guid: 850494bf68a758748a7f5c1246ae7043, type: 2}
+  sparkMaterialTemplate: {fileID: 2100000, guid: 2c62c299bf3649340b88724f2ca8f12e, type: 2}
+  impactMaterialTemplate: {fileID: 2100000, guid: 256fec3fa958d5a4e9fbe230dd62c443, type: 2}
+  trackCharacterLocalSpace: 1
+  allowImpactLineOnSwing: 0
+  swingOpacityMultiplier: 1
+  swingEdgeIntensityMultiplier: 1
+  smoothAppearDisappearFade: 1
+  yieldVisibilityOnConfirmedHit: 0
+  hitYieldOpacityFactor: 0.45
+  hitYieldFadeSpeedMultiplier: 1.65
+--- !u!114 &838340704
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 838340698}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f3da99934144df24ca5521614634d930, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Combat.ParryDeflectionFeedbackVfx
+--- !u!114 &838340705
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 838340698}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: beb96f1301e72a345a32652c9549a75a, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Vfx.FootDustVfx
+  dustMaterial: {fileID: 0}
+  ringMaterial: {fileID: 0}
+  speckMaterial: {fileID: 0}
+  enableVfx: 1
+  globalScale: 1
+--- !u!114 &838340706
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 838340698}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4011308c3bb5d3a49b93a4b58c760b03, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Vfx.ImpactShockwaveHitDriver
+  locomotion: {fileID: 987799862}
+  shockwaveRunner: {fileID: 838340707}
+  lightHitPreset: {fileID: 11400000, guid: 2b13301e3a5d1ae46ac0a2ee2d177551, type: 2}
+  mediumHitPreset: {fileID: 11400000, guid: 13bd7fa14af96034093c7fb6dc01d9e0, type: 2}
+  heavyFinisherPreset: {fileID: 11400000, guid: dac61f9a98a04f0478e976fd03fefbf9, type: 2}
+  enableKickHitShockwave: 1
+--- !u!114 &838340707
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 838340698}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: babbaf4377cf9da4389eac15a78c9861, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Vfx.ImpactShockwaveRunner
+  shockwavePrefab: {fileID: 2016514766180656271, guid: a0cb912e8d9b6a641a802a657741e810, type: 3}
+  defaultPreset: {fileID: 11400000, guid: 13bd7fa14af96034093c7fb6dc01d9e0, type: 2}
+  maxPoolSize: 6
+  enableChromaticAberrationPulse: 1
+  enableScreenImpactFrame: 1
+  chromaticVolumePriority: 95
+  screenImpactDirector: {fileID: 0}
 --- !u!1 &850920806
 GameObject:
   m_ObjectHideFlags: 0
@@ -9011,10 +9401,10 @@ GameObject:
   - component: {fileID: 987799894}
   - component: {fileID: 987799893}
   - component: {fileID: 987799892}
+  - component: {fileID: 987799902}
   - component: {fileID: 987799901}
   - component: {fileID: 987799900}
-  - component: {fileID: 987799899}
-  - component: {fileID: 987799898}
+  - component: {fileID: 987799903}
   m_Layer: 0
   m_Name: Player
   m_TagString: Player
@@ -9040,11 +9430,11 @@ MonoBehaviour:
   characterAnimator: {fileID: 1238454750}
   targeting: {fileID: 987799863}
   cameraImpulse: {fileID: 1754771128}
-  footDustVfx: {fileID: 1448646337}
+  footDustVfx: {fileID: 838340705}
   sprintWindTearVfx: {fileID: 0}
   perfectDodgeVfx: {fileID: 0}
   footSkidMarkVfx: {fileID: 0}
-  meleeImpactVfx: {fileID: 1448646329}
+  meleeImpactVfx: {fileID: 838340700}
   mangaMotionDeform: {fileID: 0}
   movementCamera: {fileID: 0}
   useRightMouseForDodge: 0
@@ -9098,7 +9488,7 @@ Transform:
   m_ConstrainProportionsScale: 0
   m_Children:
   - {fileID: 353146981}
-  - {fileID: 1448646336}
+  - {fileID: 838340699}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!114 &987799865
@@ -9175,11 +9565,11 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Combat.CharacterWeaponCombatController
   equipment: {fileID: 987799896}
-  stanceController: {fileID: 987799901}
+  stanceController: {fileID: 987799902}
   parryController: {fileID: 987799894}
-  feedbackVfx: {fileID: 1448646335}
-  swordSlashVfx: {fileID: 1448646334}
-  hitSlashVfx: {fileID: 1448646333}
+  feedbackVfx: {fileID: 838340704}
+  swordSlashVfx: {fileID: 838340703}
+  hitSlashVfx: {fileID: 838340702}
   lightSlashPreset: {fileID: 11400000, guid: 12ba21ded9e4b2f48a30a257c4b0ff18, type: 2}
   heavySlashPreset: {fileID: 11400000, guid: b252118e0244c4d4aa57363c34b02b29, type: 2}
   deflectCounterSlashPreset: {fileID: 11400000, guid: a3e46d399bd96bd4188757065f20af78, type: 2}
@@ -9209,9 +9599,9 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Combat.CharacterParryController
   config: {fileID: 11400000, guid: 45ec87195ef4ebc469170d8b352946a5, type: 2}
   equipment: {fileID: 987799896}
-  stanceController: {fileID: 987799901}
-  inputRouter: {fileID: 987799900}
-  feedbackVfx: {fileID: 1448646335}
+  stanceController: {fileID: 987799902}
+  inputRouter: {fileID: 987799901}
+  feedbackVfx: {fileID: 838340704}
   useRightMouseButton: 1
   secondaryParryKey: 17
 --- !u!114 &987799896
@@ -9227,8 +9617,12 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Combat.CharacterEquipmentController
   weaponMount: {fileID: 987799897}
+  defaultToggleWeapon: {fileID: 11400000, guid: 634c8227ed44d324c8cdd65804ce7b41, type: 2}
+  enableWorldPickupInput: 0
   pickupKey: 19
+  enableDropInput: 0
   dropKey: 31
+  showPickupHudPrompt: 0
   showMinimalHudPrompt: 1
 --- !u!114 &987799897
 MonoBehaviour:
@@ -9255,7 +9649,59 @@ MonoBehaviour:
   leftLocalEulerOffset: {x: 0, y: 0, z: 0}
   enableGripFingerCurl: 1
   gripCurlWeight: 0.85
---- !u!114 &987799898
+--- !u!114 &987799900
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 987799861}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 677b6795ef46b494396d93be1ccbdb4b, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Combat.CharacterCombatCoordinator
+  stanceController: {fileID: 987799902}
+  weaponCombat: {fileID: 987799893}
+  parryController: {fileID: 987799894}
+  meleeImpactVfx: {fileID: 838340700}
+--- !u!114 &987799901
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 987799861}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5190f3df044610a47940a751ee550df6, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Combat.PlayerInputRouter
+  stanceController: {fileID: 987799902}
+  blockPointerActionsOverUI: 1
+  enableRmbParry: 1
+  secondaryParryKey: 17
+  enableWeaponToggle: 1
+  weaponToggleKey: 3
+  allowUnarmedRmbDodge: 0
+--- !u!114 &987799902
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 987799861}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a9298b2fd6f5aa74c9e1e9348cd98563, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Combat.CharacterCombatStanceController
+  equipment: {fileID: 987799896}
+  parryController: {fileID: 987799894}
+  weaponCombat: {fileID: 987799893}
+  unarmedProfile: {fileID: 0}
+  armedProfile: {fileID: 0}
+--- !u!114 &987799903
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -9273,54 +9719,6 @@ MonoBehaviour:
   plainSmashPunchTestKey: 24
   backflipStuntTestKey: 39
   enableDebugHotkeys: 1
---- !u!114 &987799899
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 987799861}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 677b6795ef46b494396d93be1ccbdb4b, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Combat.CharacterCombatCoordinator
-  stanceController: {fileID: 987799901}
-  weaponCombat: {fileID: 987799893}
-  parryController: {fileID: 987799894}
-  meleeImpactVfx: {fileID: 1448646329}
---- !u!114 &987799900
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 987799861}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 5190f3df044610a47940a751ee550df6, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Combat.PlayerInputRouter
-  stanceController: {fileID: 987799901}
-  blockPointerActionsOverUI: 1
-  enableRmbParry: 1
-  secondaryParryKey: 17
-  allowUnarmedRmbDodge: 0
---- !u!114 &987799901
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 987799861}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: a9298b2fd6f5aa74c9e1e9348cd98563, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Combat.CharacterCombatStanceController
-  equipment: {fileID: 987799896}
-  parryController: {fileID: 987799894}
-  weaponCombat: {fileID: 987799893}
 --- !u!1 &994718815
 GameObject:
   m_ObjectHideFlags: 0
@@ -14498,238 +14896,6 @@ MeshFilter:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1447655577}
   m_Mesh: {fileID: 10202, guid: 0000000000000000e000000000000000, type: 0}
---- !u!1 &1448646328
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 1448646336}
-  - component: {fileID: 1448646337}
-  - component: {fileID: 1448646329}
-  - component: {fileID: 1448646335}
-  - component: {fileID: 1448646334}
-  - component: {fileID: 1448646333}
-  - component: {fileID: 1448646332}
-  - component: {fileID: 1448646331}
-  - component: {fileID: 1448646330}
-  m_Layer: 0
-  m_Name: CombatVfxRig
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!114 &1448646329
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1448646328}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 7b4e9c21d8a34f56b1c0e4a8d2f61935, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Vfx.MeleeImpactVfxDriver
-  originalAnimePreset: {fileID: 11400000, guid: c91d4a7e3f5b42809e6c1a2d8b4f7031, type: 2}
-  vefectsOverviewPreset: {fileID: 11400000, guid: e7f4b2c9a18d405e9c3b6f1d28a4e709, type: 2}
-  hybridImpactPreset: {fileID: 11400000, guid: a4c8d1f2e6b940379a5e2c8f71b3d604, type: 2}
-  activeImpactStyle: 2
-  enableStyleToggleKey: 1
-  styleToggleKey: 27
-  screenImpactDirector: {fileID: 1448646330}
-  locomotion: {fileID: 987799862}
-  rigController: {fileID: 1238454752}
-  requireValidTargetHit: 1
-  strikeRadius: 0.6
-  strikeForwardReach: 0.5
-  strikeDownwardSweep: 0.68
-  targetLayers:
-    serializedVersion: 2
-    m_Bits: 4294967295
-  enableMeleeImpactVfx: 1
-  enableReleasePressureVfx: 1
-  enableContactSmokeVfx: 1
-  enableRadialWaveVfx: 1
-  enableTargetWindVfx: 1
-  enableRearBackblastWind: 1
-  radialWaveDuration: 0.58
-  radialWaveStartRadius: 0.42
-  radialWaveEndRadius: 2.45
-  radialWaveThickness: 0.115
-  radialWaveOpacity: 0.86
-  radialWaveDelaySec: 0.085
-  enableImpactConnectingLine: 1
-  connectingLineWidth: 0.34
-  connectingLineOpacity: 0.94
-  rearWindIntensityScale: 1
---- !u!114 &1448646330
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1448646328}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 826eaea18f2a45aca9794cf9695bc025, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.ScreenImpact.ScreenImpactDirector
-  impactCamera: {fileID: 1609824216}
---- !u!114 &1448646331
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1448646328}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 4011308c3bb5d3a49b93a4b58c760b03, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Vfx.ImpactShockwaveHitDriver
-  locomotion: {fileID: 987799862}
-  shockwaveRunner: {fileID: 1448646332}
-  lightHitPreset: {fileID: 11400000, guid: 2b13301e3a5d1ae46ac0a2ee2d177551, type: 2}
-  mediumHitPreset: {fileID: 11400000, guid: 13bd7fa14af96034093c7fb6dc01d9e0, type: 2}
-  heavyFinisherPreset: {fileID: 11400000, guid: dac61f9a98a04f0478e976fd03fefbf9, type: 2}
-  enableKickHitShockwave: 1
---- !u!114 &1448646332
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1448646328}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: babbaf4377cf9da4389eac15a78c9861, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Vfx.ImpactShockwaveRunner
-  shockwavePrefab: {fileID: 2016514766180656271, guid: a0cb912e8d9b6a641a802a657741e810, type: 3}
-  defaultPreset: {fileID: 11400000, guid: 13bd7fa14af96034093c7fb6dc01d9e0, type: 2}
-  maxPoolSize: 6
-  enableChromaticAberrationPulse: 1
-  enableScreenImpactFrame: 1
-  chromaticVolumePriority: 95
-  screenImpactDirector: {fileID: 0}
---- !u!114 &1448646333
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1448646328}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: d0ed1944c5e12134b9aef113081cabc9, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Vfx.HitConfirmedSlashVfx
-  defaultHitPreset: {fileID: 11400000, guid: b13e8cb6cf61bcf41b613bf4f861b61b, type: 2}
-  critHitPreset: {fileID: 11400000, guid: de45828f4b88eb54784f7506d0403765, type: 2}
-  hitMainMaterialTemplate: {fileID: 2100000, guid: c7c931f5523f2bd4e9424c60e363b998, type: 2}
-  hitEdgeMaterialTemplate: {fileID: 2100000, guid: 4cdfc82a7905fe94299c46735c1b63bf, type: 2}
-  hitWindMaterialTemplate: {fileID: 2100000, guid: c0bc768cd79d54d4b8a03393c4d268eb, type: 2}
-  hitSparkMaterialTemplate: {fileID: 2100000, guid: 5f7922f049d640044b74ffaaf30026b5, type: 2}
-  hitImpactMaterialTemplate: {fileID: 2100000, guid: 1baa69a579ad9d4419848cedab6ab8be, type: 2}
-  straightImpactLineOnly: 1
-  overlayOnTopOfCharacter: 1
-  overlayHighlightStrength: 0.85
-  anchorToTargetObjectSpace: 1
-  hitPointBlend: 0
-  surfaceNormalOffset: 0
-  verticalOffset: 0
-  orientationMode: 4
-  randomAngleJitterDegrees: 0
-  impactAngleOffsetDegrees: 0
-  impactCrossPitchDegrees: 0
-  maxEdgeOnReadabilityTiltDeg: 10
-  rollOffsetDegrees: 0
-  alignRollToAttack: 1
-  maxAttackRollDegrees: 90
-  scaleMode: 0
-  fixedWorldWidth: 1.65
-  minWidth: 1.05
-  maxWidth: 2.6
-  impactShapeScale: {x: 1, y: 1, z: 1}
-  sortingOrderOffset: 6
-  useUnscaledTime: 0
-  spawnOnBlockedHit: 0
-  spawnOnZeroDamageHit: 0
---- !u!114 &1448646334
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1448646328}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: aeb8c5b35c3cfc64c98e29373185eb7d, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Vfx.SwordSlashVfx
-  variantOverride: {fileID: 0}
-  defaultPreset: {fileID: 11400000, guid: 12ba21ded9e4b2f48a30a257c4b0ff18, type: 2}
-  mainMaterialTemplate: {fileID: 2100000, guid: dbf3e8b8a9c36df4a9777650a7884037, type: 2}
-  edgeMaterialTemplate: {fileID: 2100000, guid: e3ee2028598ac5947859deb850d792e5, type: 2}
-  windMaterialTemplate: {fileID: 2100000, guid: 850494bf68a758748a7f5c1246ae7043, type: 2}
-  sparkMaterialTemplate: {fileID: 2100000, guid: 2c62c299bf3649340b88724f2ca8f12e, type: 2}
-  impactMaterialTemplate: {fileID: 2100000, guid: 256fec3fa958d5a4e9fbe230dd62c443, type: 2}
-  trackCharacterLocalSpace: 1
-  allowImpactLineOnSwing: 0
-  swingOpacityMultiplier: 1
-  swingEdgeIntensityMultiplier: 1
-  smoothAppearDisappearFade: 1
-  yieldVisibilityOnConfirmedHit: 0
-  hitYieldOpacityFactor: 0.45
-  hitYieldFadeSpeedMultiplier: 1.65
---- !u!114 &1448646335
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1448646328}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: f3da99934144df24ca5521614634d930, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Combat.ParryDeflectionFeedbackVfx
---- !u!4 &1448646336
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1448646328}
-  serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
-  m_Children: []
-  m_Father: {fileID: 987799864}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!114 &1448646337
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1448646328}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: beb96f1301e72a345a32652c9549a75a, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Vfx.FootDustVfx
-  dustMaterial: {fileID: 0}
-  ringMaterial: {fileID: 0}
-  speckMaterial: {fileID: 0}
-  enableVfx: 1
-  globalScale: 1
 --- !u!1 &1456387983
 GameObject:
   m_ObjectHideFlags: 0
@@ -17846,6 +18012,90 @@ MeshFilter:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1683719250}
   m_Mesh: {fileID: 10202, guid: 0000000000000000e000000000000000, type: 0}
+--- !u!1 &1688717329
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1688717332}
+  - component: {fileID: 1688717331}
+  - component: {fileID: 1688717330}
+  m_Layer: 0
+  m_Name: AnimePunchImpactPreview
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &1688717330
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1688717329}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: db0d8a9adc9e9734785d97cd28e0dcde, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.DevGym.AnimePunchImpactGymTrigger
+  runner: {fileID: 1688717331}
+  locomotion: {fileID: 987799862}
+  primaryPreviewKey: 42
+  secondaryPreviewKey: 21
+  showCompactHud: 1
+  triggerImpactFrameOnHeavy: 0
+  retriggerCooldownSec: 0.14
+--- !u!114 &1688717331
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1688717329}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: bd52538c00e324f409fb7d5da8d200c9, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Vfx.AnimePunchImpactRunner
+  punchImpactPrefab: {fileID: 7313052873363573705, guid: 816a4642261788046b2e5a6a30d5a4de, type: 3}
+  optionalImpactFramePreset: {fileID: 11400000, guid: c91d4a7e3f5b42809e6c1a2d8b4f7031, type: 2}
+  impactChestHeight: 1.18
+  forwardContactOffset: 0.85
+  isometricRingCantDeg: 14
+  groundWakeYOffset: 0.03
+  groundLayers:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  enableRefractionShockwave: 1
+  enableThermalHaze: 1
+  enableAirSwirl: 1
+  enableRadialRings: 1
+  enablePierceNeedles: 1
+  enableAirPressureLines: 1
+  enableGroundCelWake: 1
+  enableHeavySpikes: 1
+  enableCameraImpulse: 1
+  prewarmCount: 4
+  recycleDurationSec: 0.95
+--- !u!4 &1688717332
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1688717329}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &1693149848
 GameObject:
   m_ObjectHideFlags: 0
@@ -18051,6 +18301,10 @@ PrefabInstance:
     - target: {fileID: 661993114027539094, guid: 8d539ba6a36a3e842bf7db69a65707cd, type: 3}
       propertyPath: m_Name
       value: Pickup_RunedCleaverSword
+      objectReference: {fileID: 0}
+    - target: {fileID: 661993114027539094, guid: 8d539ba6a36a3e842bf7db69a65707cd, type: 3}
+      propertyPath: m_IsActive
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 2806277826657354557, guid: 8d539ba6a36a3e842bf7db69a65707cd, type: 3}
       propertyPath: m_LocalPosition.x
@@ -20888,88 +21142,6 @@ MeshFilter:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1946937955}
   m_Mesh: {fileID: 10202, guid: 0000000000000000e000000000000000, type: 0}
---- !u!1 &1955010631
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 1955010634}
-  - component: {fileID: 1955010633}
-  - component: {fileID: 1955010632}
-  m_Layer: 0
-  m_Name: WindMove1Showcase
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!114 &1955010632
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1955010631}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: f083325ac98336f4d97cf4c79f105fe2, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.DevGym.WindMove1GymTrigger
-  runner: {fileID: 0}
-  locomotion: {fileID: 0}
-  showCompactHud: 1
-  retriggerCooldownSec: 0.16
---- !u!114 &1955010633
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1955010631}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: bdce06efc7e21524d8c12e02d0a38805, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::EtherealStar.Vfx.WindMove1Runner
-  move1Prefab: {fileID: 1720862886421557573, guid: a82a5cbe9cc3d534da76a0569dde4083, type: 3}
-  shockCollarPrefab: {fileID: 4012662005107686486, guid: 6870b9627b0634b4ab79fbb7f869c4c5, type: 3}
-  groundFracturePrefab: {fileID: 5383943563754606374, guid: bcfc3a81231a3fb45b31f1d1f99d098a, type: 3}
-  maxWavefrontPool: 4
-  maxShockCollarPool: 12
-  maxActiveFractures: 2
-  multiCastCrossFadeSec: 0.22
-  groundLayers:
-    serializedVersion: 2
-    m_Bits: 9
-  torsoHeightOffset: 1.05
-  thrustOriginForwardOffset: 0.2
-  windupDelaySec: 0.085
-  wavefrontRangeMeters: 8.6
-  wavefrontDurationSec: 0.18
-  shockRingSpawnDistances:
-  - 1.55
-  - 4.15
-  shockRingScales:
-  - 0.94
-  - 1.16
---- !u!4 &1955010634
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1955010631}
-  serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
-  m_Children: []
-  m_Father: {fileID: 0}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1001 &1970297018
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -23271,4 +23443,6 @@ SceneRoots:
   - {fileID: 435131193}
   - {fileID: 2114330426}
   - {fileID: 818286697}
-  - {fileID: 1955010634}
+  - {fileID: 1688717332}
+  - {fileID: 255964822}
+  - {fileID: 712337589}

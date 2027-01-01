@@ -40,6 +40,9 @@ namespace EtherealStar.Npc
         [SerializeField] private NpcAttackMotionBlurVfx motionBlurVfx;
         [SerializeField] private CombatSpeedLinesVfx speedLinesVfx;
         [SerializeField] private BlitzGroundBreakVfx blitzGroundBreakVfx;
+        [SerializeField] private WindMove1Runner windThrustVfx;
+        [SerializeField] private RadialWindWaveRunner radialWindWaveVfx;
+        [SerializeField] private SpeedBlitzSmearDriver speedBlitzSmear;
 
         [Header("Collision Validation & Debug")]
         [Tooltip("Development-only fallback when no equipped blade or target hurtbox/collider is present. OFF by default so production combat fails closed.")]
@@ -69,7 +72,14 @@ namespace EtherealStar.Npc
         private Vector3 prevLeftBaseWS;
         private Vector3 prevLeftTipWS;
         private Vector3 lockedAttackDir = Vector3.forward;
+        private int activeAttackForcedTurnSign;
         private bool slashVfxFiredThisAttack;
+        private bool windThrustVfxFiredThisAttack;
+        private bool windThrustLaunchShakeFiredThisAttack;
+        private bool takeoffRadialWindFiredThisAttack;
+        private bool landingRadialWindFiredThisAttack;
+        private bool speedBlitzSmearStartedThisAttack;
+        private bool speedBlitzSmearEndedThisAttack;
         private bool pendingLateUpdateHitEval;
         private int pendingLateHitWindowIdx = -1;
         private Transform pendingLateHitTarget;
@@ -134,7 +144,10 @@ namespace EtherealStar.Npc
             HitConfirmedSlashVfx confirmedHitSlashVfx = null,
             NpcAttackMotionBlurVfx attackMotionBlurVfx = null,
             CombatSpeedLinesVfx attackSpeedLinesVfx = null,
-            BlitzGroundBreakVfx groundBreakVfx = null)
+            BlitzGroundBreakVfx groundBreakVfx = null,
+            WindMove1Runner piercingWindThrustVfx = null,
+            RadialWindWaveRunner radialWindVfx = null,
+            SpeedBlitzSmearDriver blitzSmearVfx = null)
         {
             if (combatConfig != null) config = combatConfig;
             if (npcMotor != null) motor = npcMotor;
@@ -145,6 +158,9 @@ namespace EtherealStar.Npc
             if (attackMotionBlurVfx != null) motionBlurVfx = attackMotionBlurVfx;
             if (attackSpeedLinesVfx != null) speedLinesVfx = attackSpeedLinesVfx;
             if (groundBreakVfx != null) blitzGroundBreakVfx = groundBreakVfx;
+            if (piercingWindThrustVfx != null) windThrustVfx = piercingWindThrustVfx;
+            if (radialWindVfx != null) radialWindWaveVfx = radialWindVfx;
+            if (blitzSmearVfx != null) speedBlitzSmear = blitzSmearVfx;
             ResetPoise();
         }
 
@@ -158,7 +174,17 @@ namespace EtherealStar.Npc
             if (motionBlurVfx == null) motionBlurVfx = GetComponent<NpcAttackMotionBlurVfx>();
             if (speedLinesVfx == null) speedLinesVfx = GetComponent<CombatSpeedLinesVfx>();
             if (blitzGroundBreakVfx == null) blitzGroundBreakVfx = GetComponent<BlitzGroundBreakVfx>();
+            if (windThrustVfx == null) windThrustVfx = GetComponentInChildren<WindMove1Runner>(true);
+            if (radialWindWaveVfx == null) radialWindWaveVfx = GetComponentInChildren<RadialWindWaveRunner>(true);
+            if (speedBlitzSmear == null) speedBlitzSmear = GetComponentInChildren<SpeedBlitzSmearDriver>(true);
             ResetPoise();
+        }
+
+        private void OnDisable()
+        {
+            speedBlitzSmear?.ResetImmediate();
+            speedBlitzSmearStartedThisAttack = false;
+            speedBlitzSmearEndedThisAttack = false;
         }
 
         private void LateUpdate()
@@ -227,6 +253,12 @@ namespace EtherealStar.Npc
             hasPrevRightBlade = false;
             hasPrevLeftBlade = false;
             slashVfxFiredThisAttack = false;
+            windThrustVfxFiredThisAttack = false;
+            windThrustLaunchShakeFiredThisAttack = false;
+            takeoffRadialWindFiredThisAttack = false;
+            landingRadialWindFiredThisAttack = false;
+            speedBlitzSmearStartedThisAttack = false;
+            speedBlitzSmearEndedThisAttack = false;
             pendingLateUpdateHitEval = false;
             pendingLateHitWindowIdx = -1;
             pendingLateHitTarget = null;
@@ -235,11 +267,19 @@ namespace EtherealStar.Npc
             BuildRuntimeHitWindows(attack);
 
             Vector3 dir = transform.forward;
+            activeAttackForcedTurnSign = 0;
             if (target != null)
             {
                 Vector3 toTarget = target.position - transform.position;
                 toTarget.y = 0f;
-                if (toTarget.sqrMagnitude > 1e-4f) dir = toTarget.normalized;
+                if (toTarget.sqrMagnitude > 1e-4f)
+                {
+                    dir = toTarget.normalized;
+                    if (attack.preferClockwiseTurnOnDirectRear && Vector3.Angle(transform.forward, dir) >= 145f)
+                    {
+                        activeAttackForcedTurnSign = 1;
+                    }
+                }
             }
             lockedAttackDir = dir;
 
@@ -253,6 +293,7 @@ namespace EtherealStar.Npc
             motionBlurVfx?.ResetMotionBlur(clearActiveGhosts: false);
             speedLinesVfx?.ResetEmission(clearActiveLines: false);
             blitzGroundBreakVfx?.EndActiveBlitz();
+            speedBlitzSmear?.ResetImmediate();
             animationDriver?.SetCombatActionPresentation(phase, activeAttack, 0f, 0f);
 
             DevLog.Action("NpcCombat", "AttackStart",
@@ -479,6 +520,14 @@ namespace EtherealStar.Npc
             motionBlurVfx?.ResetMotionBlur(clearActiveGhosts: true);
             speedLinesVfx?.ResetEmission(clearActiveLines: false);
             blitzGroundBreakVfx?.EndActiveBlitz();
+            speedBlitzSmear?.ResetImmediate();
+            speedBlitzSmearStartedThisAttack = false;
+            speedBlitzSmearEndedThisAttack = false;
+            windThrustVfx?.CancelUnlaunchedWavefronts();
+            windThrustVfxFiredThisAttack = false;
+            windThrustLaunchShakeFiredThisAttack = false;
+            takeoffRadialWindFiredThisAttack = false;
+            landingRadialWindFiredThisAttack = false;
             animationDriver?.SetCombatActionPresentation(phase, null, 0f, 0f);
         }
 
@@ -554,24 +603,55 @@ namespace EtherealStar.Npc
                 phase = NpcCombatPhase.Anticipation;
             }
 
-            // Early anticipation tracking (plus brief re-tracking between chained combo beats, locking before each release!)
+            // Sekiro TAE-style per-window turn tracking (or legacy anticipation cutoff fallback),
+            // hard-locking to 0 deg/s during active swings & recovery so dodges and parries stay fair.
             Vector3 desiredFaceDir = Vector3.zero;
             float turnRate = 0f;
-            if (phase == NpcCombatPhase.Anticipation && target != null)
+            int turnSignOverride = 0;
+            if (target != null)
             {
-                bool allowTracking = norm <= firstStart * activeAttack.trackingCutoffNormOfAnticipation ||
-                                     (norm > firstStart && norm < lastEnd);
-                if (allowTracking)
+                Vector3 toTarget = target.position - transform.position;
+                toTarget.y = 0f;
+                if (toTarget.sqrMagnitude > 1e-4f)
                 {
-                    Vector3 toTarget = target.position - transform.position;
-                    toTarget.y = 0f;
-                    if (toTarget.sqrMagnitude > 1e-4f)
+                    Vector3 targetDir = toTarget.normalized;
+                    bool hasExplicitWindows = activeAttack.turnTrackingWindows != null && activeAttack.turnTrackingWindows.Count > 0;
+                    if (hasExplicitWindows)
                     {
-                        desiredFaceDir = toTarget.normalized;
-                        turnRate = norm > firstStart
-                            ? activeAttack.windupTurnTrackingDeg * 0.65f
-                            : activeAttack.windupTurnTrackingDeg;
-                        lockedAttackDir = transform.forward;
+                        for (int i = 0; i < activeAttack.turnTrackingWindows.Count; i++)
+                        {
+                            NpcTurnTrackingWindow tw = activeAttack.turnTrackingWindows[i];
+                            if (tw == null) continue;
+                            if (norm >= tw.startNorm01 && norm <= tw.endNorm01)
+                            {
+                                turnRate = Mathf.Max(turnRate, tw.turnRateDegPerSec);
+                            }
+                        }
+                        if (turnRate > 0.01f)
+                        {
+                            desiredFaceDir = targetDir;
+                            if (activeAttackForcedTurnSign != 0 &&
+                                Mathf.Abs(Vector3.SignedAngle(transform.forward, desiredFaceDir, Vector3.up)) < 90f)
+                            {
+                                // Release forced clockwise sign once inside the final 90-deg front quadrant so we never overshoot
+                                activeAttackForcedTurnSign = 0;
+                            }
+                            turnSignOverride = activeAttackForcedTurnSign;
+                            lockedAttackDir = transform.forward;
+                        }
+                    }
+                    else if (phase == NpcCombatPhase.Anticipation)
+                    {
+                        bool allowTracking = norm <= firstStart * activeAttack.trackingCutoffNormOfAnticipation ||
+                                             (norm > firstStart && norm < lastEnd);
+                        if (allowTracking)
+                        {
+                            desiredFaceDir = targetDir;
+                            turnRate = norm > firstStart
+                                ? activeAttack.windupTurnTrackingDeg * 0.65f
+                                : activeAttack.windupTurnTrackingDeg;
+                            lockedAttackDir = transform.forward;
+                        }
                     }
                 }
             }
@@ -603,7 +683,7 @@ namespace EtherealStar.Npc
                 worldDelta = moveDir * (deltaNorm * activeAttack.lungeDistance);
             }
 
-            motor?.StepActionDisplacement(worldDelta, desiredFaceDir, turnRate, target, dt);
+            motor?.StepActionDisplacement(worldDelta, desiredFaceDir, turnRate, target, dt, turnSignOverride);
             animationDriver?.SetCombatActionPresentation(phase, activeAttack, norm, actionElapsedSec);
 
             // Locked Main Swing Slash: supports per-hit-window multi-hit slashes or single attack-level slash
@@ -1105,6 +1185,7 @@ namespace EtherealStar.Npc
         private void ExitActionToNone()
         {
             activeAttack = null;
+            activeAttackForcedTurnSign = 0;
             runtimeWindows.Clear();
             currentHitWindowIndex = -1;
             phase = NpcCombatPhase.None;
@@ -1121,11 +1202,19 @@ namespace EtherealStar.Npc
             motionBlurVfx?.ResetMotionBlur(clearActiveGhosts: false);
             speedLinesVfx?.ResetEmission(clearActiveLines: false);
             blitzGroundBreakVfx?.EndActiveBlitz();
+            speedBlitzSmear?.EndBlitz(immediateClear: false);
+            windThrustVfxFiredThisAttack = false;
+            windThrustLaunchShakeFiredThisAttack = false;
+            takeoffRadialWindFiredThisAttack = false;
+            landingRadialWindFiredThisAttack = false;
+            speedBlitzSmearStartedThisAttack = false;
+            speedBlitzSmearEndedThisAttack = false;
             animationDriver?.SetCombatActionPresentation(NpcCombatPhase.None, null, 0f, 0f);
         }
 
         /// <summary>
-        /// Steps attack presentation VFX (optional smear, anime speed lines, and speed-blitz ground break).
+        /// Steps attack presentation VFX (optional smear, anime speed lines, speed-blitz ground break,
+        /// piercing wind thrust, and 3D anime radial wind wave collars).
         /// Called automatically in LateUpdate and directly callable from EditMode verification tests.
         /// </summary>
         public void StepAttackPresentationVfx(float dt, Camera activeCamera = null)
@@ -1133,6 +1222,9 @@ namespace EtherealStar.Npc
             StepAttackMotionBlurVfx(dt);
             StepAttackSpeedLinesVfx(dt, activeCamera);
             StepBlitzGroundBreakVfx(dt, activeCamera);
+            StepWindThrustVfx(dt);
+            StepRadialWindWaveVfx(dt);
+            StepSpeedBlitzSmearVfx(dt, activeCamera);
         }
 
         private void StepAttackSpeedLinesVfx(float dt, Camera activeCamera)
@@ -1197,6 +1289,145 @@ namespace EtherealStar.Npc
                 Vector3 fwd = lockedAttackDir.sqrMagnitude > 1e-4f ? lockedAttackDir : transform.forward;
                 blitzGroundBreakVfx.StepAndRender(dt, activeBlitzNow, fwd, width, slabHeight, activeCamera);
             }
+        }
+
+        private void StepWindThrustVfx(float dt)
+        {
+            if (windThrustVfx == null) windThrustVfx = GetComponentInChildren<WindMove1Runner>(true);
+            if (windThrustVfx == null) return;
+
+            if (activeAttack != null &&
+                activeAttack.enableWindThrustVfx &&
+                (phase == NpcCombatPhase.Anticipation || phase == NpcCombatPhase.Active))
+            {
+                float norm = NormalizedActionProgress01;
+                float triggerNorm = Mathf.Clamp01(activeAttack.windThrustTriggerNorm01);
+
+                if (!windThrustVfxFiredThisAttack && norm >= triggerNorm)
+                {
+                    windThrustVfxFiredThisAttack = true;
+                    Vector3 fwd = lockedAttackDir.sqrMagnitude > 1e-4f ? lockedAttackDir : transform.forward;
+                    float scale = Mathf.Clamp(activeAttack.windThrustScale, 0.5f, 2.0f);
+                    windThrustVfx.TriggerMove1(transform.position, fwd, transform, scale);
+                }
+
+                // Subtle tactile launch punch right on Beat 2 explosive takeoff (~0.092s after Beat 1 intake)
+                float launchNorm = Mathf.Clamp01(triggerNorm + 0.092f / Mathf.Max(0.15f, activeAttack.TotalDuration));
+                if (windThrustVfxFiredThisAttack &&
+                    !windThrustLaunchShakeFiredThisAttack &&
+                    norm >= launchNorm)
+                {
+                    windThrustLaunchShakeFiredThisAttack = true;
+                    if (activeAttack.windThrustLaunchShake > 0.001f)
+                    {
+                        CameraImpulseFeedback camImpulse = CameraImpulseFeedback.Active;
+                        if (camImpulse != null)
+                        {
+                            camImpulse.AddShake(activeAttack.windThrustLaunchShake);
+                            camImpulse.AddVerticalImpact(activeAttack.windThrustLaunchShake * 0.28f);
+                        }
+                    }
+                }
+            }
+
+            if (!Application.isPlaying)
+            {
+                windThrustVfx.Step(dt);
+            }
+        }
+
+        private void StepRadialWindWaveVfx(float dt)
+        {
+            if (radialWindWaveVfx == null) radialWindWaveVfx = GetComponentInChildren<RadialWindWaveRunner>(true);
+            if (radialWindWaveVfx == null) return;
+
+            if (activeAttack != null &&
+                (phase == NpcCombatPhase.Anticipation || phase == NpcCombatPhase.Active || phase == NpcCombatPhase.Recovery))
+            {
+                float norm = NormalizedActionProgress01;
+                Vector3 fwd = lockedAttackDir.sqrMagnitude > 1e-4f ? lockedAttackDir : transform.forward;
+
+                bool firedTakeoffThisFrame = false;
+                if (activeAttack.enableTakeoffRadialWindWave &&
+                    !takeoffRadialWindFiredThisAttack &&
+                    norm >= Mathf.Clamp01(activeAttack.takeoffRadialWindWaveNorm01))
+                {
+                    takeoffRadialWindFiredThisAttack = true;
+                    firedTakeoffThisFrame = true;
+                    // Takeoff aerodynamic Mach shock cone: narrow cutting lip leads FORWARD (+fwd), wide ragged wind-tear tail trails BACKWARD (-fwd)!
+                    radialWindWaveVfx.TriggerWave(
+                        transform.position,
+                        fwd,
+                        activeAttack.takeoffRadialWindWaveXzScale,
+                        activeAttack.takeoffRadialWindWaveYScale,
+                        transform,
+                        flareBackward: false,
+                        forwardOffsetOverride: 0.55f);
+                }
+
+                // Never double-stack takeoff & landing on a single lag-spike frame
+                if (!firedTakeoffThisFrame &&
+                    activeAttack.enableLandingRadialWindWave &&
+                    !landingRadialWindFiredThisAttack &&
+                    norm >= Mathf.Clamp01(activeAttack.landingRadialWindWaveNorm01))
+                {
+                    landingRadialWindFiredThisAttack = true;
+                    // Landing brake slam / thrust discharge: sleek aerodynamic shock cone slicing FORWARD (+fwd) at the thrusting blade, skirt sweeping backward (-fwd)!
+                    radialWindWaveVfx.TriggerWave(
+                        transform.position,
+                        fwd,
+                        activeAttack.landingRadialWindWaveXzScale,
+                        activeAttack.landingRadialWindWaveYScale,
+                        transform,
+                        flareBackward: false,
+                        forwardOffsetOverride: 1.05f);
+                }
+            }
+
+            if (!Application.isPlaying)
+            {
+                radialWindWaveVfx.Step(dt);
+            }
+        }
+
+        private void StepSpeedBlitzSmearVfx(float dt, Camera activeCamera)
+        {
+            if (speedBlitzSmear == null) speedBlitzSmear = GetComponentInChildren<SpeedBlitzSmearDriver>(true);
+            if (speedBlitzSmear == null) return;
+
+            if (activeAttack != null &&
+                activeAttack.enableSpeedBlitzSmear &&
+                (phase == NpcCombatPhase.Anticipation || phase == NpcCombatPhase.Active || phase == NpcCombatPhase.Recovery))
+            {
+                float norm = NormalizedActionProgress01;
+                float startNorm = Mathf.Clamp01(activeAttack.speedBlitzSmearStartNorm01);
+                float endNorm = Mathf.Clamp(activeAttack.speedBlitzSmearEndNorm01, startNorm + 0.02f, 1f);
+                Vector3 fwd = lockedAttackDir.sqrMagnitude > 1e-4f ? lockedAttackDir : transform.forward;
+
+                if (!speedBlitzSmearStartedThisAttack && norm >= startNorm && norm < endNorm)
+                {
+                    speedBlitzSmearStartedThisAttack = true;
+                    speedBlitzSmear.BeginBlitz(fwd, activeAttack.speedBlitzSmearLength, activeAttack.speedBlitzSmearIntensity);
+                }
+
+                if (speedBlitzSmearStartedThisAttack && !speedBlitzSmearEndedThisAttack)
+                {
+                    if (norm >= endNorm)
+                    {
+                        speedBlitzSmearEndedThisAttack = true;
+                        speedBlitzSmear.EndBlitz(immediateClear: false);
+                        speedBlitzSmear.StepAndRender(dt, activeCamera);
+                    }
+                    else
+                    {
+                        float progress01 = Mathf.InverseLerp(startNorm, endNorm, norm);
+                        speedBlitzSmear.StepBlitz(dt, progress01, fwd, activeCamera);
+                    }
+                    return;
+                }
+            }
+
+            speedBlitzSmear.StepAndRender(dt, activeCamera);
         }
 
         private void StepAttackMotionBlurVfx(float dt)

@@ -4,10 +4,10 @@ Shader "Stylized/Wind Particle Mesh"
     {
         [NoScaleOffset] _MainTex("Authored Wind Mask (RGBA)", 2D) = "white" {}
         [NoScaleOffset] _StreamTex("Seamless Wind Stream Tile (RGBA)", 2D) = "white" {}
-        [Header(Stylized White and Grey White Volumetric Palette)]
-        [HDR] _CoreColor("Sunlit White Core Color", Color) = (1.0, 1.0, 1.0, 1.0)
-        [HDR] _AccentColor("Pale Grey White Wind Body", Color) = (0.89, 0.92, 0.95, 1.0)
-        _OuterColor("Volumetric Cool Grey Shadow", Color) = (0.40, 0.45, 0.52, 1.0)
+        [Header(Stylized Pure Anime White and Silver Volumetric Palette)]
+        [HDR] _CoreColor("Sunlit White Core Color", Color) = (1.0, 1.0, 0.99, 1.0)
+        [HDR] _AccentColor("Bright Chalk White Wind Body", Color) = (0.95, 0.95, 0.94, 1.0)
+        _OuterColor("Volumetric Neutral Silver Shadow", Color) = (0.76, 0.76, 0.76, 1.0)
         [Header(Volumetric Light and Coherent Path Stroke)]
         [Enum(UnityEngine.Rendering.BlendMode)] _SrcBlend("Src Blend (5=SrcAlpha 1=One)", Float) = 5
         [Enum(UnityEngine.Rendering.BlendMode)] _DstBlend("Dst Blend (10=OneMinusSrcAlpha 1=One)", Float) = 10
@@ -82,14 +82,14 @@ Shader "Stylized/Wind Particle Mesh"
                 float _PreviewErosion;
             CBUFFER_END
 
-            // Exact match for Unity Shuriken Custom Vertex Streams:
-            //   Position (POSITION) | Normal (NORMAL) | Color (COLOR) | UV (TEXCOORD0.xy) | Custom1.xyzw (TEXCOORD1.xyzw)
+            // Exact match for Unity Shuriken Custom Vertex Streams (UV2 fills TEXCOORD0.zw so Custom1 never splits!):
+            //   Position (POSITION) | Normal (NORMAL) | Color (COLOR) | UV (TEXCOORD0.xy) | UV2 (TEXCOORD0.zw) | Custom1.xyzw (TEXCOORD1.xyzw)
             struct Attributes
             {
                 float4 positionOS : POSITION;
                 float3 normalOS : NORMAL;
                 half4 color : COLOR;
-                float2 uv : TEXCOORD0;
+                float4 uv0 : TEXCOORD0;
                 float4 custom1 : TEXCOORD1;
             };
 
@@ -107,20 +107,21 @@ Shader "Stylized/Wind Particle Mesh"
             {
                 Varyings output;
                 float3 posOS = input.positionOS.xyz;
+                float2 baseUV = input.uv0.xy;
 
                 // Mode 5 (Coherent Path Stroke): subtle organic 2 Hz aerodynamic flutter along the 3D wind ribbon
                 if (_Mode >= 4.5 && _Mode < 5.5 && _WobbleAmp > 0.0005)
                 {
                     float seedPhase = input.custom1.w * 6.2831853;
-                    float env = sin(saturate(input.uv.x) * 3.14159265);
-                    float wave = sin(input.uv.x * 22.0 - _Time.y * 12.56637 + seedPhase);
+                    float env = sin(saturate(baseUV.x) * 3.14159265);
+                    float wave = sin(baseUV.x * 22.0 - _Time.y * 12.56637 + seedPhase);
                     posOS += input.normalOS * (wave * _WobbleAmp * env);
                 }
 
                 float3 posWS = TransformObjectToWorld(posOS);
                 output.positionCS = TransformWorldToHClip(posWS);
                 output.color = input.color;
-                output.uv = input.uv;
+                output.uv = baseUV;
                 output.customData = input.custom1;
                 output.normalWS = TransformObjectToWorldNormal(input.normalOS);
                 output.viewDirWS = GetWorldSpaceViewDir(posWS);

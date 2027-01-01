@@ -4,10 +4,10 @@ Shader "Stylized/Wind 2D Flipbook"
     {
         [NoScaleOffset] _MainTex("2D Flipbook or Streak Ribbon (RGBA)", 2D) = "white" {}
         [NoScaleOffset] _StreamTex("Seamless Wind Erosion Noise (RGBA)", 2D) = "white" {}
-        [Header(Stylized White and Grey White Volumetric Palette)]
-        [HDR] _CoreColor("Sunlit White Core Color", Color) = (1.0, 1.0, 1.0, 1.0)
-        _BodyColor("Pale Grey White Wind Body", Color) = (0.89, 0.92, 0.95, 1.0)
-        _ShadowColor("Volumetric Cool Grey Shadow", Color) = (0.42, 0.47, 0.54, 1.0)
+        [Header(Stylized Pure Anime White and Silver Volumetric Palette)]
+        [HDR] _CoreColor("Sunlit White Core Color", Color) = (1.0, 1.0, 0.99, 1.0)
+        _BodyColor("Bright Chalk White Wind Body", Color) = (0.95, 0.95, 0.94, 1.0)
+        _ShadowColor("Volumetric Neutral Silver Shadow", Color) = (0.76, 0.76, 0.76, 1.0)
         [Header(Blend Separation Volumetric Light and Erosion)]
         [Enum(UnityEngine.Rendering.BlendMode)] _SrcBlend("Src Blend (5=SrcAlpha 1=One)", Float) = 5
         [Enum(UnityEngine.Rendering.BlendMode)] _DstBlend("Dst Blend (10=OneMinusSrcAlpha 1=One)", Float) = 10

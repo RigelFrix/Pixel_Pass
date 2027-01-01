@@ -12,14 +12,12 @@ namespace EtherealStar.Locomotion
     /// Defensive &amp; Evasion controller (SHIFT tap).
     /// Handles lock-free &amp; lock-on defensive actions, Dodge Drive activation, and combat rolls:
     /// 1. Directional input + Dodge inside an incoming threat's Perfect Dodge window:
-    ///    - Without Dodge Drive active (!HasPerfectDodgeFollowUp) -&gt; Standing Corkscrew Direction Rotation
-    ///      (<see cref="CharacterClipId.DodgeStepFwdDiag"/> / <see cref="CharacterClipId.DodgeStepFwdDiagMirror"/>)
-    ///      aligned along the dodge direction, granting full Perfect Dodge i-frames and activating Dodge Drive.
-    ///    - While Dodge Drive is active (HasPerfectDodgeFollowUp) -&gt; Directional Perfect Skid-Dodge
-    ///      (<see cref="CharacterClipId.DodgeSkid"/> / <see cref="CharacterClipId.DodgeSkidAlt"/> / <see cref="CharacterClipId.DodgeSkidFwd"/> + mirrors,
-    ///      with diagonal-forward retaining Corkscrew Evade), granting full Perfect Dodge i-frames and refreshing Dodge Drive.
+    ///    - Both when activating Dodge Drive (!HasPerfectDodgeFollowUp) and while Dodge Drive is active
+    ///      (HasPerfectDodgeFollowUp) -&gt; Directional Perfect Skid-Dodge
+    ///      (<see cref="CharacterClipId.DodgeSkid"/> / <see cref="CharacterClipId.DodgeSkidBackDiag"/> + mirrors)
+    ///      across all 360 deg directions, granting full Perfect Dodge i-frames and opening/refreshing Dodge Drive.
     /// 2. Neutral Dodge inside an incoming threat's Perfect Dodge window -&gt;
-    ///    Perfect Duck / Matrix Limbo Dodge (<see cref="CharacterClipId.DodgeDuck"/> / <see cref="CharacterClipId.DodgeDuckAlt"/> / <see cref="CharacterClipId.DodgeLimbo"/>)
+    ///    Directionless Perfect Dodge (<see cref="CharacterClipId.DodgeDuck"/> / <see cref="CharacterClipId.DodgeDuckAlt"/> / <see cref="CharacterClipId.DodgeSkidFwd"/>)
     ///    with full i-frames, whiff notification, and Dodge Drive activation.
     /// 3. Outside a Perfect Dodge window:
     ///    - Directional input while Dodge Drive is active -&gt; Handstand Dive
@@ -42,6 +40,9 @@ namespace EtherealStar.Locomotion
         private bool macacoHandDustFired;
         private bool macacoSpringDustFired;
         private bool macacoLandDustFired;
+        private bool stepUsesLockOrbit;
+        private Vector2 stepOrbitLocalDir = Vector2.up;
+        private bool stepSkidDustFired;
         private bool dodgeRollFromPerfectDodge;
         private float dodgeRollInvulnEndTimer;
         private float dodgeRollTurnFromYawRad;
@@ -52,10 +53,26 @@ namespace EtherealStar.Locomotion
         {
             return mode == DodgeMode.PerfectDuck ||
                    mode == DodgeMode.PerfectDuckAlt ||
+                   mode == DodgeMode.PerfectSkidFwd ||
                    mode == DodgeMode.PerfectLimbo;
         }
 
         public bool IsRollFromPerfectDodge => state.Dodging && state.DodgeMode == DodgeMode.DodgeRoll && dodgeRollFromPerfectDodge;
+
+        public bool HasDirectionalStepDodgeClip()
+        {
+            return library != null &&
+                   (library.dodgeStepFwd != null ||
+                    library.dodgeStepFreeFwd != null ||
+                    library.dodgeStepBack != null ||
+                    library.dodgeStepLeft != null ||
+                    library.dodgeStepRight != null);
+        }
+
+        public bool ShouldUseDirectionalStepDodge()
+        {
+            return cfg != null && cfg.useDirectionalStepDodge && HasDirectionalStepDodgeClip();
+        }
 
         /// <summary>
         /// Fired once per confirmed Perfect Dodge right before root rotation changes,
@@ -96,30 +113,15 @@ namespace EtherealStar.Locomotion
             }
             if (state.DodgeMode == DodgeMode.DirectionalStep && library != null)
             {
-                if (library.dodgeStepFwdDiag != null)
-                {
-                    return state.DodgeMirror && library.dodgeStepFwdDiagMirror != null
-                        ? CharacterClipId.DodgeStepFwdDiagMirror
-                        : CharacterClipId.DodgeStepFwdDiag;
-                }
-                if (library.roll != null)
-                {
-                    return CharacterClipId.Roll;
-                }
+                return ResolveDirectionalStepClip(state.DodgeStepKind);
             }
             if (state.DodgeMode == DodgeMode.PerfectSkid && library != null)
             {
-                if (state.DodgeSkidUseFwd && library.dodgeSkidFwd != null)
+                if (state.DodgeSkidUseBackDiag && library.dodgeSkidBackDiag != null)
                 {
-                    return state.DodgeMirror && library.dodgeSkidFwdMirror != null
-                        ? CharacterClipId.DodgeSkidFwdMirror
-                        : CharacterClipId.DodgeSkidFwd;
-                }
-                if (state.DodgeSkidUseAlt && library.dodgeSkidAlt != null)
-                {
-                    return state.DodgeMirror && library.dodgeSkidAltMirror != null
-                        ? CharacterClipId.DodgeSkidAltMirror
-                        : CharacterClipId.DodgeSkidAlt;
+                    return state.DodgeMirror && library.dodgeSkidBackDiagMirror != null
+                        ? CharacterClipId.DodgeSkidBackDiagMirror
+                        : CharacterClipId.DodgeSkidBackDiag;
                 }
                 if (library.dodgeSkid != null)
                 {
@@ -133,6 +135,12 @@ namespace EtherealStar.Locomotion
                 return state.DodgeMirror && library.dodgeMacacoMirror != null
                     ? CharacterClipId.DodgeMacacoMirror
                     : CharacterClipId.DodgeMacaco;
+            }
+            if (state.DodgeMode == DodgeMode.PerfectSkidFwd && library != null && library.dodgeSkidFwd != null)
+            {
+                return state.DodgeMirror && library.dodgeSkidFwdMirror != null
+                    ? CharacterClipId.DodgeSkidFwdMirror
+                    : CharacterClipId.DodgeSkidFwd;
             }
             if (state.DodgeMode == DodgeMode.PerfectDuckAlt && library != null && library.dodgeDuckAlt != null)
             {
@@ -154,7 +162,7 @@ namespace EtherealStar.Locomotion
         public float ActivePelvisYawRad()
         {
             if (!state.Dodging ||
-                (state.DodgeMode != DodgeMode.DirectionalStep && state.DodgeMode != DodgeMode.PerfectSkid) ||
+                state.DodgeMode != DodgeMode.PerfectSkid ||
                 Mathf.Abs(state.DodgeStepPelvisYawRad) <= 1e-4f)
             {
                 return 0f;
@@ -163,11 +171,8 @@ namespace EtherealStar.Locomotion
             float dur = Mathf.Max(1e-4f, state.DodgeDur);
             float norm = Mathf.Clamp01(state.DodgeTimer / dur);
             float easeIn = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0f, 0.045f, state.DodgeTimer));
-            // PerfectSkid unwinds its sideways pelvis rotation smoothly in sync with standing recovery (28%..82%);
-            // DirectionalStep holds pelvis alignment through airborne hop + touchdown catch (55%..92%).
-            float unwindStart = state.DodgeMode == DodgeMode.PerfectSkid ? 0.28f : 0.55f;
-            float unwindEnd = state.DodgeMode == DodgeMode.PerfectSkid ? 0.82f : 0.92f;
-            float easeOut = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(unwindStart, unwindEnd, norm));
+            // PerfectSkid unwinds its sideways pelvis rotation smoothly in sync with standing recovery (28%..82%).
+            float easeOut = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.28f, 0.82f, norm));
             return state.DodgeStepPelvisYawRad * easeIn * easeOut;
         }
 
@@ -194,6 +199,17 @@ namespace EtherealStar.Locomotion
             return norm >= ActiveCancelNorm();
         }
 
+        public bool CanCancelForParry()
+        {
+            if (!state.Dodging) return true;
+            if (state.DodgeMode == DodgeMode.DirectionalStep)
+            {
+                float norm = state.DodgeDur > 1e-4f ? Mathf.Clamp01(state.DodgeTimer / state.DodgeDur) : 1f;
+                return norm >= cfg.stepDodgeParryCancelNorm;
+            }
+            return CanCancelRecovery();
+        }
+
         public bool CanChainNextAction(DodgeMode nextMode, int incomingAttackId, bool nextIsPerfect = true)
         {
             if (!state.Dodging) return true;
@@ -203,8 +219,9 @@ namespace EtherealStar.Locomotion
                  state.DodgeMode == DodgeMode.DirectionalStep ||
                  state.DodgeMode == DodgeMode.PerfectMacaco))
             {
-                // Regular (non-perfect) rolls/dives finish landing recovery before another non-perfect press can chain,
+                // Regular (non-perfect) rolls/steps/dives finish burst & catch before another non-perfect press can chain,
                 // while a true incoming Perfect Dodge can still cancel early at ActiveCancelNorm().
+                if (nextMode == DodgeMode.DirectionalStep && state.DodgeStepCooldownT > 0f) return false;
                 float norm = state.DodgeDur > 1e-4f ? Mathf.Clamp01(state.DodgeTimer / state.DodgeDur) : 1f;
                 return norm >= ActiveMoveCancelNorm();
             }
@@ -215,9 +232,9 @@ namespace EtherealStar.Locomotion
             bool modeCanBePerfect = nextIsPerfect && (
                 nextMode == DodgeMode.PerfectDuck ||
                 nextMode == DodgeMode.PerfectDuckAlt ||
+                nextMode == DodgeMode.PerfectSkidFwd ||
                 nextMode == DodgeMode.PerfectLimbo ||
-                nextMode == DodgeMode.PerfectSkid ||
-                nextMode == DodgeMode.DirectionalStep);
+                nextMode == DodgeMode.PerfectSkid);
             if (modeCanBePerfect && state.IsPerfectDodging)
             {
                 return incomingAttackId != state.DodgeLastHitIndex;
@@ -247,15 +264,15 @@ namespace EtherealStar.Locomotion
                 {
                     return Mathf.Clamp01((float)library.dodgeDuckAltCancelFrame / library.dodgeDuckAltLastFrame);
                 }
+                if (state.DodgeMode == DodgeMode.PerfectSkidFwd && library.dodgeSkidFwdLastFrame > 0 && library.dodgeSkidFwdCancelFrame > 0)
+                {
+                    return Mathf.Clamp01((float)library.dodgeSkidFwdCancelFrame / library.dodgeSkidFwdLastFrame);
+                }
                 if (state.DodgeMode == DodgeMode.PerfectSkid)
                 {
-                    if (state.DodgeSkidUseFwd && library.dodgeSkidFwdLastFrame > 0 && library.dodgeSkidFwdCancelFrame > 0)
+                    if (state.DodgeSkidUseBackDiag && library.dodgeSkidBackDiagLastFrame > 0 && library.dodgeSkidBackDiagCancelFrame > 0)
                     {
-                        return Mathf.Clamp01((float)library.dodgeSkidFwdCancelFrame / library.dodgeSkidFwdLastFrame);
-                    }
-                    if (state.DodgeSkidUseAlt && library.dodgeSkidAltLastFrame > 0 && library.dodgeSkidAltCancelFrame > 0)
-                    {
-                        return Mathf.Clamp01((float)library.dodgeSkidAltCancelFrame / library.dodgeSkidAltLastFrame);
+                        return Mathf.Clamp01((float)library.dodgeSkidBackDiagCancelFrame / library.dodgeSkidBackDiagLastFrame);
                     }
                     if (library.dodgeSkidLastFrame > 0 && library.dodgeSkidCancelFrame > 0)
                     {
@@ -266,19 +283,13 @@ namespace EtherealStar.Locomotion
                 {
                     return Mathf.Clamp01((float)library.dodgeMacacoCancelFrame / library.dodgeMacacoLastFrame);
                 }
-                if (state.DodgeMode == DodgeMode.DirectionalStep &&
-                    library.dodgeStepFwdDiagLastFrame > 0 &&
-                    library.dodgeStepFwdDiagCancelFrame > 0)
-                {
-                    return Mathf.Clamp01((float)library.dodgeStepFwdDiagCancelFrame / library.dodgeStepFwdDiagLastFrame);
-                }
             }
 
             return state.DodgeMode switch
             {
                 DodgeMode.CenterBlock => cfg.blockCancelNorm,
                 DodgeMode.DodgeRoll => dodgeRollFromPerfectDodge ? 0.28f : cfg.lockRollCancelNorm,
-                DodgeMode.DirectionalStep => cfg.dodgeStepCancelNorm,
+                DodgeMode.DirectionalStep => cfg.stepDodgeActionCancelNorm,
                 _ => cfg.dodgeCancelNorm,
             };
         }
@@ -292,7 +303,7 @@ namespace EtherealStar.Locomotion
             }
             if (state.DodgeMode == DodgeMode.DirectionalStep)
             {
-                return Mathf.Max(baseCancel, 0.62f);
+                return Mathf.Max(baseCancel, cfg.stepDodgeMoveCancelNorm);
             }
             if (state.DodgeMode == DodgeMode.PerfectSkid && state.DodgeDur > 0.90f)
             {
@@ -314,7 +325,7 @@ namespace EtherealStar.Locomotion
             {
                 DodgeMode.CenterBlock => cfg.blockBlendOut,
                 DodgeMode.DodgeRoll => cfg.rollBlendOut,
-                DodgeMode.DirectionalStep => cfg.dodgeStepBlendOut,
+                DodgeMode.DirectionalStep => cfg.stepDodgeBlendOut,
                 _ => cfg.dodgeBlendOut,
             };
         }
@@ -342,36 +353,26 @@ namespace EtherealStar.Locomotion
             bool effectiveDrive = state.HasPerfectDodgeFollowUp && allowDodgeDrive;
 
             bool hasSkid = library.GetClip(CharacterClipId.DodgeSkid) != null ||
-                           library.GetClip(CharacterClipId.DodgeSkidAlt) != null ||
-                           library.GetClip(CharacterClipId.DodgeSkidFwd) != null;
+                           library.GetClip(CharacterClipId.DodgeSkidBackDiag) != null;
             bool hasMacaco = allowHandstandDive && library.GetClip(CharacterClipId.DodgeMacaco) != null;
-            bool hasCorkscrew = library.GetClip(CharacterClipId.DodgeStepFwdDiag) != null;
             bool hasRoll = library.GetClip(CharacterClipId.Roll) != null;
             bool hasPerfect = library.GetClip(CharacterClipId.DodgeDuck) != null ||
                               library.GetClip(CharacterClipId.DodgeDuckAlt) != null ||
-                              library.GetClip(CharacterClipId.DodgeLimbo) != null;
+                              library.GetClip(CharacterClipId.DodgeSkidFwd) != null;
             bool hasBlock = library.GetClip(CharacterClipId.BlockCenter) != null;
 
             bool nextIsPerfect = false;
-            if (wantDirectionalStep && effectiveThreat && (hasCorkscrew || hasSkid))
+            if (wantDirectionalStep && effectiveThreat && hasSkid)
             {
-                // Activating Dodge Drive (first directional Perfect Dodge, !HasPerfectDodgeFollowUp) ->
-                // Standing Corkscrew direction rotation (DodgeStepFwdDiag / Mirror) across all 360 deg directions.
-                // Subsequent directional Perfect Dodges while Dodge Drive is active -> PerfectSkid variants
-                // (with diagonal-forward keeping Corkscrew Evade).
+                // All grounded directional Perfect Dodges (both activating Dodge Drive and chaining while active)
+                // route to Directional Perfect Skid across all 360 deg directions (Standing Corkscrew Evade removed).
                 nextIsPerfect = true;
-                if (effectiveDrive)
-                {
-                    plannedMode = hasSkid ? DodgeMode.PerfectSkid : DodgeMode.DirectionalStep;
-                }
-                else
-                {
-                    plannedMode = hasCorkscrew ? DodgeMode.DirectionalStep : DodgeMode.PerfectSkid;
-                }
+                plannedMode = DodgeMode.PerfectSkid;
             }
             else if (effectiveThreat && hasPerfect)
             {
-                // Neutral Perfect Duck / Limbo against an incoming attack or projectile (no lock-on required).
+                // Neutral (directionless) Perfect Dodge: DodgeDuck, DodgeDuckAlt, or DodgeSkidFwd
+                // (no lock-on required; DodgeSkidFwd is exclusive to neutral zero-WASD Perfect Dodge).
                 nextIsPerfect = true;
                 plannedMode = DodgeMode.PerfectDuck;
             }
@@ -379,10 +380,16 @@ namespace EtherealStar.Locomotion
             {
                 // Directional dodge outside an incoming threat window (Free-Roam, Free-Aim, OR Lock-On):
                 // - While Dodge Drive is active and Handstand Dive is permitted -> upgraded Handstand Dive (DodgeMacaco)!
+                // - When useDirectionalStepDodge is enabled -> Sekiro-profile 60fps Directional Step-Dodge!
                 // - Otherwise -> standard grounded Combat Roll (CharacterClipId.Roll), scaled by stance groundDodgeDistanceMultiplier!
                 if (effectiveDrive && hasMacaco)
                 {
                     plannedMode = DodgeMode.PerfectMacaco;
+                }
+                else if (ShouldUseDirectionalStepDodge())
+                {
+                    if (!state.Dodging && state.DodgeStepCooldownT > 0f) return "step-cooldown";
+                    plannedMode = DodgeMode.DirectionalStep;
                 }
                 else if (hasRoll)
                 {
@@ -400,8 +407,13 @@ namespace EtherealStar.Locomotion
             else if (!hasLockTarget)
             {
                 // Neutral dodge outside Lock-On & outside an incoming threat window (Free-Roam / Free-Aim):
-                // Replaced legacy Backstep entirely with standard Combat Roll (CharacterClipId.Roll).
-                if (hasRoll)
+                // Routes to Directional Step-Dodge when useDirectionalStepDodge is enabled, otherwise Combat Roll.
+                if (ShouldUseDirectionalStepDodge())
+                {
+                    if (!state.Dodging && state.DodgeStepCooldownT > 0f) return "step-cooldown";
+                    plannedMode = DodgeMode.DirectionalStep;
+                }
+                else if (hasRoll)
                 {
                     plannedMode = DodgeMode.DodgeRoll;
                 }
@@ -471,8 +483,8 @@ namespace EtherealStar.Locomotion
             }
             else if (hasThreat)
             {
-                // Face the incoming threat source even without lock-on so backward skid, diagonal corkscrew,
-                // lateral step, and neutral duck all orient intelligibly against the real danger.
+                // Face the incoming threat source even without lock-on so backward/forward/lateral skids
+                // and neutral duck/limbo all orient intelligibly against the real danger.
                 Vector3 toThreat = threat.ThreatWorldPos - root.position;
                 toThreat.y = 0f;
                 dodgeFwd = toThreat.sqrMagnitude > 1e-4f
@@ -510,31 +522,20 @@ namespace EtherealStar.Locomotion
             state.DodgeForward = dodgeFwd;
             state.DodgeRight = dodgeRight;
 
-            // Directional Perfect Dodge clip overrides (both on Dodge Drive activation and while active):
-            // - Backward (S / S+A / S+D) -> ALWAYS lean-forward one-hand-down PerfectSkid (never Corkscrew)
-            // - Diagonal Forward (W+A / W+D) -> ALWAYS Standing Corkscrew Evade (DodgeStepFwdDiag / Mirror)
-            // - Pure Forward (W) -> ALWAYS lean-back forward PerfectSkid (DodgeSkidFwd, never Corkscrew)
-            // - Lateral (A / D): Standing Corkscrew Evade when activating Dodge Drive, then PerfectSkid while active.
-            if (wantDirectionalStep &&
-                hasThreat &&
-                (plannedMode == DodgeMode.DirectionalStep || plannedMode == DodgeMode.PerfectSkid))
+            if (plannedMode == DodgeMode.DirectionalStep)
             {
-                Vector3 reqDir = flatInput.normalized;
-                float reqLocalFwd = Vector3.Dot(reqDir, dodgeFwd);
-                float reqLocalRight = Vector3.Dot(reqDir, dodgeRight);
-
-                if (reqLocalFwd <= -0.35f && library.dodgeSkid != null)
-                {
-                    plannedMode = DodgeMode.PerfectSkid;
-                }
-                else if (reqLocalFwd >= 0.3827f && Mathf.Abs(reqLocalRight) >= 0.25f && library.dodgeStepFwdDiag != null)
-                {
-                    plannedMode = DodgeMode.DirectionalStep;
-                }
-                else if (reqLocalFwd >= 0.35f && (library.dodgeSkidFwd != null || library.dodgeSkid != null))
-                {
-                    plannedMode = DodgeMode.PerfectSkid;
-                }
+                StartDirectionalStepDodge(
+                    rig,
+                    root,
+                    flatInput,
+                    wantDirectionalStep,
+                    dodgeFwd,
+                    dodgeRight,
+                    hasLockTarget,
+                    hasFreeAimFocus,
+                    cameraImpulse,
+                    footDust);
+                return true;
             }
 
             if (plannedMode == DodgeMode.DodgeRoll)
@@ -543,13 +544,6 @@ namespace EtherealStar.Locomotion
                     ? flatInput.normalized
                     : (hasFreeAimFocus ? -dodgeFwd : dodgeFwd);
                 StartDodgeRoll(rig, root, rollDir, dodgeFwd, cameraImpulse, footDust);
-                return true;
-            }
-
-            if (plannedMode == DodgeMode.DirectionalStep)
-            {
-                Vector3 stepDir = wantDirectionalStep ? flatInput.normalized : -dodgeFwd;
-                StartDirectionalStep(rig, root, stepDir, dodgeFwd, dodgeRight, hasThreat, threat, threatSource, cameraImpulse, footDust);
                 return true;
             }
 
@@ -573,6 +567,287 @@ namespace EtherealStar.Locomotion
 
             StartPerfectDodge(rig, root, flatInput, dodgeFwd, dodgeRight, threat, threatSource, cameraImpulse, footDust);
             return true;
+        }
+
+        /// <summary>
+        /// Routes lock-on directional <c>Space + WASD</c> cleanly into the Sekiro-profile directional step-dodge
+        /// when <see cref="CharacterLocomotionConfig.useDirectionalStepDodge"/> is enabled, without activating
+        /// Perfect Dodge or Dodge Drive.
+        /// </summary>
+        public bool RequestLockOnDirectionalStep(
+            CharacterRigController rig,
+            Transform root,
+            Vector3 targetFocus,
+            Vector3 liveInput,
+            CameraImpulseFeedback cameraImpulse,
+            FootDustVfx footDust)
+        {
+            if (!ShouldUseDirectionalStepDodge()) return false;
+            Vector3 flatInput = new(liveInput.x, 0f, liveInput.z);
+            float deadzone = Mathf.Max(0.05f, cfg.dodgeStepInputDeadzone);
+            if (flatInput.sqrMagnitude < deadzone * deadzone) return false;
+
+            string reason = RejectReason(
+                hasLockTarget: true,
+                wantDirectionalStep: true,
+                hasIncomingThreat: false,
+                incomingAttackId: 0,
+                out DodgeMode plannedMode);
+            if (reason != null || plannedMode != DodgeMode.DirectionalStep)
+            {
+                DevLog.Event("Dodge", "LockSpaceStepReject", $"reason={reason ?? plannedMode.ToString()} cd={state.DodgeStepCooldownT:F2}s");
+                return false;
+            }
+
+            if (state.Stopping) stopLoco.CancelToMove(rig);
+            if (state.Turning180) turnLoco.CancelToAction(root);
+            if (landingLoco.IsActive) landingLoco.CancelToMove(rig, liveInput);
+
+            Vector3 toTarget = root != null ? (targetFocus - root.position) : Vector3.forward;
+            toTarget.y = 0f;
+            Vector3 dodgeFwd = toTarget.sqrMagnitude > 1e-4f
+                ? toTarget.normalized
+                : new Vector3(Mathf.Sin(state.YawRad), 0f, Mathf.Cos(state.YawRad)).normalized;
+            Vector3 dodgeRight = new Vector3(dodgeFwd.z, 0f, -dodgeFwd.x).normalized;
+
+            state.DodgeDriveSprintActive = false;
+            state.GaitEvolved = false;
+            state.RunEvolveT = 0f;
+            state.EvolvedGraceT = 0f;
+            state.SprintHold = false;
+            state.GaitSprint = false;
+            state.WasSprinting = false;
+            state.Sprint = 0f;
+            state.PathOmega = 0f;
+            state.Bank = 0f;
+            state.ChestTwist = 0f;
+            state.SpeedMeter = 0f;
+            state.DodgeForward = dodgeFwd;
+            state.DodgeRight = dodgeRight;
+
+            StartDirectionalStepDodge(
+                rig,
+                root,
+                flatInput,
+                wantDirectionalStep: true,
+                dodgeFwd,
+                dodgeRight,
+                hasLockTarget: true,
+                hasFreeAimFocus: false,
+                cameraImpulse,
+                footDust);
+            return true;
+        }
+
+        private CharacterClipId ResolveDirectionalStepClip(DodgeStepDirection dir)
+        {
+            switch (dir)
+            {
+                case DodgeStepDirection.Back:
+                    if (library.dodgeStepBack != null)
+                    {
+                        return state.DodgeMirror && library.dodgeStepBackMirror != null
+                            ? CharacterClipId.DodgeStepBackMirror
+                            : CharacterClipId.DodgeStepBack;
+                    }
+                    break;
+                case DodgeStepDirection.Left:
+                    if (library.dodgeStepLeft != null) return CharacterClipId.DodgeStepLeft;
+                    if (library.dodgeStep != null) return CharacterClipId.DodgeStep;
+                    break;
+                case DodgeStepDirection.Right:
+                    if (library.dodgeStepRight != null) return CharacterClipId.DodgeStepRight;
+                    if (library.dodgeStepMirror != null) return CharacterClipId.DodgeStepMirror;
+                    break;
+                case DodgeStepDirection.Forward:
+                default:
+                    if (state.DodgeStepUseFreeRoam && library.dodgeStepFreeFwd != null)
+                    {
+                        return CharacterClipId.DodgeStepFreeFwd;
+                    }
+                    if (state.DodgeStepUseFwdDiag && library.dodgeStepFwdDiag != null)
+                    {
+                        return state.DodgeMirror && library.dodgeStepFwdDiagMirror != null
+                            ? CharacterClipId.DodgeStepFwdDiagMirror
+                            : CharacterClipId.DodgeStepFwdDiag;
+                    }
+                    if (library.dodgeStepFwd != null) return CharacterClipId.DodgeStepFwd;
+                    break;
+            }
+
+            if (library.dodgeStepFwd != null) return CharacterClipId.DodgeStepFwd;
+            if (library.dodgeStepBack != null) return CharacterClipId.DodgeStepBack;
+            if (library.dodgeStepLeft != null) return CharacterClipId.DodgeStepLeft;
+            if (library.dodgeStepRight != null) return CharacterClipId.DodgeStepRight;
+            return CharacterClipId.Roll;
+        }
+
+        private void StartDirectionalStepDodge(
+            CharacterRigController rig,
+            Transform root,
+            Vector3 flatInput,
+            bool wantDirectionalStep,
+            Vector3 dodgeFwd,
+            Vector3 dodgeRight,
+            bool hasLockTarget,
+            bool hasFreeAimFocus,
+            CameraImpulseFeedback cameraImpulse,
+            FootDustVfx footDust)
+        {
+            Vector3 stepDir;
+            DodgeStepDirection stepKind;
+            float faceYaw;
+            bool useFwdDiag = false;
+            bool useFreeRoam = false;
+            bool useMirror = false;
+            Vector2 orbitLocal = Vector2.up;
+
+            if (hasLockTarget)
+            {
+                stepDir = wantDirectionalStep && flatInput.sqrMagnitude > 1e-4f
+                    ? flatInput.normalized
+                    : dodgeFwd;
+                float localFwd = Vector3.Dot(stepDir, dodgeFwd);
+                float localRight = Vector3.Dot(stepDir, dodgeRight);
+                Vector2 rawLocal = new(localRight, localFwd);
+                orbitLocal = rawLocal.sqrMagnitude > 1e-4f ? rawLocal.normalized : Vector2.up;
+
+                // Target-locked directional 60fps anime dash routing:
+                // - Straight/diagonal backward (S, S+A, S+D -> localFwd <= -0.35f) -> DodgeStepBack / DodgeStepBackMirror
+                // - Forward-diagonal carve (W+D / W+A -> localFwd >= 0.35f && |localRight| >= 0.25f) -> DodgeStepFwdDiag / DodgeStepFwdDiagMirror
+                // - Straight forward (W) -> DodgeStepFwd; Left/Right (A/D) -> DodgeStepLeft / native DodgeStepRight
+                if (localFwd <= -0.35f)
+                {
+                    stepKind = DodgeStepDirection.Back;
+                    useMirror = localRight <= -0.25f && library.dodgeStepBackMirror != null;
+                }
+                else if (localFwd >= 0.35f && Mathf.Abs(localRight) >= 0.25f)
+                {
+                    stepKind = DodgeStepDirection.Forward;
+                    useFwdDiag = library.dodgeStepFwdDiag != null;
+                    useMirror = localRight < 0f && library.dodgeStepFwdDiagMirror != null;
+                }
+                else if (Mathf.Abs(localFwd) >= Mathf.Abs(localRight))
+                {
+                    stepKind = DodgeStepDirection.Forward;
+                }
+                else
+                {
+                    stepKind = localRight >= 0f ? DodgeStepDirection.Right : DodgeStepDirection.Left;
+                }
+                faceYaw = Mathf.Atan2(dodgeFwd.x, dodgeFwd.z);
+            }
+            else if (!wantDirectionalStep && hasFreeAimFocus)
+            {
+                stepDir = -dodgeFwd;
+                stepKind = DodgeStepDirection.Back;
+                faceYaw = Mathf.Atan2(dodgeFwd.x, dodgeFwd.z);
+            }
+            else
+            {
+                // Free-Roam / Unlocked camera (without target lock): rotate immediately into input (or facing on neutral)
+                // and play the Sekiro-style athletic forward quickstep (`DodgeStepFreeFwd`), falling back to `DodgeStepFwd`.
+                stepDir = wantDirectionalStep && flatInput.sqrMagnitude > 1e-4f
+                    ? flatInput.normalized
+                    : dodgeFwd;
+                stepKind = DodgeStepDirection.Forward;
+                useFreeRoam = library.dodgeStepFreeFwd != null;
+                faceYaw = Mathf.Atan2(stepDir.x, stepDir.z);
+            }
+
+            if (stepDir.sqrMagnitude < 1e-4f) stepDir = Vector3.forward;
+            else stepDir.Normalize();
+
+            state.YawRad = faceYaw;
+            if (root != null)
+            {
+                root.rotation = Quaternion.Euler(0f, faceYaw * Mathf.Rad2Deg, 0f);
+            }
+
+            state.DodgeMode = DodgeMode.DirectionalStep;
+            state.DodgeStepKind = stepKind;
+            state.DodgeStepUseFwdDiag = useFwdDiag;
+            state.DodgeStepUseFreeRoam = useFreeRoam;
+            state.DodgeUseLimbo = false;
+            state.DodgeMirror = useMirror;
+            state.DodgeBlockActive = false;
+            state.DodgeIsPerfect = false;
+            state.DodgeStepDir = stepDir;
+            state.DodgeStepAlignedFwd = hasLockTarget ? dodgeFwd : stepDir;
+            state.DodgeStepFaceYawRad = faceYaw;
+            state.DodgeStepPelvisYawRad = 0f;
+            stepUsesLockOrbit = hasLockTarget;
+            stepOrbitLocalDir = orbitLocal;
+            stepSkidDustFired = false;
+            dodgeRollFromPerfectDodge = false;
+            dodgeRollInvulnEndTimer = 0f;
+
+            CharacterClipId chosenClip = ActiveClipId();
+            // Native 60fps duration (56f / 60fps = 0.9333s) — zero playback speed multipliers!
+            float clipDur = library.GetDuration(chosenClip, 56f / 60f);
+            state.Dodging = true;
+            state.DodgeDur = clipDur;
+            state.DodgeTimer = 0f;
+            state.DodgeWeight = 1f;
+            float invulnEnd = stepKind == DodgeStepDirection.Forward
+                ? cfg.stepDodgeForwardInvulnNorm
+                : cfg.stepDodgeSideBackInvulnNorm;
+            state.DodgeInvulnerable = invulnEnd > 0.001f;
+            state.DodgeLastHitIndex = 0;
+            state.RollCooldownT = 0f;
+
+            footDust?.SpawnBurst(root != null ? root.position : Vector3.zero, DustBurstKind.Land, -stepDir, 0.90f);
+            rig?.CloakPhysics?.AddCloakGust(0.85f);
+            cameraImpulse?.AddVerticalImpact(0.020f);
+
+            poseInertia.CaptureLive(rig);
+            poseInertia.Play("step-dodge-in", cfg.stepDodgeBlendIn);
+
+            DevLog.Action("Dodge", "DirectionalStep",
+                $"kind={stepKind} clip={chosenClip} locked={hasLockTarget} dir=({stepDir.x:F2},{stepDir.z:F2}) yaw={faceYaw * Mathf.Rad2Deg:F0}deg dur={state.DodgeDur:F3}s");
+        }
+
+        private float GetStepDodgeTargetDistance(DodgeStepDirection kind)
+        {
+            float baseDist = kind switch
+            {
+                DodgeStepDirection.Forward => cfg.stepDodgeForwardDist,
+                DodgeStepDirection.Back => cfg.stepDodgeBackDist,
+                _ => cfg.stepDodgeSideDist,
+            };
+            float stanceScale = Mathf.Clamp(
+                state.ActiveCapabilities.groundDodgeDistanceMultiplier > 0.01f
+                    ? state.ActiveCapabilities.groundDodgeDistanceMultiplier
+                    : 1f,
+                0.35f,
+                1.4f);
+            return Mathf.Max(1.0f, baseDist * stanceScale);
+        }
+
+        private float EvalStepDodgeProgress01(DodgeStepDirection kind, float norm)
+        {
+            Vector2[] track = kind switch
+            {
+                DodgeStepDirection.Forward when state.DodgeStepUseFreeRoam && library != null && library.dodgeStepFreeFwdRoot != null && library.dodgeStepFreeFwdRoot.Length > 1
+                    => library.dodgeStepFreeFwdRoot,
+                DodgeStepDirection.Forward when state.DodgeStepUseFwdDiag && library != null && library.dodgeStepFwdDiagRoot != null && library.dodgeStepFwdDiagRoot.Length > 1
+                    => library.dodgeStepFwdDiagRoot,
+                DodgeStepDirection.Forward => library != null ? library.dodgeStepFwdRoot : null,
+                DodgeStepDirection.Back => library != null ? library.dodgeStepBackRoot : null,
+                _ => library != null ? library.dodgeStepLeftRoot : null,
+            };
+            if (track != null && track.Length > 1)
+            {
+                float total = (track[track.Length - 1] - track[0]).magnitude;
+                if (total > 1e-4f)
+                {
+                    Vector2 cur = CharacterAnimationLibrary.SampleRoot2D(track, norm);
+                    return Mathf.Clamp01((cur - track[0]).magnitude / total);
+                }
+            }
+            // Analytical fallback matching our exact 56f Sekiro front-loaded curve (~78% by f24/0.43, ~95% by f36/0.64, 100% by f46/0.82)
+            float u = Mathf.Clamp01(norm / 0.82f);
+            return 1f - Mathf.Pow(1f - u, 2.35f);
         }
 
         private void StartDodgeRoll(
@@ -602,6 +877,7 @@ namespace EtherealStar.Locomotion
             state.DodgeMode = DodgeMode.DodgeRoll;
             state.DodgeStepKind = DodgeStepDirection.Forward;
             state.DodgeStepUseFwdDiag = false;
+            state.DodgeStepUseFreeRoam = false;
             state.DodgeUseLimbo = false;
             state.DodgeMirror = false;
             state.DodgeBlockActive = false;
@@ -686,6 +962,7 @@ namespace EtherealStar.Locomotion
             state.DodgeMode = DodgeMode.DodgeRoll;
             state.DodgeStepKind = DodgeStepDirection.Forward;
             state.DodgeStepUseFwdDiag = false;
+            state.DodgeStepUseFreeRoam = false;
             state.DodgeUseLimbo = false;
             state.DodgeMirror = false;
             state.DodgeBlockActive = false;
@@ -717,119 +994,6 @@ namespace EtherealStar.Locomotion
 
             DevLog.Action("Dodge", "PerfectDodgeToRoll",
                 $"from={prevMode} fromNorm={prevNorm:F2} dir=({rollDir.x:F2},{rollDir.z:F2}) yawDelta={Mathf.DeltaAngle(startYaw * Mathf.Rad2Deg, rollYaw * Mathf.Rad2Deg):F0}deg dur={rollDur:F3}s remInvuln={remInvuln:F2}s");
-        }
-
-        private void StartDirectionalStep(
-            CharacterRigController rig,
-            Transform root,
-            Vector3 stepDir,
-            Vector3 dodgeFwd,
-            Vector3 dodgeRight,
-            bool isPerfectDodge,
-            DodgeThreatInfo threat,
-            IDodgeableThreat threatSource,
-            CameraImpulseFeedback cameraImpulse,
-            FootDustVfx footDust)
-        {
-            if (stepDir.sqrMagnitude < 1e-4f)
-            {
-                stepDir = dodgeFwd.sqrMagnitude > 1e-4f ? dodgeFwd.normalized : Vector3.forward;
-            }
-            else
-            {
-                stepDir.Normalize();
-            }
-
-            // Standing Corkscrew Direction Rotation (DodgeStepFwdDiag / DodgeStepFwdDiagMirror):
-            // Faces directly along the player's 360-degree directional input so Niko spins and travels
-            // cleanly in that direction when activating Dodge Drive (or diagonal-forward chaining).
-            float localRight = Vector3.Dot(stepDir, dodgeRight);
-            bool hasMirrorClip = library.dodgeStepFwdDiagMirror != null;
-            bool useMirror;
-            if (Mathf.Abs(localRight) >= 0.12f)
-            {
-                // Rightward input -> mirrored (+360 spin Right); Leftward input -> unmirrored (-360 spin Left).
-                useMirror = localRight > 0f && hasMirrorClip;
-            }
-            else
-            {
-                useMirror = (threat.PreferMirrorDodge || !state.DodgeStepLastMirror) && hasMirrorClip;
-            }
-            state.DodgeStepLastMirror = useMirror;
-
-            float stepFaceYaw = Mathf.Atan2(stepDir.x, stepDir.z);
-            Vector3 originPos = root != null ? root.position : Vector3.zero;
-            Quaternion originRot = root != null ? root.rotation : Quaternion.identity;
-            bool wasDriveOpen = state.HasPerfectDodgeFollowUp;
-            CharacterClipId previewClip = useMirror && library.dodgeStepFwdDiagMirror != null
-                ? CharacterClipId.DodgeStepFwdDiagMirror
-                : CharacterClipId.DodgeStepFwdDiag;
-            float previewDur = library.GetDuration(previewClip, 0.6500f) / Mathf.Max(0.5f, cfg.dodgeStepAnimScale);
-
-            if (isPerfectDodge)
-            {
-                PerfectDodgeConfirmed?.Invoke(new PerfectDodgeEvent(
-                    root,
-                    originPos,
-                    originRot,
-                    stepDir,
-                    isDirectional: true,
-                    expectedDuration: previewDur,
-                    attackId: threat.AttackId,
-                    activatedDodgeDrive: !wasDriveOpen));
-            }
-
-            state.YawRad = stepFaceYaw;
-            if (root != null)
-            {
-                root.rotation = Quaternion.Euler(0f, stepFaceYaw * Mathf.Rad2Deg, 0f);
-            }
-
-            state.DodgeMode = DodgeMode.DirectionalStep;
-            state.DodgeStepKind = DodgeStepDirection.Forward;
-            state.DodgeStepUseFwdDiag = true;
-            state.DodgeUseLimbo = false;
-            state.DodgeMirror = useMirror;
-            state.DodgeBlockActive = false;
-            state.DodgeIsPerfect = isPerfectDodge;
-            state.DodgeStepDir = stepDir;
-            state.DodgeStepAlignedFwd = stepDir;
-            state.DodgeStepFaceYawRad = stepFaceYaw;
-            state.DodgeStepPelvisYawRad = 0f;
-
-            CharacterClipId chosenClip = ActiveClipId();
-            float clipDur = library.GetDuration(chosenClip, 0.6500f);
-            state.Dodging = true;
-            state.DodgeDur = clipDur / Mathf.Max(0.5f, cfg.dodgeStepAnimScale);
-            state.DodgeTimer = 0f;
-            state.DodgeWeight = 1f;
-            state.DodgeInvulnerable = isPerfectDodge;
-            state.DodgeLastHitIndex = isPerfectDodge ? threat.AttackId : 0;
-            state.RollCooldownT = 0f;
-            state.DodgeStepCooldownT = 0f;
-
-            if (isPerfectDodge)
-            {
-                state.DodgeFlashTimer = 0.65f;
-                if (state.ActiveCapabilities.canDodgeDrive)
-            {
-                state.OpenPerfectDodgeFollowUp(cfg.perfectDodgeFollowUpWindow);
-            }
-                threatSource?.NotifyAttackDodged(threat.AttackId);
-            }
-
-            if (!isPerfectDodge)
-            {
-                footDust?.SpawnBurst(root != null ? root.position : Vector3.zero, DustBurstKind.Land, -stepDir, 0.90f);
-            }
-            rig?.CloakPhysics?.AddCloakGust(isPerfectDodge ? 1.10f : 0.70f);
-            cameraImpulse?.AddVerticalImpact(isPerfectDodge ? 0.032f : 0.018f);
-
-            poseInertia.CaptureLive(rig);
-            poseInertia.Play("dodge-step-in", cfg.dodgeStepBlendIn);
-
-            DevLog.Action("Dodge", isPerfectDodge ? "CorkscrewDriveActivate" : "CorkscrewEvade",
-                $"clip={chosenClip} perfect={isPerfectDodge} attackId={(isPerfectDodge ? threat.AttackId : 0)} dir=({stepDir.x:F2},{stepDir.z:F2}) mirror={useMirror} dur={state.DodgeDur:F3}s");
         }
 
         private void StartCenterBlock(
@@ -920,18 +1084,20 @@ namespace EtherealStar.Locomotion
 
             bool hasDuck = library.GetClip(CharacterClipId.DodgeDuck) != null;
             bool hasDuckAlt = library.GetClip(CharacterClipId.DodgeDuckAlt) != null;
-            bool hasLimbo = library.GetClip(CharacterClipId.DodgeLimbo) != null;
+            bool hasSkidFwd = library.GetClip(CharacterClipId.DodgeSkidFwd) != null;
             bool wasChaining = state.IsPerfectDodging;
             DodgeMode prevMode = state.DodgeMode;
 
-            // Choose among available Perfect Dodge styles (Lean-Front, Lean-Front One-Hand-Down, Lean-Back).
-            // When chaining Hit 1 -> Hit 2, always pick a different style than Hit 1!
+            // Neutral (zero-WASD) Perfect Dodge selects across Lean-Front (PerfectDuck),
+            // Lean-Front One-Hand-Down (PerfectDuckAlt), and Matrix Lean-Back (PerfectSkidFwd,
+            // moved exclusively out of directional dodges into the neutral pool).
+            // When chaining Hit 1 -> Hit 2, never repeat the exact same style back-to-back!
             DodgeMode chosenMode = DodgeMode.PerfectDuck;
             DodgeMode[] pool = new DodgeMode[3];
             int poolCount = 0;
             if (hasDuck) pool[poolCount++] = DodgeMode.PerfectDuck;
             if (hasDuckAlt) pool[poolCount++] = DodgeMode.PerfectDuckAlt;
-            if (hasLimbo) pool[poolCount++] = DodgeMode.PerfectLimbo;
+            if (hasSkidFwd) pool[poolCount++] = DodgeMode.PerfectSkidFwd;
 
             if (poolCount == 1)
             {
@@ -956,7 +1122,8 @@ namespace EtherealStar.Locomotion
             }
 
             state.DodgeMode = chosenMode;
-            state.DodgeUseLimbo = chosenMode == DodgeMode.PerfectLimbo;
+            state.DodgeSkidUseFwd = false;
+            state.DodgeUseLimbo = false;
             state.DodgeMirror = useMirror;
             state.DodgeBlockActive = false;
             state.DodgeIsPerfect = true;
@@ -1003,33 +1170,12 @@ namespace EtherealStar.Locomotion
             float localFwd = Vector3.Dot(skidDir, dodgeFwd);
             float localRight = Vector3.Dot(skidDir, dodgeRight);
 
-            // Directional Perfect Skid selection:
-            //   - Forward (W+F, W+A+F, W+D+F, localFwd >= +0.35): exaggerated Matrix lean-back forward heel-skid (DodgeSkidFwd)
-            //   - Backward (S+F, S+A+F, S+D+F, localFwd <= -0.35): original low lean-forward one-hand-down skid (DodgeSkid)
-            //   - Lateral (A+F, D+F): 50/50 random (alternating on chains) between DodgeSkid and user-posed DodgeSkidAlt!
-            bool hasPrimarySkid = library.dodgeSkid != null;
-            bool hasAltSkid = library.dodgeSkidAlt != null;
-            bool hasFwdSkid = library.dodgeSkidFwd != null;
-            bool useFwd = false;
-            bool useAlt = false;
-
-            if (localFwd >= 0.35f && hasFwdSkid)
-            {
-                useFwd = true;
-            }
-            else if (localFwd <= -0.35f)
-            {
-                useAlt = !hasPrimarySkid && hasAltSkid;
-            }
-            else if (hasPrimarySkid && hasAltSkid)
-            {
-                bool wasChainingSkid = state.Dodging && state.DodgeMode == DodgeMode.PerfectSkid && !state.DodgeSkidUseFwd;
-                useAlt = wasChainingSkid ? !state.DodgeSkidUseAlt : (UnityEngine.Random.value >= 0.5f);
-            }
-            else
-            {
-                useAlt = hasAltSkid;
-            }
+            // Directional Perfect Skid selection (DodgeSkidAlt has been removed from Perfect Dodge & repurposed
+            // into regular target-locked Backstep / Diagonal-Backward DodgeStepBack; DodgeSkidFwd is exclusive to neutral):
+            //   - Diagonal-Backward (S+A+F, S+D+F, localFwd <= -0.35 && |localRight| >= 0.25): wide inverted-V braking skid (DodgeSkidBackDiag)
+            //   - Forward, Diagonal-Forward, Pure Backward, and Lateral (W, W+A, W+D, S, A, D): low lean-forward one-hand-down skid (DodgeSkid + Mirror)
+            bool hasBackDiagSkid = library.dodgeSkidBackDiag != null;
+            bool useBackDiag = localFwd <= -0.35f && Mathf.Abs(localRight) >= 0.25f && hasBackDiagSkid;
 
             Vector3 originPos = root != null ? root.position : Vector3.zero;
             Quaternion originRot = root != null ? root.rotation : Quaternion.identity;
@@ -1046,35 +1192,32 @@ namespace EtherealStar.Locomotion
                 attackId: threat.AttackId,
                 activatedDodgeDrive: !wasDriveOpen));
 
-            // Lateral DodgeSkidAlt faces strictly opposite the user's directional input (-skidDir);
-            // Forward lean-back DodgeSkidFwd and Backward/Lateral lean-forward DodgeSkid face the locked target!
-            float faceYaw = useAlt
-                ? Mathf.Atan2(-skidDir.x, -skidDir.z)
-                : Mathf.Atan2(dodgeFwd.x, dodgeFwd.z);
+            // All directional Perfect Skids face the locked target!
+            float faceYaw = Mathf.Atan2(dodgeFwd.x, dodgeFwd.z);
             state.YawRad = faceYaw;
             if (root != null)
             {
                 root.rotation = Quaternion.Euler(0f, faceYaw * Mathf.Rad2Deg, 0f);
             }
 
-            AnimationClip activeMirrorClip = useFwd
-                ? library.dodgeSkidFwdMirror
-                : (useAlt ? library.dodgeSkidAltMirror : library.dodgeSkidMirror);
+            AnimationClip activeMirrorClip = useBackDiag
+                ? library.dodgeSkidBackDiagMirror
+                : library.dodgeSkidMirror;
             bool useMirror = Mathf.Abs(localRight) > 0.15f
                 ? (localRight < 0f && activeMirrorClip != null)
                 : (threat.PreferMirrorDodge && activeMirrorClip != null);
 
             // Backward DodgeSkid rotates pelvis sideways (~82 deg on pure Back) to align legs against the camera;
-            // Lateral DodgeSkidAlt faces strictly opposite -skidDir (zero pelvis twist);
-            // Forward DodgeSkidFwd keeps subtle diagonal carve alignment while leaning far back toward the shooter.
+            // Diagonal-Backward DodgeSkidBackDiag natively authors its 55 deg sideways inverted-V split (zero extra pelvis twist);
+            // Forward / Diagonal-Forward / Lateral DodgeSkid carves cleanly into the movement direction.
             float pelvisYawRad;
-            if (useAlt)
+            if (useBackDiag)
             {
                 pelvisYawRad = 0f;
             }
-            else if (useFwd)
+            else if (localFwd >= 0.35f)
             {
-                pelvisYawRad = Mathf.Clamp(localRight * 22f, -22f, 22f) * Mathf.Deg2Rad;
+                pelvisYawRad = Mathf.Clamp(localRight * 24f, -24f, 24f) * Mathf.Deg2Rad;
             }
             else if (localFwd <= -0.35f)
             {
@@ -1089,8 +1232,9 @@ namespace EtherealStar.Locomotion
             }
 
             state.DodgeMode = DodgeMode.PerfectSkid;
-            state.DodgeSkidUseAlt = useAlt;
-            state.DodgeSkidUseFwd = useFwd;
+            state.DodgeSkidUseAlt = false;
+            state.DodgeSkidUseFwd = false;
+            state.DodgeSkidUseBackDiag = useBackDiag;
             state.DodgeUseLimbo = false;
             state.DodgeMirror = useMirror;
             state.DodgeBlockActive = false;
@@ -1211,7 +1355,86 @@ namespace EtherealStar.Locomotion
             state.Pace = 0f;
 
             Vector3 delta = Vector3.zero;
-            if (state.DodgeMode == DodgeMode.DodgeRoll)
+            if (state.DodgeMode == DodgeMode.DirectionalStep)
+            {
+                state.DodgeBlockActive = false;
+                float invulnEnd = state.DodgeStepKind == DodgeStepDirection.Forward
+                    ? cfg.stepDodgeForwardInvulnNorm
+                    : cfg.stepDodgeSideBackInvulnNorm;
+                state.DodgeInvulnerable = norm <= invulnEnd;
+
+                // Lock-on live target-orbiting tangent: re-project initial local step direction onto the live
+                // target basis each frame so Left/Right quicksteps carve smoothly around the enemy's flank
+                // maintaining combat range (just like Sekiro) instead of drifting away on a straight chord!
+                if (stepUsesLockOrbit && state.LockTargetActive && root != null)
+                {
+                    Vector3 toTarget = state.LockTargetPos - root.position;
+                    toTarget.y = 0f;
+                    if (toTarget.sqrMagnitude > 0.25f)
+                    {
+                        Vector3 liveFwd = toTarget.normalized;
+                        Vector3 liveRight = new(liveFwd.z, 0f, -liveFwd.x);
+                        Vector3 orbitDir = liveRight * stepOrbitLocalDir.x + liveFwd * stepOrbitLocalDir.y;
+                        if (orbitDir.sqrMagnitude > 1e-4f)
+                        {
+                            state.DodgeStepDir = orbitDir.normalized;
+                            state.DodgeStepAlignedFwd = liveFwd;
+                        }
+                    }
+                }
+                // Subtle late-recovery steering when unlocked so forward step curves smoothly into WASD
+                else if (!state.LockTargetActive && norm >= 0.55f && liveInput.sqrMagnitude > 0.04f)
+                {
+                    Vector3 flatIn = new(liveInput.x, 0f, liveInput.z);
+                    if (flatIn.sqrMagnitude > 0.04f)
+                    {
+                        float curYaw = Mathf.Atan2(state.DodgeStepDir.x, state.DodgeStepDir.z);
+                        float wishYaw = Mathf.Atan2(flatIn.x, flatIn.z);
+                        float yawErr = CharacterLocomotionState.WrapYawRad(wishYaw - curYaw);
+                        float nextYaw = CharacterLocomotionState.WrapYawRad(curYaw + Mathf.Clamp(yawErr, -5.0f * dt, 5.0f * dt));
+                        state.DodgeStepDir = new Vector3(Mathf.Sin(nextYaw), 0f, Mathf.Cos(nextYaw)).normalized;
+                        state.DodgeStepFaceYawRad = nextYaw;
+                    }
+                }
+
+                float stepDist = GetStepDodgeTargetDistance(state.DodgeStepKind);
+                float prevProg = EvalStepDodgeProgress01(state.DodgeStepKind, prevNorm);
+                float curProg = EvalStepDodgeProgress01(state.DodgeStepKind, norm);
+                delta = state.DodgeStepDir * ((curProg - prevProg) * stepDist);
+                delta.y = 0f;
+
+                // Braking-skid dust burst right at f24 (~0.42 norm) when Niko slams into the low heel brake (Sekiro T792 cue)
+                if (!stepSkidDustFired && norm >= 0.42f && root != null)
+                {
+                    stepSkidDustFired = true;
+                    footDust?.SpawnBurst(root.position, DustBurstKind.Land, state.DodgeStepDir, 1.15f);
+                    rig?.CloakPhysics?.AddCloakGust(0.65f);
+                    cameraImpulse?.AddVerticalImpact(0.015f);
+                }
+
+                if (root != null)
+                {
+                    if (state.LockTargetActive)
+                    {
+                        // Keep torso locked squarely toward the target throughout Forward/Back/Left/Right step-dodges!
+                        Vector3 toTarget = state.LockTargetPos - root.position;
+                        toTarget.y = 0f;
+                        if (toTarget.sqrMagnitude > 1e-4f)
+                        {
+                            float targetYaw = Mathf.Atan2(toTarget.x, toTarget.z);
+                            float diff = CharacterLocomotionState.WrapYawRad(targetYaw - state.YawRad);
+                            state.YawRad = CharacterLocomotionState.WrapYawRad(state.YawRad + diff * (1f - Mathf.Exp(-18f * dt)));
+                            root.rotation = Quaternion.Euler(0f, state.YawRad * Mathf.Rad2Deg, 0f);
+                        }
+                    }
+                    else
+                    {
+                        state.YawRad = state.DodgeStepFaceYawRad;
+                        root.rotation = Quaternion.Euler(0f, state.YawRad * Mathf.Rad2Deg, 0f);
+                    }
+                }
+            }
+            else if (state.DodgeMode == DodgeMode.DodgeRoll)
             {
                 state.DodgeBlockActive = false;
                 state.DodgeInvulnerable = dodgeRollFromPerfectDodge && state.DodgeTimer <= dodgeRollInvulnEndTimer;
@@ -1268,62 +1491,15 @@ namespace EtherealStar.Locomotion
                     }
                 }
             }
-            else if (state.DodgeMode == DodgeMode.DirectionalStep)
-            {
-                state.DodgeBlockActive = false;
-                if (state.DodgeIsPerfect)
-                {
-                    float invulnCapNorm = dur > 1e-4f ? Mathf.Min(cfg.dodgeInvulnNorm, 0.50f / dur) : cfg.dodgeInvulnNorm;
-                    state.DodgeInvulnerable = norm <= invulnCapNorm;
-                }
-                else
-                {
-                    state.DodgeInvulnerable = false;
-                }
-
-                Vector2[] corkRoot = library != null && library.dodgeStepFwdDiagRoot != null && library.dodgeStepFwdDiagRoot.Length > 1
-                    ? library.dodgeStepFwdDiagRoot
-                    : null;
-                if (corkRoot != null && corkRoot.Length > 1)
-                {
-                    Vector2 rPrev = CharacterAnimationLibrary.SampleRoot2D(corkRoot, prevNorm);
-                    Vector2 rCur = CharacterAnimationLibrary.SampleRoot2D(corkRoot, norm);
-                    float dStep = (rCur.x - rPrev.x) * library.modelToWorldScale * cfg.dodgeStepDistScale;
-                    delta = state.DodgeStepDir * dStep;
-                    delta.y = 0f;
-                }
-
-                // Hold directional corkscrew heading through spin & catch (0..0.72), then smoothly square up to live target if locked on.
-                if (root != null)
-                {
-                    float faceYaw = state.DodgeStepFaceYawRad;
-                    if (norm > 0.72f && state.LockTargetActive)
-                    {
-                        Vector3 toTarget = state.LockTargetPos - root.position;
-                        toTarget.y = 0f;
-                        if (toTarget.sqrMagnitude > 1e-4f)
-                        {
-                            float targetYaw = Mathf.Atan2(toTarget.x, toTarget.z);
-                            float settleT = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.72f, 1.0f, norm));
-                            float yawDiff = CharacterLocomotionState.WrapYawRad(targetYaw - state.DodgeStepFaceYawRad);
-                            faceYaw = CharacterLocomotionState.WrapYawRad(state.DodgeStepFaceYawRad + yawDiff * settleT);
-                        }
-                    }
-                    state.YawRad = faceYaw;
-                    root.rotation = Quaternion.Euler(0f, faceYaw * Mathf.Rad2Deg, 0f);
-                }
-            }
             else if (state.DodgeMode == DodgeMode.PerfectSkid)
             {
                 state.DodgeBlockActive = false;
                 float invulnCapNorm = dur > 1e-4f ? Mathf.Min(cfg.dodgeInvulnNorm, 0.50f / dur) : cfg.dodgeInvulnNorm;
                 state.DodgeInvulnerable = norm <= invulnCapNorm;
 
-                Vector2[] skidRoot = state.DodgeSkidUseFwd && library != null && library.dodgeSkidFwdRoot != null && library.dodgeSkidFwdRoot.Length > 1
-                    ? library.dodgeSkidFwdRoot
-                    : (state.DodgeSkidUseAlt && library != null && library.dodgeSkidAltRoot != null && library.dodgeSkidAltRoot.Length > 1
-                        ? library.dodgeSkidAltRoot
-                        : (library != null ? library.dodgeSkidRoot : null));
+                Vector2[] skidRoot = state.DodgeSkidUseBackDiag && library != null && library.dodgeSkidBackDiagRoot != null && library.dodgeSkidBackDiagRoot.Length > 1
+                    ? library.dodgeSkidBackDiagRoot
+                    : (library != null ? library.dodgeSkidRoot : null);
                 if (skidRoot != null && skidRoot.Length > 1)
                 {
                     Vector2 rPrev = CharacterAnimationLibrary.SampleRoot2D(skidRoot, prevNorm);
@@ -1333,40 +1509,17 @@ namespace EtherealStar.Locomotion
                     delta.y = 0f;
                 }
 
-                if (root != null)
+                if (root != null && state.LockTargetActive)
                 {
-                    if (state.DodgeSkidUseAlt)
+                    // Keep Niko smoothly facing the locked target while carving around it in the primary low skid pose
+                    Vector3 toTarget = state.LockTargetPos - root.position;
+                    toTarget.y = 0f;
+                    if (toTarget.sqrMagnitude > 1e-4f)
                     {
-                        // Hold body facing strictly opposite the user's directional input (-skidDir) throughout
-                        // the skid & brake settle (0..0.68), then ease smoothly back toward the locked target on stand-up.
-                        float faceYaw = state.DodgeStepFaceYawRad;
-                        if (norm > 0.68f && state.LockTargetActive)
-                        {
-                            Vector3 toTarget = state.LockTargetPos - root.position;
-                            toTarget.y = 0f;
-                            if (toTarget.sqrMagnitude > 1e-4f)
-                            {
-                                float targetYaw = Mathf.Atan2(toTarget.x, toTarget.z);
-                                float settleT = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.68f, 1.0f, norm));
-                                float yawDiff = CharacterLocomotionState.WrapYawRad(targetYaw - state.DodgeStepFaceYawRad);
-                                faceYaw = CharacterLocomotionState.WrapYawRad(state.DodgeStepFaceYawRad + yawDiff * settleT);
-                            }
-                        }
-                        state.YawRad = faceYaw;
-                        root.rotation = Quaternion.Euler(0f, faceYaw * Mathf.Rad2Deg, 0f);
-                    }
-                    else if (state.LockTargetActive)
-                    {
-                        // Keep Niko smoothly facing the locked target while carving around it in the primary low skid pose
-                        Vector3 toTarget = state.LockTargetPos - root.position;
-                        toTarget.y = 0f;
-                        if (toTarget.sqrMagnitude > 1e-4f)
-                        {
-                            float targetYaw = Mathf.Atan2(toTarget.x, toTarget.z);
-                            float diff = CharacterLocomotionState.WrapYawRad(targetYaw - state.YawRad);
-                            state.YawRad = CharacterLocomotionState.WrapYawRad(state.YawRad + diff * (1f - Mathf.Exp(-14f * dt)));
-                            root.rotation = Quaternion.Euler(0f, state.YawRad * Mathf.Rad2Deg, 0f);
-                        }
+                        float targetYaw = Mathf.Atan2(toTarget.x, toTarget.z);
+                        float diff = CharacterLocomotionState.WrapYawRad(targetYaw - state.YawRad);
+                        state.YawRad = CharacterLocomotionState.WrapYawRad(state.YawRad + diff * (1f - Mathf.Exp(-14f * dt)));
+                        root.rotation = Quaternion.Euler(0f, state.YawRad * Mathf.Rad2Deg, 0f);
                     }
                 }
             }
@@ -1501,6 +1654,8 @@ namespace EtherealStar.Locomotion
 
                 Vector2[] activeRoot = state.DodgeMode switch
                 {
+                    DodgeMode.PerfectSkidFwd when library != null && library.dodgeSkidFwdRoot != null && library.dodgeSkidFwdRoot.Length > 1
+                        => library.dodgeSkidFwdRoot,
                     DodgeMode.PerfectLimbo when library != null && library.dodgeLimboRoot != null && library.dodgeLimboRoot.Length > 1
                         => library.dodgeLimboRoot,
                     DodgeMode.PerfectDuckAlt when library != null && library.dodgeDuckAltRoot != null && library.dodgeDuckAltRoot.Length > 1
@@ -1530,7 +1685,12 @@ namespace EtherealStar.Locomotion
             }
 
             bool hasMove = liveInput.sqrMagnitude > 0.04f;
-            bool cancelToMove = hasMove && norm >= ActiveMoveCancelNorm();
+            bool sprintHoldStepExit = state.DodgeMode == DodgeMode.DirectionalStep &&
+                                      state.DodgeStepKind == DodgeStepDirection.Forward &&
+                                      hasMove &&
+                                      state.ShiftHeld &&
+                                      norm >= cfg.stepDodgeSprintHoldExitNorm;
+            bool cancelToMove = sprintHoldStepExit || (hasMove && norm >= ActiveMoveCancelNorm());
 
             // Directionless Perfect Dodge (PerfectDuck / PerfectDuckAlt / PerfectLimbo) + WASD before the
             // dodge animation ends -> smoothly transition into a directional roll carrying the newly requested
@@ -1548,7 +1708,7 @@ namespace EtherealStar.Locomotion
 
             if (norm >= 1f || cancelToMove)
             {
-                Finish(rig, root, hasMove, liveInput);
+                Finish(rig, root, hasMove, liveInput, sprintHoldStepExit);
                 stillDodging = false;
                 return delta;
             }
@@ -1573,13 +1733,18 @@ namespace EtherealStar.Locomotion
             state.DodgeBlockActive = false;
             state.DodgeIsPerfect = false;
             state.DodgeStepUseFwdDiag = false;
+            state.DodgeStepUseFreeRoam = false;
             state.DodgeSkidUseAlt = false;
             state.DodgeSkidUseFwd = false;
+            state.DodgeSkidUseBackDiag = false;
             state.DodgeTimer = 0f;
             state.DodgeWeight = 0f;
             state.DodgeInvulnerable = false;
             state.DodgeLastHitIndex = 0;
             state.DodgeStepPelvisYawRad = 0f;
+            stepUsesLockOrbit = false;
+            stepOrbitLocalDir = Vector2.up;
+            stepSkidDustFired = false;
             dodgeRollFromPerfectDodge = false;
             dodgeRollInvulnEndTimer = 0f;
             dodgeRollTurnFromYawRad = 0f;
@@ -1597,6 +1762,10 @@ namespace EtherealStar.Locomotion
             DodgeMode cancelledMode = state.DodgeMode;
             float norm = state.DodgeDur > 1e-4f ? Mathf.Clamp01(state.DodgeTimer / state.DodgeDur) : 1f;
             Cancel();
+            if (cancelledMode == DodgeMode.DirectionalStep)
+            {
+                state.DodgeStepCooldownT = Mathf.Max(state.DodgeStepCooldownT, cfg.stepDodgeCooldown);
+            }
             poseInertia.CaptureLive(rig);
             poseInertia.Play("dodge-cancel", 0.08f);
             DevLog.Action("Dodge", "CancelRecovery", $"mode={cancelledMode} norm={norm:F2}");
@@ -1705,11 +1874,12 @@ namespace EtherealStar.Locomotion
             return 1f - Mathf.Pow(1f - u, 1.85f);
         }
 
-        private void Finish(CharacterRigController rig, Transform root, bool toMove, Vector3 liveInput)
+        private void Finish(CharacterRigController rig, Transform root, bool toMove, Vector3 liveInput, bool sprintHoldStepExit = false)
         {
             DodgeMode endedMode = state.DodgeMode;
             bool wasRoll = endedMode == DodgeMode.DodgeRoll;
-            float exitCarrySpeed = wasRoll ? state.SpeedMeter : 0f;
+            bool wasStep = endedMode == DodgeMode.DirectionalStep;
+            float exitCarrySpeed = (wasRoll || wasStep) ? state.SpeedMeter : 0f;
             float blendOut = ActiveBlendOut();
 
             state.Dodging = false;
@@ -1717,13 +1887,22 @@ namespace EtherealStar.Locomotion
             state.DodgeBlockActive = false;
             state.DodgeIsPerfect = false;
             state.DodgeStepUseFwdDiag = false;
+            state.DodgeStepUseFreeRoam = false;
             state.DodgeSkidUseAlt = false;
             state.DodgeSkidUseFwd = false;
+            state.DodgeSkidUseBackDiag = false;
             state.DodgeTimer = state.DodgeDur;
             state.DodgeWeight = 0f;
             state.DodgeInvulnerable = false;
             state.DodgeLastHitIndex = 0;
             state.DodgeStepPelvisYawRad = 0f;
+            if (wasStep)
+            {
+                state.DodgeStepCooldownT = Mathf.Max(state.DodgeStepCooldownT, cfg.stepDodgeCooldown);
+            }
+            stepUsesLockOrbit = false;
+            stepOrbitLocalDir = Vector2.up;
+            stepSkidDustFired = false;
             dodgeRollFromPerfectDodge = false;
             dodgeRollInvulnEndTimer = 0f;
             dodgeRollTurnFromYawRad = 0f;
@@ -1753,24 +1932,30 @@ namespace EtherealStar.Locomotion
                 state.SprintMul = 1f;
                 state.SpeedMeter = 0f;
             }
-            else if (wasRoll && !state.LockTargetActive && state.SprintIntentActive)
+            else if ((wasRoll || sprintHoldStepExit || (wasStep && state.ShiftHeld)) && !state.LockTargetActive && state.SprintIntentActive && state.ActiveCapabilities.canRun)
             {
-                // Carry roll momentum directly into Run when the player is holding Sprint on exit!
+                // Carry roll/forward-step momentum directly into Run when holding SHIFT on exit,
+                // strictly respecting Armed/Unarmed stance speed caps (never leaking Evolved Sprint).
+                float walkCap = cfg.jogSpeed * Mathf.Max(0.4f, state.ActiveCapabilities.walkSpeedMultiplier);
+                float runCap = cfg.runSpeed * Mathf.Max(0.4f, state.ActiveCapabilities.runSpeedMultiplier);
                 state.Walk = 1f;
                 state.Pace = 1f;
                 state.GaitLevel = Mathf.Max(state.GaitLevel, 1f);
                 state.GaitTier = LocomotionGaitTier.Run;
                 state.GaitSprint = false;
+                state.GaitEvolved = false;
                 state.GaitMix = 0.5f;
-                state.SpeedMeter = Mathf.Max(exitCarrySpeed, cfg.jogSpeed * 1.18f);
+                state.SpeedMeter = Mathf.Min(Mathf.Max(exitCarrySpeed, walkCap * 1.18f), runCap);
                 matchGait = LocomotionGaitTier.Run;
                 matchClip = CharacterClipId.Run;
             }
             else
             {
+                float walkMul = Mathf.Max(0.4f, state.ActiveCapabilities.walkSpeedMultiplier);
+                float lockMul = Mathf.Max(0.4f, state.ActiveCapabilities.lockMoveSpeedMultiplier);
                 state.SpeedMeter = state.LockTargetActive
-                    ? (state.ShiftHeld ? cfg.lockRunSpeed * 0.85f : cfg.lockJogSpeed * 0.80f)
-                    : (wasRoll ? Mathf.Max(cfg.jogSpeed * 0.92f, Mathf.Min(exitCarrySpeed, cfg.jogSpeed * 1.05f)) : cfg.jogSpeed * 0.85f);
+                    ? (state.ShiftHeld && state.ActiveCapabilities.canRun ? cfg.lockRunSpeed * lockMul * 0.90f : cfg.lockJogSpeed * lockMul * 0.85f)
+                    : ((wasRoll || wasStep) ? Mathf.Max(cfg.jogSpeed * walkMul * 0.92f, Mathf.Min(exitCarrySpeed, cfg.jogSpeed * walkMul * 1.05f)) : cfg.jogSpeed * walkMul * 0.85f);
                 if (!state.LockTargetActive)
                 {
                     state.Walk = 1f;

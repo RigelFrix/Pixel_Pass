@@ -32,6 +32,7 @@ namespace EtherealStar.DevGym.Tests
                 Editor.CombatDummySetupTool.ClipStanceDWPath,
                 Editor.CombatDummySetupTool.Clip2HDoubleSpinSlashPath,
                 Editor.CombatDummySetupTool.Clip2HChargedPiercePath,
+                Editor.CombatDummySetupTool.Clip2HTurnaroundBackSlashPath,
                 Editor.CombatDummySetupTool.ClipDeflectedRecoilPath,
             };
             for (int i = 0; i < expectedClips.Length; i++)
@@ -51,7 +52,7 @@ namespace EtherealStar.DevGym.Tests
             Assert.IsNotNull(odachiPrefab, "Dedicated 2H OdachiGreatsword prefab must be built.");
             Assert.IsNotNull(controller);
             Assert.IsNotNull(npcConfig);
-            Assert.AreEqual(2, npcConfig.attacks.Count, "Default sparring config must disable previous 1H swing and keep 2H DoubleSpinSlash + ChargedPierce active.");
+            Assert.AreEqual(3, npcConfig.attacks.Count, "Default sparring config must disable previous 1H swing and keep 2H DoubleSpinSlash + ChargedPierce + TurnaroundBackSlash active.");
             Assert.IsNull(npcConfig.attacks.Find(a => a != null && a.attackId == "AnimeInwardSlash"),
                 "Previous 1H AnimeInwardSlash must be disabled from the default sparring moveset.");
 
@@ -74,7 +75,19 @@ namespace EtherealStar.DevGym.Tests
             Assert.IsFalse(chargedPierce.enableSwordSlashVfx, "Straight piercing lance must not spawn a curved swing slash arc.");
             Assert.IsFalse(chargedPierce.enableAttackMotionBlur, "CombatDummy ChargedPierce must disable mesh smear in favor of speed lines.");
             Assert.IsTrue(chargedPierce.enableAttackSpeedLines && chargedPierce.speedLinesIsBlitzRush, "ChargedPierce must enable full-body blitz speed lines.");
-            Assert.IsTrue(chargedPierce.enableBlitzGroundBreak, "ChargedPierce must enable speed-blitz ground break (furrow + lifted slabs + rocks).");
+            Assert.IsFalse(chargedPierce.enableBlitzGroundBreak, "ChargedPierce must disable the legacy skid-mark ground break in favor of Wind Move 1.");
+            Assert.IsTrue(chargedPierce.enableWindThrustVfx, "ChargedPierce must enable multi-layer Wind Move 1 piercing thrust VFX.");
+            Assert.IsTrue(chargedPierce.enableTakeoffRadialWindWave, "ChargedPierce must enable full-scale takeoff radial wind wave at f37.");
+            Assert.IsTrue(chargedPierce.enableLandingRadialWindWave, "ChargedPierce must enable flatter landing brake radial wind wave at f49-50.");
+
+            NpcAttackDefinition turnaroundSlash = npcConfig.attacks.Find(a => a != null && a.attackId == "TurnaroundBackSlash");
+            Assert.IsNotNull(turnaroundSlash, "Default config must include the 2H TurnaroundBackSlash rear-punish attack.");
+            Assert.AreEqual(NpcWeaponHandlingStyle.TwoHanded, turnaroundSlash.handlingStyle);
+            Assert.AreEqual(NpcAttackFacingRequirement.RearOrFlank, turnaroundSlash.facingRequirement);
+            Assert.IsFalse(turnaroundSlash.useTwoHandedGripIk, "Runtime 2H IK constraint must stay disabled so authored 2H turnaround drives both arms cleanly.");
+            Assert.GreaterOrEqual(turnaroundSlash.turnTrackingWindows.Count, 2, "TurnaroundBackSlash must define Sekiro TAE turn-tracking windows.");
+            Assert.IsFalse(turnaroundSlash.enableAttackMotionBlur, "CombatDummy TurnaroundBackSlash must disable mesh smear in favor of speed lines.");
+            Assert.IsTrue(turnaroundSlash.enableAttackSpeedLines, "TurnaroundBackSlash must stream anime speed lines along the horizontal cleave.");
 
             for (int i = 0; i < npcConfig.attacks.Count; i++)
             {
@@ -124,7 +137,15 @@ namespace EtherealStar.DevGym.Tests
                 Assert.IsNotNull(brain);
                 Assert.IsNotNull(inst.GetComponent<CameraTargetable>());
                 Assert.IsNotNull(inst.GetComponent<EtherealStar.Vfx.CombatSpeedLinesVfx>(), "CombatDummy prefab must carry CombatSpeedLinesVfx.");
-                Assert.IsNotNull(inst.GetComponent<EtherealStar.Vfx.BlitzGroundBreakVfx>(), "CombatDummy prefab must carry BlitzGroundBreakVfx.");
+                EtherealStar.Vfx.WindMove1Runner dummyWindRunner = inst.GetComponent<EtherealStar.Vfx.WindMove1Runner>();
+                Assert.IsNotNull(dummyWindRunner, "CombatDummy prefab must carry WindMove1Runner for ChargedPierce speed blitzes.");
+                Assert.IsNotNull(dummyWindRunner.Move1Prefab, "CombatDummy WindMove1Runner must have Move1Prefab wired.");
+                Assert.IsNotNull(dummyWindRunner.ShockCollarPrefab, "CombatDummy WindMove1Runner must have ShockCollarPrefab wired.");
+                Assert.IsNotNull(dummyWindRunner.GroundFracturePrefab, "CombatDummy WindMove1Runner must have GroundFracturePrefab wired.");
+                EtherealStar.Vfx.RadialWindWaveRunner dummyRadialRunner = inst.GetComponent<EtherealStar.Vfx.RadialWindWaveRunner>();
+                Assert.IsNotNull(dummyRadialRunner, "CombatDummy prefab must carry RadialWindWaveRunner for takeoff/landing wind waves.");
+                Assert.IsNotNull(dummyRadialRunner.RadialWindWavePrefab, "CombatDummy RadialWindWaveRunner must have VFX_AnimeRadialWindWave prefab wired.");
+                Assert.IsNull(inst.GetComponent<EtherealStar.Vfx.BlitzGroundBreakVfx>(), "CombatDummy prefab must replace legacy BlitzGroundBreakVfx with WindMove1Runner.");
                 Assert.IsNull(inst.GetComponent<EtherealStar.Vfx.NpcAttackMotionBlurVfx>(), "CombatDummy prefab must not attach mesh smear VFX.");
                 Assert.AreEqual(1, inst.GetComponents<ICombatImpactReceiver>().Length);
 

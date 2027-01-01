@@ -1,6 +1,7 @@
 using System;
 using EtherealStar.CameraRig;
 using EtherealStar.Diagnostics;
+using EtherealStar.Locomotion;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
@@ -35,6 +36,7 @@ namespace EtherealStar.Combat
         [SerializeField] private CharacterCombatStanceController stanceController;
         [SerializeField] private PlayerInputRouter inputRouter;
         [SerializeField] private ParryDeflectionFeedbackVfx feedbackVfx;
+        private CharacterLocomotionController locomotion;
 
         [Header("Parry Inputs (Tap Timing — Not Hold-to-Block)")]
         [Tooltip("Primary Sekiro parry button: Right Mouse Button (edge-triggered tap).")]
@@ -151,12 +153,14 @@ namespace EtherealStar.Combat
                 if (equipment == null) equipment = GetComponent<CharacterEquipmentController>();
                 if (stanceController == null) stanceController = GetComponent<CharacterCombatStanceController>();
                 if (inputRouter == null) inputRouter = GetComponent<PlayerInputRouter>();
+                if (locomotion == null) locomotion = GetComponent<CharacterLocomotionController>();
                 return;
             }
             if (config == null) config = ParryConfig.CreateRuntimeDefault();
             if (equipment == null) equipment = GetComponent<CharacterEquipmentController>();
             if (stanceController == null) stanceController = GetComponent<CharacterCombatStanceController>();
             if (inputRouter == null) inputRouter = GetComponent<PlayerInputRouter>();
+            if (locomotion == null) locomotion = GetComponent<CharacterLocomotionController>();
             if (feedbackVfx == null)
             {
                 feedbackVfx = GetComponent<ParryDeflectionFeedbackVfx>() ?? GetComponentInChildren<ParryDeflectionFeedbackVfx>(true);
@@ -247,6 +251,11 @@ namespace EtherealStar.Combat
                 return false;
             }
 
+            if (locomotion != null && !locomotion.CanCancelLocomotionForParry())
+            {
+                return false;
+            }
+
             // Anti-spam decay: pressing repeatedly after whiffs shrinks the perfect window
             if (phase == ParryPhase.DeflectedSuccess)
             {
@@ -268,6 +277,7 @@ namespace EtherealStar.Combat
             phase = ParryPhase.PerfectWindow;
             phaseTimer = 0f;
             timeSinceLastParryPress = 0f;
+            locomotion?.NotifyParryRaised();
 
             DevLog.Action("Parry", "Raise", $"actor={name} win={activePerfectWindowSec:F3}s whiffs={consecutiveWhiffCount}");
             return true;

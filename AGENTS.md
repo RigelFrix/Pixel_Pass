@@ -1,5 +1,7 @@
 # PixelPass agent notes
 
+> **Mandatory Session Preflight (All Agents — Cursor & Antigravity):** On Turn 1 before planning or editing, run `git status -sb` and `git log -n 5 --oneline`, read `Logs/local-session-state.md` if present (plus `Logs/dev-session.log` when debugging Play Mode), read `.agents/rules/core-memory.md`, and match the task against its **Task → Skill Routing Table**. **Hard Gate:** read every matching `.agents/skills/<skill>/SKILL.md` before writing code, running Blender scripts, or editing Unity assets, and state in 1 brief line which skill(s) were loaded. At end-of-turn, refresh `Logs/local-session-state.md` (<25 lines; gitignored); if an audit, render, or compile check caught a reusable, non-obvious failure requiring a retry, prefer encoding the invariant as a permanent script/test assertion, or append 1 `Symptom -> Root Cause -> Rule` bullet under `## Learned Pitfalls` in the active `SKILL.md` (max 15 bullets) and cite it in 1 line in the reply. Mirrors `.cursor/rules/agent-preflight.mdc`.
+
 This repo’s art direction is a stable 3D pixel look. Follow `.cursor/rules/pixelpass-core-visual.mdc` on every task, and `.cursor/rules/pixelpass-vertex-vfx.mdc` when editing `Assets/PixelPass`.
 
 **Vertex VFX** (smear and anything after it) goes through `PixelPassApplyVertexEffects` only. Do not edit cel/toon fragment lighting, the pixel grid, or the outline pass to add an effect unless the user asked to change the core look.
